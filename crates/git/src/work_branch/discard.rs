@@ -16,6 +16,9 @@ const RECOVERY: &str = "refs/discarded";
 pub struct ThreadWork {
   /// The branch that holds its committed work and still waits to be merged, with the branch it goes to.
   pub branch: Option<(String, String)>,
+  /// The commit the branch was at before the work went onto it, for a branch that was there before the conversation: it is taken
+  /// back to it instead of deleted.
+  pub adopted: Option<String>,
   /// Its changes that are not committed yet, in the order they were made.
   pub parts: Vec<Part>,
   /// Files (relative to the repository) it changed in ways `parts` do not fully describe.
@@ -37,6 +40,8 @@ pub struct DiscardPlan {
   pub commits: Vec<String>,
   /// The branch that is deleted.
   pub deleted_branch: Option<String>,
+  /// The branch that was there before and is taken back to where it was.
+  pub rewound_branch: Option<String>,
   /// Why commits of the work stay, when they do.
   pub staying: Option<String>,
 }
@@ -57,8 +62,9 @@ struct Decision {
   plan: DiscardPlan,
   /// Each file to write, with what it holds now and what it gets.
   writes: Vec<(PathBuf, Version, Version)>,
-  /// The commit of the branch to delete.
+  /// The commit of the branch to delete or take back, and the one it goes back to.
   tip: Option<Oid>,
+  back: Option<Oid>,
   head: Oid,
 }
 
@@ -73,11 +79,11 @@ pub fn discard_work(path: &Path, work: &ThreadWork, name: &str) -> Result<Discar
   let repository = Repository::discover(path).map_err(message)?;
   let workdir = repository.workdir().ok_or("The repository has no working folder.")?;
   crate::operation::require_idle(&repository)?;
-  let Decision { mut plan, writes, tip, head } = decide(&repository, path, work)?;
-  if let Some(branch) = &plan.deleted_branch {
+  let Decision { mut plan, writes, tip, back, head } = decide(&repository, path, work)?;
+  if let Some(branch) = plan.deleted_branch.as_ref().or(plan.rewound_branch.as_ref()) {
     crate::linked::require_branch_available(&repository, branch)?;
   }
-  if writes.is_empty() && plan.deleted_branch.is_none() {
+  if writes.is_empty() && plan.deleted_branch.is_none() && plan.rewound_branch.is_none() {
     plan.files.clear();
     return Ok(Discarded { done: plan, ..Discarded::default() });
   }
@@ -122,9 +128,26 @@ pub fn discard_work(path: &Path, work: &ThreadWork, name: &str) -> Result<Discar
       }
     }
   }
+  if let Some(branch) = plan.rewound_branch.take() {
+    let moved = match (&failure, tip, back) {
+      (None, Some(tip), Some(back)) => move_branch(&repository, &branch, back, &tip.to_string(), "Discard the work of a conversation"),
+      _ => Err("The branch was left as it is.".to_owned()),
+    };
+    match moved {
+      Ok(()) => plan.rewound_branch = Some(branch),
+      Err(error) => {
+        plan.commits.clear();
+        let text = format!("The branch {branch} still holds the work. {error}");
+        failure = Some(failure.map_or(text.clone(), |failure| format!("{failure} {text}")));
+      }
+    }
+  }
   let mut restore = Vec::new();
   if let (Some(branch), Some(tip)) = (&plan.deleted_branch, tip) {
     restore.push(format!("git branch {branch} {tip}"));
+  }
+  if let (Some(branch), Some(tip)) = (&plan.rewound_branch, tip) {
+    restore.push(format!("git branch --force {branch} {tip}"));
   }
   if !removed.is_empty() {
     let files: Vec<String> = removed.iter().map(|file| format!("'{}'", file.display())).collect();
@@ -136,7 +159,7 @@ pub fn discard_work(path: &Path, work: &ThreadWork, name: &str) -> Result<Discar
 }
 
 /// Deletes a branch that is still at the commit it was read at.
-fn delete_at(workdir: &Path, branch: &str, tip: Oid) -> Result<(), String> {
+pub(super) fn delete_at(workdir: &Path, branch: &str, tip: Oid) -> Result<(), String> {
   let output = crate::commit_actions::git(workdir, &["update-ref", "-d", &format!("refs/heads/{branch}"), &tip.to_string()])?;
   if output.status.success() {
     Ok(())
@@ -204,7 +227,7 @@ fn decide(repository: &Repository, path: &Path, work: &ThreadWork) -> Result<Dec
 
   // The committed work, and whether its branch goes.
   let mut branch_trees = None;
-  let mut tip_of_deleted = None;
+  let (mut tip_of_deleted, mut back) = (None, None);
   if let Some((name, base)) = &work.branch {
     if let Some((start, tip)) = committed(repository, name, base)? {
       if is_checked_out(repository, name) {
@@ -212,10 +235,23 @@ fn decide(repository: &Repository, path: &Path, work: &ThreadWork) -> Result<Dec
       } else if crate::main_branch(path).as_deref() == Some(name.as_str()) {
         plan.staying = Some(format!("{name} is the main branch, so its commits stay."));
       } else {
-        plan.commits = summaries(repository, start, tip)?;
-        plan.deleted_branch = Some(name.clone());
-        tip_of_deleted = Some(tip);
-        branch_trees = Some((tree(start)?, tree(tip)?));
+        // A branch that was there before goes back to where it was; one that no longer descends from there is left alone.
+        let adopted = work.adopted.as_ref().and_then(|id| Oid::from_str(id).ok());
+        let adopted = adopted.filter(|id| *id == tip || repository.graph_descendant_of(tip, *id).unwrap_or(false));
+        let start = adopted.unwrap_or(start);
+        if adopted.is_some() {
+          plan.rewound_branch = (start != tip).then(|| name.clone());
+          back = Some(start);
+        } else if work.adopted.is_some() {
+          plan.staying = Some(format!("{name} was changed elsewhere, so its commits stay."));
+        } else {
+          plan.deleted_branch = Some(name.clone());
+        }
+        if plan.staying.is_none() {
+          plan.commits = summaries(repository, start, tip)?;
+          tip_of_deleted = Some(tip);
+          branch_trees = Some((tree(start)?, tree(tip)?));
+        }
       }
     }
   }
@@ -292,7 +328,7 @@ fn decide(repository: &Repository, path: &Path, work: &ThreadWork) -> Result<Dec
       writes.push((file, here, next));
     }
   }
-  Ok(Decision { plan, writes, tip: tip_of_deleted, head: head.id() })
+  Ok(Decision { plan, writes, tip: tip_of_deleted, back, head: head.id() })
 }
 
 /// The first line of each commit after `start` up to `tip`, the oldest first.

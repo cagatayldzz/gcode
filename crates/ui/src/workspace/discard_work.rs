@@ -85,7 +85,8 @@ struct DiscardChoice {
 impl DiscardChoice {
   /// Whether there is anything the button would do.
   fn has_effect(&self) -> bool {
-    !self.plan.files.is_empty() || self.plan.deleted_branch.is_some() || self.pushed.is_some() || self.request.is_some()
+    let plan = &self.plan;
+    !plan.files.is_empty() || plan.deleted_branch.is_some() || plan.rewound_branch.is_some() || self.pushed.is_some() || self.request.is_some()
   }
 }
 
@@ -138,6 +139,7 @@ impl Render for DiscardChoice {
       .children(section("Left as they are, since other edits cannot be told apart".into(), &shown(&plan.kept)))
       .children(section(format!("{} deleted", counted(plan.commits.len(), "commit")), &plan.commits))
       .children(plan.deleted_branch.as_ref().map(|branch| div().child(format!("The branch {branch} is deleted."))))
+      .children(plan.rewound_branch.as_ref().map(|branch| div().child(format!("The branch {branch} goes back to where it was."))))
       .children(notes.into_iter().map(|note| div().text_color(warning).child(note)))
       .children(delete_remote)
       .children(close_request)
@@ -150,6 +152,9 @@ fn report(discarded: &Discarded) -> String {
   let mut text = format!("The work of this thread was discarded: {} restored", counted(done.files.len(), "file"));
   if let Some(branch) = &done.deleted_branch {
     text.push_str(&format!(", the branch {branch} deleted"));
+  }
+  if let Some(branch) = &done.rewound_branch {
+    text.push_str(&format!(", the branch {branch} taken back to where it was"));
   }
   text.push('.');
   if !done.kept.is_empty() {
@@ -179,7 +184,9 @@ impl Workspace {
       work.other_branches.extend(other.conversation.open_branch().map(|branch| (branch.name.clone(), branch.base.clone())));
     }
     let open = conversation.open_branch().cloned();
-    let reserved = conversation.branch_name.clone().filter(|_| conversation.branch_named && conversation.branch.is_none());
+    work.adopted = conversation.adopted_at.clone();
+    let made = conversation.branch_named && conversation.branch.is_none() && conversation.adopted_at.is_none();
+    let reserved = conversation.branch_name.clone().filter(|_| made);
     Inputs {
       folder: conversation.folder.clone(),
       work,
@@ -296,7 +303,8 @@ impl Workspace {
       chat.update(cx, |chat, cx| chat.place(&gone, &parts, cx));
       return;
     }
-    let deleted = discarded.done.deleted_branch.is_some();
+    // A branch that was there before stays, but the thread lets go of it just as well.
+    let deleted = discarded.done.deleted_branch.is_some() || discarded.done.rewound_branch.is_some();
     chat.update(cx, |chat, cx| chat.discard(said, deleted, cx));
     // The thread gets a name for its next branch.
     self.keep_branch_names(cx);

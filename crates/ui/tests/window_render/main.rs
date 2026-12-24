@@ -238,6 +238,15 @@ impl ws_extensions::Extension for AutomationsSwitch {
 
 /// A project whose repository has a commit on `main`, with one saved conversation, and its window.
 fn open_project_with_thread(cx: &mut TestAppContext, thread: serde_json::Value) -> (Scratch, git2::Repository, gpui_kit::AnyWindowHandle) {
+  open_project_with_threads(cx, thread, &[])
+}
+
+/// Like [`open_project_with_thread`], with further threads saved beside the first one; each needs an `id` of its own.
+fn open_project_with_threads(
+  cx: &mut TestAppContext,
+  thread: serde_json::Value,
+  others: &[serde_json::Value],
+) -> (Scratch, git2::Repository, gpui_kit::AnyWindowHandle) {
   let data = scratch_data_dir();
   let project = data.path().join("project");
   fs::create_dir_all(data.path().join("conversations")).unwrap();
@@ -256,6 +265,12 @@ fn open_project_with_thread(cx: &mut TestAppContext, thread: serde_json::Value) 
   });
   saved.as_object_mut().unwrap().extend(thread.as_object().unwrap().clone());
   fs::write(data.path().join("conversations/7.json"), saved.to_string()).unwrap();
+  for other in others {
+    let mut saved = serde_json::json!({ "project": project, "folder": project, "assistant": "claude" });
+    saved.as_object_mut().unwrap().extend(other.as_object().unwrap().clone());
+    let id = saved["id"].as_str().expect("an id").to_string();
+    fs::write(data.path().join(format!("conversations/{id}.json")), saved.to_string()).unwrap();
+  }
   allow_shell_threads(cx);
   cx.update(|cx| {
     gpui_kit::init(cx);

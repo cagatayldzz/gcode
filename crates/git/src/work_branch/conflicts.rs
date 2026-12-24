@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 
 /// The folder in the repository that holds the files to combine. It ignores itself, so it never shows up as a change; inside the
 /// repository an assistant may write to it without asking.
-const WORK_FOLDER: &str = ".merge-conflicts";
+pub(super) const WORK_FOLDER: &str = ".merge-conflicts";
 
 /// The conflicts of a branch, written out as files to combine. The two commits are fixed: whatever happens to the branches meanwhile,
 /// the result belongs to what was handed out.
@@ -27,14 +27,14 @@ pub struct Resolution {
 
 /// The versions of one conflicting file; a side without it removed it or never had it.
 #[derive(Default)]
-struct Sides {
-  ancestor: Option<IndexEntry>,
-  branch: Option<IndexEntry>,
-  base: Option<IndexEntry>,
+pub(super) struct Sides {
+  pub(super) ancestor: Option<IndexEntry>,
+  pub(super) branch: Option<IndexEntry>,
+  pub(super) base: Option<IndexEntry>,
 }
 
 /// The conflicts of a prospective merge by path. A rename has its versions under different paths, and each is a file of its own then.
-fn sides(index: &Index) -> Result<BTreeMap<PathBuf, Sides>, String> {
+pub(super) fn sides(index: &Index) -> Result<BTreeMap<PathBuf, Sides>, String> {
   let mut found: BTreeMap<PathBuf, Sides> = BTreeMap::new();
   for conflict in index.conflicts().map_err(message)? {
     let conflict = conflict.map_err(message)?;
@@ -71,7 +71,7 @@ fn markers(branch: &str, base: &str) -> [String; 2] {
 }
 
 /// Both versions of a file in one text, with markers around what Git could not combine; `None` when it is no text.
-fn marked_text(repository: &Repository, sides: &Sides, names: (&str, &str)) -> Result<Option<Vec<u8>>, String> {
+pub(super) fn marked_text(repository: &Repository, sides: &Sides, names: (&str, &str)) -> Result<Option<Vec<u8>>, String> {
   let content = |entry: &Option<IndexEntry>| match entry {
     // A link or a submodule is one value, of which nothing can be combined.
     Some(entry) if entry.mode & 0o170000 != 0o100000 => Ok(None),
@@ -98,7 +98,7 @@ fn marked_text(repository: &Repository, sides: &Sides, names: (&str, &str)) -> R
 }
 
 /// Removes the files handed out for one branch, and the folder around them when no other branch has any.
-fn clear(workdir: &Path, folder: &Path) -> Result<(), String> {
+pub(super) fn clear(workdir: &Path, folder: &Path) -> Result<(), String> {
   let place = confined(workdir, folder)?;
   match place.symlink_metadata() {
     Ok(found) if found.is_dir() => fs::remove_dir_all(&place).map_err(|error| format!("Could not empty {}: {error}", folder.display()))?,

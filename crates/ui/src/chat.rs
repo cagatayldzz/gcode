@@ -96,6 +96,8 @@ pub(crate) enum ChatEvent {
   UpdateBase(String),
   /// The user asked to have the conflicts of the pull request fixed.
   FixConflicts,
+  /// The user asked to look at a move of work that waits for conflicts to be resolved.
+  ReviewMove,
   /// The user starred a model or took a star away, by its key.
   Favorite(String),
 }
@@ -222,6 +224,8 @@ pub(crate) struct Chat {
   pub(crate) conflicted: bool,
   /// The conflicts the assistant was asked to combine; the end of its turn takes the result to the branch.
   pub(crate) resolving: Option<ws_git::Resolution>,
+  /// Work of this conversation waits to be moved until conflicts are resolved.
+  pub(crate) move_waits: bool,
   /// How often in a row the app asked for such a fix by itself, so that one which never succeeds reaches the user.
   pub(crate) fixes: u8,
   /// The buttons the activity drawer adds at the end of the header (open in its place, close); `None` outside the drawer.
@@ -413,6 +417,7 @@ impl Chat {
       checked_out: None,
       conflicted: false,
       resolving: None,
+      move_waits: false,
       fixes: 0,
       drawer_actions: None,
       outputs_open: false,
@@ -529,6 +534,10 @@ impl Chat {
       let fix = Button::new("chat-fix-conflicts").label("Fix").on_click(cx.listener(|_, _, _, cx| cx.emit(ChatEvent::FixConflicts)));
       strips.push(crate::components::repository_notice(format!("This pull request conflicts with {}.", branch.base), fix, cx));
     }
+    if self.move_waits && !conversation.working {
+      let review = Button::new("chat-review-move").label("Review").on_click(cx.listener(|_, _, _, cx| cx.emit(ChatEvent::ReviewMove)));
+      strips.push(crate::components::repository_notice("Work waits to be moved until its conflicts are resolved.".to_string(), review, cx));
+    }
     // Work on a branch of its own has started already, from where it started.
     if let Some(behind) = self.behind.as_ref().filter(|_| conversation.open_branch().is_none() && !conversation.working) {
       let base = behind.base.clone();
@@ -599,8 +608,27 @@ impl Chat {
     }
   }
 
+  /// Lets go of the files under `folder`, which were only there for a while.
+  pub fn forget_files(&mut self, folder: &Path, cx: &mut Context<Self>) {
+    self.conversation.forget_files(folder);
+    self.unclear.retain(|file| !file.starts_with(folder));
+    self.changed(cx);
+  }
+
+  /// Shows or hides that a move of its work waits for conflicts to be resolved.
+  pub fn set_move_waits(&mut self, waits: bool, cx: &mut Context<Self>) {
+    if self.move_waits != waits {
+      self.move_waits = waits;
+      cx.notify();
+    }
+  }
+
   /// Remembers the branch the work was committed to.
   pub fn set_branch(&mut self, branch: ws_conversation::WorkBranch, cx: &mut Context<Self>) {
+    // Work that goes to another branch leaves the one that was there before behind.
+    if self.conversation.branch_name.as_deref() != Some(branch.name.as_str()) {
+      self.conversation.adopted_at = None;
+    }
     self.conversation.branch = Some(branch);
     self.changed(cx);
   }

@@ -88,6 +88,7 @@ mod changes;
 mod chat_sync;
 mod chat_titles;
 mod chats;
+mod combine_threads;
 mod command_palette;
 mod commit;
 /// The commit box's AI message generation.
@@ -722,6 +723,8 @@ pub struct Workspace {
   branch_jobs: HashMap<String, Task<()>>,
   /// The conversations whose work is on its way back into the folder, with a message waiting for it.
   returning_work: HashSet<String>,
+  /// The move of work between threads that waits for conflicts to be resolved.
+  combining: Option<combine_threads::PendingMove>,
   /// Tells apart what the conversations of each folder change in it.
   folder_claims: HashMap<PathBuf, folder_claims::FolderClaims>,
   /// Looks for pushed branches that were merged on the remote; `None` while nothing is looked for.
@@ -1095,6 +1098,7 @@ impl Workspace {
       commit_generation: None,
       branch_jobs: HashMap::new(),
       returning_work: HashSet::new(),
+      combining: None,
       folder_claims: HashMap::new(),
       merge_check: None,
       base_checks: Default::default(),

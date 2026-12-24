@@ -370,7 +370,17 @@ impl Workspace {
     let (folder, project) = (conversation.folder.clone(), conversation.project.clone());
     let open = conversation.open_branch().map(|branch| branch.name.clone());
     // The branch made for an earlier choice, which no work has reached yet.
-    let reserved = conversation.branch_name.clone().filter(|name| conversation.branch_named && ws_git::is_empty_branch(&folder, name));
+    let made = conversation.branch_named && conversation.adopted_at.is_none();
+    let reserved = conversation.branch_name.clone().filter(|name| made && ws_git::is_empty_branch(&folder, name));
+    let adopted = conversation.adopted_at.is_some() && open.is_some();
+    // A branch that is there already takes the work of this thread instead.
+    if ws_git::branch_entries(&folder)?.iter().any(|entry| entry.name == name) {
+      return self.ask_move(chat.clone(), name.to_string(), window, cx);
+    }
+    // Renaming would rename a branch that was there before this thread.
+    if adopted {
+      return Err("This thread works on a branch that was there before, which is not renamed here.".into());
+    }
     self.check_branch_name(&folder, name, cx)?;
     match open.or(reserved).filter(|old| ws_git::has_branch(&folder, old)) {
       Some(old) => ws_git::rename_branch(&folder, &old, name)?,
@@ -466,6 +476,10 @@ impl Workspace {
     // A turn that combined conflicting files changed no file of the project; its result goes to the branch by itself.
     if chat.read(cx).resolving.is_some() {
       self.finish_fix(chat, window, cx);
+      return;
+    }
+    // Work that waits to be moved stays where it is until the move is finished or cancelled.
+    if self.combining.as_ref().is_some_and(|pending| pending.involves(&chat)) {
       return;
     }
     if !self.settings.read(cx).preferences.branch_after_turn {

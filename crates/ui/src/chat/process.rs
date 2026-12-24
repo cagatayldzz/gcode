@@ -47,6 +47,9 @@ impl Chat {
     if let Some(note) = self.conversation.take_withdrawn_note() {
       outgoing = format!("{note}\n\n{outgoing}");
     }
+    if let Some(note) = self.conversation.take_handoff_note() {
+      outgoing = format!("{note}\n\n{outgoing}");
+    }
     if let Some(note) = self.conversation.take_discard_note() {
       outgoing = format!("{note}\n\n{outgoing}");
     }

@@ -351,3 +351,40 @@ fn discarded_work_no_longer_waits_and_the_next_message_hears_of_it() {
   assert!(!conversation.discarded);
   assert!(conversation.take_discard_note().is_none());
 }
+
+#[test]
+fn a_conversation_takes_in_another_with_both_histories_in_order() {
+  let mut kept = Conversation::new("/project".into(), "/project".into(), "assistant");
+  kept.title = "Kept".into();
+  kept.items = vec![Item::User { text: "first".into(), at: 1 }, Item::User { text: "third".into(), at: 3 }];
+  kept.name_branch("ticket");
+  let mut other = Conversation::new("/project".into(), "/project".into(), "assistant");
+  other.title = "Other".into();
+  other.items = vec![Item::User { text: "second".into(), at: 2 }, Item::Reply { text: "done".into(), at: 2 }];
+  other.name_branch("gc-1");
+  other.touch(vec!["/project/a.txt".into()]);
+  other.pinned = true;
+
+  kept.absorb(&mut other);
+
+  let said: Vec<&str> = kept
+    .items
+    .iter()
+    .filter_map(|item| match item {
+      Item::User { text, .. } | Item::Reply { text, .. } => Some(text.as_str()),
+      _ => None,
+    })
+    .collect();
+  assert_eq!(said, ["first", "second", "done", "third"]);
+  assert_eq!(kept.loose_files(), [PathBuf::from("/project/a.txt")]);
+  assert!(kept.own_files().contains(&PathBuf::from("/project/a.txt")) && kept.pinned);
+  assert!(other.archived && !other.pinned && !other.unmerged() && other.own_branch().is_none());
+  assert_eq!(other.items.len(), 3, "its own history stays, with where it went");
+
+  let note = kept.take_handoff_note().unwrap();
+  assert!(note.contains("Other") && note.contains("- second") && note.contains("a.txt"), "{note}");
+  assert_eq!(kept.take_handoff_note(), None);
+
+  kept.forget_files(&PathBuf::from("/project"));
+  assert!(kept.loose_files().is_empty());
+}

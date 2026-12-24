@@ -13,12 +13,14 @@ use std::{
 
 mod aside;
 mod base;
+mod combine;
 mod conflicts;
 mod discard;
 mod forward;
 
 pub use aside::{bring_work_back, set_work_aside, MovedWork};
 pub use base::fast_forward;
+pub use combine::{prepare_combination, Combination, Source};
 pub use conflicts::{prepare_resolution, remote_conflicts, Resolution};
 pub use discard::{discard_work, plan_discard, DiscardPlan, Discarded, ThreadWork};
 pub use forward::{behind_origin, BehindBase};
@@ -171,6 +173,12 @@ pub fn branch_tip(path: &Path, name: &str) -> Option<String> {
   let repository = Repository::discover(path).ok()?;
   let branch = repository.find_branch(name, BranchType::Local).ok()?;
   branch.get().peel_to_commit().ok().map(|commit| commit.id().to_string())
+}
+
+/// The commit `origin`'s branch of this name is at, as last fetched.
+pub fn remote_branch_tip(path: &Path, name: &str) -> Option<String> {
+  let repository = Repository::discover(path).ok()?;
+  remote_tip(&repository, name).map(|id| id.to_string())
 }
 
 /// The branch finished work goes to: the repository's default one, when it is there locally.

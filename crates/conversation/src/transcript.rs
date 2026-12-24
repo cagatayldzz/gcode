@@ -115,6 +115,42 @@ const WITHDRAWN_NOTE: &str = "(The user sent their previous message by mistake a
 const DISCARDED_NOTE: &str = "(The user discarded the work of this conversation: your earlier changes were removed from the folder and their \
 branch was deleted. Read files again before you rely on them.)";
 
+/// The most of one message that is handed over, so that a long one does not crowd out the rest.
+const HANDOFF_MESSAGE: usize = 600;
+
+/// What a joined conversation asked for and which files it changed, for the assistant of the one it was joined into.
+fn handoff_of(other: &Conversation, title: &str, files: &[PathBuf]) -> String {
+  let asked = other.items.iter().filter_map(|item| match item {
+    Item::User { text, .. } => Some(format!("- {}", text.chars().take(HANDOFF_MESSAGE).collect::<String>())),
+    _ => None,
+  });
+  let changed = files.iter().map(|file| format!("- {}", file.display()));
+  format!("Thread \"{title}\" asked:\n{}\nIt changed:\n{}", asked.collect::<Vec<_>>().join("\n"), changed.collect::<Vec<_>>().join("\n"))
+}
+
+/// The items of two transcripts with their turns, each begun by a message of the user, in the order they happened.
+fn interleaved(first: Vec<Item>, second: Vec<Item>) -> Vec<Item> {
+  // Each turn keeps the time of the message that began it; what stands before the first message stays at the front.
+  let turns = |items: Vec<Item>| {
+    let mut turns: Vec<(u64, Vec<Item>)> = Vec::new();
+    for item in items {
+      match &item {
+        Item::User { at, .. } => turns.push((*at, vec![item])),
+        _ => match turns.last_mut() {
+          Some((_, turn)) => turn.push(item),
+          None => turns.push((0, vec![item])),
+        },
+      }
+    }
+    turns
+  };
+  let mut all = turns(first);
+  all.extend(turns(second));
+  // The sort is stable, so turns of one second stay in the order of their own transcript.
+  all.sort_by_key(|(at, _)| *at);
+  all.into_iter().flat_map(|(_, turn)| turn).collect()
+}
+
 /// The name a conversation takes from its first message.
 pub(crate) fn title_of(message: &str) -> String {
   message.lines().next().unwrap_or_default().chars().take(80).collect()
@@ -178,6 +214,11 @@ pub struct Conversation {
   pub branch_name: Option<String>,
   /// The user chose that name, so Git has the branch from then on and the branch lists show it.
   pub branch_named: bool,
+  /// The commit its branch was at before this conversation's work went onto it, for a branch that was there before: such a branch
+  /// is never deleted with the conversation.
+  pub adopted_at: Option<String>,
+  /// What the next message hands the assistant about conversations joined into this one.
+  pub handoff: Vec<String>,
   /// Set aside by the user: hidden from the active list and the board, and listed under Archived.
   pub archived: bool,
   /// Kept at the top of the sessions list.
@@ -266,6 +307,7 @@ impl Conversation {
   pub fn discard(&mut self, notice: String, branch_deleted: bool) {
     if branch_deleted {
       (self.branch, self.branch_name, self.branch_named, self.branch_renamed) = (None, None, false, false);
+      self.adopted_at = None;
     } else if let Some(branch) = &mut self.branch {
       branch.merged = true;
     }
@@ -281,6 +323,60 @@ impl Conversation {
     std::mem::take(&mut self.discarded).then_some(DISCARDED_NOTE)
   }
 
+  /// Joins another conversation into this one: both histories in the order their turns happened, with its written files, the files
+  /// that still wait, and a summary for the assistant, whose sessions cannot be joined. The other one is archived and lets go of
+  /// its branch, which the caller has dealt with.
+  pub fn absorb(&mut self, other: &mut Conversation) {
+    let title = if other.title.is_empty() { "another thread".to_string() } else { other.title.clone() };
+    let loose: Vec<PathBuf> = other.loose_files();
+    let theirs = other.own_files();
+    self.handoff.push(handoff_of(other, &title, &theirs));
+    self.handoff.append(&mut other.handoff);
+    self.items = interleaved(std::mem::take(&mut self.items), other.items.clone());
+    self.items.push(Item::Notice { text: format!("Joined with the thread \u{201c}{title}\u{201d}.") });
+    for (id, text) in &other.about {
+      self.about.entry(id.clone()).or_insert_with(|| text.clone());
+    }
+    // Relative summaries of a conversation in another folder would not resolve here, so the files are kept by their full path.
+    let written = self.written_files();
+    for file in theirs {
+      if !written.contains(&file) && !self.touched.contains(&file) {
+        self.touched.push(file);
+      }
+    }
+    self.loosen(&loose);
+    self.changed |= other.changed || !loose.is_empty();
+    self.pinned |= other.pinned;
+    self.updated = now();
+
+    other.items.push(Item::Notice { text: format!("Joined into the thread \u{201c}{}\u{201d}, where its work continues.", self.title) });
+    (other.archived, other.pinned, other.changed) = (true, false, false);
+    other.loose = Some(Vec::new());
+    (other.branch, other.branch_name, other.branch_named, other.adopted_at) = (None, None, false, None);
+    other.updated = now();
+  }
+
+  /// Lets go of files under `folder` that were only there for a while, such as copies made to resolve conflicts.
+  pub fn forget_files(&mut self, folder: &Path) {
+    let mut loose = self.loose_files();
+    loose.retain(|file| !file.starts_with(folder));
+    self.changed &= !loose.is_empty();
+    self.loose = Some(loose);
+    self.touched.retain(|file| !file.starts_with(folder));
+  }
+
+  /// What goes in front of the next message after conversations were joined into this one; said once.
+  pub fn take_handoff_note(&mut self) -> Option<String> {
+    if self.handoff.is_empty() {
+      return None;
+    }
+    let parts = std::mem::take(&mut self.handoff).join("\n\n");
+    Some(format!(
+      "[Other conversations were joined into this one, and their work is now part of it. You did not see them; this is what was asked \
+       and changed there. Read files again before you rely on them.\n\n{parts}]"
+    ))
+  }
+
   /// Gives its work the branch name the user chose. A branch that still waits takes the name; a merged one is let go, so that
   /// further work goes to the new name.
   pub fn name_branch(&mut self, name: &str) {
@@ -292,6 +388,7 @@ impl Conversation {
     self.branch_name = Some(name.to_string());
     self.branch_named = true;
     self.branch_renamed = true;
+    self.adopted_at = None;
   }
 
   /// What goes in front of the next message after the user named the branch; said once.

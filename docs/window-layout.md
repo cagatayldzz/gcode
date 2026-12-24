@@ -65,6 +65,12 @@ branch has, also as a squash or rebase, moves its conversation to **Done**. With
 A conversation's assistant is told the same when it starts
 (`assets/shared_folder.md`): it keeps the checked-out branch and leaves its work uncommitted for the app. Commit hooks run only for commits to the checked-out branch.
 
+Naming a thread's branch after one that exists moves its work there (`ws-git`'s `prepare_combination`): committed and known uncommitted
+changes are applied on top of the branch (continued from `origin` when that is ahead), without a checkout. Conflicting files are written to
+`.merge-conflicts/` and nothing else changes until they are resolved, by hand or by the assistant, and the move is finished. A thread that
+works on the branch takes the moving one in (both histories, its files, and a summary for its assistant) and the other is archived; with
+none, the thread goes on bound to the branch, which discarding then takes back instead of deleting it.
+
 **Discard work…** in a thread's menu takes its work back (`ws-git`'s `discard_work`): its uncommitted changes and those on its branch are
 undone in the folder, file by file, and the branch is deleted. A file whose changes cannot be told apart from other edits stays and is named.
 The checked-out and the main branch are never deleted, merged work is not rewritten, and the branch on `origin` and the pull request are only

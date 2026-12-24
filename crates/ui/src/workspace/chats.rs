@@ -104,6 +104,7 @@ impl Workspace {
         this.catch_up(folder, base.clone(), false, window, cx);
       }
       ChatEvent::FixConflicts => this.fix_conflicts(chat.clone(), window, cx),
+      ChatEvent::ReviewMove => this.review_move(window, cx),
       ChatEvent::Favorite(key) => this.toggle_favorite_model(key.clone(), cx),
       ChatEvent::Card(request) => {
         let project = chat.read(cx).conversation.project.clone();
@@ -304,9 +305,14 @@ impl Workspace {
       window.push_notification(crate::failure(format!("Could not delete the conversation: {error}")), cx);
       return;
     }
+    // A move of work this thread is part of cannot go on without it.
+    if self.combining.as_ref().is_some_and(|pending| pending.involves(chat)) {
+      self.cancel_move(window, cx);
+    }
     // The branch made for a name the user chose goes with the thread when no work ever reached it.
     let conversation = &chat.read(cx).conversation;
-    if let Some(name) = conversation.branch_name.as_ref().filter(|_| conversation.branch_named && conversation.branch.is_none()) {
+    let made = conversation.branch_named && conversation.branch.is_none() && conversation.adopted_at.is_none();
+    if let Some(name) = conversation.branch_name.as_ref().filter(|_| made) {
       if ws_git::is_empty_branch(&conversation.folder, name) {
         if let Err(error) = ws_git::delete_branch(&conversation.folder, name) {
           ws_activity::error("git", || format!("the empty branch {name} was kept: {error}"));

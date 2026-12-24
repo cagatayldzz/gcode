@@ -1242,3 +1242,126 @@ fn discarding_the_work_of_a_thread_is_confirmed_first(cx: &mut TestAppContext) {
   assert!(repository.find_branch("pr-1", git2::BranchType::Local).is_err());
   assert!(saved()["branch"].is_null());
 }
+
+/// Commits `text` as the file `made.txt` to a branch that is not checked out, on top of the checked-out commit.
+fn branch_with_file(repository: &git2::Repository, branch: &str, file: &str, text: &str) {
+  let signature = git2::Signature::now("Test", "test@example.com").unwrap();
+  let parent = repository.head().unwrap().peel_to_commit().unwrap();
+  let mut builder = repository.treebuilder(Some(&parent.tree().unwrap())).unwrap();
+  builder.insert(file, repository.blob(text.as_bytes()).unwrap(), 0o100644).unwrap();
+  let tree = repository.find_tree(builder.write().unwrap()).unwrap();
+  repository.commit(Some(&format!("refs/heads/{branch}")), &signature, &signature, "Add the work", &tree, &[&parent]).unwrap();
+}
+
+/// The content of a file at the tip of a branch.
+fn on_branch(repository: &git2::Repository, branch: &str, file: &str) -> Option<String> {
+  let tree = repository.find_branch(branch, git2::BranchType::Local).ok()?.get().peel_to_tree().ok()?;
+  let blob = repository.find_blob(tree.get_path(Path::new(file)).ok()?.id()).ok()?;
+  Some(String::from_utf8_lossy(blob.content()).into_owned())
+}
+
+/// Draws until `done` says so, for work that runs on other threads.
+fn draw_until(cx: &mut TestAppContext, what: &str, mut done: impl FnMut(&mut TestAppContext) -> bool) {
+  let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+  while !done(cx) {
+    assert!(std::time::Instant::now() < deadline, "{what}");
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    draw_every_window(cx);
+  }
+}
+
+/// Whether the window shows an element of this id.
+fn found(cx: &mut TestAppContext, handle: gpui_kit::AnyWindowHandle, id: &'static str) -> bool {
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.try_find(id).is_some()
+  })
+  .unwrap()
+}
+
+/// Clicks the element of this id.
+fn click(cx: &mut TestAppContext, handle: gpui_kit::AnyWindowHandle, id: &'static str) {
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click(id, cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+}
+
+/// Names the branch of the thread on screen "ticket" in its side card.
+fn name_the_branch_ticket(cx: &mut TestAppContext, handle: gpui_kit::AnyWindowHandle) {
+  click(cx, handle, "summary-own-branch");
+  cx.simulate_keystrokes(handle, "cmd-a t i c k e t enter");
+  draw_every_window(cx);
+  draw_until(cx, "the move was not offered", |cx| found(cx, handle, "move-confirm"));
+}
+
+/// Naming the branch of a thread after one another thread works on offers to move the work there: cancelled, nothing changes;
+/// agreed, the branch has the work and the two threads are one.
+#[gpui_kit::test]
+fn work_moves_to_the_branch_of_another_thread_and_the_threads_are_joined(cx: &mut TestAppContext) {
+  let thread = serde_json::json!({ "branch": { "name": "pr-1", "base": "main" }, "branch_name": "pr-1", "loose": [], "updated": 20 });
+  let other = serde_json::json!({
+    "id": "8", "title": "Ticket", "updated": 10, "branch": { "name": "ticket", "base": "main" }, "branch_name": "ticket",
+    "items": [{ "kind": "user", "text": "Ticket", "at": 1 }],
+  });
+  let (data, repository, handle) = open_project_with_threads(cx, thread, &[other]);
+  branch_with_file(&repository, "pr-1", "made.txt", "work\n");
+  branch_with_file(&repository, "ticket", "there.txt", "ticket\n");
+  open_side_card(cx, handle);
+  let saved =
+    |id: &str| -> serde_json::Value { serde_json::from_slice(&fs::read(data.path().join(format!("conversations/{id}.json"))).unwrap()).unwrap() };
+
+  name_the_branch_ticket(cx, handle);
+  click(cx, handle, "move-cancel");
+  assert!(on_branch(&repository, "ticket", "made.txt").is_none() && on_branch(&repository, "pr-1", "made.txt").is_some());
+  assert_eq!(saved("7")["branch_name"], "pr-1");
+
+  name_the_branch_ticket(cx, handle);
+  click(cx, handle, "move-confirm");
+  draw_until(cx, "the threads were not joined", |_| saved("7")["archived"] == true);
+  assert_eq!(on_branch(&repository, "ticket", "made.txt").as_deref(), Some("work\n"));
+  assert_eq!(on_branch(&repository, "ticket", "there.txt").as_deref(), Some("ticket\n"));
+  assert!(repository.find_branch("pr-1", git2::BranchType::Local).is_err());
+  let kept = saved("8");
+  assert_eq!(kept["branch"]["name"], "ticket");
+  assert_ne!(kept["archived"], true);
+  assert!(kept["items"].as_array().unwrap().iter().any(|item| item["text"] == "Talk"), "both histories: {kept}");
+}
+
+/// A conflict waits until it is resolved: finishing with markers left changes nothing, cancelling neither, and once resolved the
+/// thread works on the branch.
+#[gpui_kit::test]
+fn a_move_with_conflicts_waits_until_they_are_resolved(cx: &mut TestAppContext) {
+  let thread = serde_json::json!({ "branch": { "name": "pr-1", "base": "main" }, "branch_name": "pr-1", "loose": [] });
+  let (data, repository, handle) = open_project_with_thread(cx, thread);
+  let project = data.path().join("project");
+  branch_with_file(&repository, "pr-1", "made.txt", "work\n");
+  branch_with_file(&repository, "ticket", "made.txt", "ticket\n");
+  open_side_card(cx, handle);
+  let saved = || -> serde_json::Value { serde_json::from_slice(&fs::read(data.path().join("conversations/7.json")).unwrap()).unwrap() };
+  let copy = project.join(".merge-conflicts/move-ticket/made.txt");
+
+  name_the_branch_ticket(cx, handle);
+  click(cx, handle, "move-confirm");
+  draw_until(cx, "the conflicts were not shown", |cx| found(cx, handle, "move-finish"));
+  assert!(fs::read_to_string(&copy).unwrap().contains("<<<<<<< ticket"));
+  click(cx, handle, "move-finish");
+  assert_eq!(on_branch(&repository, "ticket", "made.txt").as_deref(), Some("ticket\n"));
+  assert!(repository.find_branch("pr-1", git2::BranchType::Local).is_ok() && copy.exists());
+
+  click(cx, handle, "chat-review-move");
+  click(cx, handle, "move-abort");
+  assert!(!copy.exists() && saved()["branch_name"] == "pr-1");
+
+  // The side card is still open.
+  name_the_branch_ticket(cx, handle);
+  click(cx, handle, "move-confirm");
+  draw_until(cx, "the conflicts were not shown", |cx| found(cx, handle, "move-finish"));
+  fs::write(&copy, "both\n").unwrap();
+  click(cx, handle, "move-finish");
+  draw_until(cx, "the move was not finished", |_| saved()["branch_name"] == "ticket");
+  assert_eq!(on_branch(&repository, "ticket", "made.txt").as_deref(), Some("both\n"));
+  assert!(repository.find_branch("pr-1", git2::BranchType::Local).is_err());
+}
