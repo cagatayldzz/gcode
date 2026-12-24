@@ -135,3 +135,31 @@ interface tests (the release does not run them either) and Windows.
 The archives are uploaded as `experimental-forge-*` workflow artifacts, kept for 7 days, and are never attached to a release.
 
 **Results: none yet.** The workflow has not been run.
+
+## Shared build cache
+
+Upstream keeps every compiled unit in a content-addressed store (`~/.forge/store`), with an optional S3-compatible remote cache
+behind it. The evaluation uses the local store only, kept between runs with GitHub's cache. The S3 layer is not configured: it
+would add a bucket whose writers could supply compiled code.
+
+What upstream says about integrity: every file is named by the BLAKE3 digest of its content and checked on each hit, so
+corruption is a miss. **Manifests are not signed**, so whoever can write the store can supply compiled code for a matching key.
+
+**Actions → Forge cache** (`.github/workflows/forge-cache.yml`, started by hand; run it twice on the default branch):
+
+| Rule | How |
+| --- | --- |
+| Keys are isolated | `scripts/ci/forge/cache-key.sh`: Forge release, target, and a digest of the lockfile, manifest, toolchain, Cargo configuration, pin and build settings. There is no looser fallback key |
+| Untrusted runs cannot write | the workflow is started by hand, has no pull request trigger, and saves only on the default branch |
+| Releases are unaffected | `release.yml` never restores a Forge store; a test enforces it |
+| Invalidation | a change to any keyed input starts an empty cache; to drop one by hand, delete the `forge-store-*` entries under Actions → Caches |
+| Fallback | a restored store that fails `forge store verify` is removed and everything is compiled |
+| Integrity check | each run damages one stored file after saving and requires that `forge store verify` reports it |
+
+The job summary records the restored key, the build time, `forge timings` (store hits per crate) and the store's size. The
+store shares the repository's 10 GB cache limit with the release and CI caches and is trimmed to 2 GB before saving.
+
+A limit that remains: GitHub scopes caches by branch, but any workflow running on the default branch could write an entry with
+this prefix. That is acceptable only because no release restores it.
+
+**Results: none yet.** The workflow has not been run, so no hit rate or time is known.

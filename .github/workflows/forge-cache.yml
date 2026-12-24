@@ -1,0 +1,89 @@
+# What keeping Forge's store between runs saves, and whether damage to it is noticed (docs/forge.md). Started by hand only; run it
+# twice on the default branch: the first run fills the cache, the second measures the hits. The release never restores this cache.
+
+name: Forge cache
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: forge-cache-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # The store is the only cache: C and C++ objects would otherwise be kept beside it, outside the key and the verification.
+  FORGE_NATIVE_CACHE: "0"
+
+jobs:
+  cache:
+    name: ${{ matrix.label }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { label: macOS arm64, runner: macos-15 }
+          - { label: Linux x86_64, runner: ubuntu-24.04 }
+          - { label: Linux aarch64, runner: ubuntu-24.04-arm }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/forge-setup
+      - name: Derive the cache key
+        id: key
+        shell: bash
+        run: echo "prefix=$(bash scripts/ci/forge/cache-key.sh)" >>"$GITHUB_OUTPUT"
+      # One prefix, no looser fallback: a store of another release, target, lockfile or setting is never restored.
+      - name: Restore the Forge store
+        id: restore
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.forge/store
+          key: ${{ steps.key.outputs.prefix }}${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ${{ steps.key.outputs.prefix }}
+      # A damaged store is thrown away: the build then compiles everything, as on a first run.
+      - name: Verify the restored store
+        shell: bash
+        env:
+          RESTORED: ${{ steps.restore.outputs.cache-matched-key }}
+        run: |
+          echo "Restored: ${RESTORED:-nothing}" >>"$GITHUB_STEP_SUMMARY"
+          if [[ -n "$RESTORED" ]] && ! forge store verify; then
+            echo "The restored store failed verification and was removed." >>"$GITHUB_STEP_SUMMARY"
+            rm -rf "$HOME/.forge/store"
+          fi
+      - name: Build and record the store hits
+        shell: bash
+        run: |
+          cargo fetch --locked
+          started=$SECONDS
+          forge timings --release -- --locked -p ws-desktop 2>&1 | tee forge-timings.txt
+          {
+            echo "Build: $((SECONDS - started)) s."
+            echo '```'
+            cat forge-timings.txt
+            echo '```'
+            forge store status
+          } >>"$GITHUB_STEP_SUMMARY"
+      - name: Trim the store
+        if: github.ref_name == github.event.repository.default_branch
+        shell: bash
+        run: forge store gc --max-size 2G
+      - name: Save the Forge store
+        if: github.ref_name == github.event.repository.default_branch
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.forge/store
+          key: ${{ steps.restore.outputs.cache-primary-key }}
+      # After the save, so that the damaged copy is never uploaded.
+      - name: Check that damage to the store is noticed
+        shell: bash
+        run: bash scripts/ci/forge/check-corruption.sh "$HOME/.forge/store"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: experimental-forge-cache-${{ matrix.runner }}
+          path: forge-timings.txt
+          retention-days: 30
