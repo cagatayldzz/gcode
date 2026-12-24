@@ -130,14 +130,14 @@ impl Workspace {
       &palette,
       move |_, window, cx| {
         workspace.update(cx, |this, cx| {
-          // A second click puts the window of a new conversation away.
           if this.composer.is_none() {
             this.show_new_thread(window, cx);
             return;
           }
-          this.leave_settings();
-          this.focus_handle.focus(window, cx);
-          cx.notify();
+          // A second click stays on the window of a new conversation and returns the keyboard to its message box: the button
+          // leads to a page, like the others of the rail, and does not toggle it.
+          let input = this.composer_input.clone();
+          window.defer(cx, move |window, cx| input.read(cx).focus_handle(cx).focus(window, cx));
         })
       },
     );
