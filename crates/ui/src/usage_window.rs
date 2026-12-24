@@ -30,8 +30,8 @@ use ws_conversation::{Agent, Cache, Entry, Report, Sum, Usage, PROVIDERS};
 const DAYS: [usize; 4] = [1, 7, 30, 90];
 
 /// How long the two limit windows are, in seconds.
-const FIVE_HOURS: u64 = 18_000;
-const WEEK: u64 = 604_800;
+pub(crate) const FIVE_HOURS: u64 = 18_000;
+pub(crate) const WEEK: u64 = 604_800;
 
 /// One account of an assistant the window tells about.
 pub(crate) struct Assistant {
@@ -526,6 +526,24 @@ impl Render for UsageView {
   }
 }
 
+/// How much of a window of `length` seconds has passed at `now`, when the time it starts again is known.
+pub(crate) fn passed_share(again: Option<u64>, length: u64, now: u64) -> Option<f32> {
+  again.map(|at| 1. - (at.saturating_sub(now).min(length) as f32 / length as f32))
+}
+
+/// The bar of a limit, filled by the `share` used, with a mark where an even pace would be once that much of the window has `passed`.
+/// The mark reaches past the bar, so that it also shows over the filled part.
+pub(crate) fn limit_bar(share: f32, passed: Option<f32>, tint: Hsla, track: Hsla, cx: &App) -> Div {
+  let mark = colors(cx).text_secondary;
+  div()
+    .relative()
+    .flex_1()
+    .min_w_0()
+    .h_1p5()
+    .child(div().size_full().rounded_full().overflow_hidden().bg(track).child(div().h_full().w(relative(share)).bg(tint)))
+    .children(passed.map(|passed| div().absolute().top(rems(-0.1875)).bottom(rems(-0.1875)).left(relative(passed)).w_0p5().bg(mark)))
+}
+
 /// One limit on one line: its window, a bar with a mark where an even pace would be, the share used and when it starts again.
 fn limit_row(
   id: SharedString,
@@ -540,8 +558,7 @@ fn limit_row(
   let palette = colors(cx);
   let muted = palette.text_secondary;
   let share = used.clamp(0., 1.) as f32;
-  // How much of the window has passed; only known when the time it starts again is.
-  let passed = again.map(|at| 1. - (at.saturating_sub(now()).min(length) as f32 / length as f32));
+  let passed = passed_share(again, length, now());
   let ahead = passed.is_some_and(|passed| share > passed + 0.05);
   let tint = match share {
     share if share >= 0.85 => cx.theme().danger,
@@ -560,14 +577,7 @@ fn limit_row(
     .items_center()
     .text_size(FONT_SIZE_SM)
     .child(div().w_12().flex_none().text_color(muted).child(title))
-    .child(
-      div()
-        .relative()
-        .flex_1()
-        .h_1p5()
-        .child(div().size_full().rounded_full().overflow_hidden().bg(palette.surface_alt).child(div().h_full().w(relative(share)).bg(tint)))
-        .children(passed.map(|passed| div().absolute().top(rems(-0.1875)).bottom(rems(-0.1875)).left(relative(passed)).w_0p5().bg(muted))),
-    )
+    .child(limit_bar(share, passed, tint, palette.surface_alt, cx))
     .child(h_flex().w_10().flex_none().justify_end().font_weight(FontWeight::SEMIBOLD).child(format!("{}%", (used * 100.).round())))
     .child(h_flex().w_32().flex_none().justify_end().text_color(muted).child(when))
     .tooltip(move |window, cx| Tooltip::new(pace.clone()).build(window, cx))
