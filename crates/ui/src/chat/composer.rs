@@ -67,6 +67,19 @@ impl Chat {
     .detach();
   }
 
+  /// Attaches the pictures of a paste once their copies are written.
+  fn paste_pictures(&mut self, pictures: crate::paste_image::Pasted, window: &mut Window, cx: &mut Context<Self>) {
+    let kept = crate::paste_image::keep(pictures, cx);
+    cx.spawn_in(window, async move |this, cx| {
+      let kept = kept.await;
+      let _ = this.update_in(cx, |this, window, cx| match kept {
+        Ok(paths) => paths.into_iter().for_each(|path| this.attach(path, window, cx)),
+        Err(error) => window.push_notification(crate::failure(error), cx),
+      });
+    })
+    .detach();
+  }
+
   /// Asks for files or a folder and attaches what is chosen.
   pub(super) fn pick_attachments(&mut self, directories: bool, window: &mut Window, cx: &mut Context<Self>) {
     let chosen = cx.prompt_for_paths(PathPromptOptions { files: !directories, directories, multiple: true, prompt: Some("Attach".into()) });
@@ -276,7 +289,13 @@ impl Chat {
     );
     let pasting = cx.entity().downgrade();
     let on_paste = move |clipboard: &ClipboardItem, window: &mut Window, cx: &mut App| {
-      let folded = pasting.update(cx, |chat, cx| crate::message_box::fold_paste(clipboard, &chat.input, &mut chat.pasted, window, cx));
+      let folded = pasting.update(cx, |chat, cx| {
+        if let Some(pictures) = crate::paste_image::pictures(clipboard) {
+          chat.paste_pictures(pictures, window, cx);
+          return true;
+        }
+        crate::message_box::fold_paste(clipboard, &chat.input, &mut chat.pasted, window, cx)
+      });
       folded.unwrap_or(false)
     };
     let hovering = cx.entity().downgrade();

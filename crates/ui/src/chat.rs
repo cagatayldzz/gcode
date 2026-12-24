@@ -35,7 +35,7 @@ use gpui_kit::{
     progress::Progress,
     scroll::{Scrollbar, ScrollbarAxis, ScrollbarMode},
     tooltip::Tooltip,
-    v_flex, ActiveTheme as _, Disableable as _, Icon, IconName, Selectable as _, Sizable as _,
+    v_flex, ActiveTheme as _, Disableable as _, Icon, IconName, Selectable as _, Sizable as _, WindowExt as _,
   },
   prelude::*,
   *,
