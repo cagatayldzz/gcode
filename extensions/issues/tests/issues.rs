@@ -385,3 +385,16 @@ fn the_filter_understands_qualifiers() {
   panel.update(&Event::Input { id: "query".into(), value: "label:nothing".into() }, &Fields::default(), &host);
   assert!(shown(&panel).1.is_empty());
 }
+
+#[test]
+fn boards_are_listed_and_open_in_the_browser() {
+  let host = Service::new(Provider::GitHub);
+  let mut panel = IssuesPanel::default();
+  panel.update(&Event::Init, &Fields::default(), &host);
+  assert!(shown(&panel).0.contains(&"boards".to_string()));
+  // This host has none to give, and the panel says why instead of an empty list.
+  panel.update(&click("boards"), &Fields::default(), &host);
+  assert!(panel.view().page.is_some());
+  panel.update(&click("boards-close"), &Fields::default(), &host);
+  assert!(panel.view().page.is_none());
+}

@@ -5,6 +5,7 @@
 mod accounts;
 mod actions;
 mod api;
+mod boards;
 mod capabilities;
 mod device_flow;
 mod reviews;
@@ -31,6 +32,7 @@ pub use api::{
   rename_repository, repositories, repository_api_path, repository_page, repository_request, verify, verify_permissions, ListingPage, NewPullRequest,
   PageCursor, PermissionReport, PullRequest, Repository, TokenAccess,
 };
+pub use boards::{parse_boards, repository_boards, Board, BOARD_PERMISSION};
 pub use capabilities::Capability;
 pub use device_flow::{poll_device_flow, start_device_flow, DeviceCode, Poll};
 pub use error::{ErrorKind, HostingError};

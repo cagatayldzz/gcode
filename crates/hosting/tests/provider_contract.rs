@@ -47,7 +47,7 @@ fn each_service_states_what_it_can_do() {
     }
   }
   // Reviews, workflow runs and the browser sign-in are GitHub's only.
-  for capability in [Capability::Reviews, Capability::WorkflowRuns, Capability::DeviceFlow] {
+  for capability in [Capability::Reviews, Capability::WorkflowRuns, Capability::DeviceFlow, Capability::ProjectBoards] {
     assert!(Provider::GitHub.supports(capability));
     assert!(!Provider::GitLab.supports(capability));
     assert!(!Provider::AzureDevOps.supports(capability));

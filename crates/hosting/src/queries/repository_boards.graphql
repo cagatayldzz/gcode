@@ -1,0 +1,7 @@
+query($owner: String!, $name: String!) {
+  repository(owner: $owner, name: $name) {
+    projectsV2(first: 50) {
+      nodes { number title url closed shortDescription }
+    }
+  }
+}

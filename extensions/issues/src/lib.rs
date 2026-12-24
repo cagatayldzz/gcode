@@ -8,7 +8,9 @@ use std::{
   sync::Arc,
   time::{Duration, Instant},
 };
-use ws_extensions::{Capability, Effect, Event, Extension, Fields, Host, Info, Panel, PanelSpec, Provider, Repository, View, NOT_TRUSTED};
+use ws_extensions::{
+  Board, Capability, ContractVersion, Effect, Event, Extension, Fields, Host, Info, Panel, PanelSpec, Provider, Repository, View, NOT_TRUSTED,
+};
 pub use ws_tracker::{plain, Comment, Issue};
 use ws_tracker::{Edit, NewIssue, Query, Reason, Requester, Service, State, Tracker};
 
@@ -21,7 +23,8 @@ const INFO: Info = Info::new(
   "0.5.0",
   "icons/circle-dot.svg",
 )
-.contributes(&["Activity bar: Issues"]);
+.contributes(&["Activity bar: Issues"])
+.requires(ContractVersion::new(1, 1));
 
 /// How long a list that was read is shown again, when the user comes back to its tab, before the service is asked once more.
 const CACHE_TTL: Duration = Duration::from_secs(60);
@@ -129,6 +132,8 @@ pub struct IssuesPanel {
   /// The comments under the chosen issue, and why they could not be read.
   pub(crate) comments: Vec<Comment>,
   pub(crate) comments_error: String,
+  /// The project boards that were asked for: of the chosen issue, or with no issue chosen of the repository.
+  pub(crate) boards: Option<Result<Vec<Board>, String>>,
   pub(crate) composing: bool,
   pub(crate) reviewing: bool,
   /// Whether the chosen issue is being edited in the main area.
@@ -177,6 +182,7 @@ impl Default for IssuesPanel {
       selected: None,
       comments: Vec::new(),
       comments_error: String::new(),
+      boards: None,
       composing: false,
       reviewing: false,
       editing: false,
@@ -431,6 +437,7 @@ impl IssuesPanel {
   fn reset_conversation(&mut self) {
     self.comments.clear();
     self.comments_error.clear();
+    self.boards = None;
     self.editing = false;
     self.confirm_delete = false;
     self.editing_comment = None;
@@ -712,6 +719,11 @@ impl IssuesPanel {
     }
     match id {
       "refresh" => return self.reload(),
+      // With an issue shown, its boards; from the list, those of the repository.
+      "boards" if !self.composing => {
+        self.boards = Some(host.boards(self.selected.as_ref().map(|issue| issue.number)));
+      }
+      "boards-close" => self.boards = None,
       "new" if !self.composing => {
         self.composing = true;
         self.reviewing = false;
@@ -753,7 +765,13 @@ impl IssuesPanel {
       "toggle-comment" if self.selected.is_some() => return self.toggle(fields, host, true),
       "browser" => return self.selected.iter().map(|issue| Effect::OpenUrl(issue.url.clone())).collect(),
       "start" => return self.selected.iter().map(|issue| Effect::Compose(task(issue))).collect(),
-      _ => {}
+      _ => {
+        // A button of one board opens it in the browser.
+        if let Some(number) = id.strip_prefix("board-").and_then(|number| number.parse::<u64>().ok()) {
+          let url = self.boards.iter().flatten().flatten().find(|board| board.number == number).map(|board| board.url.clone());
+          return url.into_iter().map(Effect::OpenUrl).collect();
+        }
+      }
     }
     Vec::new()
   }

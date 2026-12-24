@@ -168,10 +168,15 @@ pub fn sidebar(panel: &IssuesPanel) -> Node {
   Node::column([
     Node::column([Node::row([
       label(if azure { "Work items" } else { "Issues" }, TextStyle::Bold, Tone::Normal),
-      Node::row([
-        icon_button("new", "icons/plus.svg", new_label(panel)),
-        icon_button("refresh", "icons/rotate-cw.svg", "Refresh").disabled(panel.loading),
-      ])
+      Node::row(
+        [
+          (panel.provider == Some(Provider::GitHub)).then(|| icon_button("boards", "icons/server.svg", "GitHub Projects")),
+          Some(icon_button("new", "icons/plus.svg", new_label(panel))),
+          Some(icon_button("refresh", "icons/rotate-cw.svg", "Refresh").disabled(panel.loading)),
+        ]
+        .into_iter()
+        .flatten(),
+      )
       .gap(Gap::None),
     ])
     .between()])
@@ -365,6 +370,9 @@ fn actions(panel: &IssuesPanel, issue: &crate::Issue) -> Node {
   }
   row.push(button("start", "Start conversation", ButtonStyle::Primary));
   row.push(button("browser", "Open in browser", ButtonStyle::Outline));
+  if panel.provider == Some(Provider::GitHub) {
+    row.push(button("boards", "Show projects", ButtonStyle::Outline));
+  }
   if service.is_some_and(Service::can_delete) {
     if panel.confirm_delete {
       row.push(label("Delete for good?", TextStyle::Body, Tone::Danger));
@@ -393,12 +401,44 @@ fn actions(panel: &IssuesPanel, issue: &crate::Issue) -> Node {
   Node::column(nodes).gap(Gap::Small)
 }
 
+/// The project boards that were asked for, one button each that opens it in the browser, or why they could not be read.
+fn boards(found: &Result<Vec<ws_extensions::Board>, String>, about_issue: bool) -> Vec<Node> {
+  let boards = match found {
+    Ok(boards) => boards,
+    Err(message) => return vec![label(message.clone(), TextStyle::Body, Tone::Danger)],
+  };
+  if boards.is_empty() {
+    let none = if about_issue { "This issue is on no project." } else { "No project is linked to this repository." };
+    return vec![label(none, TextStyle::Body, Tone::Muted)];
+  }
+  boards
+    .iter()
+    .map(|board| {
+      let note = match (board.status.is_empty(), board.closed) {
+        (false, _) => board.status.clone(),
+        (true, true) => "Closed".to_string(),
+        (true, false) => board.description.clone(),
+      };
+      Node::row([button(&format!("board-{}", board.number), &board.title, ButtonStyle::Outline), label(note, TextStyle::Small, Tone::Muted)])
+        .gap(Gap::Small)
+        .wrap()
+    })
+    .collect()
+}
+
 /// The form, its preview or the chosen issue, for the main area.
 pub fn page(panel: &IssuesPanel) -> Option<Node> {
   if panel.composing {
     return Some(if panel.reviewing { preview(panel) } else { form(panel) });
   }
-  let issue = panel.selected.as_ref()?;
+  let Some(issue) = panel.selected.as_ref() else {
+    // The repository's boards, asked for from the list.
+    let found = panel.boards.as_ref()?;
+    let mut children =
+      vec![Node::row([label("Projects", TextStyle::Title, Tone::Normal), icon_button("boards-close", "icons/x.svg", "Close")]).between()];
+    children.extend(boards(found, false));
+    return Some(Node::scroll("page", [Node::column(children).gap(Gap::Large).pad()]));
+  };
   if panel.editing {
     return Some(edit_form(panel, issue));
   }
@@ -453,6 +493,11 @@ pub fn page(panel: &IssuesPanel) -> Option<Node> {
     Node::heading("Description", ""),
     prose(&issue.body, "No description provided."),
   ];
+
+  if let Some(found) = &panel.boards {
+    children.push(Node::heading("Projects", ""));
+    children.extend(boards(found, true));
+  }
 
   // The conversation: every comment in order, or why they could not be read.
   if !panel.comments.is_empty() || !panel.comments_error.is_empty() {

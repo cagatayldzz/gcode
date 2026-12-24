@@ -24,6 +24,18 @@ pub struct Repository {
   pub path: String,
 }
 
+/// A project board of the repository's service (GitHub Projects).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Board {
+  pub number: u64,
+  pub title: String,
+  pub url: String,
+  pub closed: bool,
+  pub description: String,
+  /// The issue's status on the board, when the list is about an issue and the board has one.
+  pub status: String,
+}
+
 /// What an extension may ask the app to do for the open project. A project the user did not trust is denied every capability that
 /// reaches outside the extension's own data, and the extension is told how to ask for trust instead.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -72,6 +84,11 @@ pub trait Host: Send + Sync {
   /// account settings without reading the text of the failure.
   fn credential_refused(&self) -> bool {
     false
+  }
+
+  /// The project boards linked to the open project's repository, or with `issue` the boards that issue is on. Since contract 1.1.
+  fn boards(&self, _issue: Option<u64>) -> Result<Vec<Board>, String> {
+    Err("Project boards are not available here.".into())
   }
 
   /// The document the extension saved for the open project, or `None` when it saved nothing yet.

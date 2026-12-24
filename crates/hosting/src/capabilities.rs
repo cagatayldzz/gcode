@@ -20,11 +20,13 @@ pub enum Capability {
   RenameRepository,
   /// Connect an account by signing in in the browser instead of pasting a token.
   DeviceFlow,
+  /// Read GitHub Projects boards.
+  ProjectBoards,
 }
 
 impl Capability {
   /// Every capability, in the order they are documented.
-  pub const ALL: [Capability; 7] = [
+  pub const ALL: [Capability; 8] = [
     Capability::Repositories,
     Capability::PullRequests,
     Capability::Reviews,
@@ -32,6 +34,7 @@ impl Capability {
     Capability::BranchProtection,
     Capability::RenameRepository,
     Capability::DeviceFlow,
+    Capability::ProjectBoards,
   ];
 
   /// The feature as a user would name it in a sentence, for a message that says it is not available.
@@ -44,6 +47,7 @@ impl Capability {
       Self::BranchProtection => "branch protection",
       Self::RenameRepository => "renaming a repository",
       Self::DeviceFlow => "signing in in the browser",
+      Self::ProjectBoards => "project boards",
     }
   }
 }
@@ -55,7 +59,7 @@ impl Provider {
     match capability {
       Capability::Repositories | Capability::PullRequests | Capability::RenameRepository => true,
       // Only GitHub has these APIs wired up here.
-      Capability::Reviews | Capability::WorkflowRuns | Capability::DeviceFlow => self == Provider::GitHub,
+      Capability::Reviews | Capability::WorkflowRuns | Capability::DeviceFlow | Capability::ProjectBoards => self == Provider::GitHub,
       // Azure DevOps keeps branch policies in a different API that is not read yet.
       Capability::BranchProtection => self != Provider::AzureDevOps,
     }

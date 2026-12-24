@@ -16,7 +16,7 @@ use gpui_kit::{
   *,
 };
 use std::{collections::HashSet, path::Path};
-use ws_hosting::{Account, Accounts, Provider};
+use ws_hosting::{Account, Accounts, Capability, Provider};
 
 /// The icon of a hosting service.
 pub(crate) fn provider_icon(provider: Provider) -> &'static str {
@@ -201,6 +201,13 @@ impl Render for AccountsList {
               .child(Label::new(*usage).text_size(FONT_SIZE_SM).text_color(theme.muted_foreground))
           }))
           .child(Label::new(guide.note).text_size(FONT_SIZE_SM).text_color(theme.muted_foreground))
+          .child(feature_line(account.provider, true, "Works with this account"))
+          .children(
+            Capability::ALL
+              .iter()
+              .any(|capability| !account.provider.supports(*capability))
+              .then(|| feature_line(account.provider, false, "Not available for this service")),
+          )
       });
       v_flex().gap_1().child(row).children(permissions).children(alert)
     });
@@ -217,6 +224,13 @@ impl Render for AccountsList {
         list.child(Label::new("No account is connected yet.").text_size(FONT_SIZE_SM).text_color(theme.muted_foreground))
       })
   }
+}
+
+/// "Works with this account: pull requests, reviews": the features the app offers for the service, or does not.
+fn feature_line(provider: Provider, supported: bool, heading: &str) -> impl IntoElement {
+  let names =
+    Capability::ALL.iter().filter(|capability| provider.supports(**capability) == supported).map(|capability| capability.label()).collect::<Vec<_>>();
+  Label::new(format!("{heading}: {}.", names.join(", "))).text_size(FONT_SIZE_SM)
 }
 
 /// How an account is named in a message.

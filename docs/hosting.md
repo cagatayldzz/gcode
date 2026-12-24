@@ -161,6 +161,13 @@ name and before any request ("Using reviews with GitLab is not available yet.").
 | Workflow runs and logs | ✓ | | |
 | Branch protection | ✓ | ✓ | |
 | Sign in in the browser (device flow) | ✓ | | |
+| Project boards (GitHub Projects) | ✓ | | |
+
+Settings → Git accounts lists, under each account, what works with its service and what does not. The pull request dialog asks the
+service beforehand whether the token may open one and says which permission is missing. `repository_boards` reads GitHub Projects with
+the two queries in `crates/hosting/src/queries/`; a token without the `read:project` permission is answered with that sentence. The
+Issues panel reaches it through `Host::boards`: **Show projects** on an issue lists the boards it is on with its status, the button in
+the sidebar the boards of the repository. Boards are read only.
 
 ## GitHub Actions
 

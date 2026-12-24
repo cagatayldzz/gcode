@@ -38,6 +38,8 @@ pub(crate) struct PullRequestForm {
   draft: bool,
   busy: bool,
   error: Option<SharedString>,
+  /// The service says beforehand that the token may not open a pull request here.
+  refused: Option<SharedString>,
 }
 
 /// What the form needs to know about the repository and the branch.
@@ -72,9 +74,11 @@ impl PullRequestForm {
       draft: false,
       busy: false,
       error: None,
+      refused: None,
     };
     // The branch the repository's pull requests go into by default fills the target field.
     let url = target.remote_url;
+    this.check_permission(url.clone(), cx);
     let work = cx.background_executor().spawn(async move {
       let (connection, repository) = accounts.for_remote(&url, &accounts.keychain()).ok_or("No connected account serves this repository.")?;
       ws_hosting::default_branch(&connection, &repository)
@@ -92,6 +96,26 @@ impl PullRequestForm {
     })
     .detach();
     this
+  }
+
+  /// Asks the service, without changing anything, whether the token may open a pull request, so that a missing permission is
+  /// explained before the form is filled in.
+  fn check_permission(&self, url: String, cx: &mut Context<Self>) {
+    let accounts = self.accounts.clone();
+    let work = cx.background_executor().spawn(async move {
+      let (connection, repository) = accounts.for_remote(&url, &accounts.keychain())?;
+      let provider = connection.account.provider;
+      let allowed = ws_hosting::verify_permissions(&connection, &repository, &url).pull_requests;
+      (allowed == Some(false)).then(|| format!("This token may not open pull requests here. Give it {}.", provider.pull_request_permission()))
+    });
+    cx.spawn(async move |this, cx| {
+      let refused = work.await;
+      let _ = this.update(cx, |this, cx| {
+        this.refused = refused.map(SharedString::from);
+        cx.notify();
+      });
+    })
+    .detach();
   }
 
   /// Validate and submit the pull request form to its owner.
@@ -165,6 +189,7 @@ impl Render for PullRequestForm {
       .gap_4()
       .child(Label::new(format!("From {} into the branch below.", self.source)).text_color(muted))
       .when_some(warning, |form, warning| form.child(Label::new(warning).text_size(FONT_SIZE_SM).text_color(cx.theme().warning)))
+      .when_some(self.refused.clone(), |form, refused| form.child(Label::new(refused).text_size(FONT_SIZE_SM).text_color(cx.theme().warning)))
       .child(field("Title", crate::components::soft_input(&self.title, cx).into_any_element()))
       .child(field("Description", crate::components::soft_textarea(&self.description, cx).h(px(110.)).into_any_element()))
       .child(field("Target branch", crate::components::soft_input(&self.target, cx).into_any_element()))

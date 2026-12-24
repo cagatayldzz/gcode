@@ -36,8 +36,8 @@ use std::{
   sync::{Arc, Mutex},
 };
 use ws_extensions::{
-  ButtonStyle, Capability, Confirm, Effect, Event, Fields, Gap, Host, ItemAction, Node, Panel, PanelSpec, Provider, Repository, TextStyle, Tone,
-  View, NOT_TRUSTED,
+  Board, ButtonStyle, Capability, Confirm, Effect, Event, Fields, Gap, Host, ItemAction, Node, Panel, PanelSpec, Provider, Repository, TextStyle,
+  Tone, View, NOT_TRUSTED,
 };
 use ws_hosting::{Accounts, RepoRef};
 
@@ -164,6 +164,32 @@ impl Host for WorkspaceHost {
     let result = ws_hosting::repository_request(&connection, &repository, method, path, body);
     self.refused.store(result.as_ref().is_err_and(ws_hosting::HostingError::is_credential_problem), std::sync::atomic::Ordering::Relaxed);
     result.map_err(|error| error.user_message())
+  }
+
+  /// Read GitHub Projects with the account that serves the open project.
+  fn boards(&self, issue: Option<u64>) -> Result<Vec<Board>, String> {
+    if !self.allows(Capability::Network) {
+      return Err(NOT_TRUSTED.into());
+    }
+    let (remote, accounts) = self.current();
+    let url = remote.ok_or("This project has no repository on a connected account.")?;
+    let (connection, repository) = accounts
+      .for_remote(&url, &accounts.keychain())
+      .ok_or("The token for this account is not in the Keychain. Connect the account again in Settings → Git accounts.")?;
+    let boards = ws_hosting::repository_boards(&connection, &repository, issue).map_err(|error| error.user_message())?;
+    Ok(
+      boards
+        .into_iter()
+        .map(|board| Board {
+          number: board.number,
+          title: board.title,
+          url: board.url,
+          closed: board.closed,
+          description: board.description,
+          status: board.status,
+        })
+        .collect(),
+    )
   }
 
   /// Whether the last request failed on the account's credentials.
