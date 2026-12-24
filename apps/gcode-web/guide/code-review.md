@@ -16,6 +16,8 @@ Open **Extensions → Code Review** and choose **Enable**. Then select **Code Re
 
 - **Summary** shows its state, who opened it and when, assignees, labels, milestone, for a pull request its branches and requested reviewers, then the text and the conversation. **Timeline** lists what happened in order.
 - Above it: **Pin**, **Copy link**, **Open on GitHub** (or in the browser) and **Send to agent**, which opens a new conversation with the item's text. The field at the bottom starts one with your question about the item. Nothing is sent before you have read it.
+- The column at the right of the chosen item shows who it is assigned to, its labels and milestone, and holds the buttons below. It stays in view while the text scrolls.
+- Comments that were read are kept while the panel is open and read again when the item was updated; **Refresh** reads them again too.
 - **Edit** changes an issue's title, text, labels, assignees and milestone. Only what you changed is sent.
 - **Close** and **Reopen** change the state of an issue or a pull request that is not merged. On GitHub, **Close as** picks *Completed*, *Not planned* or *Duplicate* for an issue. **Close with comment** posts what is in the comment box first.
 - **Lock conversation** (GitHub and GitLab) and **Delete** (GitLab and Azure Boards, after a second press) are for issues.

@@ -13,7 +13,7 @@ pub struct ContractVersion {
 pub const FIRST_CONTRACT: ContractVersion = ContractVersion::new(1, 0);
 
 /// The contract this build of the app offers. Raise it with every change of the public items of this crate.
-pub const CONTRACT: ContractVersion = ContractVersion::new(1, 2);
+pub const CONTRACT: ContractVersion = ContractVersion::new(1, 3);
 
 impl ContractVersion {
   /// The version `major.minor`.

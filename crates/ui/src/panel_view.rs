@@ -780,6 +780,9 @@ fn draw_timeline(moments: &[Moment], cx: &App) -> AnyElement {
 /// The width of a column of text that is comfortable to read, in `rem` so that it follows the interface size.
 const READING_WIDTH: f32 = 48.;
 
+/// The width of the column at the right of a [`Node::Split`], in `rem`.
+const SIDE_WIDTH: f32 = 18.;
+
 /// Draws one element of a view.
 fn draw(node: &Node, view: &Entity<PanelView>, data: &PanelView, cx: &App) -> AnyElement {
   let palette = colors(cx);
@@ -792,7 +795,9 @@ fn draw(node: &Node, view: &Entity<PanelView>, data: &PanelView, cx: &App) -> An
       // Bound columns that host a viewport so the toolbar stays outside the scrolling content.
       let column = v_flex()
         .w_full()
-        .when(children.iter().any(|child| matches!(child, Node::Scroll { .. } | Node::Input { fill: true, .. })), |column| column.flex_1().min_h_0())
+        .when(children.iter().any(|child| matches!(child, Node::Scroll { .. } | Node::Split { .. } | Node::Input { fill: true, .. })), |column| {
+          column.flex_1().min_h_0()
+        })
         .children(children.iter().map(|child| draw(child, view, data, cx)));
       let column = match gap {
         Gap::None => column,
@@ -1085,6 +1090,15 @@ fn draw(node: &Node, view: &Entity<PanelView>, data: &PanelView, cx: &App) -> An
       .w_full()
       .justify_center()
       .child(v_flex().w_full().max_w(rems(READING_WIDTH)).gap_4().px_6().py_4().children(children.iter().map(|child| draw(child, view, data, cx))))
+      .into_any_element(),
+    // The side keeps its width and the main content takes the rest; both are bounded in height so that each scrolls by itself.
+    Node::Split { main, side } => h_flex()
+      .w_full()
+      .flex_1()
+      .min_h_0()
+      .items_stretch()
+      .child(v_flex().flex_1().min_w_0().min_h_0().child(draw(main, view, data, cx)))
+      .child(v_flex().w(rems(SIDE_WIDTH)).flex_none().min_h_0().border_l_1().border_color(palette.border).child(draw(side, view, data, cx)))
       .into_any_element(),
   }
 }
