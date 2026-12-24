@@ -381,7 +381,8 @@ fn the_git_panel_commits_with_the_message_box(cx: &mut TestAppContext) {
   assert!(git(&["status", "--porcelain"]).is_empty());
 }
 
-/// Conversations of one folder each keep a branch name of their own, and the folder stays on its branch without new ones.
+/// Conversations of one folder that changed code each keep a branch name of their own, one that only talked keeps none, and the
+/// folder stays on its branch without new ones.
 #[gpui_kit::test]
 fn every_conversation_keeps_a_branch_name_of_its_own(cx: &mut TestAppContext) {
   let data = scratch_data_dir();
@@ -390,9 +391,11 @@ fn every_conversation_keeps_a_branch_name_of_its_own(cx: &mut TestAppContext) {
   let repository = git2::Repository::init(&project).unwrap();
   repository.set_head("refs/heads/main").unwrap();
   fs::write(data.path().join("projects.json"), serde_json::json!({ "projects": [{ "path": project }], "active": project }).to_string()).unwrap();
-  for (id, updated) in [("8", 2), ("9", 1)] {
+  for (id, updated, changed) in [("7", 3, false), ("8", 2, true), ("9", 1, true)] {
+    let loose: Vec<_> = changed.then(|| project.join(format!("{id}.txt"))).into_iter().collect();
     let saved = serde_json::json!({
       "id": id, "project": project, "folder": project, "title": "Talk", "assistant": "claude", "updated": updated,
+      "changed": changed, "loose": loose,
       "items": [{ "kind": "user", "text": "Talk", "at": 1 }, { "kind": "reply", "text": "Done", "at": 2 }],
     });
     fs::write(data.path().join(format!("conversations/{id}.json")), saved.to_string()).unwrap();
@@ -408,7 +411,7 @@ fn every_conversation_keeps_a_branch_name_of_its_own(cx: &mut TestAppContext) {
   let mut names: Vec<String> = fs::read_dir(data.path().join("conversations"))
     .unwrap()
     .map(|entry| serde_json::from_slice::<serde_json::Value>(&fs::read(entry.unwrap().path()).unwrap()).unwrap())
-    .map(|saved| saved["branch_name"].as_str().expect("a kept name").to_owned())
+    .filter_map(|saved| saved["branch_name"].as_str().map(str::to_owned))
     .collect();
   names.sort();
   assert_eq!(names, ["pr-1", "pr-2"]);
@@ -428,7 +431,7 @@ fn the_branch_of_a_conversation_is_named_from_its_panel(cx: &mut TestAppContext)
   repository.set_head("refs/heads/main").unwrap();
   fs::write(data.path().join("projects.json"), serde_json::json!({ "projects": [{ "path": project }], "active": project }).to_string()).unwrap();
   let saved = serde_json::json!({
-    "id": "7", "project": project, "folder": project, "title": "Talk", "assistant": "claude", "branch_name": "pr-1",
+    "id": "7", "project": project, "folder": project, "title": "Talk", "assistant": "claude", "branch_name": "pr-1", "coded": true,
     "items": [{ "kind": "user", "text": "Talk", "at": 1 }, { "kind": "reply", "text": "Done", "at": 2 }],
   });
   fs::write(data.path().join("conversations/7.json"), saved.to_string()).unwrap();

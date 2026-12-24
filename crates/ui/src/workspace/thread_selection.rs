@@ -260,8 +260,8 @@ impl Workspace {
     let target = match open.as_ref().map(|branch| branch.name.clone()).or(kept) {
       Some(name) => name,
       None => {
-        let taken: Vec<String> = self.chats.iter().filter_map(|chat| chat.read(cx).conversation.own_branch().map(str::to_string)).collect();
-        match ws_git::next_work_branch(&folder, &self.branch_code(&keep.read(cx).conversation.project), &taken) {
+        // Names that are kept but not shown are taken too.
+        match ws_git::next_work_branch(&folder, &self.branch_code(&keep.read(cx).conversation.project), &self.taken_branches(cx)) {
           Ok(name) => name,
           Err(error) => return window.push_notification(crate::failure(error), cx),
         }

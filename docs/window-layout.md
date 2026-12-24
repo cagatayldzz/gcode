@@ -57,8 +57,9 @@ where it waits for a second approval that merges it; then it is **Done**. Talk t
 without merging it stands at **Code changed** again. What a turn changed is told by looking at the folder after each tool call
 (`workspace/folder_claims.rs`, `ws-git`'s `claims.rs`): a tool that names its file takes the changes in that file, a command takes all that nobody
 has taken yet. An edit made by hand, or by another conversation's command, while a command runs counts for that command, since nothing tells them apart.
-Every conversation has a branch of its own (`workspace/work_branches.rs`, `ws-git`'s `work_branch.rs`), named after the project's code and the
-next free number, such as `gc-3`: the name is kept for it from the start and shown on its card, and Git gets the branch with the first commit.
+A conversation that changes code has a branch of its own (`workspace/work_branches.rs`, `ws-git`'s `work_branch.rs`), named after the project's code and the
+next free number, such as `gc-3`: the name is kept for it from its first change and shown on its card, and Git gets the branch with the first commit.
+A conversation that only talks has no branch name; one the user chose is shown from the start.
 The panel beside the conversation lists it under *Repository*; a click, or **Edit…** in its menu, changes the name (renaming the Git branch when it
 has commits), and the next message tells the assistant. A name that another branch or conversation has is refused.
 When a turn ends its work is committed there (*Commit each turn to its branch* in Settings → Commits, on by default) and the work waits for approval. From a file

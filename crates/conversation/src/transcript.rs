@@ -601,9 +601,18 @@ impl Conversation {
     self.branch.as_ref().filter(|branch| !branch.merged)
   }
 
-  /// The branch it is shown with: the one its work was committed to, else the one kept for it.
+  /// The branch it is shown with: the one its work was committed to, else the one kept for it. A conversation that only talked has
+  /// none, unless the user named one.
   pub fn own_branch(&self) -> Option<&str> {
-    self.branch.as_ref().map(|branch| branch.name.as_str()).or(self.branch_name.as_deref())
+    // A name alone is not enough: older saved conversations kept one before they had done any code work.
+    let kept = || self.branch_name.as_deref().filter(|_| self.branch_named || self.worked_on_code());
+    self.branch.as_ref().map(|branch| branch.name.as_str()).or_else(kept)
+  }
+
+  /// Whether it has changed code and no branch name is kept for that work yet.
+  pub fn needs_branch_name(&self) -> bool {
+    // The files are looked at last, since finding them may go through the transcript.
+    self.branch.is_none() && self.branch_name.is_none() && !self.loose_files().is_empty()
   }
 
   /// The files the assistant wrote, each once, in the order they were first written.

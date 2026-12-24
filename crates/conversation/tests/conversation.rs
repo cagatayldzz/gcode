@@ -214,8 +214,11 @@ fn work_on_a_branch_waits_to_be_merged() {
   let folder = tempfile::tempdir().unwrap();
   let mut conversation = Conversation::new(folder.path().into(), folder.path().into(), "helper");
   assert!(conversation.open_branch().is_none());
-  // The kept name shows until work is committed, and is no branch that waits to be merged.
+  // A conversation that only talked shows no branch, whatever name was kept for it.
   conversation.branch_name = Some("ab-7".into());
+  assert_eq!(conversation.own_branch(), None);
+  // After code work the kept name shows until that is committed, and is no branch that waits to be merged.
+  conversation.coded = true;
   assert_eq!(conversation.own_branch(), Some("ab-7"));
   assert!(conversation.open_branch().is_none());
   conversation.branch = Some(WorkBranch { name: "ab-1".into(), base: "main".into(), merged: false, pushed: false, pull_request: None, aside: false });

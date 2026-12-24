@@ -85,6 +85,8 @@ impl Workspace {
             Step::Ended => {
               let _ = this.update_in(cx, |this, window, cx| {
                 if let Some(chat) = chat.upgrade() {
+                  // A tool that wrote unwatched has not led to a name yet; without the commit of each turn it is shown from here.
+                  this.keep_branch_names(cx);
                   this.branch_turn(chat, window, cx);
                 }
               });
@@ -129,6 +131,8 @@ impl Workspace {
             Ok(parts) => {
               if !parts.is_empty() {
                 let _ = chat.update(cx, |chat, cx| chat.claim(looked.root(), parts, cx));
+                // The first change of code is where a conversation gets its branch name.
+                let _ = this.update(cx, |this, cx| this.keep_branch_names(cx));
               }
               watch = Some(looked);
             }

@@ -205,7 +205,6 @@ impl Workspace {
   /// Starts a conversation with its first message and shows it.
   pub(super) fn begin_chat(&mut self, conversation: Conversation, message: String, window: &mut Window, cx: &mut Context<Self>) {
     let chat = self.add_chat(conversation, window, cx);
-    self.keep_branch_names(cx);
     self.show_chat(&chat, window, cx);
     // Starting one is a choice of its project, unlike reading one.
     let project = chat.read(cx).conversation.project.clone();
