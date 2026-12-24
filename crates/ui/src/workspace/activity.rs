@@ -30,8 +30,8 @@ pub(super) struct Session {
   /// Kept at the top by the user; only conversations can be.
   pub(super) pinned: bool,
   pub(super) age: String,
-  /// Seconds since the last change, to put the newest first.
-  pub(super) idle: u64,
+  /// When it began, in seconds since the epoch. The list is ordered by it, so that a row keeps its place while it works.
+  pub(super) started: u64,
 }
 
 /// Where a click on a row goes.
@@ -81,7 +81,7 @@ impl Workspace {
             archived: false,
             pinned: false,
             age: age(terminal.idle_for()),
-            idle: terminal.idle_for().as_secs(),
+            started: terminal.opened(),
           });
         }
       }
@@ -105,7 +105,7 @@ impl Workspace {
         archived: conversation.archived,
         pinned: conversation.pinned,
         age: age(std::time::Duration::from_secs(since.saturating_sub(conversation.updated))),
-        idle: since.saturating_sub(conversation.updated),
+        started: conversation.started(),
       });
     }
     self.list_drafts(&mut sessions, cx);

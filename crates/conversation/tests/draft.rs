@@ -52,3 +52,15 @@ fn a_saved_draft_is_readable_by_its_owner_alone() {
   let file = folder.path().join(format!("{}.json", draft.id));
   assert_eq!(std::fs::metadata(file).unwrap().permissions().mode() & 0o777, 0o600);
 }
+
+#[test]
+fn writing_on_in_a_draft_keeps_when_it_was_begun() {
+  let mut draft = ThreadDraft { created: 3, updated: 5, ..ThreadDraft::new() };
+  assert!(draft.revise(ThreadDraft { text: "Hello".into(), ..ThreadDraft::default() }));
+  assert_eq!(draft.started(), 3);
+
+  // A draft saved before the beginning was kept settles on its last change.
+  let mut older = ThreadDraft { created: 0, updated: 5, ..ThreadDraft::new() };
+  assert!(older.revise(ThreadDraft { text: "Hello".into(), ..ThreadDraft::default() }));
+  assert_eq!(older.started(), 5);
+}

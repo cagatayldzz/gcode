@@ -209,7 +209,7 @@ impl Workspace {
         archived: false,
         pinned: false,
         age: age(Duration::from_secs(idle)),
-        idle,
+        started: draft.started(),
       }
     }));
   }

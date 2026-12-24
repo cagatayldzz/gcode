@@ -11,9 +11,6 @@ use gpui_kit::component::shimmer::ShimmerText;
 /// One round of the dots that say the assistant is busy.
 pub(super) const DOTS_CYCLE: Duration = Duration::from_millis(900);
 
-/// How many of the latest steps of running work stay in sight; the earlier ones fold, so that a long turn does not fill the screen.
-const LIVE_STEPS: usize = 6;
-
 /// Nine small dots that light up in turn while the assistant is busy.
 pub(super) fn thinking_dots(id: &'static str, color: Hsla) -> impl IntoElement {
   div().flex_none().size_3().with_animation(id, Animation::new(DOTS_CYCLE).repeat(), move |grid, delta| {
@@ -64,7 +61,7 @@ pub(super) fn said(id: String, at: u64, cx: &App) -> Stateful<Div> {
 
 /// One part of the work of a turn, told apart by the room it needs around it.
 enum Step {
-  /// A quiet line, such as a thought or a group of tools.
+  /// A quiet line, such as a group of tools.
   Line(AnyElement),
   /// Something the assistant wrote.
   Text(AnyElement),
@@ -168,16 +165,16 @@ impl Chat {
     let mut replied = 0;
     let mut asked: Option<String> = None;
     let mut asked_at = 0;
-    // Tools used one after the other are one group, named by the index of the first.
-    let mut tools: Vec<&Item> = Vec::new();
-    let mut tools_at = start;
-    // The tool that runs now has a line of its own at the end of the work, so it is not counted with those that are done.
-    let running = working.then(|| items.iter().rposition(|item| matches!(item, Item::Tool { output: None, .. }))).flatten();
+    // Tools and the thoughts between them, up to the next thing that is said, are one group.
+    let mut steps: Vec<(usize, &Item)> = Vec::new();
+    // The tool that runs now is what its group says on its line until it is done.
+    let running =
+      working.then(|| items.iter().rposition(|item| matches!(item, Item::Tool { output: None, .. })).map(|offset| start + offset)).flatten();
     for (offset, item) in items.iter().enumerate() {
       let at = start + offset;
-      // Anything else ends a run of tools.
-      if !matches!(item, Item::Tool { .. } | Item::Worked { .. }) && !tools.is_empty() {
-        work.push(Step::Line(self.render_tools(tools_at, &std::mem::take(&mut tools), cx)));
+      // Anything that is said ends a group. A thought does not, so that commands with thinking between them stay one line.
+      if !matches!(item, Item::Tool { .. } | Item::Thought { .. } | Item::Worked { .. }) && !steps.is_empty() {
+        work.extend(self.render_steps(&std::mem::take(&mut steps), running, cx).map(Step::Line));
       }
       match item {
         Item::User { text, at: when } => {
@@ -282,7 +279,6 @@ impl Chat {
               .into_any_element(),
           );
         }
-        Item::Thought { text } => work.push(Step::Line(self.render_thought(at, text.clone(), false, cx))),
         Item::Reply { text, at: when } => {
           replied = *when;
           replies.push_str(text);
@@ -295,29 +291,16 @@ impl Chat {
           }
         }
         Item::Notice { text } => answer.push(div().text_color(cx.theme().danger).child(text.clone()).into_any_element()),
-        Item::Tool { .. } if running == Some(offset) => {}
-        Item::Tool { .. } => {
-          if tools.is_empty() {
-            tools_at = at;
-          }
-          tools.push(item);
-        }
+        Item::Tool { .. } | Item::Thought { .. } => steps.push((at, item)),
         Item::Worked { .. } => {}
       }
     }
-    if !tools.is_empty() {
-      work.push(Step::Line(self.render_tools(tools_at, &tools, cx)));
-    }
-    if working && !self.conversation.pondering.is_empty() {
-      work.push(Step::Line(self.render_thought(start, self.conversation.pondering.clone(), true, cx)));
-    }
+    work.extend(self.render_steps(&steps, running, cx).map(Step::Line));
     if working && !self.conversation.writing.is_empty() {
       work.push(Step::Text(Self::markdown(format!("chat-writing-{start}"), self.conversation.writing.clone(), cx).into_any_element()));
     }
-    // What runs now is said last; with nothing running and nothing arriving, the assistant is thinking.
-    if let Some(Item::Tool { id, name, summary, .. }) = running.map(|offset| &items[offset]) {
-      work.push(Step::Line(self.render_running(id, name, summary, cx)));
-    } else if working && self.conversation.writing.is_empty() && self.conversation.pondering.is_empty() {
+    // With nothing running and nothing arriving, the assistant is thinking.
+    if working && running.is_none() && self.conversation.writing.is_empty() {
       work.push(Step::Line(self.render_thinking()));
     }
     if !working && !replies.is_empty() {
@@ -339,16 +322,6 @@ impl Chat {
     // The work first, under its own line, then the answer.
     if working || took.is_some() || !work.is_empty() {
       shown.push(self.render_work(start, asked_at, replied, took, working, !work.is_empty(), cx));
-    }
-    // Running work shows only its latest steps unless the user asked for the earlier ones. A finished turn that was unfolded
-    // shows all of them. Both use `open_turns`, so what was unfolded while running stays unfolded afterwards.
-    if working && work.len() > LIVE_STEPS {
-      let earlier = work.len() - LIVE_STEPS;
-      let unfolded = self.open_turns.contains(&start);
-      if !unfolded {
-        work.drain(..earlier);
-      }
-      work.insert(0, Step::Line(self.render_earlier(start, earlier, unfolded, cx)));
     }
     if open {
       shown.extend(spaced(work));
@@ -394,17 +367,17 @@ impl Chat {
     cx.notify();
   }
 
-  /// What the assistant thought: its first line, unfolding to all of it. While it arrives (`live`) all of it shows.
-  pub(super) fn render_thought(&self, at: usize, text: String, live: bool, cx: &mut Context<Self>) -> AnyElement {
+  /// What the assistant thought, inside an unfolded group: its first line, unfolding to all of it.
+  fn render_thought(&self, at: usize, text: String, cx: &mut Context<Self>) -> AnyElement {
     let muted = cx.theme().muted_foreground;
-    let open = live || self.open_thoughts.contains(&at);
+    let open = self.open_thoughts.contains(&at);
     // The preview is plain text, so the marks of a heading or of bold words are left out.
     let first = text.lines().find(|line| !line.trim().is_empty()).unwrap_or_default();
     let preview = first.trim_start_matches(['#', ' ']).replace("**", "");
     let head = Self::fold_line(SharedString::from(format!("chat-thought-{at}")), "icons/brain.svg", cx)
       .aria_label(tr("Thought"))
       .child(div().flex_1().min_w_0().truncate().child(if open { tr("Thought").to_string() } else { preview }))
-      .when(!live, |row| row.on_click(cx.listener(move |this, _, _, cx| this.toggle_fold(at, cx))));
+      .on_click(cx.listener(move |this, _, _, cx| this.toggle_fold(at, cx)));
     v_flex()
       .gap_1()
       .child(head)
@@ -412,14 +385,17 @@ impl Chat {
       .into_any_element()
   }
 
-  /// The line at the end of running work, while nothing is being written.
+  /// The line at the end of running work while no tool runs and nothing is being written. A thought that arrives under a
+  /// title of its own, a line in bold, names what is being thought about; the rest of it is not shown while it arrives.
   fn render_thinking(&self) -> AnyElement {
-    h_flex().min_h_6().items_center().text_size(FONT_SIZE_SM).child(ShimmerText::new(tr("Thinking"))).into_any_element()
+    let title = self.conversation.pondering.lines().rev().find_map(|line| line.trim().strip_prefix("**")?.strip_suffix("**"));
+    let words = title.map_or_else(|| tr("Thinking").to_string(), str::to_string);
+    h_flex().min_h_6().items_center().text_size(FONT_SIZE_SM).child(ShimmerText::new(words)).into_any_element()
   }
 
   /// The words of one tool call. What the assistant said a command is for stands alone; else a verb says what was done, followed
-  /// by what it was done to, with commands and patterns in the code font.
-  fn tool_words(&self, id: &str, name: &str, summary: &str, running: bool, cx: &App) -> Div {
+  /// by what it was done to, fainter than the verb.
+  fn tool_words(&self, id: &str, name: &str, summary: &str, running: bool) -> Div {
     let words = h_flex().flex_1().min_w_0().gap_1p5().items_center();
     if let Some(about) = self.conversation.about.get(id) {
       let about = about.clone();
@@ -430,28 +406,12 @@ impl Chat {
     }
     let verb = tool_steps::verb(name, running);
     let target = tool_steps::target(name, summary, &self.conversation.folder);
-    let code = matches!(ToolKind::of(name), ToolKind::Command | ToolKind::Search);
     words
-      .child(div().flex_none().font_weight(FontWeight::MEDIUM).map(|line| match running {
+      .child(div().flex_none().map(|line| match running {
         true => line.child(ShimmerText::new(verb)),
         false => line.child(verb),
       }))
-      .child(div().min_w_0().truncate().when(code, |line| line.font_family(cx.theme().mono_font_family.clone())).child(target))
-  }
-
-  /// The tool that runs now, under the mark of its kind.
-  fn render_running(&self, id: &str, name: &str, summary: &str, cx: &App) -> AnyElement {
-    h_flex()
-      .id("chat-running")
-      .test_support()
-      .min_h_6()
-      .gap_2()
-      .items_center()
-      .text_size(FONT_SIZE_SM)
-      .text_color(cx.theme().muted_foreground)
-      .child(Icon::empty().path(ToolKind::of(name).icon()).size_3p5().flex_none())
-      .child(self.tool_words(id, name, summary, true, cx))
-      .into_any_element()
+      .child(div().min_w_0().truncate().opacity(0.7).child(target))
   }
 
   /// The button after the actions of an answer: when it was given, asking again and, for the last one, going on in a new thread.
@@ -492,79 +452,92 @@ impl Chat {
       })
   }
 
-  /// Tools used one after the other. One alone says what it did and unfolds to what it was asked; several are summed up by kind
-  /// and unfold to a line each.
-  pub(super) fn render_tools(&self, at: usize, tools: &[&Item], cx: &mut Context<Self>) -> AnyElement {
+  /// A group of tools and the thoughts between them, on one line: what runs now, else what one call did, else a summary by
+  /// kind. It unfolds to what one call was asked, or to a line for each step. Thoughts with no tool among them say nothing.
+  fn render_steps(&self, steps: &[(usize, &Item)], running: Option<usize>, cx: &mut Context<Self>) -> Option<AnyElement> {
     let muted = cx.theme().muted_foreground;
     let danger = cx.theme().danger;
+    // The first tool names the group, so that what is unfolded stays so while more steps arrive.
+    let at = steps.iter().find(|(_, item)| matches!(item, Item::Tool { .. }))?.0;
     let open = self.open_thoughts.contains(&at);
-    let calls: Vec<(&str, &str, &str, bool)> = tools
+    let calls: Vec<(&str, &str, &str, bool)> = steps
       .iter()
-      .filter_map(|item| match item {
+      .filter_map(|(_, item)| match item {
         Item::Tool { id, name, summary, failed, .. } => Some((id.as_str(), name.as_str(), summary.as_str(), *failed)),
         _ => None,
       })
       .collect();
+    let active = steps.iter().find_map(|&(index, item)| match item {
+      Item::Tool { id, name, summary, .. } if running == Some(index) => Some((id.as_str(), name.as_str(), summary.as_str())),
+      _ => None,
+    });
     let failed = calls.iter().filter(|call| call.3).count();
-    let chevron = Icon::new(if open { IconName::ChevronDown } else { IconName::ChevronRight }).size_3().flex_none();
     let id = SharedString::from(format!("chat-tools-{at}"));
-    let head = match calls.as_slice() {
-      [(call, name, summary, _)] => Self::fold_line(id, ToolKind::of(name).icon(), cx)
+    // The arrow only shows when the line is pointed at or unfolded.
+    let chevron = div()
+      .flex_none()
+      .when(!open, |arrow| arrow.opacity(0.).group_hover(id.clone(), |arrow| arrow.opacity(1.)))
+      .child(Icon::new(if open { IconName::ChevronDown } else { IconName::ChevronRight }).size_3());
+    let head = match (active, calls.as_slice()) {
+      (Some((call, name, summary)), _) => Self::fold_line(id.clone(), ToolKind::of(name).icon(), cx)
+        .aria_label(trf("{}: {summary}", &[&(tool_steps::verb(name, true)), &summary]))
+        .child(self.tool_words(call, name, summary, true).flex_initial()),
+      (None, &[(call, name, summary, _)]) => Self::fold_line(id.clone(), ToolKind::of(name).icon(), cx)
         .aria_label(trf("{}: {summary}", &[&(tool_steps::verb(name, false)), &summary]))
-        .child(self.tool_words(call, name, summary, false, cx).flex_initial())
+        .child(self.tool_words(call, name, summary, false).flex_initial())
         .when(failed > 0, |row| row.child(div().flex_none().text_color(danger).child(tr("Failed")))),
-      _ => {
+      (None, _) => {
         let (icon, words) = tool_steps::group(&calls.iter().map(|call| (call.1, call.2)).collect::<Vec<_>>());
-        Self::fold_line(id, icon, cx)
+        Self::fold_line(id.clone(), icon, cx)
           .aria_label(words.clone())
           .child(div().min_w_0().truncate().child(words))
           .when(failed > 0, |row| row.child(div().flex_none().text_color(danger).child(trf("{failed} failed", &[&failed]))))
       }
     }
+    .group(id.clone())
     .child(chevron)
     .on_click(cx.listener(move |this, _, _, cx| this.toggle_fold(at, cx)));
-    let details = open.then(|| match calls.as_slice() {
-      // The line above already says what one call did, so only what it was asked is left to show.
-      [(_, _, summary, _)] => div()
-        .ml(rems(1.375))
-        .px_2p5()
-        .py_1()
-        .rounded_md()
-        .bg(cx.theme().foreground.opacity(0.05))
-        .font_family(cx.theme().mono_font_family.clone())
-        .text_size(FONT_SIZE_SM)
-        .text_color(muted)
-        .child(summary.to_string())
-        .into_any_element(),
-      _ => v_flex()
-        .pl(rems(1.375))
-        .children(calls.iter().map(|&(call, name, summary, failed)| {
-          h_flex()
-            .min_h_6()
-            .gap_2()
-            .items_center()
-            .text_size(FONT_SIZE_SM)
-            .text_color(if failed { danger } else { muted })
-            .child(Icon::empty().path(ToolKind::of(name).icon()).size_3().flex_none())
-            .child(self.tool_words(call, name, summary, false, cx))
-        }))
-        .into_any_element(),
+    let details = open.then(|| {
+      // One call is already said by the line above, so only what it was asked is left to show, after any thoughts.
+      let alone = calls.len() == 1;
+      let mut rows: Vec<AnyElement> = Vec::new();
+      for &(index, item) in steps {
+        match item {
+          Item::Thought { text } => rows.push(self.render_thought(index, text.clone(), cx)),
+          Item::Tool { summary, .. } if alone => rows.push(
+            div()
+              .px_2p5()
+              .py_1()
+              .rounded_md()
+              .bg(cx.theme().foreground.opacity(0.05))
+              .font_family(cx.theme().mono_font_family.clone())
+              .text_size(FONT_SIZE_SM)
+              .text_color(muted)
+              .child(summary.to_string())
+              .into_any_element(),
+          ),
+          Item::Tool { id, name, summary, failed, .. } => rows.push(
+            h_flex()
+              .min_h_6()
+              .gap_2()
+              .items_center()
+              .text_size(FONT_SIZE_SM)
+              .text_color(if *failed { danger } else { muted })
+              .child(Icon::empty().path(ToolKind::of(name).icon()).size_3().flex_none())
+              .child(self.tool_words(id, name, summary, running == Some(index)))
+              .into_any_element(),
+          ),
+          _ => {}
+        }
+      }
+      v_flex().pl(rems(1.375)).children(rows)
     });
-    v_flex().gap_1().child(head).children(details).into_any_element()
-  }
-
-  /// The line over the latest steps of running work: how many came before them, which it shows or folds again.
-  fn render_earlier(&self, turn: usize, earlier: usize, unfolded: bool, cx: &mut Context<Self>) -> AnyElement {
-    let what = match earlier {
-      1 => tr("1 earlier step").to_string(),
-      count => trf("{count} earlier steps", &[&count]),
+    // The line of what runs now is named for the tests.
+    let head = match active {
+      Some(_) => div().id("chat-running").test_support().child(head).into_any_element(),
+      None => head.into_any_element(),
     };
-    let icon = if unfolded { "icons/chevron-down.svg" } else { "icons/chevron-right.svg" };
-    Self::fold_line(SharedString::from(format!("chat-earlier-{turn}")), icon, cx)
-      .aria_label(what.clone())
-      .child(what)
-      .on_click(cx.listener(move |this, _, _, cx| this.toggle_turn(turn, cx)))
-      .into_any_element()
+    Some(v_flex().gap_1().child(head).children(details).into_any_element())
   }
 
   /// Folds or unfolds the work of the turn that starts at `turn`.
