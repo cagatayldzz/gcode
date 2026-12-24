@@ -253,6 +253,17 @@ fn plan_branch(
   Ok(BranchPlan { branch, base, offers, commits, files, parts, root })
 }
 
+/// Links the branch that is about to be pushed for the first time to the issue its conversation was started from.
+fn link_branch(accounts: &ws_hosting::Accounts, folder: &Path, items: &[ws_conversation::Item], branch: &str, base: &str) -> Result<(), String> {
+  // A conversation of no issue, or a branch the remote has already, has nothing to link.
+  let Some(commit) = ws_git::unpushed_fork_point(folder, branch, base) else { return Ok(()) };
+  let Ok((connection, repository)) = repository_of(accounts, folder) else { return Ok(()) };
+  let name = format!("{}/{}", repository.namespace, repository.name);
+  let Some(issue) = ws_conversation::linked_issue(items, &name) else { return Ok(()) };
+  ws_hosting::link_issue_branch(&connection, &repository, issue, branch, &commit)
+    .map_err(|error| trf("issueStagesNotLinked", &[&branch, &issue, &error]))
+}
+
 /// The connected account that serves the repository's `origin`, with the repository there. Reads the Keychain, so call it off the
 /// interface thread.
 pub(super) fn repository_of(accounts: &ws_hosting::Accounts, folder: &Path) -> Result<(ws_hosting::Connection, ws_hosting::RepoRef), String> {
@@ -786,15 +797,23 @@ impl Workspace {
     let conversation = &chat.read(cx).conversation;
     let (id, folder, project) = (conversation.id.clone(), conversation.folder.clone(), conversation.project.clone());
     let accounts = self.settings.read(cx).accounts.clone();
-    let branch = target.name.clone();
+    let (branch, base) = (target.name.clone(), target.base.clone());
+    // An issue the conversation was started from gets the branch linked to it.
+    let items = conversation.items.clone();
     self.run_branch_job(
       id,
       move || {
+        // Only the service can create a linked branch, so this comes before the push creates it. The work is pushed either way.
+        let unlinked = link_branch(&accounts, &folder, &items, &branch, &base).err();
         // Reading the login starts a system program, so it happens here.
         let credentials = credentials_for_repository(&accounts, &folder);
-        ws_git::push_branch(&folder, &branch, credentials.as_ref(), |_| {})
+        ws_git::push_branch(&folder, &branch, credentials.as_ref(), |_| {})?;
+        Ok(unlinked)
       },
-      move |this, _, window, cx| {
+      move |this, unlinked: Option<String>, window, cx| {
+        if let Some(error) = unlinked {
+          window.push_notification(crate::failure(error), cx);
+        }
         chat.update(cx, |chat, cx| {
           chat.set_branch(target.clone(), cx);
           chat.mark_pushed(cx);

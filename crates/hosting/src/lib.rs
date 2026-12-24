@@ -12,6 +12,7 @@ mod reviews;
 // Typed failures of hosting requests.
 pub mod backup;
 mod error;
+mod issue_work;
 mod protection;
 pub mod r2;
 mod remote;
@@ -36,6 +37,7 @@ pub use boards::{parse_boards, repository_boards, Board, BOARD_PERMISSION};
 pub use capabilities::Capability;
 pub use device_flow::{poll_device_flow, start_device_flow, DeviceCode, Poll};
 pub use error::{ErrorKind, HostingError};
+pub use issue_work::{link_issue_branch, pull_request_merged, set_issue_status, IssueStatus};
 pub use protection::{branch_protection, BranchProtection};
 pub use remote::{permalink, remote_host, renamed_url, web_repository, RepoRef, WebRepository};
 pub use reviews::{

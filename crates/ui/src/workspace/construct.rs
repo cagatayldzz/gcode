@@ -274,6 +274,7 @@ impl Workspace {
       line_counts_gate: Default::default(),
       commit_generation: None,
       branch_jobs: HashMap::new(),
+      issue_jobs: HashMap::new(),
       returning_work: HashSet::new(),
       combining: None,
       folder_claims: HashMap::new(),

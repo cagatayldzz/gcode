@@ -111,6 +111,7 @@ mod git_panel;
 mod graph_section;
 mod image_preview;
 mod issue_counts;
+mod issue_stages;
 mod patches;
 mod templates;
 mod usage_button;
@@ -725,6 +726,8 @@ pub struct Workspace {
   commit_generation: Option<commit_box::CommitGeneration>,
   /// The conversations whose work is being committed to a branch or pushed, by id, with the job.
   branch_jobs: HashMap<String, Task<()>>,
+  /// The move of a conversation's issue that is on its way to the hosting service, by conversation.
+  issue_jobs: HashMap<String, Task<()>>,
   /// The conversations whose work is on its way back into the folder, with a message waiting for it.
   returning_work: HashSet<String>,
   /// The move of work between threads that waits for conflicts to be resolved.

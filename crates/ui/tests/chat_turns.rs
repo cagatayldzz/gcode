@@ -229,6 +229,34 @@ fn a_small_scroll_up_is_not_undone_by_the_reply(cx: &mut TestAppContext) {
   assert_eq!(top(cx), scrolled, "the reader stays where they were");
 }
 
+/// The words of a sent message can be dragged over and copied, though the message box keeps the keyboard.
+#[gpui_kit::test]
+fn the_words_of_a_sent_message_can_be_selected_and_copied(cx: &mut TestAppContext) {
+  let (_data, handle) = open_conversation(cx);
+  say(cx, handle, "pick these words");
+  wait_for_the_turn_to_end(cx, handle);
+  // As when writing: the keyboard is in the message box.
+  cx.update_window(handle, |_, window, cx| window.click("message-box", cx)).unwrap();
+  draw(cx);
+  // The bubble stands right above the buttons of the message and ends where they end.
+  let (from, to) = cx
+    .update_window(handle, |_, window, cx| {
+      window.render_frame(cx);
+      let copy = window.find("chat-copy-0").bounds();
+      let height = copy.origin.y - gpui_kit::px(24.);
+      (gpui_kit::point(copy.origin.x + gpui_kit::px(68.), height), gpui_kit::point(copy.origin.x - gpui_kit::px(300.), height))
+    })
+    .unwrap();
+  let mut visual = gpui_kit::VisualTestContext::from_window(handle, cx);
+  visual.simulate_mouse_down(from, gpui_kit::MouseButton::Left, gpui_kit::Modifiers::default());
+  visual.simulate_mouse_move(to, Some(gpui_kit::MouseButton::Left), gpui_kit::Modifiers::default());
+  visual.simulate_mouse_up(to, gpui_kit::MouseButton::Left, gpui_kit::Modifiers::default());
+  draw(cx);
+  cx.simulate_keystrokes(handle, "secondary-c");
+  draw(cx);
+  assert_eq!(cx.read_from_clipboard().and_then(|item| item.text()).as_deref(), Some("pick these words"));
+}
+
 /// Runs `git` in the folder and returns what it printed; fails the test when it fails.
 fn git(root: &Path, arguments: &[&str]) -> String {
   let output = std::process::Command::new("git").arg("-C").arg(root).args(arguments).output().expect("run git");

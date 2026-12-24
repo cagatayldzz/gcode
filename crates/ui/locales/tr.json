@@ -2890,5 +2890,7 @@
   "sideDiffStage": "Hazırla",
   "sideDiffUnstage": "Hazırlıktan çıkar",
   "sideDiffNoStaged": "Hazırlanan değişiklik yok.",
-  "sideDiffNoUnstaged": "Hazırlanmamış değişiklik yok."
+  "sideDiffNoUnstaged": "Hazırlanmamış değişiklik yok.",
+  "issueStagesNotMoved": "#{issue} numaralı issue {status} durumuna taşınamadı: {error}",
+  "issueStagesNotLinked": "{branch} dalı #{issue} numaralı issue'ya bağlanamadı: {error}"
 }
