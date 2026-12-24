@@ -416,7 +416,6 @@ impl Workspace {
     // The icons of the second line: a folder, or a speech bubble for a conversation without a project.
     let project_icon = if look.is_some() { "icons/folder.svg" } else { "icons/message-square.svg" };
     let small_icon = move |path: &'static str, tint: Hsla| Icon::empty().path(path).size_3p5().flex_none().text_color(tint);
-    let project_tint = cx.theme().blue;
     // A merged pull request is told apart from an open one by its icon and color, and a conflicting one by the color of a warning.
     let pull_request = pull_request.map(|(number, merged)| {
       let (icon, tint) = match (merged, conflicted) {
@@ -607,7 +606,7 @@ impl Workspace {
                   .flex_none()
                   .gap_2()
                   .items_center()
-                  .child(div().size_4().flex().flex_none().items_center().justify_center().child(small_icon(project_icon, project_tint)))
+                  .child(div().size_4().flex().flex_none().items_center().justify_center().child(small_icon(project_icon, muted)))
                   .child(div().max_w_24().truncate().child(project_name)),
               )
               .children(pull_request)
