@@ -22,7 +22,7 @@ use ws_storage::{Grant, ProcessKind};
 /// How the kinds of process that get a secret are worded in the list.
 pub(crate) fn describe_kinds(kinds: &[ProcessKind]) -> String {
   if kinds == ProcessKind::ALL {
-    return tr("trustListShellsScriptsAndAgents").to_owned();
+    return tr("trustListShellsScripts").to_owned();
   }
   let names: Vec<&str> = kinds
     .iter()
@@ -140,7 +140,7 @@ impl Render for TrustList {
                   )
                 });
                 if let Err(error) = result {
-                  crate::failures::save_failed(tr("trustListTheTrustSettings"), error, cx);
+                  crate::failures::save_failed(tr("trustListTrustSettings"), error, cx);
                 }
               }),
           )
@@ -164,7 +164,7 @@ impl Render for TrustList {
         .children(groups)
     });
     v_flex().gap_2().children(blocks).when(trust.projects.is_empty(), |list: Div| {
-      list.child(Label::new(tr("trustListNoProjectIsTrustedProjectsRun")).text_size(FONT_SIZE_SM).text_color(theme.muted_foreground))
+      list.child(Label::new(tr("trustListNoProject")).text_size(FONT_SIZE_SM).text_color(theme.muted_foreground))
     })
   }
 }

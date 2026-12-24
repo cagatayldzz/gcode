@@ -319,10 +319,10 @@ impl CodeActionProvider for LanguageProvider {
       let result = if current && action.data.as_ref().and_then(Value::as_u64) == Some(text_hash(&source)) {
         match action_edits(&action, &ws_language::file_uri(&path)) {
           Some(edits) => ws_language::apply_text_edits(&source, &edits),
-          None => Err(tr("definitionsThisQuickFixRequiresChangesOutside").into()),
+          None => Err(tr("definitionsQuickFix").into()),
         }
       } else {
-        Err(tr("definitionsTheDocumentOrLanguageSessionChanged").into())
+        Err(tr("definitionsDocumentOr").into())
       };
       match result {
         Ok(replacement) => super::formatting::replace_document(&state, &source, replacement, window, cx),
@@ -443,9 +443,9 @@ impl EditorPanel {
 impl EditorPanel {
   /// Ask the current symbol's language server for references and preserve the source path for the owner.
   pub(crate) fn request_references(&self, cx: &App) -> std::result::Result<(PathBuf, ReferenceRequest), String> {
-    let path = self.active_file().ok_or(tr("definitionsOpenASourceFileToFind"))?;
-    let file = self.files.get(path).ok_or(tr("definitionsOpenATextFileToFind"))?;
-    let session = self.session_for(path).ok_or(tr("definitionsEnableALanguageServerForThis"))?;
+    let path = self.active_file().ok_or(tr("definitionsOpenSource"))?;
+    let file = self.files.get(path).ok_or(tr("definitionsOpenText"))?;
+    let session = self.session_for(path).ok_or(tr("definitionsEnableLanguage"))?;
     let state = file.state.read(cx);
     session.sync(path, &state.value());
     let answer = session.request(
@@ -457,7 +457,7 @@ impl EditorPanel {
       }),
     );
     let task = cx.background_executor().spawn(async move {
-      let response = answer.await.map_err(|_| tr("definitionsTheLanguageServerStoppedOrDid"))??;
+      let response = answer.await.map_err(|_| tr("definitionsLanguageServer"))??;
       let mut locations = ws_language::parse_locations(&response);
       locations.sort_by(|a, b| (&a.path, a.line, a.column).cmp(&(&b.path, b.line, b.column)));
       locations.dedup_by(|a, b| a.path == b.path && a.line == b.line && a.column == b.column);

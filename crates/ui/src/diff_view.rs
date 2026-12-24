@@ -374,9 +374,9 @@ pub(crate) fn diff_controls(state: &Entity<DiffState>) -> impl IntoElement {
           }));
           menu = menu.separator();
           for (label, choice) in [
-            (tr("commonHighlightChangedWords"), Some(DiffInlineUnit::Word)),
+            (tr("commonHighlightChanged"), Some(DiffInlineUnit::Word)),
             (tr("commonHighlightChangedCharacters"), Some(DiffInlineUnit::Character)),
-            (tr("commonHighlightWholeLines"), None),
+            (tr("commonHighlightWhole"), None),
           ] {
             let target = options.clone();
             menu = menu.item(PopupMenuItem::new(label).checked(emphasis == choice).on_click(move |_, _, cx| {
@@ -392,10 +392,10 @@ pub(crate) fn diff_controls(state: &Entity<DiffState>) -> impl IntoElement {
           let copy = options.clone();
           menu
             .separator()
-            .item(action(tr("diffViewExpandUnchangedLines"), DiffState::expand_unchanged))
-            .item(action(tr("diffViewCollapseUnchangedLines"), DiffState::collapse_unchanged))
+            .item(action(tr("diffViewExpandUnchanged"), DiffState::expand_unchanged))
+            .item(action(tr("diffViewCollapseUnchanged"), DiffState::collapse_unchanged))
             .separator()
-            .item(PopupMenuItem::new(tr("diffViewCopySelectedLines")).disabled(state.selected_lines().is_none()).on_click(move |_, _, cx| {
+            .item(PopupMenuItem::new(tr("diffViewCopySelected")).disabled(state.selected_lines().is_none()).on_click(move |_, _, cx| {
               let text = copy.read(cx).selected_text(cx);
               cx.write_to_clipboard(ClipboardItem::new_string(text));
             }))

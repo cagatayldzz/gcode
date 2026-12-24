@@ -34,7 +34,7 @@ impl Chat {
 
   /// What the quiet turn is busy with.
   fn stuck_step(&self) -> String {
-    self.conversation.running_tool().map_or_else(|| tr("stallWaitingForTheModel").to_string(), |(name, summary)| format!("{name}: {summary}"))
+    self.conversation.running_tool().map_or_else(|| tr("stallWaitingModel").to_string(), |(name, summary)| format!("{name}: {summary}"))
   }
 
   /// Tells the user once per quiet spell.
@@ -98,7 +98,7 @@ impl Chat {
         this.generation += 1;
         this.process = None;
         this.mark_busy(false);
-        this.conversation.apply(Event::Closed(crate::strings::tr("stallTheAssistantDidNotAnswerSo").to_string()));
+        this.conversation.apply(Event::Closed(crate::strings::tr("stallAssistantNot").to_string()));
         cx.emit(ChatEvent::TurnEnded);
         // A plain stop pressed meanwhile holds the queue.
         if this.stop == Stop::ToContinue && !this.later.is_empty() {
@@ -116,7 +116,7 @@ impl Chat {
     let muted = cx.theme().muted_foreground;
     Some(
       Self::request_card(cx)
-        .child(Label::new(trf("stallNoProgressForMinutesMin", &[&minutes])).font_weight(FontWeight::SEMIBOLD))
+        .child(Label::new(trf("stallNoProgressMinutes", &[&minutes])).font_weight(FontWeight::SEMIBOLD))
         .child(div().text_xs().text_color(muted).truncate().child(self.stuck_step()))
         .child(
           h_flex()

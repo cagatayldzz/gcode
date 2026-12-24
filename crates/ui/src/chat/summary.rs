@@ -71,8 +71,8 @@ impl Chat {
   fn own_branch_row(&self, name: String, base: Option<String>, cx: &mut Context<Self>) -> AnyElement {
     let chat = cx.entity().downgrade();
     let (text, tip) = match base {
-      Some(base) => (trf("summaryNameBase", &[&name, &base]), trf("summaryThisThreadsWorkIsOnName", &[&name, &base])),
-      None => (name.clone(), trf("summaryThisThreadsWorkGoesToName", &[&name])),
+      Some(base) => (trf("summaryNameBase", &[&name, &base]), trf("summaryThreadsWorkName", &[&name, &base])),
+      None => (name.clone(), trf("summaryThreadsWorkGoes", &[&name])),
     };
     let tip = SharedString::from(tip);
     let row = Self::summary_row("summary-own-branch".into(), "icons/git-branch.svg", text, cx)
@@ -173,7 +173,7 @@ impl Chat {
     let shown = if self.sources_all { total } else { SOURCES_SHOWN.min(total) };
     let mut sources = v_flex().child(heading(tr("summarySources")).child(add));
     if total == 0 {
-      sources = sources.child(note(tr("summaryNoFilesAttachedYet")));
+      sources = sources.child(note(tr("summaryNoFilesAttached")));
     }
     // Pictures show as thumbnails in a row of their own, other files as lines under them.
     let (pictures, others): (Vec<_>, Vec<_>) = given.into_iter().take(shown).partition(|path| is_image(path));
@@ -226,7 +226,7 @@ impl Chat {
     });
     let checked_out = checked_out.map(|current| {
       let aside = own.is_some();
-      let tip = SharedString::from(trf("summaryCheckedOutInTheFolderCurrent", &[&current]));
+      let tip = SharedString::from(trf("summaryCheckedOutFolder", &[&current]));
       let icon = if aside { "icons/folder.svg" } else { "icons/git-branch.svg" };
       Self::summary_row("summary-branch".into(), icon, current, cx)
         .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))

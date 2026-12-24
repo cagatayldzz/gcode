@@ -41,7 +41,7 @@ impl ShortcutEditor {
   /// Reads the keymap the app started with and the changes made so far.
   pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
     let entries = cx.try_global::<Keymap>().map(|keymap| keymap.0.clone()).unwrap_or_default();
-    let search = cx.new(|cx| InputState::new(window, cx).placeholder(tr("shortcutEditorSearchCommandsOrKeys")));
+    let search = cx.new(|cx| InputState::new(window, cx).placeholder(tr("shortcutSearchCommands")));
     // Typing in the search field redraws the list.
     let subscription = cx.subscribe_in(&search, window, |_, _, _: &InputEvent, _, cx| cx.notify());
     Self {
@@ -57,7 +57,7 @@ impl ShortcutEditor {
   /// Opens the field for a command, with its current keys in it.
   fn edit(&mut self, action: String, window: &mut Window, cx: &mut Context<Self>) {
     let current = self.entries.iter().find(|entry| entry.action == action).map(|entry| entry.keys.clone()).unwrap_or_default();
-    let input = cx.new(|cx| InputState::new(window, cx).placeholder(tr("shortcutEditorForExampleCmdShiftK")).default_value(current));
+    let input = cx.new(|cx| InputState::new(window, cx).placeholder(tr("shortcutExampleCmd")).default_value(current));
     let subscription = cx.subscribe_in(&input, window, |this, input, event: &InputEvent, _, cx| {
       if let InputEvent::PressEnter { .. } = event {
         let text = input.read(cx).value().to_string();
@@ -95,7 +95,7 @@ impl ShortcutEditor {
     let taken = conflicts(&self.entries, &wanted);
     if !taken.is_empty() {
       let names: Vec<String> = taken.iter().map(|entry| command_label(&entry.action)).collect();
-      self.message = Some(trf("shortcutEditorKeysIsAlreadyUsedByChange", &[&keys, &(names.join(", "))]).into());
+      self.message = Some(trf("shortcutKeysAlready", &[&keys, &(names.join(", "))]).into());
       cx.notify();
       return;
     }
@@ -107,9 +107,9 @@ impl ShortcutEditor {
           self.entries.push(wanted);
         }
         self.editing = None;
-        self.message = Some(tr("shortcutEditorSavedTheNewKeysWorkAfter").into());
+        self.message = Some(tr("shortcutSavedNewKeys").into());
       }
-      Err(error) => self.message = Some(trf("shortcutEditorCouldNotSaveTheKeysError", &[&error]).into()),
+      Err(error) => self.message = Some(trf("shortcutSaveKeysFailed", &[&error]).into()),
     }
     cx.notify();
   }
@@ -118,8 +118,8 @@ impl ShortcutEditor {
   fn reset(&mut self, action: &str, cx: &mut Context<Self>) {
     self.changes.reset(action);
     self.message = Some(match self.changes.save(&KeyOverrides::default_path()) {
-      Ok(()) => tr("shortcutEditorTheShippedKeysReturnAfterThe").into(),
-      Err(error) => trf("shortcutEditorCouldNotSaveTheKeysError", &[&error]).into(),
+      Ok(()) => tr("shortcutShippedKeys").into(),
+      Err(error) => trf("shortcutSaveKeysFailed", &[&error]).into(),
     });
     cx.notify();
   }

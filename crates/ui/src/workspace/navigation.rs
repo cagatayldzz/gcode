@@ -9,10 +9,10 @@ impl Workspace {
   pub(super) fn go_to_line(&mut self, _: &crate::GoToLine, window: &mut Window, cx: &mut Context<Self>) {
     let editor = self.focused_editor(window, cx);
     let Some(path) = editor.read(cx).active_file().filter(|path| editor.read(cx).contains_buffer(path)).map(Path::to_path_buf) else {
-      window.push_notification(Notification::info(tr("navigationOpenATextFileToGo")), cx);
+      window.push_notification(Notification::info(tr("navigationOpenTextFile")), cx);
       return;
     };
-    let input = cx.new(|cx| InputState::new(window, cx).placeholder(tr("navigationLineOrLineColumn")));
+    let input = cx.new(|cx| InputState::new(window, cx).placeholder(tr("navigationLineOrLine")));
     self._dialog_subscription = Some(cx.subscribe_in(&input, window, move |_, input, event: &InputEvent, window, cx| {
       if !matches!(event, InputEvent::PressEnter { .. }) {
         return;
@@ -21,7 +21,7 @@ impl Workspace {
       let (line, column) = value.trim().split_once(':').unwrap_or((&value, "1"));
       let coordinate = |part: &str| part.trim().parse::<u32>().ok()?.checked_sub(1);
       let Some((line, column)) = coordinate(line).zip(coordinate(column)) else {
-        window.push_notification(Notification::info(tr("navigationEnterAPositiveLineNumberOptionally")), cx);
+        window.push_notification(Notification::info(tr("navigationEnterPositive")), cx);
         return;
       };
       window.close_dialog(cx);
@@ -63,7 +63,7 @@ impl Workspace {
           return;
         }
         match result {
-          Ok(locations) if locations.is_empty() => window.push_notification(Notification::info(tr("navigationNoReferencesFound")), cx),
+          Ok(locations) if locations.is_empty() => window.push_notification(Notification::info(tr("navigationNoReferences")), cx),
           Ok(locations) => {
             let targets = locations
               .into_iter()
@@ -97,7 +97,7 @@ impl Workspace {
       })
       .collect();
     if targets.is_empty() {
-      window.push_notification(Notification::info(tr("navigationNoSymbolsHaveBeenIndexedIn")), cx);
+      window.push_notification(Notification::info(tr("navigationNoSymbols")), cx);
     } else {
       self.open_location_picker(tr("commonOutline"), targets, window, cx);
     }

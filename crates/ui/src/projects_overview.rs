@@ -65,14 +65,14 @@ pub(crate) struct ProjectsOverview {
 fn describe(summary: &ws_git::Summary) -> String {
   let mut text = summary.branch.clone();
   match summary.changed() {
-    _ if !summary.is_known() => text += tr("projectsOverviewChangesCouldNotBeRead"),
+    _ if !summary.is_known() => text += tr("overviewChangesReadFailed"),
     0 => text += tr("projectsOverviewClean"),
-    1 => text += tr("projectsOverview1ChangedFile"),
-    count => text += &trf("projectsOverviewCountChangedFiles", &[&count]),
+    1 => text += tr("overview1ChangedFile"),
+    count => text += &trf("overviewCountChanged", &[&count]),
   }
   if let Some(sync) = &summary.sync {
     if !sync.upstream && sync.has_commits {
-      text += tr("projectsOverviewNotPublished");
+      text += tr("overviewNotPublished");
     }
     if sync.ahead > 0 {
       text += &trf("projectsOverviewToPush", &[&sync.ahead]);
@@ -87,7 +87,7 @@ fn describe(summary: &ws_git::Summary) -> String {
 impl ProjectsOverview {
   /// Lists `projects` (path and name) and reads where each stands, one after another off the interface thread.
   pub(crate) fn new(projects: Vec<(PathBuf, String)>, workspace: WeakEntity<Workspace>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-    let query = cx.new(|cx| InputState::new(window, cx).placeholder(tr("projectsOverviewSearchAllProjectsEnter")));
+    let query = cx.new(|cx| InputState::new(window, cx).placeholder(tr("overviewSearchAll")));
     let enter = cx.subscribe(&query, |this, _, event: &InputEvent, cx| {
       if matches!(event, InputEvent::PressEnter { .. }) {
         this.search(cx);
@@ -99,7 +99,7 @@ impl ProjectsOverview {
         let read = path.clone();
         let text = cx
           .background_executor()
-          .spawn(async move { ws_git::summary(&read).map_or_else(|| tr("commonNotAGitRepository").into(), |summary| describe(&summary)) })
+          .spawn(async move { ws_git::summary(&read).map_or_else(|| tr("commonNotGitRepository").into(), |summary| describe(&summary)) })
           .await;
         let shown = this.update(cx, |this, cx| {
           if let Some(row) = this.rows.iter_mut().find(|row| row.path == path) {
@@ -234,7 +234,7 @@ impl Render for ProjectsOverview {
   /// The search field, then what it found, then where each project stands.
   fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let muted = cx.theme().muted_foreground;
-    let nothing = self.searched.as_ref().filter(|_| self.found.is_empty()).map(|query| trf("projectsOverviewNothingMatchesQuery", &[&query]));
+    let nothing = self.searched.as_ref().filter(|_| self.found.is_empty()).map(|query| trf("overviewNothingMatches", &[&query]));
     v_flex().text_size(FONT_SIZE).gap_3().child(Input::new(&self.query).small()).child(
       v_flex()
         .max_h_96()

@@ -117,7 +117,7 @@ impl CommandPalette {
     let projects = projects
       .into_iter()
       .map(|(path, name)| Entry {
-        label: trf("commandPaletteOpenProjectName", &[&name]).into(),
+        label: trf("commandPaletteOpenProject", &[&name]).into(),
         english: "",
         detail: display_path(&path).into(),
         keywords: &["switch", "project"],
@@ -130,7 +130,7 @@ impl CommandPalette {
     for entry in &mut commands {
       entry.label = crate::strings::translate(locale, entry.english).into();
     }
-    let search = cx.new(|cx| InputState::new(window, cx).placeholder(tr("commandPaletteTypeACommandOrAProject")));
+    let search = cx.new(|cx| InputState::new(window, cx).placeholder(tr("commandPaletteTypeCommand")));
     let typed = cx.subscribe_in(&search, window, |this, search, event: &InputEvent, window, cx| {
       if let InputEvent::Change = event {
         this.query = search.read(cx).value();
@@ -231,7 +231,7 @@ fn item(entry: &Entry, starred: bool, palette: WeakEntity<CommandPalette>) -> Co
           } else {
             muted
           }))
-          .tooltip(if starred { tr("commonRemoveFromFavorites") } else { tr("commonAddToFavorites") })
+          .tooltip(if starred { tr("commonRemoveFavorites") } else { tr("commonAddToFavorites") })
           .on_click(move |_, _, cx| {
             cx.stop_propagation();
             let _ = palette.update(cx, |this, cx| {

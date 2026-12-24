@@ -28,7 +28,7 @@ fn update(cx: &mut App, change: impl FnOnce(&mut RecentList)) {
     return;
   }
   if let Err(error) = list.clone().save(&RecentList::default_path()) {
-    crate::failures::save_failed(tr("recentTheRecentFilesAndProjects"), error, cx);
+    crate::failures::save_failed(tr("recentRecentFiles"), error, cx);
   }
   refresh_dock_menu(cx);
 }

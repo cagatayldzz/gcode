@@ -14,7 +14,7 @@ impl Chat {
     // Enter sends the message and Shift+Enter starts a new line, as in other chats.
     let input = cx.new(|cx| {
       let (fewest, most) = crate::message_box::MESSAGE_LINES;
-      TextareaState::new(window, cx).auto_grow(fewest, most).placeholder(tr("commonAskAnythingFilesSkillsCommands")).submit_on_enter(true)
+      TextareaState::new(window, cx).auto_grow(fewest, most).placeholder(tr("commonAskAnythingFiles")).submit_on_enter(true)
     });
     let subscription = cx.subscribe_in(&input, window, |this, _, event: &InputEvent, window, cx| {
       // Shift+Enter only adds a line break, so it must not send. While the completion list is open, Enter takes a row instead.
@@ -41,7 +41,7 @@ impl Chat {
         cx.notify();
       }
     });
-    let comment = cx.new(|cx| TextareaState::new(window, cx).placeholder(tr("setupAddAnOptionalComment")).submit_on_enter(true));
+    let comment = cx.new(|cx| TextareaState::new(window, cx).placeholder(tr("setupAddOptional")).submit_on_enter(true));
     // Enter keeps the quote for later, ⌘Enter sends it at once.
     let comment_subscription = cx.subscribe_in(&comment, window, |this, _, event: &InputEvent, window, cx| match event {
       InputEvent::PressEnter { shift: false, secondary: true } => this.send_comment(window, cx),

@@ -201,7 +201,7 @@ impl Chat {
             }
             false => words.clone(),
           };
-          let reply = self.reply_button(format!("chat-reply-own-{at}"), quoted, tr("turnsReplyToThisMessage"), cx);
+          let reply = self.reply_button(format!("chat-reply-own-{at}"), quoted, tr("turnsReplyMessage"), cx);
           // Only the last message can be taken back, and only while nothing waits behind it.
           let undo = (self.later.is_empty() && self.conversation.withdrawable() == Some(at)).then(|| {
             Button::new(SharedString::from(format!("chat-undo-{at}")))
@@ -223,7 +223,7 @@ impl Chat {
               .ghost()
               .xsmall()
               .icon(Icon::empty().path("icons/rotate-ccw.svg"))
-              .tooltip(tr("turnsRestoreFilesToBeforeThisMessage"))
+              .tooltip(tr("turnsRestoreFiles"))
               .on_click(cx.listener(move |_, _, _, cx| cx.emit(ChatEvent::Restore(at))))
           });
           // While the message is being changed, the box for that stands in its place.
@@ -304,7 +304,7 @@ impl Chat {
       work.push(Step::Line(self.render_thinking()));
     }
     if !working && !replies.is_empty() {
-      let reply = self.reply_button(format!("chat-reply-to-{answered}"), replies.trim_end().to_string(), tr("turnsReplyToThisResponse"), cx);
+      let reply = self.reply_button(format!("chat-reply-to-{answered}"), replies.trim_end().to_string(), tr("turnsReplyResponse"), cx);
       // Every answer keeps its actions in sight, but faint; what is used less is behind the last button.
       answer.push(
         h_flex()
@@ -431,7 +431,7 @@ impl Chat {
       .native_dropdown_menu(move |menu, _, _| {
         let retry = asked.clone().map(|message| {
           let chat = chat.clone();
-          PopupMenuItem::new(tr("turnsRetry")).icon(Icon::empty().path("icons/rotate-cw.svg")).disabled(working).on_click(move |_, _, cx| {
+          PopupMenuItem::new(tr("commonTryAgain")).icon(Icon::empty().path("icons/rotate-cw.svg")).disabled(working).on_click(move |_, _, cx| {
             let _ = chat.update(cx, |chat, cx| {
               // Asking again is sending, so the list goes to where the new turn is.
               chat.stick_to_end();

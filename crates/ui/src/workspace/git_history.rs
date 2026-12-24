@@ -155,7 +155,7 @@ impl Workspace {
               // The message waits in that project's box until it is opened again.
               this.retained.drafts().set(&root, Draft { summary, description });
             }
-            let message = this.say_where(&root, tr("gitHistoryUndidTheCommitItsChangesAre").to_string());
+            let message = this.say_where(&root, tr("gitHistoryUndidCommit").to_string());
             window.push_notification(Notification::info(message), cx);
           }
           Err(message) => window.push_notification(crate::failure(message), cx),
@@ -170,17 +170,17 @@ impl Workspace {
   pub(super) fn create_tag(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
     let short: String = id.chars().take(7).collect();
     self.ask_name(
-      trf("gitHistoryCreateATagAtShort", &[&short]),
-      tr("gitHistoryTagNameSuchAsV10"),
-      tr("gitHistoryPressEnterToTagTheCommit"),
+      trf("gitHistoryCreateTag", &[&short]),
+      tr("gitHistoryTagNameSuchV"),
+      tr("gitHistoryPressEnter"),
       "",
       window,
       cx,
       move |this, name, window, cx| {
-        let root = this.projects.active.clone().ok_or(tr("commonOpenAProjectFirst"))?;
+        let root = this.projects.active.clone().ok_or(tr("commonOpenProjectFirst"))?;
         ws_git::create_tag(&root, &id, name)?;
         this.load_history(cx);
-        window.push_notification(Notification::info(trf("gitHistoryTaggedShortAsTheTagIs", &[&short, &name.trim()])), cx);
+        window.push_notification(Notification::info(trf("gitHistoryTaggedShort", &[&short, &name.trim()])), cx);
         Ok(())
       },
     );
@@ -191,8 +191,8 @@ impl Workspace {
     let Some(root) = self.projects.active.clone() else { return };
     let answer = window.prompt(
       PromptLevel::Warning,
-      &trf("gitHistoryDeleteTheTagName", &[&name]),
-      Some(tr("gitHistoryOnlyTheLocalTagIsDeleted")),
+      &trf("gitHistoryDeleteTag", &[&name]),
+      Some(tr("gitHistoryOnlyLocalTag")),
       &[PromptButton::ok(tr("commonDelete")), PromptButton::cancel(tr("commonCancel"))],
       cx,
     );
@@ -441,7 +441,7 @@ impl Workspace {
             }
             // The set-aside changes wait in the stash while the conflicts are resolved.
             if stash {
-              window.push_notification(Notification::info(tr("gitHistoryYourUncommittedChangesAreKeptIn")), cx);
+              window.push_notification(Notification::info(tr("gitHistoryUncommittedChanges")), cx);
             }
             let source = if pending { tr("gitHistoryIncomingChanges").into() } else { branch.unwrap_or_default().into() };
             let dialog = cx.new(|_| MergeDialog::new(root.clone(), source, state));
@@ -474,7 +474,7 @@ impl Workspace {
                 let workspace = workspace.clone();
                 h_flex()
                   .pt_2()
-                  .child(Button::new("stash-and-merge").label(tr("gitHistoryStashAndMerge")).small().primary().on_click(cx.listener(
+                  .child(Button::new("stash-and-merge").label(tr("gitHistoryStashMerge")).small().primary().on_click(cx.listener(
                     move |this, _, window, cx| {
                       this.dismiss(window, cx);
                       let _ = workspace.update(cx, |workspace, cx| workspace.merge_compare_with(true, window, cx));
@@ -497,7 +497,7 @@ impl Workspace {
     window.open_dialog(cx, move |surface, window, _| {
       surface
         .centered_modal()
-        .title(tr("commonResolveMergeConflicts"))
+        .title(tr("commonResolveMerge"))
         .width(window.rem_size() * 42.)
         .close_button(false)
         .overlay_closable(false)
@@ -508,9 +508,9 @@ impl Workspace {
 
   /// Refresh Git and project views after the active merge changes state.
   pub(super) fn merge_completed(&mut self, source: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
-    let target = self.git.as_ref().map_or(tr("gitHistoryTheCurrentBranch"), |git| git.branch.as_str());
+    let target = self.git.as_ref().map_or(tr("gitHistoryCurrentBranch"), |git| git.branch.as_str());
     let source = source.unwrap_or(tr("gitHistoryIncomingChanges"));
-    window.push_notification(Notification::info(trf("gitHistoryMergedSourceIntoTarget", &[&source, &target])), cx);
+    window.push_notification(Notification::info(trf("gitHistoryMergedSource", &[&source, &target])), cx);
     self.clear_compare(window, cx);
     self.selected_change = None;
     self.all_changes_open = false;

@@ -66,7 +66,7 @@ impl ThemeEditor {
       } else if is_color(&value) {
         colors.insert(key, value);
       } else {
-        self.notice = Some((Feedback::Error, trf("themeEditorTokenWriteAColorLike1f2328", &[&token]).into()));
+        self.notice = Some((Feedback::Error, trf("themeTokenWriteColor", &[&token]).into()));
         return cx.notify();
       }
     }
@@ -85,7 +85,7 @@ impl ThemeEditor {
         .background_spawn(async move {
           // A theme file is a few hundred bytes.
           if std::fs::metadata(&file).map_err(|error| error.to_string())?.len() > 64 * 1024 {
-            return Err(tr("themeEditorThisFileIsTooLargeTo").to_string());
+            return Err(tr("themeFileTooLarge").to_string());
           }
           import_theme(&std::fs::read_to_string(&file).map_err(|error| error.to_string())?)
         })
@@ -95,7 +95,7 @@ impl ThemeEditor {
           Ok(colors) => {
             this.store(colors, cx);
             this.fill(window, cx);
-            this.notice = Some((Feedback::Success, tr("themeEditorTheThemeWasImported").into()));
+            this.notice = Some((Feedback::Success, tr("themeThemeImported").into()));
           }
           Err(error) => this.notice = Some((Feedback::Error, error.into())),
         }
@@ -115,8 +115,8 @@ impl ThemeEditor {
       let written = cx.background_spawn(async move { std::fs::write(destination, text) }).await;
       let _ = this.update(cx, |this, cx| {
         this.notice = Some(match written {
-          Ok(()) => (Feedback::Success, tr("themeEditorTheThemeWasSaved").into()),
-          Err(error) => (Feedback::Error, trf("themeEditorCouldNotWriteTheThemeError", &[&error]).into()),
+          Ok(()) => (Feedback::Success, tr("themeThemeSaved").into()),
+          Err(error) => (Feedback::Error, trf("themeWriteThemeFailed", &[&error]).into()),
         });
         cx.notify();
       });
@@ -133,7 +133,7 @@ impl Render for ThemeEditor {
     let weak: Vec<String> = contrast_of(preferences.palette, self.dark, &preferences.theme_colors)
       .into_iter()
       .filter(|(_, ratio, least)| ratio < least)
-      .map(|(name, ratio, least)| trf("themeEditorHardToReadNameRatio1", &[&name, &format_args!("{:.1}", ratio), &format_args!("{:.1}", least)]))
+      .map(|(name, ratio, least)| trf("themeHardReadNameRatio", &[&name, &format_args!("{:.1}", ratio), &format_args!("{:.1}", least)]))
       .collect();
     let rows = self.fields.iter().zip(THEME_TOKENS).map(|(field, token)| {
       let shown = default_color(preferences.palette, self.dark, token, &preferences.theme_colors);
@@ -145,7 +145,7 @@ impl Render for ThemeEditor {
     });
     v_flex()
       .gap_2()
-      .child(h_flex().gap_2().child(Label::new(tr("themeEditorDarkAppearance"))).child(
+      .child(h_flex().gap_2().child(Label::new(tr("themeDarkAppearance"))).child(
         Switch::new("theme-editor-dark").accessibility_label(tr("themeEditorDarkTheme")).checked(self.dark).on_click(cx.listener(
           |this, value: &bool, window, cx| {
             this.dark = *value;
@@ -155,7 +155,7 @@ impl Render for ThemeEditor {
           },
         )),
       ))
-      .child(Label::new(tr("themeEditorAnEmptyFieldUsesTheBuilt")).text_size(FONT_SIZE_SM).text_color(muted))
+      .child(Label::new(tr("themeEmptyFieldUses")).text_size(FONT_SIZE_SM).text_color(muted))
       .child(v_flex().id("theme-colors").gap_1().max_h_80().overflow_y_scroll().children(rows))
       .children(weak.into_iter().map(|text| feedback(Feedback::Error, text, cx)))
       .children(self.notice.clone().map(|(kind, text)| feedback(kind, text, cx)))
@@ -179,7 +179,7 @@ impl Render for ThemeEditor {
           .child(Button::new("theme-reset").ghost().small().label(tr("themeEditorResetAll")).on_click(cx.listener(|this, _, window, cx| {
             this.store(ThemeColors::new(), cx);
             this.fill(window, cx);
-            this.notice = Some((Feedback::Success, tr("themeEditorTheBuiltInColorsAreBack").into()));
+            this.notice = Some((Feedback::Success, tr("themeBuiltColorsBack").into()));
             cx.notify();
           })))
           .child(div().flex_1())

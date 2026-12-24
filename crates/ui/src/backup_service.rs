@@ -127,8 +127,8 @@ fn look(trigger: Trigger) -> Look {
     let state = BackupState::load(&env.data_dir);
     let health = health(&settings, &state, env.now, has_secrets);
     let reminder = reminder_due(&settings, &state, env.now, has_secrets).then(|| match &health {
-      Health::Missing => tr("backupServiceYourSecretsAndSettingsHaveNo").to_owned(),
-      Health::Stale(days) => trf("commonTheLastBackupIsDaysDay", &[&days]),
+      Health::Missing => tr("backupServiceSecretsSettings").to_owned(),
+      Health::Stale(days) => trf("commonLastBackupDays", &[&days]),
       _ => String::new(),
     });
     // One reminder per period: the time is written before the reminder is shown.

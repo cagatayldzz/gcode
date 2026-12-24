@@ -154,7 +154,7 @@ pub(crate) fn preserve_unsaved_text(action: &str, cx: &mut App) -> bool {
         use gpui_kit::component::WindowExt as _;
 
         window.activate_window();
-        window.push_notification(crate::failure(trf("profilesCouldNotPreserveUnsavedEditsError", &[&error, &action])), cx);
+        window.push_notification(crate::failure(trf("profilesPreserveUnsavedFailed", &[&error, &action])), cx);
         return false;
       }
       true
@@ -188,7 +188,7 @@ pub(crate) fn confirm_ending_commands(cx: &mut App, proceed: impl Fn(&mut App) +
   if running.len() > NAMED_COMMANDS {
     named.push_str(&trf("commonAndMore", &[&(running.len() - NAMED_COMMANDS)]));
   }
-  let description = SharedString::from(trf("profilesTheseCannotBeKeptOverA", &[&named]));
+  let description = SharedString::from(trf("profilesKeptOverFailed", &[&named]));
   let proceed = std::rc::Rc::new(proceed);
   let _ = front.update(cx, |_, window, cx| {
     use crate::components::CenteredModal as _;
@@ -199,7 +199,7 @@ pub(crate) fn confirm_ending_commands(cx: &mut App, proceed: impl Fn(&mut App) +
       let proceed = proceed.clone();
       alert
         .centered_modal()
-        .title(tr("profilesRestartAndEndRunningCommands"))
+        .title(tr("profilesRestartEnd"))
         .description(description.clone())
         .confirm()
         .ok_text(tr("commonRestart"))
@@ -447,7 +447,7 @@ impl Render for ProfileManager {
               .ghost()
               .small()
               .icon(Icon::empty().path("icons/trash.svg"))
-              .tooltip(tr("profilesDeleteThisProfileAndItsData"))
+              .tooltip(tr("profilesDeleteProfile"))
               .on_click(cx.listener(move |this, _, window, cx| {
                 this.workspace.update(cx, |workspace, cx| workspace.confirm_delete_profile(delete.clone(), window, cx));
               })),

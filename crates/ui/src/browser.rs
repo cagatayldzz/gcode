@@ -102,7 +102,7 @@ impl Browser {
         this.run(&format!("{}({argument})", FIND.trim_end()), window, cx);
       }
     });
-    let note = cx.new(|cx| InputState::new(window, cx).placeholder(tr("browserDescribeTheChange")));
+    let note = cx.new(|cx| InputState::new(window, cx).placeholder(tr("browserDescribeChange")));
     let noted = cx.subscribe_in(&note, window, |this, _, event: &InputEvent, window, cx| {
       if matches!(event, InputEvent::PressEnter { .. }) {
         this.attach_marks(window, cx);
@@ -309,7 +309,7 @@ impl Browser {
       .menu(tr("browserFindOnPage2"), Box::new(FindOnPage))
       .menu(tr("browserReload"), Box::new(ReloadPage))
       .menu(tr("browserOpenDevtools"), Box::new(OpenDevTools))
-      .menu(tr("browserOpenInSystemBrowser"), Box::new(OpenInSystemBrowser))
+      .menu(tr("browserOpenSystem"), Box::new(OpenInSystemBrowser))
       .separator()
       .menu_with_check(tr("browserPhoneWidth"), self.width == Some(PHONE_WIDTH), Box::new(PhoneWidth))
       .menu_with_check(tr("browserTabletWidth"), self.width == Some(TABLET_WIDTH), Box::new(TabletWidth))
@@ -319,7 +319,7 @@ impl Browser {
       .menu(tr("browserZoomOut"), Box::new(ZoomOut))
       .menu(zoom, Box::new(ActualSize))
       .separator()
-      .menu(tr("browserClearCookiesAndCache"), Box::new(ClearBrowsingData));
+      .menu(tr("browserClearCookies"), Box::new(ClearBrowsingData));
     window.defer(cx, move |window, cx| menu.show(position, window, cx));
   }
 
@@ -394,7 +394,7 @@ impl Render for Browser {
         // The room the page takes is measured each frame, and the native view follows it.
         canvas(move |bounds, _, _| view.set_bounds(bounds), |_, _, _, _| {}).size_full().into_any_element()
       }
-      None => div().p_4().text_size(FONT_SIZE_SM).text_color(muted).child(tr("browserThePageCannotBeShownHere")).into_any_element(),
+      None => div().p_4().text_size(FONT_SIZE_SM).text_color(muted).child(tr("browserPageShownFailed")).into_any_element(),
     };
     v_flex()
       .key_context("Browser")
@@ -482,17 +482,17 @@ pub(crate) fn address_of(typed: &str) -> String {
 
 /// Saves a picture of the given part of the screen with the system's own program.
 fn capture_region(region: Bounds<Pixels>, folder: &std::path::Path, file: &std::path::Path) -> Result<(), String> {
-  std::fs::create_dir_all(folder).map_err(|error| trf("browserCouldNotKeepTheScreenshotError", &[&error]))?;
+  std::fs::create_dir_all(folder).map_err(|error| trf("browserKeepScreenshotFailed", &[&error]))?;
   let numbers = [region.origin.x, region.origin.y, region.size.width, region.size.height].map(|value| f32::from(value).round() as i32);
   let area = format!("-R{},{},{},{}", numbers[0], numbers[1], numbers[2], numbers[3]);
   let invocation = ws_process::Invocation::new("screencapture")
     .args(["-x".to_string(), area, file.display().to_string()])
     .timeout(std::time::Duration::from_secs(10))
-    .label(tr("browserTakeAPictureOfThePage"));
+    .label(tr("browserTakePicturePage"));
   let output = ws_process::run(&invocation, None).map_err(|error| error.to_string())?;
   match output.success && file.is_file() {
     true => Ok(()),
-    false => Err(tr("browserTheScreenshotWasNotTakenAllow").to_string()),
+    false => Err(tr("browserScreenshotNot").to_string()),
   }
 }
 
@@ -565,7 +565,7 @@ mod native {
           let _ = titled.unbounded_send(PageEvent::Title(title));
         })
         .build_as_child(window)
-        .map_err(|error| trf("browserCouldNotOpenTheBrowserError", &[&error]))?;
+        .map_err(|error| trf("browserOpenBrowserFailed", &[&error]))?;
       ws_activity::record("browser", || format!("opened {url}"));
       Ok(Self { web, at: Default::default(), shown: Default::default() })
     }
@@ -647,7 +647,7 @@ struct View;
 impl View {
   /// There is none to build.
   fn build(_: &str, _: UnboundedSender<PageEvent>, _: Hsla, _: &mut Window) -> Result<Self, String> {
-    Err(tr("browserTheBuiltInBrowserIsAvailable").to_string())
+    Err(tr("browserBuiltBrowser").to_string())
   }
 
   /// Nothing to load.

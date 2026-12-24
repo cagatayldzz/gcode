@@ -222,7 +222,7 @@ impl Workspace {
       alert
         .centered_modal()
         .title(tr("draftsDeleteThisDraft"))
-        .description(tr("draftsTheMessageWasNotSentAnd"))
+        .description(tr("draftsMessageNotSent"))
         .confirm()
         .ok_text(tr("commonDelete"))
         .ok_variant(ButtonVariant::Danger)

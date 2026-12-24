@@ -32,7 +32,7 @@ fn count(root: &Path, accounts: &[Account], token: impl Fn(&Account) -> Option<S
   };
   let provider = account.provider;
   let Some(prefix) = repository_api_path(provider, &repository) else { return Ok(None) };
-  let token = token(account).ok_or(tr("issueCountsTheAccountsTokenIsNotIn"))?;
+  let token = token(account).ok_or(tr("issueCountsAccountsToken"))?;
   let service = match provider {
     Provider::GitHub => Service::GitHub,
     Provider::GitLab => Service::GitLab,

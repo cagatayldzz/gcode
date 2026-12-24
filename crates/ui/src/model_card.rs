@@ -132,7 +132,7 @@ fn mode_icon(name: Option<&str>) -> &'static str {
 /// What a permission mode is called and what it means; `None` is the assistant's own setting.
 fn mode_text(modes: &[Choice], name: Option<&str>) -> (SharedString, SharedString) {
   let Some(choice) = name.and_then(|name| modes.iter().find(|choice| choice.name == name)) else {
-    return (tr("commonDefault").into(), tr("modelCardBehaveAsYouSetTheAssistant").into());
+    return (tr("commonDefault").into(), tr("modelCardBehaveSet").into());
   };
   (tr(choice.title.as_ref().unwrap_or(&choice.name)).to_string().into(), tr(choice.description.as_deref().unwrap_or_default()).to_string().into())
 }
@@ -231,7 +231,7 @@ fn rail(options: &Options, tab: &Tab, on_action: &OnAction, cx: &App) -> Div {
       .size_7()
       .cursor_pointer()
       .icon(Icon::new(IconName::Plus).text_color(cx.theme().muted_foreground))
-      .tooltip(tr("modelCardSetUpAssistants"))
+      .tooltip(tr("modelCardSetUp"))
       .on_click(move |_, window, cx| on_action(CardAction::AddAgent, window, cx))
   });
   v_flex()
@@ -316,7 +316,7 @@ fn model_row(options: &Options, entry: &Entry, number: Option<usize>, on_action:
       } else {
         muted
       }))
-      .tooltip(if starred { tr("commonRemoveFromFavorites") } else { tr("commonAddToFavorites") })
+      .tooltip(if starred { tr("commonRemoveFavorites") } else { tr("commonAddToFavorites") })
       // The star must not also choose the model of its row.
       .on_click(move |_, window, cx| {
         cx.stop_propagation();
@@ -452,7 +452,7 @@ pub(crate) fn options_card(options: &Options, on_action: OnAction, cx: &App) -> 
     rows.push(h_flex().flex_none().child(button).into_any_element());
   }
   if rows.is_empty() {
-    let empty = if tab == Tab::Favorites && query.is_empty() { tr("modelCardStarAModelToKeepIt") } else { tr("modelCardNoMatchingModels") };
+    let empty = if tab == Tab::Favorites && query.is_empty() { tr("modelCardStarModelKeep") } else { tr("modelCardNoMatching") };
     rows.push(div().h_7().px_2().flex().items_center().text_color(muted).child(empty).into_any_element());
   }
   // The field is a line under its text, not a box.

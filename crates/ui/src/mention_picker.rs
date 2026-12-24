@@ -47,7 +47,7 @@ pub struct MentionPicker {
 impl MentionPicker {
   /// Initialize a mention search using the projects supplied by the workspace.
   pub fn new(choices: Vec<MentionChoice>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-    let filter = cx.new(|cx| InputState::new(window, cx).placeholder(tr("mentionPickerFindAProjectToMention")));
+    let filter = cx.new(|cx| InputState::new(window, cx).placeholder(tr("mentionPickerFindProject")));
     let subscription = cx.subscribe(&filter, |this, _, event: &InputEvent, cx| match event {
       // Shift+Enter ticks or unticks the row the arrows are on; Enter inserts.
       InputEvent::PressEnter { shift: true, .. } => this.toggle_active(cx),
@@ -170,7 +170,7 @@ impl Render for MentionPicker {
       }))
       .child(crate::components::soft_input(&self.filter, cx))
       .child(if rows.is_empty() {
-        Label::new(tr("mentionPickerNoProjectMatches")).text_color(theme.muted_foreground).p_2().into_any_element()
+        Label::new(tr("mentionPickerNoProject")).text_color(theme.muted_foreground).p_2().into_any_element()
       } else {
         // The scrollbar sits over a frame that does not scroll, so it stays at the edge of the list instead of moving with the rows.
         div()
@@ -188,7 +188,7 @@ impl Render for MentionPicker {
         h_flex()
           .justify_between()
           .items_center()
-          .child(Label::new(tr("mentionPickerMoveEnterInsertsShiftEnterTicks")).text_size(FONT_SIZE_SM).text_color(theme.muted_foreground))
+          .child(Label::new(tr("mentionPickerMoveEnter")).text_size(FONT_SIZE_SM).text_color(theme.muted_foreground))
           .child(
             Button::new("mention-insert")
               .small()

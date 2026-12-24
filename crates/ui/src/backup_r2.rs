@@ -54,7 +54,7 @@ impl R2Section {
     let account = field(config.as_ref().map(|config| &config.account_id), tr("backupR2AccountId"), false, cx);
     let bucket = field(config.as_ref().map(|config| &config.bucket), tr("backupR2Bucket"), false, cx);
     let key_id = field(config.as_ref().map(|config| &config.access_key_id), tr("backupR2AccessKeyId"), false, cx);
-    let secret = field(None, tr("backupR2SecretAccessKey"), true, cx);
+    let secret = field(None, tr("backupR2SecretAccess"), true, cx);
     // An upload changes what the status line says.
     let events = BackupService::global(cx).map(|service| {
       cx.subscribe(&service, |this, _, event: &BackupEvent, cx| {
@@ -75,7 +75,7 @@ impl R2Section {
     let account = account.trim_start_matches("https://").split(".r2.cloudflarestorage.com").next().unwrap_or_default().to_owned();
     let config = R2Config { account_id: account, bucket: typed(&self.bucket, cx), access_key_id: typed(&self.key_id, cx), ..R2Config::default() };
     let secret = typed(&self.secret, cx);
-    let refused = config.check().err().or_else(|| (secret.is_empty() && self.config.is_none()).then(|| tr("backupR2EnterTheSecretAccessKey").into()));
+    let refused = config.check().err().or_else(|| (secret.is_empty() && self.config.is_none()).then(|| tr("backupR2EnterSecret").into()));
     if let Some(reason) = refused {
       self.note = Some(reason.into());
       cx.notify();
@@ -93,7 +93,7 @@ impl R2Section {
       let result = stored.await;
       let _ = this.update(cx, |this, cx| {
         match result {
-          Ok(config) => (this.config, this.note) = (Some(config), Some(tr("backupR2SavedUploadNowToTryIt").into())),
+          Ok(config) => (this.config, this.note) = (Some(config), Some(tr("backupR2SavedUploadNow").into())),
           Err(reason) => this.note = Some(reason.into()),
         }
         cx.notify();
@@ -107,14 +107,14 @@ impl R2Section {
       input.update(cx, |input, cx| input.set_value("", window, cx));
     }
     self.config = None;
-    self.note = Some(tr("backupR2RemovedTheCopyInTheBucket").into());
+    self.note = Some(tr("backupR2RemovedCopy").into());
     let work = cx.background_spawn(async {
       schedule_store().delete(SECRET_KEY);
       R2Config::remove(&data_dir())
     });
     self.job = Some(cx.spawn(async move |_, cx| {
       if let Err(error) = work.await {
-        cx.update(|cx| crate::failures::report(trf("backupR2CouldNotRemoveTheR2Settings", &[&error]), cx));
+        cx.update(|cx| crate::failures::report(trf("backupR2RemoveR2Failed", &[&error]), cx));
       }
     }));
     cx.notify();
@@ -164,10 +164,10 @@ impl Render for R2Section {
           .on_click(cx.listener(|this, _, window, cx| this.remove(window, cx))),
       );
     let mut rows = vec![
-      row(tr("backupR2AccountId"), tr("backupR2ShownOnTheR2OverviewPage"), field(&self.account, cx), &palette),
-      row(tr("backupR2Bucket"), tr("backupR2APrivateBucketYouMadeFor"), field(&self.bucket, cx), &palette),
-      row(tr("backupR2AccessKeyId"), tr("backupR2FromAnR2ApiTokenWith"), field(&self.key_id, cx), &palette),
-      row(tr("backupR2SecretAccessKey"), tr("backupR2KeptInTheSystemsCredentialStore"), field(&self.secret, cx), &palette),
+      row(tr("backupR2AccountId"), tr("backupR2ShownR2"), field(&self.account, cx), &palette),
+      row(tr("backupR2Bucket"), tr("backupR2PrivateBucket"), field(&self.bucket, cx), &palette),
+      row(tr("backupR2AccessKeyId"), tr("backupR2R2ApiToken"), field(&self.key_id, cx), &palette),
+      row(tr("backupR2SecretAccess"), tr("backupR2KeptSystems"), field(&self.secret, cx), &palette),
       plain_row(tr("backupR2LastUpload"), Label::new(self.status()).max_w_96(), &palette),
       div().child(buttons),
     ];

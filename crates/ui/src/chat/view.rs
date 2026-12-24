@@ -13,11 +13,11 @@ impl Chat {
     let in_request = conversation.board_status() == ws_conversation::Status::PullRequest;
     if let Some(branch) = conversation.open_branch().filter(|_| self.conflicted && in_request && !conversation.working) {
       let fix = Button::new("chat-fix-conflicts").label(tr("commonFix")).on_click(cx.listener(|_, _, _, cx| cx.emit(ChatEvent::FixConflicts)));
-      strips.push(crate::components::repository_notice(trf("viewThisPullRequestConflictsWith", &[&branch.base]), fix, cx));
+      strips.push(crate::components::repository_notice(trf("viewPullRequest", &[&branch.base]), fix, cx));
     }
     if self.move_waits && !conversation.working {
       let review = Button::new("chat-review-move").label(tr("commonReview")).on_click(cx.listener(|_, _, _, cx| cx.emit(ChatEvent::ReviewMove)));
-      strips.push(crate::components::repository_notice(tr("viewWorkWaitsToBeMovedUntil").to_string(), review, cx));
+      strips.push(crate::components::repository_notice(tr("viewWorkWaitsMoved").to_string(), review, cx));
     }
     // Work on a branch of its own has started already, from where it started.
     if let Some(behind) = self.behind.as_ref().filter(|_| conversation.open_branch().is_none() && !conversation.working) {

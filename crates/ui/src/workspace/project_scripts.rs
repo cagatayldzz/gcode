@@ -65,7 +65,7 @@ impl Control {
       Self::Run => tr("commonRun"),
       Self::Stop => tr("commonStop"),
       Self::Restart => tr("commonRestart"),
-      Self::Output => tr("projectScriptsShowOutput"),
+      Self::Output => tr("scriptsShowOutput"),
     }
   }
 }
@@ -83,7 +83,7 @@ impl Workspace {
   /// Open the task picker for the active project.
   pub(super) fn show_project_scripts(&mut self, _: &crate::ShowProjectScripts, window: &mut Window, cx: &mut Context<Self>) {
     let Some(root) = self.projects.active.clone() else {
-      window.push_notification(Notification::info(tr("projectScriptsOpenAProjectToSeeIts")), cx);
+      window.push_notification(Notification::info(tr("scriptsOpenProjectSee")), cx);
       return;
     };
     let work = cx.background_executor().spawn({
@@ -122,8 +122,8 @@ impl Workspace {
       let mut rows = v_flex().gap_2();
       if scripts.is_empty() {
         rows = rows.child(Label::new(match list {
-          ScriptList::Scripts => tr("projectScriptsNoProjectScriptsWereFound"),
-          ScriptList::Tests { .. } => tr("projectScriptsNoTestsWereFound"),
+          ScriptList::Scripts => tr("scriptsNoProject"),
+          ScriptList::Tests { .. } => tr("scriptsNoTestsFound"),
         }));
       }
       let workspace = workspace.upgrade();
@@ -180,12 +180,12 @@ impl Workspace {
         );
       }
       if matches!(list, ScriptList::Tests { more: true }) {
-        rows = rows.child(Label::new(tr("projectScriptsOnlyTheFirstTestsAreListed")).text_sm().text_color(cx.theme().muted_foreground));
+        rows = rows.child(Label::new(tr("scriptsOnlyFirstTests")).text_sm().text_color(cx.theme().muted_foreground));
       }
       let focus = focus.clone();
       // Saving an action belongs to the list of scripts.
       let add = matches!(list, ScriptList::Scripts).then(|| {
-        Button::new("project-scripts-add").label(tr("projectScriptsAddAction")).on_click(move |_, window, cx| {
+        Button::new("project-scripts-add").label(tr("scriptsAddAction")).on_click(move |_, window, cx| {
           window.close_dialog(cx);
           focus.dispatch_action(&crate::AddProjectAction, window, cx);
         })
@@ -193,8 +193,8 @@ impl Workspace {
       dialog
         .centered_modal()
         .title(match list {
-          ScriptList::Scripts => tr("projectScriptsProjectScripts"),
-          ScriptList::Tests { .. } => tr("projectScriptsProjectTests"),
+          ScriptList::Scripts => tr("scriptsProjectScripts"),
+          ScriptList::Tests { .. } => tr("scriptsProjectTests"),
         })
         .width(crate::components::MODAL_WIDE)
         .confirm()
@@ -245,7 +245,7 @@ impl Workspace {
       let (key, script) = (key.clone(), script.clone());
       self.ask_to_trust(
         key.root.clone(),
-        tr("projectScriptsRunItsScripts"),
+        tr("scriptsRunScripts"),
         move |this, window, cx| {
           // A script is shown with its project, so it does not start after the user went elsewhere.
           if this.projects.active.as_ref() == Some(&key.root) {
@@ -268,7 +268,7 @@ impl Workspace {
     });
     // The panel at the right keeps its own shells, apart from the drawer's limit.
     if let Some(Err(_)) = full.filter(|_| !right) {
-      window.push_notification(crate::failure(tr("projectScriptsTheProjectHasAsManyTerminal")), cx);
+      window.push_notification(crate::failure(tr("scriptsProjectMany")), cx);
       return;
     }
     // Start a new tab after the previous output has been dismissed. Commands are passed as literal arguments.
@@ -358,7 +358,7 @@ impl Workspace {
         if let Err(error) = terminal.read(cx).terminate() {
           run.status = ScriptStatus::Running;
           run.restart = None;
-          window.push_notification(crate::failure(trf("projectScriptsCouldNotStopError", &[&key.name, &error])), cx);
+          window.push_notification(crate::failure(trf("scriptsStopFailed", &[&key.name, &error])), cx);
           cx.notify();
         }
       });

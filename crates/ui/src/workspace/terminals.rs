@@ -137,7 +137,7 @@ impl Workspace {
             terminal.read(cx).refresh_directory();
             self.terminal_tabs.entry(root.to_path_buf()).or_insert_with(Arrangement::new).add_tab(terminal);
           }
-          Err(error) => window.push_notification(crate::failure(trf("terminalsCouldNotReattachATerminalError", &[&error])), cx),
+          Err(error) => window.push_notification(crate::failure(trf("terminalsReattachTerminalFailed", &[&error])), cx),
         }
       }
     }
@@ -214,7 +214,7 @@ impl Workspace {
     // The shell reads this file before each command, so it has to be current when the shell starts.
     let chosen = crate::agent_settings::chosen_accounts(&self.settings.read(cx).preferences.agents);
     if let Err(error) = crate::terminal_accounts::write(&crate::agent_settings::accounts_file(), &chosen) {
-      window.push_notification(crate::failure(trf("commonCouldNotPassTheAccountIn", &[&error])), cx);
+      window.push_notification(crate::failure(trf("commonPassAccountFailed", &[&error])), cx);
     }
     let preferences = &self.settings.read(cx).preferences;
     let scrollback = preferences.terminal_scrollback as usize;
@@ -233,12 +233,12 @@ impl Workspace {
     let started = match Terminal::start(root.clone(), program, environment, scrollback, integration, owner, cx) {
       Ok(started) => started,
       Err(error) => {
-        window.push_notification(crate::failure(trf("terminalsCouldNotStartWhatError", &[&what, &error])), cx);
+        window.push_notification(crate::failure(trf("terminalsStartFailed", &[&what, &error])), cx);
         return None;
       }
     };
     if let Some(error) = started.not_kept() {
-      let message = trf("terminalsThisTerminalEndsWhenTheApp", &[&error]);
+      let message = trf("terminalsTerminalEnds", &[&error]);
       window.push_notification(Notification::warning(message), cx);
     }
     Some(self.wire_terminal(started, root, window, cx))
@@ -305,7 +305,7 @@ impl Workspace {
   pub(super) fn stop_terminal_command(&mut self, _: &crate::StopTerminalCommand, window: &mut Window, cx: &mut Context<Self>) {
     match self.focused_terminal(window, cx).filter(|terminal| terminal.read(cx).has_foreground_job()) {
       Some(terminal) => terminal.read(cx).interrupt(),
-      None => window.push_notification(Notification::info(tr("terminalsNoCommandIsRunningInThis")), cx),
+      None => window.push_notification(Notification::info(tr("terminalsNoCommand")), cx),
     }
   }
 
@@ -336,7 +336,7 @@ impl Workspace {
       .filter(|(_, terminal)| terminal.read(cx).has_foreground_job())
       .collect();
     if running.is_empty() {
-      window.push_notification(Notification::info(tr("terminalsNoTerminalIsRunningACommand")), cx);
+      window.push_notification(Notification::info(tr("terminalsNoTerminal")), cx);
       return;
     }
     let view = cx.new(|cx| crate::running_commands::RunningCommands::new(running, cx));
@@ -436,7 +436,7 @@ impl Workspace {
     self.system_terminal = true;
     let Some(root) = self.terminal_root() else {
       self.system_terminal = false;
-      window.push_notification(crate::failure(tr("terminalsCouldNotFindYourHomeFolder")), cx);
+      window.push_notification(crate::failure(tr("terminalsFindHomeFailed")), cx);
       return;
     };
     self.adopt_kept_terminals(&root, window, cx);
@@ -456,7 +456,7 @@ impl Workspace {
       return;
     }
     if self.projects.active.is_none() {
-      window.push_notification(Notification::info(tr("commonOpenAProjectToShowIts")), cx);
+      window.push_notification(Notification::info(tr("commonOpenProjectShow")), cx);
       return;
     }
     // Settings can cover the terminal; reveal the requested placement in that case.
@@ -474,7 +474,7 @@ impl Workspace {
   /// Closed terminals open at the bottom.
   pub(super) fn toggle_terminal_dock(&mut self, _: &crate::ToggleTerminalDock, window: &mut Window, cx: &mut Context<Self>) {
     if self.projects.active.is_none() {
-      window.push_notification(Notification::info(tr("commonOpenAProjectToShowIts")), cx);
+      window.push_notification(Notification::info(tr("commonOpenProjectShow")), cx);
       return;
     }
     self.terminal_place = if !self.terminal_open || self.system_terminal {
@@ -501,9 +501,9 @@ impl Workspace {
   /// The words for a bound that stopped a terminal from opening.
   fn full_message(full: Full) -> String {
     match full {
-      Full::Tabs => trf("terminalsAProjectKeepsUpToTerminal", &[&ws_storage::MAX_TABS]),
-      Full::Panes => trf("terminalsAProjectKeepsUpToTerminalPanesClose", &[&ws_storage::MAX_PANES]),
-      Full::Depth => trf("terminalsSplitsCanBeNestedDeepOpen", &[&ws_storage::MAX_LAYOUT_DEPTH]),
+      Full::Tabs => trf("terminalsProjectKeeps", &[&ws_storage::MAX_TABS]),
+      Full::Panes => trf("terminalsProjectKeepsUp", &[&ws_storage::MAX_PANES]),
+      Full::Depth => trf("terminalsSplitsCan", &[&ws_storage::MAX_LAYOUT_DEPTH]),
     }
   }
 
@@ -564,8 +564,8 @@ impl Workspace {
     let known = names.clone();
     self.ask_name_with(
       tr("terminalsNewSshSession"),
-      tr("terminalsUserHostOrUserHostPort"),
-      tr("terminalsUsesYourOwnSshItsKeys"),
+      tr("terminalsUserHostOr"),
+      tr("terminalsUsesOwnSsh"),
       "",
       move |_, _| {
         (!known.is_empty()).then(|| {
@@ -640,7 +640,7 @@ impl Workspace {
     let Some(terminal) = started else { return };
     let replaced = self.terminal_tabs.get_mut(&root).is_some_and(|tabs| tabs.replace(&target, terminal.clone()));
     if !replaced {
-      window.push_notification(crate::failure(tr("terminalsCouldNotRestartThisPaneIt")), cx);
+      window.push_notification(crate::failure(tr("terminalsRestartPaneFailed")), cx);
       return;
     }
     self.focus_pane(&terminal, window, cx);
@@ -699,7 +699,7 @@ impl Workspace {
   /// Search the commands of the focused terminal.
   pub(super) fn show_command_history(&mut self, _: &crate::ShowCommandHistory, window: &mut Window, cx: &mut Context<Self>) {
     let Some(terminal) = self.focused_terminal(window, cx) else {
-      window.push_notification(Notification::info(tr("terminalsOpenATerminalFirst")), cx);
+      window.push_notification(Notification::info(tr("terminalsOpenTerminal")), cx);
       return;
     };
     let view = cx.new(|cx| crate::command_history::CommandHistory::new(&terminal, window, cx));
@@ -711,7 +711,7 @@ impl Workspace {
   /// Show the focused terminal's output with secrets removed, and save it where the user says.
   pub(super) fn export_terminal_output(&mut self, _: &crate::ExportTerminalOutput, window: &mut Window, cx: &mut Context<Self>) {
     let Some(terminal) = self.focused_terminal(window, cx) else {
-      window.push_notification(Notification::info(tr("terminalsOpenATerminalFirst")), cx);
+      window.push_notification(Notification::info(tr("terminalsOpenTerminal")), cx);
       return;
     };
     let text = Rc::new(terminal.read(cx).redacted_text());
@@ -723,10 +723,10 @@ impl Workspace {
       let list = uniform_list("export-lines", lines.len(), move |range, _, _| {
         range.map(|line| div().whitespace_nowrap().child(lines[line].clone())).collect()
       });
-      dialog.centered_modal().title(tr("terminalsExportTerminalOutput")).width(crate::components::MODAL_WIDE).p_5().child(
+      dialog.centered_modal().title(tr("terminalsExportTerminal")).width(crate::components::MODAL_WIDE).p_5().child(
         v_flex()
           .gap_3()
-          .child(Label::new(tr("terminalsKnownSecretsAndTokenLikeText")).text_color(muted))
+          .child(Label::new(tr("terminalsKnownSecrets")).text_color(muted))
           .child(div().h_80().font_family(mono).text_size(crate::theme::FONT_SIZE_SM).child(list.size_full()))
           .child(h_flex().justify_end().child(Button::new("save-output").primary().label(tr("commonSaveEllipsis")).on_click(
             move |_, window, cx| {
@@ -738,8 +738,8 @@ impl Workspace {
                   let Ok(Ok(Some(destination))) = selected.await else { return };
                   let written = cx.background_spawn(async move { std::fs::write(destination, text) }).await;
                   let _ = cx.update(|window, cx| match written {
-                    Ok(()) => window.push_notification(Notification::success(tr("terminalsTheOutputWasSaved")), cx),
-                    Err(error) => window.push_notification(crate::failure(trf("commonCouldNotWriteTheFileError", &[&error])), cx),
+                    Ok(()) => window.push_notification(Notification::success(tr("terminalsOutputSaved")), cx),
+                    Err(error) => window.push_notification(crate::failure(trf("commonWriteFileFailed", &[&error])), cx),
                   });
                 })
                 .detach();
@@ -752,7 +752,7 @@ impl Workspace {
   /// Follows a device's log in a terminal tab of the open project, where it can be searched and copied from.
   pub(super) fn open_device_log(&mut self, command: (String, Vec<String>), title: SharedString, window: &mut Window, cx: &mut Context<Self>) {
     let Some(root) = self.terminal_root() else {
-      window.push_notification(Notification::info(tr("terminalsOpenAProjectToShowThe")), cx);
+      window.push_notification(Notification::info(tr("terminalsOpenProject")), cx);
       return;
     };
     if let Err(reason) = self.tab_room(&root) {
@@ -912,15 +912,15 @@ impl Workspace {
         (tr("terminalsCopySelection"), &CopySelection),
         (tr("commonPaste"), &PasteClipboard),
         (tr("terminalsMentionProjects"), &MentionProjects),
-        (tr("terminalsHideTheTerminal"), &ToggleTerminal),
+        (tr("terminalsHideTerminal"), &ToggleTerminal),
       ];
       let general: [(&'static str, &dyn Action); 7] = [
         (tr("commonGoToFile"), &GoToFile),
         (tr("terminalsCommandPalette"), &OpenCommandPalette),
-        (tr("terminalsSearchInProject"), &SearchProject),
+        (tr("terminalsSearchProject"), &SearchProject),
         (tr("terminalsSaveFile"), &SaveFile),
         (tr("terminalsCloseTab"), &CloseTab),
-        (tr("terminalsShowOrHideTheTerminal"), &ToggleTerminal),
+        (tr("terminalsShowOrHide"), &ToggleTerminal),
         (tr("commonSettings2"), &OpenSettings),
       ];
       dialog.text_size(crate::theme::FONT_SIZE).centered_modal().title(tr("commonKeyboardShortcuts")).p_5().child(
@@ -941,7 +941,7 @@ impl Workspace {
       .map(|project| MentionChoice { path: project.path.clone(), name: project.name().into(), folder: display_path(&project.path).into() })
       .collect();
     if choices.is_empty() {
-      window.push_notification(Notification::info(tr("terminalsAddAProjectToMentionIt")), cx);
+      window.push_notification(Notification::info(tr("terminalsAddProject")), cx);
       return;
     }
     let picker = cx.new(|cx| MentionPicker::new(choices, window, cx));
@@ -984,15 +984,15 @@ impl Workspace {
     let Some(root) = self.projects.active.clone() else { return };
     let editor = self.focused_editor(window, cx).read(cx);
     let Some(file) = editor.active_file().filter(|path| path.starts_with(&root)).map(Path::to_path_buf) else {
-      window.push_notification(Notification::info(tr("terminalsOpenAJavascriptOrTypescriptFile")), cx);
+      window.push_notification(Notification::info(tr("terminalsOpenJavascript")), cx);
       return;
     };
     if !file.extension().and_then(|ext| ext.to_str()).is_some_and(|ext| matches!(ext, "js" | "mjs" | "cjs" | "ts" | "mts" | "cts")) {
-      window.push_notification(Notification::info(tr("terminalsTheNodeDebuggerExpectsANode")), cx);
+      window.push_notification(Notification::info(tr("terminalsNodeDebugger")), cx);
       return;
     }
     if editor.is_dirty(&file) {
-      window.push_notification(Notification::info(tr("terminalsSaveTheFileBeforeStartingThe")), cx);
+      window.push_notification(Notification::info(tr("terminalsSaveFileBefore")), cx);
       return;
     }
     // Pass the file as a literal argument to Node and keep debugger input and output in its own terminal.
@@ -1003,7 +1003,7 @@ impl Workspace {
     self.system_terminal = false;
     let program = Some(("node".into(), vec!["inspect".into(), file.to_string_lossy().into_owned()]));
     let launch = Launch { project: root.clone(), kind: ProcessKind::Script };
-    let Some(terminal) = self.start_program(root.clone(), program, launch, tr("terminalsTheNodeDebugger"), window, cx) else { return };
+    let Some(terminal) = self.start_program(root.clone(), program, launch, tr("terminalsNodeDebugger2"), window, cx) else { return };
     self.terminal_tabs.entry(root).or_insert_with(Arrangement::new).add_tab(terminal.clone());
     self.leave_settings();
     self.terminal_open = true;
