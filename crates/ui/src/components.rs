@@ -564,6 +564,22 @@ pub(crate) fn status_look(status: ws_conversation::Status, conflicted: bool, cx:
   }
 }
 
+/// A conversation's status as its icon alone, for the row that names it. The tooltip says the name and what it means.
+pub(crate) fn status_mark(status: ws_conversation::Status, conflicted: bool, cx: &App) -> Stateful<Div> {
+  let (icon, tint) = status_look(status, conflicted, cx);
+  // A conflict is what holds a pull request back, so it is said instead of the usual sentence.
+  let about: SharedString = if conflicted && status == ws_conversation::Status::PullRequest {
+    "Pull request: it conflicts with its base.".into()
+  } else {
+    format!("{}: {}", status.title(), status.description()).into()
+  };
+  div()
+    .id("chat-status")
+    .flex_none()
+    .child(Icon::empty().path(icon).size_4().text_color(tint))
+    .tooltip(move |window, cx| Tooltip::new(about.clone()).build(window, cx))
+}
+
 /// What approving a conversation does next, as the name of its button.
 pub(crate) fn approval_label(conversation: &ws_conversation::Conversation, conflicted: bool) -> &'static str {
   match conversation.open_branch().filter(|_| conversation.board_status() == ws_conversation::Status::PullRequest) {

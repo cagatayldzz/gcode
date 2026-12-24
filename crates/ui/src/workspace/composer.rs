@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::assistants::configured;
-use crate::components::{action_rows, layout_switch, server_rows, side_card, CardAct};
+use crate::components::{action_rows, layout_switch, server_rows, side_card, status_mark, CardAct};
 use crate::menu::MenuButton as _;
 use crate::message_box::{attach_button, message_card_with};
 use crate::model_card::{
@@ -709,6 +709,8 @@ impl Workspace {
       .items_center()
       .border_b_1()
       .border_color(palette.border)
+      // Nothing was sent yet, so a new thread is a draft, shown where a conversation shows its status.
+      .child(status_mark(ws_conversation::Status::Draft, false, cx))
       .children(self.project_mark(&composer.project, cx))
       .child(div().min_w_0().truncate().text_color(muted).child(project.map_or_else(|| "No project".to_string(), |project| project.name())))
       .child(div().text_color(muted).child("/"))

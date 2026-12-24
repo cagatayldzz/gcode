@@ -46,6 +46,18 @@ impl Status {
       Self::Done => "Done",
     }
   }
+
+  /// One sentence on what the status means, for where only its icon is shown.
+  pub fn description(self) -> &'static str {
+    match self {
+      Self::Draft => "Nothing was sent yet.",
+      Self::Working => "The assistant is at work.",
+      Self::Approval => "The assistant waits for your permission to go on.",
+      Self::Changed => "The code changed and waits for your approval.",
+      Self::PullRequest => "The work is pushed and waits to be merged.",
+      Self::Done => "The work is finished. A new message starts it again.",
+    }
+  }
 }
 
 /// The branch the work of a conversation was committed to.
