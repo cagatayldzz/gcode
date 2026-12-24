@@ -7,6 +7,7 @@ use crate::theme::colors;
 // Two globs below export the derive of `IntoElement`, so it is named here.
 use gpui_kit::IntoElement;
 use gpui_kit::{
+  base::SelectableText,
   component::{
     button::Button,
     input::{InlineToken, InlineTokenContext, InlineTokenHoverEvent, InputContent, TextareaState},
@@ -461,7 +462,8 @@ pub(crate) fn hover_card(hovered: &HoveredMark, input: &Entity<TextareaState>, c
   Some(deferred(anchored().position(*at).anchor(Anchor::BottomLeft).snap_to_window().child(card)).with_priority(3).into_any_element())
 }
 
-/// The words of a sent message with its marks underlined in the link color; resting on one shows its card.
+/// The words of a sent message, which can be selected, with its marks underlined in the link color; resting on one shows its
+/// card.
 pub(crate) fn marked_words(id: String, words: String, attachments: &[PathBuf], cx: &App) -> AnyElement {
   let marked: Vec<_> = find(&words)
     .into_iter()
@@ -470,8 +472,9 @@ pub(crate) fn marked_words(id: String, words: String, attachments: &[PathBuf], c
       Some((mark.range, path.clone()))
     })
     .collect();
+  let shown = SelectableText::new(SharedString::from(id.clone()), words.clone());
   if marked.is_empty() {
-    return div().child(words).into_any_element();
+    return div().cursor_text().child(shown).into_any_element();
   }
   let style = HighlightStyle {
     color: Some(cx.theme().link),
@@ -479,13 +482,18 @@ pub(crate) fn marked_words(id: String, words: String, attachments: &[PathBuf], c
     ..HighlightStyle::default()
   };
   let highlights: Vec<_> = marked.iter().map(|(range, _)| (range.clone(), style)).collect();
-  let text = StyledText::new(words).with_highlights(highlights);
+  // Selectable text has no tooltips of its own. An unseen copy of the words, laid out the same way right over them, tells which
+  // mark the pointer rests on; it does not block the pointer, so dragging still selects the words under it.
+  let hover = InteractiveText::new(SharedString::from(format!("{id}-marks")), StyledText::new(words)).tooltip(move |index, _, cx| {
+    let (_, path) = marked.iter().find(|(range, _)| range.contains(&index))?;
+    let path = path.clone();
+    Some(cx.new(|_| CardView(path)).into())
+  });
   div()
-    .child(InteractiveText::new(SharedString::from(id), text).tooltip(move |index, _, cx| {
-      let (_, path) = marked.iter().find(|(range, _)| range.contains(&index))?;
-      let path = path.clone();
-      Some(cx.new(|_| CardView(path)).into())
-    }))
+    .relative()
+    .cursor_text()
+    .child(shown.highlights(highlights))
+    .child(div().absolute().inset_0().text_color(transparent_black()).child(hover))
     .into_any_element()
 }
 
