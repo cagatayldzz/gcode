@@ -29,7 +29,7 @@ impl Workspace {
   pub fn view_on_host(&mut self, _: &ViewOnHost, window: &mut Window, cx: &mut Context<Self>) {
     match self.web_repository(cx) {
       Some(found) => cx.open_url(&found.url),
-      None => window.push_notification(crate::failure(tr("commonThisProjectHasNoRemoteOn")), cx),
+      None => window.push_notification(crate::failure(tr("commonProjectNoRemote")), cx),
     }
   }
 
@@ -75,13 +75,11 @@ impl Workspace {
     self.settings.update(cx, |model, cx| {
       let Some(account) = model.accounts.items.iter_mut().find(|account| RepoRef::for_account(account, url).is_some()) else { return };
       let (action, permission) = match kind {
-        IssueKind::PullRequests => (tr("accountsOpeningAPullRequest"), account.provider.pull_request_permission().to_string()),
-        IssueKind::Push => (tr("accountsPushingOrPulling"), account.provider.push_permission().to_string()),
-        IssueKind::Workflows => {
-          (tr("accountsPushingCommitsThatChangeGithubWorkflows"), trf("accountsAClassicTokenTheWorkflowScope", &[&ws_git::WORKFLOWS_REFUSED]))
-        }
+        IssueKind::PullRequests => (tr("accountsOpeningPull"), account.provider.pull_request_permission().to_string()),
+        IssueKind::Push => (tr("accountsPushingOr"), account.provider.push_permission().to_string()),
+        IssueKind::Workflows => (tr("accountsPushingCommits"), trf("accountsClassicToken", &[&ws_git::WORKFLOWS_REFUSED])),
       };
-      account.issue = Some(trf("accountsActionWasRefusedWithThisToken", &[&action, &permission]));
+      account.issue = Some(trf("accountsActionRefused", &[&action, &permission]));
       if let Err(error) = model.accounts.save(&model.profile.accounts_path()) {
         crate::failures::save_failed(tr("commonTheAccounts"), error, cx);
       }
@@ -173,7 +171,7 @@ impl Workspace {
     let work = cx.background_executor().spawn({
       let account = account.clone();
       async move {
-        let token = keychain.get(&account.key()).ok_or(tr("accountsTheTokenIsNotInThe").to_string())?;
+        let token = keychain.get(&account.key()).ok_or(tr("accountsTokenNot").to_string())?;
         let connection = Connection { account: account.clone(), token };
         // The user asked to check again: what was read before is asked again.
         connection.expire();
@@ -181,8 +179,8 @@ impl Workspace {
         let (repository, url) = match own {
           Some(found) => found,
           None => {
-            let first = ws_hosting::repository_page(&connection, None)?.items.into_iter().next().ok_or(tr("accountsThisAccountHasNoRepositoryTo"))?;
-            let repository = RepoRef::for_account(&account, &first.clone_url).ok_or(tr("accountsCouldNotTellWhichRepositoryThat"))?;
+            let first = ws_hosting::repository_page(&connection, None)?.items.into_iter().next().ok_or(tr("accountsAccountNo"))?;
+            let repository = RepoRef::for_account(&account, &first.clone_url).ok_or(tr("accountsTellRepositoryFailed"))?;
             (repository, first.clone_url)
           }
         };
@@ -203,14 +201,14 @@ impl Workspace {
         match result {
           Ok((problems, true, repository)) if problems.is_empty() => {
             this.set_account_issue(&key, None, cx);
-            window.push_notification(Notification::info(trf("accountsLabelNoPermissionIsMissingIn", &[&label, &repository])), cx);
+            window.push_notification(Notification::info(trf("accountsLabelNo", &[&label, &repository])), cx);
           }
           Ok((problems, _, _)) if !problems.is_empty() => {
             let issue = trf("accountsStillMissing", &[&(problems.join("; "))]);
             this.set_account_issue(&key, Some(issue.clone()), cx);
             window.push_notification(Notification::warning(trf("accountsLabelIssue", &[&label, &issue])), cx);
           }
-          Ok(_) => window.push_notification(Notification::warning(trf("accountsLabelTheServiceDidNotSay", &[&label])), cx),
+          Ok(_) => window.push_notification(Notification::warning(trf("accountsLabelService", &[&label])), cx),
           Err(message) => window.push_notification(crate::failure(message), cx),
         }
       });

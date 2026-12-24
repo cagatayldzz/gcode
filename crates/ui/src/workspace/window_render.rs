@@ -40,7 +40,7 @@ impl Render for Workspace {
           EmptyHeader::new()
             .media(EmptyMedia::new().with_variant(EmptyMediaVariant::Icon).child(Spinner::new()))
             .title(EmptyTitle::new().child(tr("commonCloningRepository")))
-            .description(EmptyDescription::new().child(tr("windowRenderTheProjectWillOpenWhenThe"))),
+            .description(EmptyDescription::new().child(tr("windowRenderProjectOpen"))),
         )
         .into_any_element()
     } else if switching {
@@ -64,17 +64,15 @@ impl Render for Workspace {
       let changed = self.git.as_ref().map_or(0, Summary::changed);
       let (title, description): (_, SharedString) = if let Some(error) = self.git.as_ref().and_then(|git| git.status_error.clone()) {
         // The read failed: an empty list is not a clean tree.
-        (tr("windowRenderGitStatusUnavailable"), error.into())
+        (tr("windowRenderGitStatus"), error.into())
       } else if changed == 0 {
         let description = match self.git.as_ref().and_then(|git| git.sync.as_ref()).filter(|sync| sync.ahead > 0) {
-          Some(sync) => {
-            trf("windowRenderLocalCommitSReadyToPush", &[&sync.ahead, &(if sync.ahead == 1 { " is" } else { "s are" }), &sync.remote]).into()
-          }
-          None => tr("windowRenderTheWorkingTreeHasNoUncommitted").into(),
+          Some(sync) => trf("windowRenderLocalCommit", &[&sync.ahead, &(if sync.ahead == 1 { " is" } else { "s are" }), &sync.remote]).into(),
+          None => tr("windowRenderWorkingTree").into(),
         };
-        (tr("windowRenderNoLocalChanges"), description)
+        (tr("windowRenderNoLocal"), description)
       } else {
-        (tr("windowRenderSelectAChangedFile"), tr("windowRenderChooseAFileInChangesTo").into())
+        (tr("windowRenderSelectChanged"), tr("windowRenderChooseFile").into())
       };
       Empty::new()
         .size_full()
@@ -91,7 +89,7 @@ impl Render for Workspace {
         .child(
           EmptyHeader::new()
             .media(EmptyMedia::new().with_variant(EmptyMediaVariant::Icon).child(Icon::empty().path("icons/git-compare.svg")))
-            .title(EmptyTitle::new().child(tr("windowRenderSelectAChangeToSeeIts"))),
+            .title(EmptyTitle::new().child(tr("windowRenderSelectChange"))),
         )
         .into_any_element()
     } else if let Some(side) = self.file_actions.visible_side(cx) {
@@ -565,7 +563,7 @@ impl Render for Workspace {
                   Button::new("leave-zen")
                     .ghost()
                     .xsmall()
-                    .label(tr("windowRenderLeaveZenMode"))
+                    .label(tr("windowRenderLeaveZen"))
                     .on_click(move |_, window, cx| focus.dispatch_action(&crate::ToggleZenMode, window, cx)),
                 )
               } else {

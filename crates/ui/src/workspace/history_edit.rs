@@ -36,19 +36,17 @@ impl Rewrite {
       Self::Reset { id, mode } => {
         let short: String = id.chars().take(7).collect();
         let description = match mode {
-          ResetMode::Soft => tr("historyEditMoveHeadAndKeepTheStaging"),
-          ResetMode::Mixed => tr("historyEditMoveHeadAndResetTheStaging"),
-          ResetMode::Hard => tr("historyEditMoveHeadAndDiscardStagedAnd"),
+          ResetMode::Soft => tr("historyEditMoveHead"),
+          ResetMode::Mixed => tr("historyEditMoveHeadReset"),
+          ResetMode::Hard => tr("historyEditMoveHeadDiscard"),
         };
-        (trf("historyEditResetLabelToShort", &[&label, &short]), description, tr("commonReset"))
+        (trf("historyEditResetLabel", &[&label, &short]), description, tr("commonReset"))
       }
       Self::Rebase { branch, remote } => {
         let base = remote.as_ref().map_or_else(|| branch.clone(), |remote| format!("{remote}/{branch}"));
-        (trf("historyEditRebaseLabelOntoBase", &[&label, &base]), tr("historyEditReplayTheCurrentBranchsCommitsOn"), tr("commonRebase"))
+        (trf("historyEditRebaseLabel", &[&label, &base]), tr("historyEditReplayCurrent"), tr("commonRebase"))
       }
-      Self::Sequence { .. } => {
-        (trf("historyEditRewriteCommitsOnLabel", &[&label]), tr("historyEditReplayTheChosenCommitOrderAnd"), tr("historyEditRewriteHistory"))
-      }
+      Self::Sequence { .. } => (trf("historyEditRewriteCommits", &[&label]), tr("historyEditReplayChosen"), tr("historyEditRewriteHistory")),
     }
   }
 }
@@ -57,7 +55,7 @@ impl Workspace {
   /// Check the project, pending Git work, and unsaved buffers before a rewrite can proceed.
   fn git_rewrite_available(&self, root: &Path, window: &mut Window, cx: &mut Context<Self>) -> bool {
     let error = if self.projects.active.as_deref() != Some(root) {
-      tr("historyEditTheActiveProjectChangedOpenThe")
+      tr("historyEditActiveProject")
     } else if self.merge_task.is_some()
       || self.remote_work.is_some()
       || self.committing
@@ -67,11 +65,11 @@ impl Workspace {
       || self.switching_branch.is_some()
       || self.git.as_ref().is_none_or(|git| git.operation != Operation::Idle)
     {
-      tr("historyEditFinishTheCurrentGitOperationBefore")
+      tr("historyEditFinishCurrent")
     } else if self.has_pending_editor_changes(root, cx)
       || ws_git::workdir_file(root, Path::new("")).is_some_and(|workdir| self.has_pending_editor_changes(&workdir, cx))
     {
-      tr("historyEditSaveTheAffectedEditorFilesBefore")
+      tr("historyEditSaveAffected")
     } else {
       return true;
     };
@@ -125,7 +123,7 @@ impl Workspace {
         match rewrite {
           Rewrite::Sequence { sequence, rows } => ws_git::rewrite_commit_sequence(&root, &sequence, &rows).map(|state| {
             if state == Operation::Rebase {
-              tr("historyEditHistoryRewritePausedResolveAndStage")
+              tr("historyEditHistoryRewrite")
             } else {
               tr("historyEditHistoryRewritten")
             }
@@ -133,7 +131,7 @@ impl Workspace {
           Rewrite::Reset { id, mode } => ws_git::reset_to_commit(&root, &expected, &id, mode).map(|()| tr("historyEditResetComplete")),
           Rewrite::Rebase { branch, remote } => ws_git::rebase_onto(&root, &expected, &branch, remote.as_deref()).map(|state| {
             if state == Operation::Rebase {
-              tr("historyEditRebasePausedResolveAndStageThe")
+              tr("historyEditRebasePaused")
             } else {
               tr("historyEditRebaseComplete")
             }
@@ -256,9 +254,9 @@ impl Render for SequenceEditor {
     v_flex()
       .gap_3()
       .child(Label::new(trf("historyEditOldestFirst", &[&self.original.head.label()])))
-      .child(Label::new(tr("historyEditDragCommitsToReorderThemSquash")))
+      .child(Label::new(tr("historyEditDragCommits")))
       .child(v_flex().max_h_80().children(rows).overflow_y_scrollbar())
-      .child(Label::new(tr("historyEditApplyingThisPlanRewritesCommitIds")).text_color(theme.muted_foreground))
+      .child(Label::new(tr("historyEditApplyingPlan")).text_color(theme.muted_foreground))
       .child(Button::new("apply-commit-sequence").danger().label(tr("historyEditRewriteHistory")).disabled(!changed).on_click(cx.listener(
         |this, _, window, cx| {
           let sequence = this.original.clone();
@@ -299,10 +297,10 @@ impl Workspace {
             let workspace = cx.entity().downgrade();
             let editor = cx.new(|_| SequenceEditor { workspace, root, original, rows });
             window.open_dialog(cx, move |dialog, _, _| {
-              dialog.centered_modal().title(tr("historyEditReorderOrSquashCommits")).width(crate::components::MODAL_WIDE).p_4().child(editor.clone())
+              dialog.centered_modal().title(tr("historyEditReorderOr")).width(crate::components::MODAL_WIDE).p_4().child(editor.clone())
             });
           }
-          Ok(_) => window.push_notification(Notification::info(tr("historyEditChooseAnOlderCommitToInclude")), cx),
+          Ok(_) => window.push_notification(Notification::info(tr("historyEditChooseOlder")), cx),
           Err(error) => window.push_notification(crate::failure(error), cx),
         }
       });

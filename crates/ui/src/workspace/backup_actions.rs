@@ -13,16 +13,18 @@ impl Workspace {
     let service = BackupService::global(cx)?;
     Some(cx.subscribe_in(&service, window, |this, _, event: &BackupEvent, window, cx| match event {
       // Only the window the person is looking at speaks, so two windows do not say the same thing twice.
-      BackupEvent::Finished(result) if window.is_window_active() => match result {
-        Ok(path) => window.push_notification(
-          Notification::success(trf("backupActionsBackupWrittenTo", &[&crate::components::display_path(std::path::Path::new(path))])),
-          cx,
-        ),
-        Err(message) => this.backup_failed(message.clone(), window, cx),
-      },
+      BackupEvent::Finished(result) if window.is_window_active() => {
+        match result {
+          Ok(path) => window.push_notification(
+            Notification::success(trf("backupBackupWritten", &[&crate::components::display_path(std::path::Path::new(path))])),
+            cx,
+          ),
+          Err(message) => this.backup_failed(message.clone(), window, cx),
+        }
+      }
       BackupEvent::Uploaded(result) if window.is_window_active() => match result {
-        Ok(()) => window.push_notification(Notification::success(tr("backupActionsTheBackupWasCopiedToR2")), cx),
-        Err(message) => window.push_notification(crate::failure(trf("backupActionsTheCopyToR2FailedMessage", &[&message])), cx),
+        Ok(()) => window.push_notification(Notification::success(tr("backupBackupCopiedR2")), cx),
+        Err(message) => window.push_notification(crate::failure(trf("backupCopyR2Failed", &[&message])), cx),
       },
       BackupEvent::Remind(text) if window.is_window_active() => this.remind_to_back_up(text.clone(), window, cx),
       BackupEvent::Changed => cx.notify(),
@@ -32,7 +34,7 @@ impl Workspace {
 
   /// Says why a backup failed, with a way to try again.
   fn backup_failed(&mut self, message: String, window: &mut Window, cx: &mut Context<Self>) {
-    let note = crate::failure(trf("backupActionsTheBackupFailedMessage", &[&message])).action(|_, _, _| {
+    let note = crate::failure(trf("backupBackupMessageFailed", &[&message])).action(|_, _, _| {
       Button::new("backup-retry").label(tr("commonTryAgain")).on_click(|_, window, cx| window.dispatch_action(Box::new(crate::BackUpNow), cx))
     });
     window.push_notification(note, cx);
@@ -40,7 +42,7 @@ impl Workspace {
 
   /// A quiet reminder with the button that makes the backup; the service shows it at most once in a period.
   fn remind_to_back_up(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
-    let note = Notification::info(trf("backupActionsTextBackUpYourSettingsAnd", &[&text])).action(|_, _, _| {
+    let note = Notification::info(trf("backupTextBackUp", &[&text])).action(|_, _, _| {
       Button::new("backup-remind-now").label(tr("commonBackUpNow")).on_click(|_, window, cx| window.dispatch_action(Box::new(crate::BackUpNow), cx))
     });
     window.push_notification(note, cx);
@@ -49,13 +51,13 @@ impl Workspace {
   /// Makes a backup now. Without a destination the person is taken to the settings page where one is chosen.
   pub(super) fn back_up_now(&mut self, _: &crate::BackUpNow, window: &mut Window, cx: &mut Context<Self>) {
     if ws_storage::BackupSettings::load(&ws_storage::data_dir()).destination.is_none() {
-      window.push_notification(Notification::info(tr("backupActionsChooseADestinationFolderForBackups")), cx);
+      window.push_notification(Notification::info(tr("backupChooseDestinationFolder")), cx);
       self.open_settings_page("Backup", window, cx);
       return;
     }
     let Some(service) = BackupService::global(cx) else { return };
     if service.read(cx).running() {
-      window.push_notification(Notification::info(tr("backupActionsABackupIsAlreadyRunning")), cx);
+      window.push_notification(Notification::info(tr("backupBackupAlready")), cx);
       return;
     }
     window.push_notification(Notification::info(tr("commonBackingUp")), cx);
@@ -82,10 +84,10 @@ impl Workspace {
         .await;
       let _ = this.update_in(cx, |_, window, cx| match checked {
         Ok((verified, has_secrets)) if verified.problems.is_empty() => {
-          let secrets = if has_secrets { tr("backupActionsTheSealedSecretsWereNotOpened") } else { "" };
-          window.push_notification(Notification::success(trf("backupActionsTheBackupIsIntactSectionS", &[&verified.sections.len(), &secrets])), cx);
+          let secrets = if has_secrets { tr("backupSealedSecretsNot") } else { "" };
+          window.push_notification(Notification::success(trf("backupBackupIntact", &[&verified.sections.len(), &secrets])), cx);
         }
-        Ok((verified, _)) => window.push_notification(crate::failure(trf("backupActionsTheBackupIsDamaged", &[&(verified.problems.join(" "))])), cx),
+        Ok((verified, _)) => window.push_notification(crate::failure(trf("backupBackupDamaged", &[&(verified.problems.join(" "))])), cx),
         Err(message) => window.push_notification(crate::failure(message), cx),
       });
     })

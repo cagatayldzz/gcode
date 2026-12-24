@@ -87,7 +87,7 @@ pub(crate) fn page_buttons() -> [Node; 2] {
 pub(crate) fn row_buttons(id: &str, name: &str, rename: bool, wipe: bool) -> Vec<Node> {
   let mut buttons = Vec::new();
   if rename {
-    buttons.push(Node::button(format!("{RENAME}{id}")).icon("icons/pencil.svg").tooltip("Rename the device").button_style(ButtonStyle::Ghost));
+    buttons.push(Node::button(format!("{RENAME}{id}")).icon("icons/pencil.svg").tooltip("Rename device").button_style(ButtonStyle::Ghost));
   }
   if wipe {
     buttons.push(Node::button(format!("{WIPE}{id}")).icon("icons/undo-2.svg").tooltip("Wipe the device").button_style(ButtonStyle::Ghost).ask(
@@ -128,7 +128,7 @@ fn load_next() -> Vec<Effect> {
 /// Erases the device of a row.
 fn wipe(id: &str, backend: &dyn Backend) -> Result<(), String> {
   match id.strip_prefix(ANDROID) {
-    Some(name) => backend.avd_manager().ok_or("The Android SDK was not found.")?.wipe(name),
+    Some(name) => backend.avd_manager().ok_or("Could not locate the Android SDK.")?.wipe(name),
     None => backend.simctl().ok_or("iOS simulators need macOS and Xcode.")?.erase(id),
   }
 }
@@ -285,7 +285,7 @@ impl Manage {
       return Err("Enter a name for the device.".into());
     }
     if form.android {
-      let manager = backend.avd_manager().ok_or("The Android SDK was not found.")?;
+      let manager = backend.avd_manager().ok_or("Could not locate the Android SDK.")?;
       if !form.images.iter().any(|image| image.package == form.system) || !form.profiles.contains(&form.kind) {
         return Err("Choose a system image and a device type.".into());
       }
@@ -312,7 +312,7 @@ impl Manage {
       return Ok(());
     }
     match id.strip_prefix(ANDROID) {
-      Some(name) => backend.avd_manager().ok_or("The Android SDK was not found.")?.rename(name, new_name),
+      Some(name) => backend.avd_manager().ok_or("Could not locate the Android SDK.")?.rename(name, new_name),
       None => backend.simctl().ok_or("iOS simulators need macOS and Xcode.")?.rename(id, new_name),
     }
   }

@@ -95,8 +95,7 @@ impl CommitSettings {
       cx.new(|cx| InputState::new(window, cx).placeholder("https://api.openai.com/v1").default_value(value))
     };
     let text = instructions.unwrap_or_else(|| DEFAULT_INSTRUCTIONS.to_string());
-    let instructions =
-      cx.new(|cx| TextareaState::new(window, cx).rows(4).placeholder(tr("commitSettingsOptionalInstructionsForTheModel")).default_value(text));
+    let instructions = cx.new(|cx| TextareaState::new(window, cx).rows(4).placeholder(tr("commitSettingsOptionalInstructions")).default_value(text));
     Self { config, api_key, api_url, models, model, tokens, language, instructions }
   }
 
@@ -175,16 +174,16 @@ impl Render for CommitSettings {
       Self::row(tr("commonLanguage"), div().w_64().child(Select::new(&self.language).menu_width(px(256.)))),
       Self::row(tr("commitSettingsCommitFormat"), Label::new(tr("commonConventionalCommits")).text_color(muted)),
     ];
-    let help = tr("commitSettingsALargerDiffIsSplitPer");
+    let help = tr("commitSettingsLargerDiff");
     let generation = Self::section(tr("commitSettingsGeneration"), generation_rows, Some(help.into()), cx);
     let message = Self::section(
       tr("commitSettingsMessage"),
       vec![
-        self.toggle("one-line", tr("commitSettingsOneLineCommit"), self.config.one_line, |config, value| config.one_line = value, cx),
-        self.toggle("description", tr("commitSettingsAddADescription"), self.config.description, |config, value| config.description = value, cx),
-        self.toggle("why", tr("commitSettingsExplainWhyTheChangeWasMade"), self.config.why, |config, value| config.why = value, cx),
+        self.toggle("one-line", tr("commitSettingsOneLine"), self.config.one_line, |config, value| config.one_line = value, cx),
+        self.toggle("description", tr("commitSettingsAddDescription"), self.config.description, |config, value| config.description = value, cx),
+        self.toggle("why", tr("commitSettingsExplainWhy"), self.config.why, |config, value| config.why = value, cx),
         self.toggle("emoji", tr("commitSettingsUseGitmoji"), self.config.emoji, |config, value| config.emoji = value, cx),
-        self.toggle("omit-scope", tr("commitSettingsOmitTheScope"), self.config.omit_scope, |config, value| config.omit_scope = value, cx),
+        self.toggle("omit-scope", tr("commitSettingsOmitScope"), self.config.omit_scope, |config, value| config.omit_scope = value, cx),
       ],
       None,
       cx,
@@ -193,11 +192,11 @@ impl Render for CommitSettings {
       .gap_1p5()
       .child(Label::new(tr("commitSettingsCommitInstructions")).font_weight(FontWeight::SEMIBOLD))
       .child(crate::components::soft_textarea(&self.instructions, cx))
-      .child(Label::new(tr("commitSettingsSentToTheModelWithEvery")).text_size(FONT_SIZE_SM).text_color(muted));
+      .child(Label::new(tr("commitSettingsSentModel")).text_size(FONT_SIZE_SM).text_color(muted));
     let git = Self::section(
       "Git",
-      vec![self.toggle("git-push", tr("commitSettingsPushAfterCommit"), self.config.git_push, |config, value| config.git_push = value, cx)],
-      Some(trf("commitSettingsSavedToWithoutAPushTarget", &[&(display_path(&config_path()))]).into()),
+      vec![self.toggle("git-push", tr("commitSettingsPushAfter"), self.config.git_push, |config, value| config.git_push = value, cx)],
+      Some(trf("commitSettingsSavedWithout", &[&(display_path(&config_path()))]).into()),
       cx,
     );
     v_flex()

@@ -25,13 +25,13 @@ impl SettingsWindow {
   pub(super) fn general(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let palette = colors(cx);
     let preferences = self.store.preferences(cx);
-    let language = card(&palette, vec![row(tr("commonLanguage"), tr("generalTheLanguageOfTheInterfaceTexts"), self.language_control(cx), &palette)]);
+    let language = card(&palette, vec![row(tr("commonLanguage"), tr("generalLanguageInterface"), self.language_control(cx), &palette)]);
     let notifications = card(
       &palette,
       vec![self.switch_row(
         "command-finished-notice",
-        tr("generalCommandFinishedNotice"),
-        tr("generalShowANotificationWhenACommand"),
+        tr("generalCommandFinished"),
+        tr("generalShowNotification"),
         preferences.command_finished_notice,
         |preferences, value| preferences.command_finished_notice = value,
         cx,
@@ -41,8 +41,8 @@ impl SettingsWindow {
       &palette,
       vec![self.switch_row(
         "archive-done-chats",
-        tr("generalArchiveFinishedConversations"),
-        tr("generalArchiveAConversationWhoseStatusIs"),
+        tr("generalArchiveFinished"),
+        tr("generalArchiveConversation"),
         preferences.archive_done_chats,
         |preferences, value| preferences.archive_done_chats = value,
         cx,
@@ -65,23 +65,22 @@ impl SettingsWindow {
         self.switch_row(
           "shell-integration",
           tr("generalShellIntegration"),
-          tr("generalRecordWhereCommandsStartAndHow"),
+          tr("generalRecordWhere"),
           preferences.shell_integration,
           |preferences, value| preferences.shell_integration = value,
           cx,
         ),
         self.switch_row(
           "persistent-terminals",
-          tr("generalKeepCommandsRunning"),
-          tr("generalCommandsInNewTerminalsGoOn"),
+          tr("generalKeepCommands"),
+          tr("generalCommandsNew"),
           preferences.persistent_terminals,
           |preferences, value| preferences.persistent_terminals = value,
           cx,
         ),
       ],
     );
-    let history =
-      card(&palette, vec![row(tr("generalTerminalHistory"), tr("generalLinesEachNewTerminalKeepsTo"), self.scrollback_control(cx), &palette)]);
+    let history = card(&palette, vec![row(tr("generalTerminalHistory"), tr("generalLinesEachNew"), self.scrollback_control(cx), &palette)]);
     v_flex().gap_8().child(section("Shell", shell)).child(section(tr("commonHistory"), history))
   }
 
@@ -94,7 +93,7 @@ impl SettingsWindow {
       vec![self.switch_row(
         "auto-save",
         tr("generalAutoSave"),
-        tr("generalSaveEditedFilesAfterAShort"),
+        tr("generalSaveEditedFiles"),
         preferences.auto_save,
         |preferences, value| preferences.auto_save = value,
         cx,
@@ -105,7 +104,7 @@ impl SettingsWindow {
       vec![self.switch_row(
         "minimap",
         tr("generalMinimap"),
-        tr("generalShowTheOverviewOfTheFile"),
+        tr("generalShowOverview"),
         !preferences.hide_minimap,
         |preferences, value| preferences.hide_minimap = !value,
         cx,
@@ -123,7 +122,7 @@ impl SettingsWindow {
       vec![self.switch_row(
         "conventional-commits",
         tr("commonConventionalCommits"),
-        tr("generalRefuseACommitWhoseSubjectIs"),
+        tr("generalRefuseCommit"),
         preferences.conventional_commits,
         |preferences, value| preferences.conventional_commits = value,
         cx,
@@ -134,16 +133,16 @@ impl SettingsWindow {
       vec![
         self.switch_row(
           "branch-after-turn",
-          tr("generalCommitEachTurnToItsBranch"),
-          tr("generalWhenAnAssistantFinishesATurn"),
+          tr("generalCommitEachTurn"),
+          tr("generalWhenAssistant"),
           preferences.branch_after_turn,
           |preferences, value| preferences.branch_after_turn = value,
           cx,
         ),
         self.switch_row(
           "merge-after-turn",
-          tr("generalMergeEachTurnByItself"),
-          tr("generalAfterThatCommitPushTheBranch"),
+          tr("generalMergeEachTurn"),
+          tr("generalAfterCommitPush"),
           preferences.merge_after_turn,
           |preferences, value| preferences.merge_after_turn = value,
           cx,

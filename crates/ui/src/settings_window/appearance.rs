@@ -206,8 +206,7 @@ impl SettingsWindow {
       .child(theme_card_for("theme-carbon", "Carbon".into(), PaletteChoice::Carbon));
 
     // The window: how much of the desktop shows through the window.
-    let interface =
-      card(&palette, vec![row(tr("commonWindowOpacity"), tr("appearanceLowerLetsMoreOfTheDesktop"), self.opacity_control(cx), &palette)]);
+    let interface = card(&palette, vec![row(tr("commonWindowOpacity"), tr("appearanceLowerLets"), self.opacity_control(cx), &palette)]);
 
     // The typography: each font with its size, and a preview under it.
     let sample = div()
@@ -219,23 +218,23 @@ impl SettingsWindow {
       .border_1()
       .border_color(palette.border)
       .bg(palette.background)
-      .child(Label::new(tr("appearanceAskAnythingUseToMentionFiles")));
+      .child(Label::new(tr("appearanceAskAnything")));
     let fonts = card(
       &palette,
       vec![
-        v_flex().child(row(tr("appearanceInterfaceFont"), tr("appearanceMenusListsAndText"), self.font_picker(cx), &palette)).child(sample),
+        v_flex().child(row(tr("appearanceInterfaceFont"), tr("appearanceMenusLists"), self.font_picker(cx), &palette)).child(sample),
         v_flex()
-          .child(row(tr("appearanceCodeFont"), tr("appearanceDiffsTheEditorFilePreviewsAnd"), self.code_font_picker(cx), &palette))
+          .child(row(tr("appearanceCodeFont"), tr("appearanceDiffsEditor"), self.code_font_picker(cx), &palette))
           .child(row(
             tr("appearanceCodeSize"),
-            tr("appearanceTheSizeOfCodeInThe"),
+            tr("appearanceSizeCode"),
             self.size_control("code-size", DEFAULT_CODE_FONT_SIZE, |preferences| &mut preferences.code_font_size, cx),
             &palette,
           ))
           .child(self.font_preview(cx)),
         row(
           tr("appearanceExplorerSize"),
-          tr("appearanceTheSizeOfFileAndFolder"),
+          tr("appearanceSizeFile"),
           self.size_control("explorer-size", DEFAULT_EXPLORER_FONT_SIZE, |preferences| &mut preferences.explorer_font_size, cx),
           &palette,
         ),

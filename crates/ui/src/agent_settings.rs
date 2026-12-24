@@ -183,7 +183,7 @@ impl AgentSettings {
       choices.iter().map(|choice| (choice.name.clone(), choice.title.clone().unwrap_or_else(|| choice.name.clone()))).collect();
     let shown = move |name: &str| {
       let title = titles.iter().find(|(known, _)| known.eq_ignore_ascii_case(name)).map(|(_, title)| title.clone());
-      title.unwrap_or_else(|| tr("agentSettingsAgentDefault").to_string())
+      title.unwrap_or_else(|| tr("agentAgentDefault").to_string())
     };
     let label = shown(current);
     let (current, store) = (current.to_string(), self.store.clone());
@@ -229,7 +229,7 @@ impl AgentSettings {
     let palette = colors(cx);
     let id = assistant.id.clone();
     let off = agents.provider(&id).disabled;
-    let state = if assistant.chat.is_empty() { tr("agentSettingsRunsInATerminal") } else { tr("agentSettingsChatAndTerminal") };
+    let state = if assistant.chat.is_empty() { tr("agentRunsTerminal") } else { tr("agentChatTerminal") };
     let store = self.store.clone();
     let toggle = {
       let (store, id) = (store.clone(), id.clone());
@@ -245,14 +245,14 @@ impl AgentSettings {
     let menu = {
       let (store, id, page) = (store.clone(), id.clone(), page.clone());
       Button::new(SharedString::from(format!("agent-menu-{id}")))
-        .tooltip(tr("agentSettingsAgentActions"))
+        .tooltip(tr("agentAgentActions"))
         .ghost()
         .small()
         .icon(IconName::Ellipsis)
         .native_dropdown_menu(move |menu, _, _| {
           let (make, flip, open) = ((store.clone(), id.clone()), (store.clone(), id.clone()), (page.clone(), id.clone()));
           menu
-            .item(PopupMenuItem::new(tr("agentSettingsMakeDefault")).disabled(default || off).on_click(move |_, _, cx| {
+            .item(PopupMenuItem::new(tr("agentMakeDefault")).disabled(default || off).on_click(move |_, _, cx| {
               let id = make.1.clone();
               update_agents(&make.0, cx, |agents| agents.default_agent = id);
             }))
@@ -268,7 +268,7 @@ impl AgentSettings {
         })
     };
     let open = Button::new(SharedString::from(format!("agent-open-{id}")))
-      .tooltip(tr("agentSettingsAgentSettings"))
+      .tooltip(tr("agentAgentSettings"))
       .ghost()
       .small()
       .icon(IconName::ChevronRight)
@@ -292,7 +292,7 @@ impl AgentSettings {
     if !missing.is_empty() {
       let chevron = if self.show_missing { IconName::ChevronDown } else { IconName::ChevronRight };
       rows.push(div().px_2().py_1().child(
-        Button::new("agents-missing").ghost().small().icon(chevron).label(trf("agentSettingsNotInstalled", &[&missing.len()])).on_click(cx.listener(
+        Button::new("agents-missing").ghost().small().icon(chevron).label(trf("agentNotInstalled", &[&missing.len()])).on_click(cx.listener(
           |this, _, _, cx| {
             this.show_missing = !this.show_missing;
             cx.notify();
@@ -303,19 +303,13 @@ impl AgentSettings {
         for assistant in &missing {
           let id = assistant.id.clone();
           rows.push(
-            h_flex()
-              .gap_3()
-              .px_4()
-              .py_3()
-              .items_center()
-              .child(Self::identity(assistant, tr("agentSettingsNotFoundOnYourLoginPath"), false, &palette))
-              .child(
-                Button::new(SharedString::from(format!("agent-command-{id}")))
-                  .small()
-                  .outline()
-                  .label(tr("agentSettingsSetCommand"))
-                  .on_click(cx.listener(move |this, _, window, cx| this.open(id.clone(), window, cx))),
-              ),
+            h_flex().gap_3().px_4().py_3().items_center().child(Self::identity(assistant, tr("agentNotFoundLoginPath"), false, &palette)).child(
+              Button::new(SharedString::from(format!("agent-command-{id}")))
+                .small()
+                .outline()
+                .label(tr("agentSetCommand"))
+                .on_click(cx.listener(move |this, _, window, cx| this.open(id.clone(), window, cx))),
+            ),
           );
         }
       }
@@ -355,37 +349,37 @@ impl AgentSettings {
       .child(
         v_flex()
           .gap_0p5()
-          .child(Label::new(tr("agentSettingsPermissionMode")).font_weight(FontWeight::MEDIUM))
-          .child(Label::new(tr("agentSettingsAgentsSettingsUsesTheAgentsOwn")).text_size(FONT_SIZE_SM).text_color(palette.text_secondary)),
+          .child(Label::new(tr("agentPermissionMode")).font_weight(FontWeight::MEDIUM))
+          .child(Label::new(tr("agentAgentsSettingsUses")).text_size(FONT_SIZE_SM).text_color(palette.text_secondary)),
       )
       .child(segmented("agent-mode", segments, chosen, pick, cx));
     let (plan_store, chat_store) = (self.store.clone(), self.store.clone());
     let sessions = card(
       &palette,
       vec![
-        row(tr("agentSettingsDefaultAgent"), tr("agentSettingsStartsNewConversations"), default_picker, &palette),
+        row(tr("agentDefaultAgent"), tr("agentStartsNew"), default_picker, &palette),
         mode,
         row(
-          tr("agentSettingsStartInPlanMode"),
-          tr("agentSettingsForAgentsThatHaveAPlan"),
+          tr("agentStartPlanMode"),
+          tr("agentAgentsPlan"),
           Switch::new("agent-plan")
-            .accessibility_label(tr("agentSettingsStartInPlanMode"))
+            .accessibility_label(tr("agentStartPlanMode"))
             .checked(agents.plan)
             .on_click(move |value, _, cx| update_agents(&plan_store, cx, |agents| agents.plan = *value)),
           &palette,
         ),
         row(
-          tr("agentSettingsStartAsAChat"),
-          tr("agentSettingsOffRunsEveryAgentInA"),
+          tr("agentStartChat"),
+          tr("agentOffRunsEveryAgent"),
           Switch::new("agent-chat")
-            .accessibility_label(tr("agentSettingsStartAsAChat"))
+            .accessibility_label(tr("agentStartChat"))
             .checked(agents.chat)
             .on_click(move |value, _, cx| update_agents(&chat_store, cx, |agents| agents.chat = *value)),
           &palette,
         ),
       ],
     );
-    v_flex().gap_6().child(group(tr("agentSettingsProviders"), card(&palette, rows))).child(group(tr("agentSettingsNewSessions"), sessions))
+    v_flex().gap_6().child(group(tr("agentSettingsProviders"), card(&palette, rows))).child(group(tr("agentNewSessions"), sessions))
   }
 
   /// One agent's switch, defaults and command line.
@@ -411,7 +405,7 @@ impl AgentSettings {
       &palette,
       vec![row(
         tr("commonEnabled"),
-        tr("agentSettingsOffHidesItFromNewConversations"),
+        tr("agentOffHidesNew"),
         Switch::new("agent-enabled").accessibility_label(tr("commonEnabled")).checked(!provider.disabled).on_click(move |value, _, cx| {
           let (value, id) = (*value, id.clone());
           update_agents(&store, cx, |agents| agents.providers.entry(id).or_default().disabled = !value);
@@ -429,24 +423,24 @@ impl AgentSettings {
         .child(Label::new(description).text_size(FONT_SIZE_SM).text_color(palette.text_secondary))
         .children(detail.inputs.get(at).map(|input| soft_input(input, cx)))
     };
-    let mut defaults = vec![text(0, tr("agentSettingsLabel"), tr("agentSettingsReplacesTheBuiltInName"))];
+    let mut defaults = vec![text(0, tr("agentSettingsLabel"), tr("agentReplacesBuiltName"))];
     if !assistant.models.is_empty() {
       let id = detail.id.clone();
       let pick = self
         .pick("agent-model", &assistant.models, &provider.model, move |agents, value| agents.providers.entry(id.clone()).or_default().model = value);
-      defaults.push(row(tr("commonModel"), tr("agentSettingsWhatNewConversationsAskFor"), pick, &palette));
+      defaults.push(row(tr("commonModel"), tr("agentNewConversations"), pick, &palette));
     }
     if !assistant.efforts.is_empty() {
       let id = detail.id.clone();
       let pick = self.pick("agent-effort", &assistant.efforts, &provider.effort, move |agents, value| {
         agents.providers.entry(id.clone()).or_default().effort = value
       });
-      defaults.push(row(tr("agentSettingsEffort"), tr("agentSettingsHowHardTheModelThinks"), pick, &palette));
+      defaults.push(row(tr("agentSettingsEffort"), tr("agentHowHardModel"), pick, &palette));
     }
     let launch = vec![
-      text(1, tr("commonCommand"), tr("agentSettingsProgramNameOrPathFoundOn")),
-      text(2, tr("agentSettingsPromptArgument"), tr("agentSettingsTheOptionTheFirstMessageIs")),
-      text(3, tr("agentSettingsResumeArgument"), tr("agentSettingsGoesBeforeASessionsIdTo")),
+      text(1, tr("commonCommand"), tr("agentProgramNameOrPath")),
+      text(2, tr("agentPromptArgument"), tr("agentOptionFirst")),
+      text(3, tr("agentResumeArgument"), tr("agentGoesBefore")),
     ];
     v_flex()
       .gap_6()

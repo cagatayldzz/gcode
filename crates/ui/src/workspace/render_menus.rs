@@ -74,7 +74,7 @@ impl Workspace {
           })
           .children([
             Tab::new().cursor_pointer().label(tr("renderMenusBranches")),
-            Tab::new().cursor_pointer().label(trf("renderMenusPullRequestsCount", &[&count])),
+            Tab::new().cursor_pointer().label(trf("menusPullRequestsCount", &[&count])),
           ])
       });
 
@@ -147,7 +147,7 @@ impl Workspace {
                     .ghost()
                     .xsmall()
                     .icon(Icon::empty().path("icons/trash.svg"))
-                    .tooltip(tr("renderMenusDeleteBranch"))
+                    .tooltip(tr("menusDeleteBranch"))
                     .on_click(move |_, window, cx| {
                       // The row's own click would switch to the branch.
                       cx.stop_propagation();
@@ -164,7 +164,7 @@ impl Workspace {
                   let (delete_workspace, delete_name, delete_remote) = (menu_workspace.clone(), menu_name.clone(), menu_remote.clone());
                   menu
                     .item(
-                      PopupMenuItem::new(tr("renderMenusRebaseCurrentBranchOntoThis"))
+                      PopupMenuItem::new(tr("menusRebaseCurrent"))
                         .disabled(selected)
                         .on_click(move |_, window, cx| focus.dispatch_action(&rebase, window, cx)),
                     )
@@ -235,9 +235,7 @@ impl Workspace {
                 v_flex()
                   .pb_3()
                   .when(starts_with_row, |list| list.pt_3())
-                  .when(rows.is_empty(), |list| {
-                    list.child(Label::new(tr("commonNoMatchingBranches")).px_2().py_1().text_color(theme.muted_foreground))
-                  })
+                  .when(rows.is_empty(), |list| list.child(Label::new(tr("commonNoMatching")).px_2().py_1().text_color(theme.muted_foreground)))
                   .children(rows),
               ),
             )
@@ -273,7 +271,7 @@ impl Workspace {
               .items_center()
               .justify_center()
               .child(Spinner::new().small())
-              .child(Label::new(tr("renderMenusLoadingPullRequests")).text_color(theme.muted_foreground))
+              .child(Label::new(tr("menusLoadingPull")).text_color(theme.muted_foreground))
               .into_any_element(),
             PullRequests::Failed(message) => Label::new(message).p_2().text_color(theme.danger).into_any_element(),
             PullRequests::Loaded(found) => {
@@ -289,9 +287,9 @@ impl Workspace {
                 .cloned()
                 .collect();
               if found.items.is_empty() && found.next.is_none() {
-                Label::new(tr("renderMenusNoOpenPullRequests")).px_2().py_3().text_center().text_color(theme.muted_foreground).into_any_element()
+                Label::new(tr("menusNoOpenPull")).px_2().py_3().text_center().text_color(theme.muted_foreground).into_any_element()
               } else if shown.is_empty() {
-                Label::new(tr("renderMenusNoMatchingPullRequestsInLoaded")).px_2().py_1().text_color(theme.muted_foreground).into_any_element()
+                Label::new(tr("menusNoMatchingPull")).px_2().py_1().text_color(theme.muted_foreground).into_any_element()
               } else {
                 Self::scrolling_list(
                   div().id("pull-request-list").max_h(menu_height).overflow_y_scroll().track_scroll(&self.branch_scroll).child(v_flex().children(
@@ -337,7 +335,7 @@ impl Workspace {
               .outline()
               .w_full()
               .icon(Icon::empty().path("icons/git-pull-request-create.svg"))
-              .label(tr("renderMenusCreatePullRequest"))
+              .label(tr("menusCreatePullRequest"))
               .on_click(move |_, window, cx| workspace.update(cx, |this, cx| this.open_pull_request_form(window, cx)))
           };
           v_flex()

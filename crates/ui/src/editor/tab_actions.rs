@@ -104,8 +104,8 @@ impl EditorPanel {
           .size_7()
           .rounded_md()
           .icon(Icon::empty().path(if maximized { "icons/minimize-2.svg" } else { "icons/maximize-2.svg" }))
-          .tooltip(if maximized { tr("tabActionsRestorePanelE") } else { tr("tabActionsMaximizePanelE") })
-          .accessibility_label(if maximized { tr("tabActionsRestoreThePanel") } else { tr("tabActionsMaximizeThePanel") })
+          .tooltip(if maximized { tr("tabActionsRestorePanel") } else { tr("tabActionsMaximizePanel") })
+          .accessibility_label(if maximized { tr("tabActionsRestorePanel2") } else { tr("tabActionsMaximizePanel2") })
           .on_click(move |_, window, cx| {
             if first {
               window.dispatch_action(Box::new(crate::ToggleFirstMaximize), cx)
@@ -136,7 +136,7 @@ impl EditorPanel {
           .rounded_md()
           .icon(Icon::empty().path("icons/panel-bottom.svg"))
           .selected(self.bottom_terminal)
-          .tooltip(tr("commonToggleBottomTerminal"))
+          .tooltip(tr("commonToggleBottom"))
           .on_click(move |_, window, cx| window.dispatch_action(Box::new(crate::ToggleBottomTerminal), cx)),
       )
       .child(
@@ -146,7 +146,7 @@ impl EditorPanel {
           .size_7()
           .rounded_md()
           .icon(Icon::empty().path("icons/columns-2.svg"))
-          .tooltip(tr("commonToggleSplitEditor"))
+          .tooltip(tr("commonToggleSplit"))
           .on_click(move |_, window, cx| window.dispatch_action(Box::new(crate::ToggleEditorSplit), cx)),
       )
   }
@@ -158,19 +158,13 @@ impl EditorPanel {
       crate::components::Surface { id, title, about, icon, open: Box::new(move |window, cx| focus.dispatch_action(action.as_ref(), window, cx)) }
     };
     let mut surfaces =
-      vec![surface("surface-terminal", "Terminal", tr("tabActionsAShellInThisProject"), "icons/terminal.svg", Box::new(crate::ShowTerminalPane))];
-    surfaces.push(surface(
-      "surface-browser",
-      tr("commonBrowser"),
-      tr("commonAPageSuchAsYourLocal"),
-      "icons/globe.svg",
-      Box::new(crate::ShowBrowserPane),
-    ));
+      vec![surface("surface-terminal", "Terminal", tr("tabActionsShellProject"), "icons/terminal.svg", Box::new(crate::ShowTerminalPane))];
+    surfaces.push(surface("surface-browser", tr("commonBrowser"), tr("commonPageSuchLocal"), "icons/globe.svg", Box::new(crate::ShowBrowserPane)));
     if self.surfaces.unwrap_or(false) {
       surfaces.push(surface(
         "surface-device",
         tr("commonDevice"),
-        tr("commonASimulatorOrAnEmulator"),
+        tr("commonSimulatorOr"),
         "icons/smartphone.svg",
         Box::new(crate::ShowSimulatorPane),
       ));
@@ -258,8 +252,8 @@ impl Render for OpenedEditors {
     let mut picker = Command::new(&self.state)
       .bordered(false)
       .max_h(rems(18.))
-      .placeholder(tr("tabActionsFilterOpenedEditors"))
-      .empty(|_, _, cx| Label::new(tr("tabActionsNoMatchingOpenEditors")).text_color(cx.theme().muted_foreground).p_2())
+      .placeholder(tr("tabActionsFilterOpened"))
+      .empty(|_, _, cx| Label::new(tr("tabActionsNoMatching")).text_color(cx.theme().muted_foreground).p_2())
       .items(rows);
     if let Some((title, _)) = &editor.search_report {
       targets.push(None);

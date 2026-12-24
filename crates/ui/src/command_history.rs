@@ -52,9 +52,9 @@ impl CommandHistory {
     } else {
       let output = self.terminal.read_with(cx, |terminal, _| terminal.block_output(number)).ok().flatten();
       let text = match output {
-        Some(text) if text.is_empty() => tr("commandHistoryItPrintedNothing").to_owned(),
+        Some(text) if text.is_empty() => tr("commandHistoryPrintedNothing").to_owned(),
         Some(text) => text,
-        None => tr("commandHistoryItsOutputIsNoLongerIn").to_owned(),
+        None => tr("commandHistoryOutputNo").to_owned(),
       };
       self.opened = Some((number, text.into()));
     }
@@ -123,14 +123,12 @@ impl CommandHistory {
           .label(tr("commonOutput"))
           .on_click(cx.listener(move |this, _, _, cx| this.toggle_output(number, cx))),
       )
-      .child(
-        Button::new(("insert-command", number)).small().label(tr("commonInsert")).tooltip(tr("commandHistoryTypeItAtThePromptWithout")).on_click(
-          cx.listener(move |this, _, window, cx| {
-            window.close_dialog(cx);
-            let _ = this.terminal.update(cx, |terminal, cx| terminal.insert_command(&insert, window, cx));
-          }),
-        ),
-      )
+      .child(Button::new(("insert-command", number)).small().label(tr("commonInsert")).tooltip(tr("commandHistoryTypePrompt")).on_click(cx.listener(
+        move |this, _, window, cx| {
+          window.close_dialog(cx);
+          let _ = this.terminal.update(cx, |terminal, cx| terminal.insert_command(&insert, window, cx));
+        },
+      )))
       .child(
         Button::new(("copy-command", number))
           .ghost()
@@ -138,19 +136,17 @@ impl CommandHistory {
           .label(tr("commonCopy"))
           .on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()))),
       )
-      .child(
-        Button::new(("find-command", number)).ghost().small().label(tr("commonFind")).tooltip(tr("commandHistoryScrollToItInTheOutput")).on_click(
-          cx.listener(move |this, _, window, cx| {
-            window.close_dialog(cx);
-            let _ = this.terminal.update(cx, |terminal, cx| {
-              // The block mark is exact; a search of the text is the fallback for a command without one.
-              if !terminal.reveal_command(number, cx) {
-                terminal.reveal_text(&find, cx);
-              }
-            });
-          }),
-        ),
-      )
+      .child(Button::new(("find-command", number)).ghost().small().label(tr("commonFind")).tooltip(tr("commandHistoryScrollOutput")).on_click(
+        cx.listener(move |this, _, window, cx| {
+          window.close_dialog(cx);
+          let _ = this.terminal.update(cx, |terminal, cx| {
+            // The block mark is exact; a search of the text is the fallback for a command without one.
+            if !terminal.reveal_command(number, cx) {
+              terminal.reveal_text(&find, cx);
+            }
+          });
+        }),
+      ))
   }
 }
 
@@ -166,6 +162,6 @@ impl Render for CommandHistory {
       .gap_2()
       .child(soft_input(&self.search, cx))
       .child(v_flex().id("command-history").h_80().overflow_y_scroll().children(rows))
-      .when(self.commands.is_empty(), |view| view.child(Label::new(tr("commandHistoryNoCommandsYetTheyAreRecorded")).text_color(muted)))
+      .when(self.commands.is_empty(), |view| view.child(Label::new(tr("commandHistoryNoCommands")).text_color(muted)))
   }
 }

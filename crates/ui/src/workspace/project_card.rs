@@ -7,16 +7,35 @@ use crate::{chat::Chat, components::CardRequest};
 /// How often the local servers are looked for while a card is on screen.
 const LOOK_EVERY: Duration = Duration::from_secs(3);
 
-/// The lines added and removed in all uncommitted files of a folder. `None` when nothing changed, when the state cannot be read, and
-/// when so many files changed that counting them again and again would be slow.
-fn changed_lines(folder: &Path) -> Option<(usize, usize)> {
+/// The lines added and removed in the uncommitted ones of a conversation's own files. `None` when there are none, when the state
+/// cannot be read, and when so many files changed that counting them again and again would be slow.
+fn changed_lines(folder: &Path, own: &[PathBuf]) -> Option<(usize, usize)> {
+  // A conversation that changed nothing has nothing to count, whatever others left in the folder.
+  if own.is_empty() {
+    return None;
+  }
   let (files, _) = ws_git::quick_status(folder)?;
   if files == 0 || files > LINE_COUNTS_LIMIT {
     return None;
   }
   // The counts are read from the top of the repository, which a project may be a folder of.
-  let counts = ws_git::line_counts(&ws_git::repository_root(folder).ok()?);
-  Some(counts.values().fold((0, 0), |(added, removed), (more, less)| (added + more, removed + less)))
+  let root = ws_git::repository_root(folder).ok()?;
+  let own: HashSet<PathBuf> = own.iter().map(|file| resolved(file)).collect();
+  let counts = ws_git::line_counts(&root);
+  counts
+    .iter()
+    .filter(|(file, _)| own.contains(&resolved(&root.join(file))))
+    .map(|(_, lines)| *lines)
+    .reduce(|(added, removed), (more, less)| (added + more, removed + less))
+}
+
+/// A file's path without links in its folder, so that the same file named two ways compares equal. The folder alone is resolved,
+/// since the file itself may have been deleted.
+fn resolved(file: &Path) -> PathBuf {
+  match (file.parent().and_then(|parent| parent.canonicalize().ok()), file.file_name()) {
+    (Some(parent), Some(name)) => parent.join(name),
+    _ => file.to_owned(),
+  }
 }
 
 impl Workspace {
@@ -105,13 +124,14 @@ impl Workspace {
     self.composer_checked_out.as_ref().filter(|(read, _)| read == project).and_then(|(_, branch)| branch.clone())
   }
 
-  /// Keeps the lines added and removed on the *Changes* row of this conversation's card up to date. They are counted off the
+  /// Keeps the lines added and removed on the *Changes* row of this conversation's card up to date. Only its own files count, so a
+  /// new conversation starts without numbers in a folder that already has changes. They are counted off the
   /// interface thread, one count at a time, and only while the card is on screen. It ends when another conversation is shown; while the
   /// card is closed it waits, since another window can open it through the shared setting.
   pub(super) fn watch_card_changes(&mut self, chat: &Entity<Chat>, cx: &mut Context<Self>) {
     let chat = chat.downgrade();
     self.card_changes = Some(cx.spawn(async move |this, cx| {
-      // The repository read that the numbers on the card were counted after.
+      // The repository read and the conversation's files that the numbers on the card were counted after.
       let mut counted_after = None;
       loop {
         let folder = this.read_with(cx, |this, cx| {
@@ -127,18 +147,20 @@ impl Workspace {
           let folder = chat.conversation.folder.clone();
           // Where file events report every change of the folder, nothing is read again until they led to a new read.
           let read = (this.watched && this.projects.active.as_ref() == Some(&folder)).then_some(this.refresh_shown);
-          Some(Some((folder, read)))
+          Some(Some((folder, read, chat.conversation.own_files())))
         });
         let Ok(Some(open)) = folder else { return };
-        let Some((folder, read)) = open else {
+        let Some((folder, read, own)) = open else {
           cx.background_executor().timer(LINE_COUNTS_INTERVAL).await;
           continue;
         };
-        if read.is_some() && read == counted_after {
+        // A file can become the conversation's after the read that saw it change, so the files are compared too.
+        let counting = (read, own.clone());
+        if read.is_some() && counted_after.as_ref() == Some(&counting) {
           cx.background_executor().timer(LINE_COUNTS_INTERVAL).await;
           continue;
         }
-        counted_after = read;
+        counted_after = Some(counting);
         // The branch is told first: counting the lines can take long.
         let place = folder.clone();
         let branch = cx.background_executor().spawn(async move { Chat::branch(&place) }).await;
@@ -151,7 +173,7 @@ impl Workspace {
         if told.is_err() {
           return;
         }
-        let totals = cx.background_executor().spawn(async move { changed_lines(&folder) }).await;
+        let totals = cx.background_executor().spawn(async move { changed_lines(&folder, &own) }).await;
         let told = chat.update(cx, |chat, cx| {
           if chat.changed_lines != totals {
             chat.changed_lines = totals;

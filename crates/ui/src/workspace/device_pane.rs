@@ -127,7 +127,7 @@ impl Render for DeviceSetup {
     let body = match self.step {
       0 => v_flex()
         .gap_3()
-        .child(Label::new(tr("devicePaneEnableTheDeviceHub")).font_weight(FontWeight::SEMIBOLD))
+        .child(Label::new(tr("deviceEnableDeviceHub")).font_weight(FontWeight::SEMIBOLD))
         .child(
           h_flex()
             .gap_4()
@@ -139,7 +139,7 @@ impl Render for DeviceSetup {
                 // Without it a flex child is as wide as its text on one line, which ran out of the dialog.
                 .min_w_0()
                 .text_color(muted)
-                .child(tr("devicePaneOpenSimulatorsAndEmulatorsInThe")),
+                .child(tr("deviceOpenSimulators")),
             )
             .child(Switch::new("device-hub").accessibility_label(tr("devicePaneDeviceHub")).checked(self.hub).on_change({
               let this = this.clone();
@@ -157,7 +157,7 @@ impl Render for DeviceSetup {
               .gap_2()
               .items_center()
               .child(Icon::new(IconName::Check).size_4().text_color(theme.success))
-              .child(div().text_sm().text_color(muted).child(tr("devicePaneTheDeviceHubIsReady"))),
+              .child(div().text_sm().text_color(muted).child(tr("deviceDeviceHubReady"))),
           )
         })
         .into_any_element(),
@@ -168,34 +168,29 @@ impl Render for DeviceSetup {
           .gap_3()
           // Checking again is a minor action on this section: it sits with the heading and leaves the footer's buttons the weight.
           .child(
-            h_flex()
-              .gap_2()
-              .items_center()
-              .justify_between()
-              .child(Label::new(tr("devicePaneCheckSimulatorSupport")).font_weight(FontWeight::SEMIBOLD))
-              .child(
-                Button::new("device-check-again")
-                  .ghost()
-                  .small()
-                  .icon(Icon::empty().path("icons/rotate-cw.svg"))
-                  .label(tr("commonCheckAgain"))
-                  .loading(checking)
-                  .disabled(checking)
-                  .on_click({
-                    let this = this.clone();
-                    move |_, _, cx| this.update(cx, |this, cx| this.check(cx))
-                  }),
-              ),
+            h_flex().gap_2().items_center().justify_between().child(Label::new(tr("deviceCheckSimulator")).font_weight(FontWeight::SEMIBOLD)).child(
+              Button::new("device-check-again")
+                .ghost()
+                .small()
+                .icon(Icon::empty().path("icons/rotate-cw.svg"))
+                .label(tr("commonCheckAgain"))
+                .loading(checking)
+                .disabled(checking)
+                .on_click({
+                  let this = this.clone();
+                  move |_, _, cx| this.update(cx, |this, cx| this.check(cx))
+                }),
+            ),
           )
           .child(self.platform_card("iOS", &self.ios, cx))
           .child(self.platform_card(tr("commonAndroid"), &self.android, cx))
-          .child(div().text_sm().text_color(muted).child(tr("devicePaneYouCanUseEitherPlatformFixing")))
+          .child(div().text_sm().text_color(muted).child(tr("deviceCanUseEither")))
           .into_any_element()
       }
       _ => v_flex()
         .gap_3()
-        .child(Label::new(tr("devicePaneEverythingIsSetUp")).font_weight(FontWeight::SEMIBOLD))
-        .child(div().text_color(muted).child(tr("devicePaneTheDevicesOpenInTheSecond")))
+        .child(Label::new(tr("deviceEverythingSetUp")).font_weight(FontWeight::SEMIBOLD))
+        .child(div().text_color(muted).child(tr("deviceDevicesOpen")))
         .into_any_element(),
     };
     let last = self.step + 1 == STEPS.len();
@@ -232,7 +227,7 @@ impl Render for DeviceSetup {
       );
     v_flex()
       .gap_4()
-      .child(div().text_color(muted).child(tr("devicePaneReviewWhatRunsOnThisMachine")))
+      .child(div().text_color(muted).child(tr("deviceReviewRuns")))
       .child(
         h_flex()
           .w_full()
@@ -250,13 +245,13 @@ impl Render for DeviceSetup {
 /// Whether Xcode's simulator tool answers; the line says what was found.
 fn ios_support() -> Support {
   if !cfg!(target_os = "macos") {
-    return Support::Missing(tr("devicePaneIosSimulatorsRunOnMacosOnly").into());
+    return Support::Missing(tr("deviceIosSimulatorsRun").into());
   }
   let invocation = ws_process::Invocation::new("xcrun").args(["--find", "simctl"]).timeout(Duration::from_secs(20));
   match ws_process::run(&invocation, None) {
-    Ok(output) if output.success => Support::Ready(tr("devicePaneXcodeAndTheIosSimulatorAre").into()),
-    Ok(output) => Support::Missing(trf("devicePaneXcodesSimulatorToolWasNotFound", &[&output.stderr.trim()]).into()),
-    Err(failure) => Support::Missing(trf("devicePaneXcodesSimulatorToolCouldNotBe", &[&failure.detail()]).into()),
+    Ok(output) if output.success => Support::Ready(tr("deviceXcodeIos").into()),
+    Ok(output) => Support::Missing(trf("deviceXcodesSimulator", &[&output.stderr.trim()]).into()),
+    Err(failure) => Support::Missing(trf("deviceXcodesSimulatorFailed", &[&failure.detail()]).into()),
   }
 }
 
@@ -267,8 +262,8 @@ fn android_support() -> Support {
     .map(PathBuf::from)
     .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join("Library/Android/sdk")));
   match root.filter(|root| root.join("emulator/emulator").is_file()) {
-    Some(_) => Support::Ready(tr("devicePaneTheAndroidSdkIsAvailable").into()),
-    None => Support::Missing(tr("devicePaneTheAndroidEmulatorWasNotFound").into()),
+    Some(_) => Support::Ready(tr("deviceAndroidSdk").into()),
+    None => Support::Missing(tr("deviceAndroidEmulator").into()),
   }
 }
 
@@ -419,7 +414,7 @@ impl Workspace {
       .ghost()
       .xsmall()
       .icon(Icon::new(IconName::Close).text_color(muted))
-      .tooltip(tr("devicePaneCloseTheDevices"))
+      .tooltip(tr("deviceCloseDevices"))
       .on_click(cx.listener(|this, _, _, cx| {
         // The cross leaves the screens first and the pane after them.
         if this.device_screen.is_none() {

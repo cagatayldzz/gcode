@@ -68,9 +68,9 @@ impl SetupMode {
   /// A few words under the label on the mode's card.
   fn subtitle(self) -> &'static str {
     match self {
-      SetupMode::New => tr("projectSetupEmptyGitRepository"),
-      SetupMode::Clone => tr("projectSetupFromAGitAddress"),
-      SetupMode::Import => tr("projectSetupExistingFolders"),
+      SetupMode::New => tr("setupEmptyGit"),
+      SetupMode::Clone => tr("setupGitAddress"),
+      SetupMode::Import => tr("setupExistingFolders"),
     }
   }
 }
@@ -94,7 +94,7 @@ pub(crate) struct ProjectSetup {
 impl ProjectSetup {
   /// `location` is where new and cloned projects go unless the user picks another folder.
   pub fn new(location: PathBuf, accounts: Accounts, window: &mut Window, cx: &mut Context<Self>) -> Self {
-    let input = cx.new(|cx| InputState::new(window, cx).placeholder(tr("projectSetupProjectName")));
+    let input = cx.new(|cx| InputState::new(window, cx).placeholder(tr("setupProjectName")));
     let subscription = cx.subscribe_in(&input, window, |this, _, event: &InputEvent, _, cx| match event {
       InputEvent::PressEnter { .. } => this.submit(cx),
       InputEvent::Change => {
@@ -125,7 +125,7 @@ impl ProjectSetup {
     if let Some((picker, _)) = &self.picker {
       picker.update(cx, |picker, cx| picker.clear_choice(cx));
     }
-    let placeholder = if mode == SetupMode::Clone { "https://github.com/user/repository.git" } else { tr("projectSetupProjectName") };
+    let placeholder = if mode == SetupMode::Clone { "https://github.com/user/repository.git" } else { tr("setupProjectName") };
     self.input.update(cx, |input, cx| {
       input.set_value("", window, cx);
       input.set_placeholder(placeholder, window, cx);
@@ -186,7 +186,7 @@ impl ProjectSetup {
       let mut destinations = HashSet::new();
       for url in &urls {
         let Some(name) = ws_git::repository_name(url) else {
-          self.error = Some(tr("commonEnterARepositoryUrl").into());
+          self.error = Some(tr("commonEnterRepository").into());
           cx.notify();
           return;
         };
@@ -197,7 +197,7 @@ impl ProjectSetup {
           return;
         }
         if !destinations.insert(path.clone()) {
-          self.error = Some(trf("projectSetupMoreThanOneRepositoryWouldClone", &[&path.display()]).into());
+          self.error = Some(trf("setupMoreThanOne", &[&path.display()]).into());
           cx.notify();
           return;
         }
@@ -300,10 +300,8 @@ impl Render for ProjectSetup {
     let count = self.selected_urls(cx).len();
     let multiple = self.mode == SetupMode::Clone && count > 1;
     let (action, action_icon) = match self.mode {
-      SetupMode::Clone => {
-        (if multiple { trf("projectSetupCloneCountRepositories", &[&count]) } else { tr("projectSetupClone").into() }, "icons/download.svg")
-      }
-      _ => (tr("projectSetupCreateProject").into(), "icons/folder-plus.svg"),
+      SetupMode::Clone => (if multiple { trf("setupCloneCount", &[&count]) } else { tr("projectSetupClone").into() }, "icons/download.svg"),
+      _ => (tr("setupCreateProject").into(), "icons/folder-plus.svg"),
     };
     let cards = h_flex().gap_2().children(MODES.map(|mode| self.mode_card(mode, cx)));
     let location = h_flex()
@@ -319,13 +317,13 @@ impl Render for ProjectSetup {
       .child(Label::new(crate::components::display_path(&self.location)).flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis())
       .child(Button::new("choose-location").label(tr("commonChange")).small().ghost().on_click(cx.listener(|this, _, _, cx| this.choose_folder(cx))));
     let summary = if multiple {
-      Some(("icons/download.svg", trf("projectSetupClonesIntoSeparateFoldersIn", &[&(crate::components::display_path(&self.location))])))
+      Some(("icons/download.svg", trf("setupClonesInto", &[&(crate::components::display_path(&self.location))])))
     } else {
       self.destination(cx).map(|path| {
         if self.mode == SetupMode::Clone {
           ("icons/download.svg", trf("projectSetupClonesInto", &[&(crate::components::display_path(&path))]))
         } else {
-          ("icons/git-branch.svg", trf("projectSetupCreatesWithAnEmptyGitRepository", &[&(crate::components::display_path(&path))]))
+          ("icons/git-branch.svg", trf("setupCreatesEmptyGit", &[&(crate::components::display_path(&path))]))
         }
       })
     };
@@ -352,7 +350,7 @@ impl Render for ProjectSetup {
     let choose = v_flex()
       .id("import-card")
       .keyboard_stop(cx)
-      .aria_label(tr("projectSetupChooseFolders"))
+      .aria_label(tr("setupChooseFolders"))
       .items_center()
       .gap_2()
       .py_8()
@@ -372,8 +370,8 @@ impl Render for ProjectSetup {
           .bg(palette.selected)
           .child(Icon::empty().path("icons/folder-open.svg").size_6().text_color(palette.accent)),
       )
-      .child(Label::new(tr("projectSetupChooseFolders")).font_weight(FontWeight::SEMIBOLD))
-      .child(Label::new(tr("projectSetupEachOneIsAddedAsA")).text_color(theme.muted_foreground).text_size(FONT_SIZE_SM))
+      .child(Label::new(tr("setupChooseFolders")).font_weight(FontWeight::SEMIBOLD))
+      .child(Label::new(tr("setupEachOneAdded")).text_color(theme.muted_foreground).text_size(FONT_SIZE_SM))
       .on_click(cx.listener(|this, _, _, cx| this.choose_folder(cx)));
     let footer = h_flex()
       .gap_2()
@@ -408,26 +406,20 @@ impl Render for ProjectSetup {
           .when(!importing, |form| {
             form
               .when(!multiple, |form| {
-                let caption = if self.mode == SetupMode::Clone { tr("projectSetupRepositoryUrl") } else { tr("projectSetupProjectName") };
+                let caption = if self.mode == SetupMode::Clone { tr("setupRepositoryUrl") } else { tr("setupProjectName") };
                 form.child(field(caption, theme.muted_foreground, Input::new(&self.input).border_color(palette.border)))
               })
               .child(field(tr("projectSetupLocation"), theme.muted_foreground, location))
           })
           .when_some(destination.filter(|_| !importing), |form, summary| form.child(summary))
           .when(self.mode == SetupMode::Clone, |form| match &self.picker {
-            Some((picker, _)) => form.child(field(tr("projectSetupYourRepositories"), theme.muted_foreground, picker.clone())),
+            Some((picker, _)) => form.child(field(tr("setupRepositories"), theme.muted_foreground, picker.clone())),
             None => form.child(
               h_flex()
                 .gap_2()
                 .items_start()
                 .child(Icon::empty().path("icons/info.svg").size_4().flex_none().text_color(theme.muted_foreground))
-                .child(
-                  Label::new(tr("projectSetupConnectGithubGitlabOrAzureDevops"))
-                    .flex_1()
-                    .min_w_0()
-                    .text_size(FONT_SIZE_SM)
-                    .text_color(theme.muted_foreground),
-                ),
+                .child(Label::new(tr("setupConnectGithub")).flex_1().min_w_0().text_size(FONT_SIZE_SM).text_color(theme.muted_foreground)),
             ),
           })
           .when(importing, |form| form.child(choose))

@@ -162,7 +162,7 @@ impl Workspace {
       }
       Paste => {
         let Some(source) = self.file_actions.clipboard_file(cx).cloned() else {
-          window.push_notification(Notification::info(tr("fileActionsCutOrCopyAnItemIn")), cx);
+          window.push_notification(Notification::info(tr("fileActionsCutOrCopy")), cx);
           return;
         };
         let folder = if *directory { path.as_path() } else { path.parent().unwrap_or(root) };
@@ -179,28 +179,20 @@ impl Workspace {
         let Some(name) = path.file_name() else { return };
         let (root, path) = (root.clone(), path.clone());
         let initial = name.to_string_lossy().into_owned();
-        self.ask_name(
-          tr("commonRename"),
-          tr("commonName"),
-          tr("fileActionsPressEnterToRenameIt"),
-          &initial,
-          window,
-          cx,
-          move |this, name, window, cx| {
-            if !this.window_roots().contains(&root) {
-              return Err(tr("fileActionsTheActiveProjectChangedOpenRename").into());
-            }
-            let name = name.trim();
-            if name.is_empty() || name.contains('/') || name == "." || name == ".." {
-              return Err(tr("fileActionsEnterASingleName").into());
-            }
-            let target = path.with_file_name(name);
-            if target != path {
-              this.edit_file(path.clone(), FileEdit::Move { target, clipboard: None }, window, cx);
-            }
-            Ok(())
-          },
-        );
+        self.ask_name(tr("commonRename"), tr("commonName"), tr("fileActionsPressEnter"), &initial, window, cx, move |this, name, window, cx| {
+          if !this.window_roots().contains(&root) {
+            return Err(tr("fileActionsActiveProject").into());
+          }
+          let name = name.trim();
+          if name.is_empty() || name.contains('/') || name == "." || name == ".." {
+            return Err(tr("fileActionsEnterSingle").into());
+          }
+          let target = path.with_file_name(name);
+          if target != path {
+            this.edit_file(path.clone(), FileEdit::Move { target, clipboard: None }, window, cx);
+          }
+          Ok(())
+        });
       }
       Delete => {
         let mut targets: Vec<PathBuf> = if self.explorer_selection.contains(path) {
@@ -223,9 +215,9 @@ impl Workspace {
         let (title, description) = match targets.as_slice() {
           [only] => (
             trf("commonDeleteQuestion", &[&display_path(only)]),
-            trf("fileActionsTheWillBeMovedToThe", &[&(if only.is_dir() { tr("commonFolderLower") } else { tr("commonFileLower") }), &tr(TRASH_NAME)]),
+            trf("fileActionsMoved", &[&(if only.is_dir() { tr("commonFolderLower") } else { tr("commonFileLower") }), &tr(TRASH_NAME)]),
           ),
-          many => (trf("fileActionsDeleteItems", &[&many.len()]), trf("fileActionsTheItemsWillBeMovedTo", &[&tr(TRASH_NAME)])),
+          many => (trf("fileActionsDeleteItems", &[&many.len()]), trf("fileActionsItemsMoved", &[&tr(TRASH_NAME)])),
         };
         let title = SharedString::from(title);
         window.open_alert_dialog(cx, move |alert, _, _| {
@@ -257,13 +249,13 @@ impl Workspace {
       return;
     }
     if self.file_mutation_pending() || self.replacement_task.is_some() {
-      window.push_notification(Notification::info(tr("fileActionsWaitForTheCurrentFileOperation")), cx);
+      window.push_notification(Notification::info(tr("fileActionsWaitCurrent")), cx);
       return;
     }
     if paths.iter().any(|path| {
       self.editor_panels().any(|panel| panel.read(cx).is_dirty_under(path)) || self.editor_saves.keys().any(|open| open.starts_with(path))
     }) {
-      window.push_notification(crate::failure(tr("fileActionsSaveTheFilesBeforeDeletingThem")), cx);
+      window.push_notification(crate::failure(tr("fileActionsSaveFiles")), cx);
       return;
     }
     for panel in self.editor_panels() {
@@ -307,7 +299,7 @@ impl Workspace {
           this.refresh_after_change(cx);
         }
         if let Some(error) = error {
-          window.push_notification(crate::failure(trf("fileActionsFileOperationFailedError", &[&error])), cx);
+          window.push_notification(crate::failure(trf("fileActionsFileOperationFailed", &[&error])), cx);
         }
         cx.notify();
       });
@@ -317,13 +309,13 @@ impl Workspace {
   /// Apply a filesystem edit and update the Explorer and editor state afterward.
   fn edit_file(&mut self, path: PathBuf, edit: FileEdit, window: &mut Window, cx: &mut Context<Self>) {
     if self.file_mutation_pending() || self.replacement_task.is_some() {
-      window.push_notification(Notification::info(tr("fileActionsWaitForTheCurrentFileOperation")), cx);
+      window.push_notification(Notification::info(tr("fileActionsWaitCurrent")), cx);
       return;
     }
     let moves_source = !matches!(edit, FileEdit::Copy { .. });
     if moves_source {
       if self.editor_panels().any(|panel| panel.read(cx).is_dirty_under(&path)) || self.editor_saves.keys().any(|open| open.starts_with(&path)) {
-        window.push_notification(crate::failure(tr("fileActionsSaveTheFileBeforeMovingOr")), cx);
+        window.push_notification(crate::failure(tr("fileActionsSaveFile")), cx);
         return;
       }
       for panel in self.editor_panels() {
@@ -375,7 +367,7 @@ impl Workspace {
             }
             cx.notify();
           }
-          Err(error) => window.push_notification(crate::failure(trf("fileActionsFileOperationFailedError", &[&error])), cx),
+          Err(error) => window.push_notification(crate::failure(trf("fileActionsFileOperationFailed", &[&error])), cx),
         }
       });
     }));
@@ -429,7 +421,7 @@ impl Workspace {
           let paths = picker.await.map_err(|error| error.to_string())?.map_err(|error| error.to_string())?;
           let Some(application) = paths.and_then(|paths| paths.into_iter().next()) else { return Ok(()) };
           if application.extension().and_then(|extension| extension.to_str()).is_none_or(|extension| !extension.eq_ignore_ascii_case("app")) {
-            return Err(tr("fileActionsChooseAMacosApplicationApp").to_owned());
+            return Err(tr("fileActionsChooseMacos").to_owned());
           }
           command.arg("-a").arg(application);
         } else {
@@ -450,7 +442,7 @@ impl Workspace {
       let _ = this.update_in(cx, |this, window, cx| {
         this.file_actions.system_open = None;
         if let Err(error) = result {
-          window.push_notification(crate::failure(trf("fileActionsCouldNotOpenTheFileError", &[&error])), cx);
+          window.push_notification(crate::failure(trf("fileActionsOpenFileFailed", &[&error])), cx);
         }
       });
     }));
@@ -461,7 +453,7 @@ impl Workspace {
     let Some(history) = self.editor_panel.read(cx).local_history() else { return };
     let versions = match history.versions(&path) {
       Ok(versions) => Rc::new(versions),
-      Err(error) => return window.push_notification(crate::failure(trf("fileActionsCouldNotReadTheLocalHistory", &[&error])), cx),
+      Err(error) => return window.push_notification(crate::failure(trf("fileActionsReadLocalFailed", &[&error])), cx),
     };
     let title = SharedString::from(trf("fileActionsLocalHistory", &[&(display_path(&path))]));
     let workspace = cx.entity().downgrade();
@@ -470,7 +462,7 @@ impl Workspace {
       let rows = versions.iter().map(|version| {
         let when = time_ago(std::time::UNIX_EPOCH + Duration::from_millis(version.saved_at as u64));
         let (workspace, history, path, saved_at) = (workspace.clone(), history.clone(), path.clone(), version.saved_at);
-        h_flex().justify_between().gap_3().child(Label::new(trf("fileActionsReplacedWhenBytes", &[&when, &version.size]))).child(
+        h_flex().justify_between().gap_3().child(Label::new(trf("fileActionsReplacedWhen", &[&when, &version.size]))).child(
           Button::new(SharedString::from(format!("version-{saved_at}"))).small().label(tr("commonPreview")).on_click(move |_, window, cx| {
             window.close_dialog(cx);
             let (history, path) = (history.clone(), path.clone());
@@ -485,7 +477,7 @@ impl Workspace {
           .overflow_y_scrollbar()
           .gap_2()
           .children(rows)
-          .when(versions.is_empty(), |list| list.child(Label::new(tr("fileActionsNoEarlierVersionsYetEachSave")).text_color(muted))),
+          .when(versions.is_empty(), |list| list.child(Label::new(tr("fileActionsNoEarlier")).text_color(muted))),
       )
     });
   }
@@ -496,8 +488,8 @@ impl Workspace {
     const PREVIEW_LINES: usize = 200;
     let text = match history.read(&path, saved_at).map(String::from_utf8) {
       Ok(Ok(text)) => text,
-      Ok(Err(_)) => return window.push_notification(crate::failure(tr("fileActionsThatVersionIsNotText")), cx),
-      Err(error) => return window.push_notification(crate::failure(trf("fileActionsCouldNotReadThatVersionError", &[&error])), cx),
+      Ok(Err(_)) => return window.push_notification(crate::failure(tr("fileActionsVersionNot")), cx),
+      Err(error) => return window.push_notification(crate::failure(trf("fileActionsReadVersionFailed", &[&error])), cx),
     };
     let shown: Rc<Vec<SharedString>> = Rc::new(text.lines().take(PREVIEW_LINES).map(|line| line.to_owned().into()).collect());
     let more = text.lines().count().saturating_sub(PREVIEW_LINES);
@@ -505,13 +497,13 @@ impl Workspace {
     window.open_dialog(cx, move |dialog, window, cx| {
       let (muted, font) = (cx.theme().muted_foreground, cx.theme().mono_font_family.clone());
       let (workspace, path, text) = (workspace.clone(), path.clone(), text.clone());
-      let restore = Button::new("restore-version").primary().label(tr("fileActionsRestoreIntoEditor")).on_click(move |_, window, cx| {
+      let restore = Button::new("restore-version").primary().label(tr("fileActionsRestoreInto")).on_click(move |_, window, cx| {
         window.close_dialog(cx);
         let _ = workspace.update(cx, |this, cx| {
           this.open_file(path.clone(), window, cx);
           let restored = this.editor_for_path(&path, cx).update(cx, |editor, cx| editor.restore_text(&path, text.clone(), window, cx));
           if !restored {
-            window.push_notification(crate::failure(tr("fileActionsThisFileCannotBeEditedRight")), cx);
+            window.push_notification(crate::failure(tr("fileActionsFileEditedFailed")), cx);
           }
         });
       });
@@ -534,7 +526,7 @@ impl Workspace {
                 .text_size(FONT_SIZE_SM)
                 .children(shown.iter().map(|line| div().child(line.clone()))),
             )
-            .when(more > 0, |column| column.child(Label::new(trf("fileActionsMoreMoreLines", &[&more])).text_color(muted)))
+            .when(more > 0, |column| column.child(Label::new(trf("fileActionsMoreMore", &[&more])).text_color(muted)))
             .child(h_flex().justify_end().child(restore)),
         )
     });
@@ -558,7 +550,7 @@ impl Workspace {
                   .max_h(rems(24.))
                   .overflow_y_scrollbar()
                   .gap_2()
-                  .when(commits.is_empty(), |list| list.child(Label::new(tr("fileActionsNoCommitsForThisPath"))))
+                  .when(commits.is_empty(), |list| list.child(Label::new(tr("fileActionsNoCommits"))))
                   .children(commits.iter().map(|commit| {
                     v_flex()
                       .id(SharedString::from(commit.id.clone()))
@@ -569,7 +561,7 @@ impl Workspace {
               )
             });
           }
-          Err(error) => window.push_notification(crate::failure(trf("fileActionsCouldNotLoadTheFileTimeline", &[&error])), cx),
+          Err(error) => window.push_notification(crate::failure(trf("fileActionsLoadFileFailed", &[&error])), cx),
         }
       });
     }));
@@ -596,7 +588,7 @@ fn file_menu(menu: crate::menu::Menu, root: &Path, path: &Path, directory: bool,
   }
   menu
     .item(item(tr("fileActionsOpenPreview"), Preview))
-    .item(item(tr("fileActionsOpenToTheSide"), Side))
+    .item(item(tr("fileActionsOpenSide"), Side))
     .item(item(tr("fileActionsEditInSplit"), EditInSplit))
     .item(item(tr(OPEN_WITH_LABEL), OpenWith))
     .item(item(tr(REVEAL_LABEL), Reveal))
@@ -625,11 +617,8 @@ fn folder_menu(menu: crate::menu::Menu, root: &Path, added: bool, can_paste: boo
     .item(item(tr("commonCopyPath2"), CopyPath))
     .item(item(tr("commonPaste"), Paste).disabled(!can_paste))
     .separator();
-  let menu = if added {
-    menu.item(item(tr("fileActionsOpenAsProject"), OpenFolder)).item(item(tr("fileActionsRemoveFolderFromWindow"), RemoveFolder))
-  } else {
-    menu
-  };
+  let menu =
+    if added { menu.item(item(tr("fileActionsOpenProject"), OpenFolder)).item(item(tr("fileActionsRemoveFolder"), RemoveFolder)) } else { menu };
   menu.item(PopupMenuItem::new(tr(super::folders::ADD_FOLDER_LABEL)).action(Box::new(crate::AddFolderToWindow)))
 }
 
@@ -645,11 +634,11 @@ impl FileEdit {
   fn apply(self, source: &Path) -> std::io::Result<(Option<PathBuf>, Option<String>)> {
     let metadata = fs::symlink_metadata(source)?;
     if !(metadata.is_file() || metadata.is_symlink() || metadata.is_dir()) {
-      return Err(std::io::Error::other(tr("fileActionsSelectAFileOrAFolder")));
+      return Err(std::io::Error::other(tr("fileActionsSelectFile")));
     }
     if let Self::Move { target, .. } = &self {
       if metadata.is_dir() && target.starts_with(source) {
-        return Err(std::io::Error::other(tr("fileActionsAFolderCannotBeMovedInto")));
+        return Err(std::io::Error::other(tr("fileActionsFolderMovedFailed")));
       }
     }
     match self {
@@ -673,7 +662,7 @@ impl FileEdit {
 #[cfg(target_os = "macos")]
 fn trash_file(source: &Path) -> std::io::Result<()> {
   use objc2_foundation::{NSFileManager, NSURL};
-  let url = NSURL::from_file_path(source).ok_or_else(|| std::io::Error::other(tr("fileActionsCouldNotRepresentTheFileAs")))?;
+  let url = NSURL::from_file_path(source).ok_or_else(|| std::io::Error::other(tr("fileActionsRepresentFileFailed")))?;
   NSFileManager::defaultManager()
     .trashItemAtURL_resultingItemURL_error(&url, None)
     .map_err(|error| std::io::Error::other(error.localizedDescription().to_string()))

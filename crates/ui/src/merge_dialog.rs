@@ -150,8 +150,8 @@ impl MergeDialog {
       let dialog = dialog.clone();
       alert
         .centered_modal()
-        .title(tr("mergeDialogAbortThisMerge"))
-        .description(tr("mergeDialogTheRepositoryWillReturnToIts"))
+        .title(tr("mergeAbortMerge"))
+        .description(tr("mergeRepositoryReturn"))
         .confirm()
         .ok_text(tr("mergeDialogAbortMerge"))
         .ok_variant(ButtonVariant::Danger)
@@ -213,20 +213,20 @@ impl MergeDialog {
           let (keep_view, keep_path) = (keep_view.clone(), keep_path.clone());
           let (drop_view, drop_path) = (drop_view.clone(), drop_path.clone());
           menu
-            .item(PopupMenuItem::new(trf("mergeDialogUseTheModifiedFileFromKeep", &[&keep_branch])).on_click(move |_, window, cx| {
+            .item(PopupMenuItem::new(trf("mergeUseModifiedFile", &[&keep_branch])).on_click(move |_, window, cx| {
               let _ = keep_view.update(cx, |this, cx| this.run(Operation::Choose(keep_path.clone(), keep_side), window, cx));
             }))
-            .item(PopupMenuItem::new(trf("mergeDialogDoNotIncludeThisFileAs", &[&drop_branch])).on_click(move |_, window, cx| {
+            .item(PopupMenuItem::new(trf("mergeNotIncludeFile", &[&drop_branch])).on_click(move |_, window, cx| {
               let _ = drop_view.update(cx, |this, cx| this.run(Operation::Choose(drop_path.clone(), drop_side), window, cx));
             }))
         })
     });
     let note = match (&one_sided, chosen) {
-      (Some((_, _, _, drop_branch)), _) if file.is_some() => Some((trf("mergeDialogFileDoesNotExistOnDrop", &[&drop_branch]), palette.conflicted)),
+      (Some((_, _, _, drop_branch)), _) if file.is_some() => Some((trf("mergeFileNotExistDrop", &[&drop_branch]), palette.conflicted)),
       (_, Some(side)) if file.is_none() => {
         let branch = if side == MergeSide::Current { self.state.current_branch.clone() } else { self.source.to_string() };
-        let what = if self.deleted.contains(path) { tr("mergeDialogTheDeletedFile") } else { tr("mergeDialogTheFile") };
-        Some((trf("mergeDialogUsingWhatFromBranch", &[&what, &branch]), palette.new))
+        let what = if self.deleted.contains(path) { tr("mergeDeletedFile") } else { tr("mergeDialogTheFile") };
+        Some((trf("mergeUsingBranch", &[&what, &branch]), palette.new))
       }
       _ => None,
     };
@@ -245,9 +245,9 @@ impl MergeDialog {
           let view = view.clone();
           let choice = menu_path.to_string();
           let (label, tip) = if exists {
-            (trf("mergeDialogUseBranch", &[&branch]), trf("mergeDialogResolveTheWholeFileWithThe", &[&branch]))
+            (trf("mergeDialogUseBranch", &[&branch]), trf("mergeResolveWholeFile", &[&branch]))
           } else {
-            (trf("mergeDialogDeleteAsInBranch", &[&branch]), trf("mergeDialogResolveByDeletingTheFileAs", &[&branch]))
+            (trf("mergeDeleteBranch", &[&branch]), trf("mergeResolveDeleting", &[&branch]))
           };
           Button::new(SharedString::from(format!("merge-use-{side:?}-{name}"))).small().outline().label(label).tooltip(tip).disabled(busy).on_click(
             move |_, window, cx| {
@@ -266,7 +266,7 @@ impl MergeDialog {
             .small()
             .primary()
             .icon(Icon::empty().path("icons/pencil.svg"))
-            .label(tr("mergeDialogResolveInEditor"))
+            .label(tr("mergeResolveEditor"))
             .disabled(busy)
             .on_click({
               let view = view.clone();
@@ -292,7 +292,7 @@ impl MergeDialog {
               let open_file = menu_path.clone();
               let reveal_file = menu_path.clone();
               menu
-                .item(PopupMenuItem::new(tr("mergeDialogCompareVersions")).on_click(move |_, window, cx| {
+                .item(PopupMenuItem::new(tr("mergeCompareVersions")).on_click(move |_, window, cx| {
                   match MergeCompare::load(&compare_root, &compare_file, &current, &incoming) {
                     Ok(compare) => {
                       let view = cx.new(|_| compare);
@@ -303,11 +303,11 @@ impl MergeDialog {
                     Err(error) => window.push_notification(crate::failure(error), cx),
                   }
                 }))
-                .item(PopupMenuItem::new(tr("mergeDialogOpenWithDefaultApp")).on_click(move |_, window, cx| {
+                .item(PopupMenuItem::new(tr("mergeOpenDefaultApp")).on_click(move |_, window, cx| {
                   if let Some(path) = ws_git::workdir_file(&open_root, Path::new(open_file.as_str())).filter(|path| path.exists()) {
                     cx.open_with_system(&path);
                   } else {
-                    window.push_notification(crate::failure(tr("mergeDialogThisFileIsMissingFromThe")), cx);
+                    window.push_notification(crate::failure(tr("mergeFileMissing")), cx);
                   }
                 }))
                 .item(PopupMenuItem::new(tr(crate::components::REVEAL_LABEL)).on_click(move |_, _, cx| {
@@ -348,7 +348,7 @@ impl MergeDialog {
                 .ghost()
                 .icon(Icon::empty().path("icons/pencil.svg"))
                 .label(tr("commonReview"))
-                .tooltip(tr("mergeDialogOpenTheMergedFileInThe"))
+                .tooltip(tr("mergeOpenMergedFile"))
                 .disabled(busy)
                 .on_click(move |_, _, cx| {
                   let path = review_path.clone();
@@ -444,7 +444,7 @@ impl Render for MergeDialog {
             .rounded_md()
             .bg(palette.diff_added)
             .child(Icon::new(IconName::Check).size_4().text_color(palette.new))
-            .child(Label::new(tr("mergeDialogAllConflictedFilesHaveBeenResolved"))),
+            .child(Label::new(tr("mergeAllConflicted"))),
         )
       })
       .child(
@@ -454,10 +454,10 @@ impl Render for MergeDialog {
             h_flex()
               .justify_between()
               .items_center()
-              .child(Label::new(trf("mergeDialogResolvedOfTotalResolved", &[&resolved, &total])).font_weight(FontWeight::SEMIBOLD))
+              .child(Label::new(trf("mergeResolvedTotal", &[&resolved, &total])).font_weight(FontWeight::SEMIBOLD))
               .when(remaining > 0, |row| {
                 row.child(
-                  Label::new(trf("mergeDialogRemainingStillNeedSADecision", &[&remaining, &(if remaining == 1 { "s" } else { "" })]))
+                  Label::new(trf("mergeRemainingStill", &[&remaining, &(if remaining == 1 { "s" } else { "" })]))
                     .text_sm()
                     .text_color(palette.conflicted),
                 )
@@ -479,8 +479,8 @@ impl Render for MergeDialog {
             Button::new(SharedString::from(format!("merge-all-{side:?}")))
               .small()
               .outline()
-              .label(trf("mergeDialogUseBranchForAllCount", &[&branch, &count]))
-              .tooltip(trf("mergeDialogResolveCountConflictedFilesWithThe", &[&count, &branch]))
+              .label(trf("mergeUseBranchAllCount", &[&branch, &count]))
+              .tooltip(trf("mergeResolveCount", &[&count, &branch]))
               .disabled(busy)
               .on_click(cx.listener(move |this, _, window, cx| this.run(Operation::ChooseAll(files.clone(), side), window, cx)))
           });
@@ -492,7 +492,7 @@ impl Render for MergeDialog {
           .max_h(rems(24.))
           .overflow_y_scrollbar()
           .gap_2()
-          .when(!open.is_empty() && !done.is_empty(), |list| list.child(Label::new(tr("mergeDialogNeedsResolution")).text_xs().text_color(muted)))
+          .when(!open.is_empty() && !done.is_empty(), |list| list.child(Label::new(tr("mergeNeedsResolution")).text_xs().text_color(muted)))
           .children(open.iter().map(|(path, side)| self.file_row(path, *side, cx)))
           .when(!open.is_empty() && !done.is_empty(), |list| list.child(Label::new(tr("mergeDialogResolved")).text_xs().text_color(muted).pt_2()))
           .children(done.iter().map(|(path, side)| self.file_row(path, *side, cx))),
@@ -508,13 +508,13 @@ impl Render for MergeDialog {
               .cursor_pointer()
               .text_color(palette.link)
               .hover(|link| link.text_color(palette.link_hover).underline())
-              .child(tr("mergeDialogOpenInCommandLine"))
+              .child(tr("mergeOpenCommandLine"))
               .on_click(|_, window, cx| {
                 window.close_dialog(cx);
                 window.defer(cx, |window, cx| window.dispatch_action(Box::new(ToggleTerminal), cx));
               }),
           )
-          .child(tr("mergeDialogYourToolOfChoiceOrClose")),
+          .child(tr("mergeToolChoiceOrClose")),
       )
       .child(
         h_flex()
@@ -524,9 +524,7 @@ impl Render for MergeDialog {
           .pt_3()
           .border_t_1()
           .border_color(palette.border)
-          .when(remaining > 0, |row| {
-            row.child(Label::new(trf("mergeDialogResolveRemainingMoreToContinue", &[&remaining])).text_sm().text_color(muted).flex_1())
-          })
+          .when(remaining > 0, |row| row.child(Label::new(trf("mergeResolveRemaining", &[&remaining])).text_sm().text_color(muted).flex_1()))
           .child(
             Button::new("abort-merge")
               .label(tr("mergeDialogAbortMerge"))
@@ -536,7 +534,7 @@ impl Render for MergeDialog {
           .child(
             Button::new("continue-merge")
               .primary()
-              .label(tr("mergeDialogContinueMerge"))
+              .label(tr("mergeContinueMerge"))
               .loading(busy)
               .disabled(busy || remaining != 0)
               .on_click(cx.listener(|this, _, window, cx| this.run(Operation::Finish(false), window, cx))),

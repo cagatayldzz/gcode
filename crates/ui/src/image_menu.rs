@@ -37,7 +37,7 @@ where
         .item(row("Download a Copy", ImageCommand::Download))
         .item(row("Open Image in New Tab", ImageCommand::OpenTab));
       match attachable {
-        true => menu.item(row("Add to Chat", ImageCommand::AddToChat)),
+        true => menu.item(row("Attach to chat", ImageCommand::AddToChat)),
         false => menu,
       }
     },

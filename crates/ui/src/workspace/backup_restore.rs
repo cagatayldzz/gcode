@@ -38,7 +38,7 @@ fn describe_section(preview: &ws_storage::SectionPreview) -> String {
   let held = if preview.items > 0 { trf("backupRestoreItemS", &[&preview.items]) } else { trf("backupRestoreDocumentS", &[&preview.documents]) };
   match preview.replaces.len() {
     0 => held,
-    count => trf("backupRestoreHeldReplacesCountFileSHere", &[&held, &count]),
+    count => trf("restoreHeldReplaces", &[&held, &count]),
   }
 }
 
@@ -60,17 +60,17 @@ impl Workspace {
   pub(super) fn restore_from_r2(&mut self, _: &crate::RestoreFromR2, window: &mut Window, cx: &mut Context<Self>) {
     let data_dir = ws_storage::data_dir();
     let Some(config) = R2Config::load(&data_dir) else {
-      window.push_notification(Notification::info(tr("backupRestoreSetUpCloudflareR2First")), cx);
+      window.push_notification(Notification::info(tr("restoreSetUpCloudflare")), cx);
       self.open_settings_page("Backup", window, cx);
       return;
     };
-    window.push_notification(Notification::info(tr("backupRestoreDownloadingFromR2")), cx);
+    window.push_notification(Notification::info(tr("restoreDownloadingR2")), cx);
     let fetched = cx.background_spawn(async move {
-      let secret = schedule_store().get(SECRET_KEY).ok_or(tr("backupRestoreTheSecretAccessKeyIsNot"))?;
+      let secret = schedule_store().get(SECRET_KEY).ok_or(tr("restoreSecretAccessKey"))?;
       let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |elapsed| elapsed.as_secs());
       let bytes = r2::download(&config, &secret, &config.endpoint(), now)?;
       let file = data_dir.join("r2-download");
-      ws_storage::write_private(&file, &bytes).map_err(|error| trf("backupRestoreCouldNotKeepTheDownloadError", &[&error]))?;
+      ws_storage::write_private(&file, &bytes).map_err(|error| trf("restoreKeepDownloadFailed", &[&error]))?;
       Ok::<_, String>(file)
     });
     cx.spawn_in(window, async move |this, cx| {
@@ -107,7 +107,7 @@ impl Workspace {
   /// buttons. The choice lives outside the dialog, which is drawn again after each click.
   fn review_restore(&mut self, file: PathBuf, preview: Restored, has_secrets: bool, window: &mut Window, cx: &mut Context<Self>) {
     let choice: Rc<RefCell<Choice>> = Rc::default();
-    let password = cx.new(|cx| InputState::new(window, cx).masked(true).placeholder(tr("backupRestorePasswordOrRecoveryKeyForThe")));
+    let password = cx.new(|cx| InputState::new(window, cx).masked(true).placeholder(tr("restorePasswordOr")));
     let workspace = cx.entity();
     let muted = cx.theme().muted_foreground;
     window.open_dialog(cx, move |dialog, _, cx| {
@@ -135,7 +135,7 @@ impl Workspace {
             ))
             .child(
               div().pl_6().child(
-                Label::new(if review_only { tr("backupRestoreListedForReviewNotApplied").to_owned() } else { describe_section(section) })
+                Label::new(if review_only { tr("restoreListedReviewNot").to_owned() } else { describe_section(section) })
                   .text_size(FONT_SIZE_SM)
                   .text_color(muted),
               ),
@@ -148,25 +148,19 @@ impl Workspace {
       let merge_on = choice.borrow().merge;
       let (send, close) = (workspace.clone(), choice.clone());
       let (file, field, secrets_on) = (file.clone(), password.clone(), has_secrets);
-      dialog.text_size(crate::theme::FONT_SIZE).centered_modal().title(tr("backupRestoreRestoreFromABackup")).p_5().child(
+      dialog.text_size(crate::theme::FONT_SIZE).centered_modal().title(tr("restoreRestoreBackup")).p_5().child(
         v_flex()
           .gap_3()
-          .child(notice(tr("backupRestoreNothingIsWrittenUntilYouPress").to_owned()))
+          .child(notice(tr("restoreNothingWritten").to_owned()))
           .child(v_flex().id("restore-sections").max_h_64().overflow_y_scrollbar().gap_2().children(sections))
-          .child(Checkbox::new("restore-merge").label(tr("backupRestoreKeepWhatIsHereAndAdd")).checked(merge_on).on_click(
-            move |checked: &bool, window, _| {
-              merge.borrow_mut().merge = *checked;
-              window.refresh();
-            },
-          ))
-          .when(!report.missing_projects.is_empty(), |list| {
-            list.child(notice(trf("backupRestoreProjectFolderSAreNotOn", &[&report.missing_projects.len()])))
-          })
-          .when(!report.sign_in.is_empty(), |list| list.child(notice(trf("backupRestoreAccountSNeedToSignIn", &[&report.sign_in.len()]))))
-          .when(report.trust.is_some(), |list| list.child(notice(tr("backupRestoreTrustedProjectsAndCredentialGrantsAre").to_owned())))
-          .when(secrets_on, |list| {
-            list.child(crate::components::soft_input(&field, cx)).child(notice(tr("backupRestoreLeaveThePasswordEmptyToRestore").to_owned()))
-          })
+          .child(Checkbox::new("restore-merge").label(tr("restoreKeepHereAdd")).checked(merge_on).on_click(move |checked: &bool, window, _| {
+            merge.borrow_mut().merge = *checked;
+            window.refresh();
+          }))
+          .when(!report.missing_projects.is_empty(), |list| list.child(notice(trf("restoreProjectFolderS", &[&report.missing_projects.len()]))))
+          .when(!report.sign_in.is_empty(), |list| list.child(notice(trf("restoreAccountSNeed", &[&report.sign_in.len()]))))
+          .when(report.trust.is_some(), |list| list.child(notice(tr("restoreTrustedProjects").to_owned())))
+          .when(secrets_on, |list| list.child(crate::components::soft_input(&field, cx)).child(notice(tr("restoreLeavePassword").to_owned())))
           .child(
             h_flex()
               .gap_2()
@@ -197,10 +191,10 @@ impl Workspace {
   /// Restores the chosen sections in the background and then shows the checklist.
   fn run_restore(&mut self, file: PathBuf, sections: Vec<String>, merge: bool, password: String, window: &mut Window, cx: &mut Context<Self>) {
     if sections.is_empty() {
-      window.push_notification(Notification::info(tr("backupRestoreNoSectionIsTickedSoNothing")), cx);
+      window.push_notification(Notification::info(tr("restoreNoSectionTicked")), cx);
       return;
     }
-    window.push_notification(Notification::info(tr("backupRestoreRestoringTheBackup")), cx);
+    window.push_notification(Notification::info(tr("restoreRestoringBackup")), cx);
     cx.spawn_in(window, async move |this, cx| {
       let done = cx
         .background_spawn(async move {
@@ -228,31 +222,29 @@ impl Workspace {
     let workspace = cx.entity();
     window.open_dialog(cx, move |dialog, _, _| {
       let report = &done.report;
-      let mut lines: Vec<String> = vec![trf("backupRestoreRestoredSectionS", &[&report.restored.len()])];
+      let mut lines: Vec<String> = vec![trf("restoreRestoredSection", &[&report.restored.len()])];
       match done.secrets {
-        "restored" => {
-          lines.push(trf("backupRestoreSecretsAddedReplacedSkipped", &[&done.secrets_added, &done.secrets_replaced, &done.secrets_skipped.len()]))
-        }
-        "needs a password" => lines.push(tr("backupRestoreTheSecretsWereNotRestoredNo").to_owned()),
+        "restored" => lines.push(trf("restoreSecretsAdded", &[&done.secrets_added, &done.secrets_replaced, &done.secrets_skipped.len()])),
+        "needs a password" => lines.push(tr("restoreSecretsNot").to_owned()),
         _ => {}
       }
       for account in report.sign_in.iter().take(LISTED) {
-        lines.push(trf("backupRestoreSignInAgainAccountSettingsGit", &[&account]));
+        lines.push(trf("restoreSignAgain", &[&account]));
       }
       if let Some(trust) = &report.trust {
-        lines.push(trf("backupRestoreReviewTrustProjectSAndGrant", &[&trust.projects.len(), &trust.grants.len()]));
+        lines.push(trf("restoreReviewTrust", &[&trust.projects.len(), &trust.grants.len()]));
       }
       for project in report.missing_projects.iter().take(LISTED) {
-        let clone = project.remote_url.as_ref().map(|url| trf("backupRestoreCloneFromUrl", &[&url])).unwrap_or_default();
-        lines.push(trf("backupRestoreFolderNotFoundClone", &[&project.path.display(), &clone]));
+        let clone = project.remote_url.as_ref().map(|url| trf("restoreCloneUrl", &[&url])).unwrap_or_default();
+        lines.push(trf("restoreFolderNotFound", &[&project.path.display(), &clone]));
       }
       if report.missing_projects.len() > LISTED {
-        lines.push(trf("backupRestoreAndMoreFoldersThatAreNot", &[&(report.missing_projects.len() - LISTED)]));
+        lines.push(trf("restoreMoreFoldersNot", &[&(report.missing_projects.len() - LISTED)]));
       }
-      lines.push(tr("backupRestoreLanguageServersStayOffUntilYou").to_owned());
-      lines.push(tr("backupRestoreRestartTheAppToLoadThe").to_owned());
+      lines.push(tr("restoreLanguageServers").to_owned());
+      lines.push(tr("restoreRestartAppLoad").to_owned());
       let undo = workspace.clone();
-      dialog.text_size(crate::theme::FONT_SIZE).centered_modal().title(tr("backupRestoreBackupRestored")).p_5().child(
+      dialog.text_size(crate::theme::FONT_SIZE).centered_modal().title(tr("restoreBackupRestored")).p_5().child(
         v_flex()
           .gap_2()
           .child(
@@ -268,11 +260,11 @@ impl Workspace {
               .gap_2()
               .justify_end()
               .child(Button::new("restore-later").label(tr("backupRestoreLater")).on_click(|_, window, cx| window.close_dialog(cx)))
-              .child(Button::new("restore-undo").label(tr("backupRestoreUndoRestore")).on_click(move |_, window, cx| {
+              .child(Button::new("restore-undo").label(tr("restoreUndoRestore")).on_click(move |_, window, cx| {
                 window.close_dialog(cx);
                 undo.update(cx, |this, cx| this.undo_restore_point(window, cx));
               }))
-              .child(Button::new("restore-quit").primary().label(tr("backupRestoreRestartNow")).on_click(|_, window, cx| {
+              .child(Button::new("restore-quit").primary().label(tr("restoreRestartNow")).on_click(|_, window, cx| {
                 window.close_dialog(cx);
                 // The app saves unsaved text of every window, then starts again with the restored data.
                 crate::profiles::restart(cx);
@@ -287,7 +279,7 @@ impl Workspace {
     cx.spawn_in(window, async move |this, cx| {
       let undone = cx.background_spawn(async move { run_engine(backup::undo) }).await;
       let _ = this.update_in(cx, |_, window, cx| match undone {
-        Ok(undone) => window.push_notification(Notification::success(trf("backupRestoreTheRestoreWasUndoneFileS", &[&undone.files])), cx),
+        Ok(undone) => window.push_notification(Notification::success(trf("restoreRestoreUndone", &[&undone.files])), cx),
         Err(message) => window.push_notification(crate::failure(message), cx),
       });
     })

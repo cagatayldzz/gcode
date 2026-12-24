@@ -62,7 +62,7 @@ impl PullRequestForm {
   pub fn new(accounts: Accounts, target: PullRequestTarget, window: &mut Window, cx: &mut Context<Self>) -> Self {
     let title = cx.new(|cx| InputState::new(window, cx).placeholder(tr("commonTitleRequired")).default_value(target.suggested_title.clone()));
     let description = cx.new(|cx| TextareaState::new(window, cx).placeholder(tr("commonDescription")));
-    let base = cx.new(|cx| InputState::new(window, cx).placeholder(tr("pullRequestLoadingTheDefaultBranch")));
+    let base = cx.new(|cx| InputState::new(window, cx).placeholder(tr("prLoadingDefaultBranch")));
     let this = Self {
       remote_url: target.remote_url.clone(),
       accounts: accounts.clone(),
@@ -81,8 +81,7 @@ impl PullRequestForm {
     let url = target.remote_url;
     this.check_permission(url.clone(), cx);
     let work = cx.background_executor().spawn(async move {
-      let (connection, repository) =
-        accounts.for_remote(&url, &accounts.keychain()).ok_or(tr("pullRequestNoConnectedAccountServesThisRepository"))?;
+      let (connection, repository) = accounts.for_remote(&url, &accounts.keychain()).ok_or(tr("prNoConnectedAccount"))?;
       ws_hosting::default_branch(&connection, &repository)
     });
     cx.spawn_in(window, async move |this, cx| {
@@ -108,7 +107,7 @@ impl PullRequestForm {
       let (connection, repository) = accounts.for_remote(&url, &accounts.keychain())?;
       let provider = connection.account.provider;
       let allowed = ws_hosting::verify_permissions(&connection, &repository, &url).pull_requests;
-      (allowed == Some(false)).then(|| trf("pullRequestThisTokenMayNotOpenPull", &[&provider.pull_request_permission()]))
+      (allowed == Some(false)).then(|| trf("prTokenMayNotOpenPull", &[&provider.pull_request_permission()]))
     });
     cx.spawn(async move |this, cx| {
       let refused = work.await;
@@ -128,12 +127,12 @@ impl PullRequestForm {
     let title = self.title.read(cx).value().trim().to_string();
     let target = self.target.read(cx).value().trim().to_string();
     if title.is_empty() || target.is_empty() {
-      self.error = Some(tr("pullRequestEnterATitleAndTheBranch").into());
+      self.error = Some(tr("prEnterTitleBranch").into());
       cx.notify();
       return;
     }
     if target == self.source {
-      self.error = Some(tr("pullRequestTheBranchCannotGoIntoItself").into());
+      self.error = Some(tr("prBranchGoIntoFailed").into());
       cx.notify();
       return;
     }
@@ -146,7 +145,7 @@ impl PullRequestForm {
     let work = cx.background_executor().spawn(async move {
       let (connection, repository) = accounts
         .for_remote(&url, &accounts.keychain())
-        .ok_or_else(|| ws_hosting::HostingError::new(ws_hosting::ErrorKind::Auth, tr("pullRequestTheAccountForThisRepositoryIs")))?;
+        .ok_or_else(|| ws_hosting::HostingError::new(ws_hosting::ErrorKind::Auth, tr("prAccountRepository")))?;
       ws_hosting::create_pull_request(&connection, &repository, &new)
     });
     cx.spawn(async move |this, cx| {
@@ -174,9 +173,9 @@ impl Render for PullRequestForm {
   fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let muted = cx.theme().muted_foreground;
     let warning = if !self.published {
-      Some(tr("pullRequestThisBranchIsNotOnThe").to_string())
+      Some(tr("prBranchNot").to_string())
     } else if self.unpushed > 0 {
-      Some(trf("pullRequestCommitSOfThisBranchAre", &[&self.unpushed]))
+      Some(trf("prCommitSBranch", &[&self.unpushed]))
     } else {
       None
     };
@@ -186,14 +185,14 @@ impl Render for PullRequestForm {
     v_flex()
       .text_size(FONT_SIZE)
       .gap_4()
-      .child(Label::new(trf("pullRequestFromIntoTheBranchBelow", &[&self.source])).text_color(muted))
+      .child(Label::new(trf("prIntoBranchBelow", &[&self.source])).text_color(muted))
       .when_some(warning, |form, warning| form.child(Label::new(warning).text_size(FONT_SIZE_SM).text_color(cx.theme().warning)))
       .when_some(self.refused.clone(), |form, refused| form.child(Label::new(refused).text_size(FONT_SIZE_SM).text_color(cx.theme().warning)))
       .child(field(tr("commonTitle"), crate::components::soft_input(&self.title, cx).into_any_element()))
       .child(field(tr("commonDescription"), crate::components::soft_textarea(&self.description, cx).h(px(110.)).into_any_element()))
-      .child(field(tr("pullRequestTargetBranch"), crate::components::soft_input(&self.target, cx).into_any_element()))
-      .child(h_flex().gap_2().items_center().child(Label::new(tr("pullRequestOpenAsADraft")).flex_1()).child(
-        Switch::new("pull-request-draft").accessibility_label(tr("pullRequestDraftPullRequest")).checked(self.draft).on_change(cx.listener(
+      .child(field(tr("prTargetBranch"), crate::components::soft_input(&self.target, cx).into_any_element()))
+      .child(h_flex().gap_2().items_center().child(Label::new(tr("prOpenDraft")).flex_1()).child(
+        Switch::new("pull-request-draft").accessibility_label(tr("prDraftPullRequest")).checked(self.draft).on_change(cx.listener(
           |this, checked: &bool, _, cx| {
             this.draft = *checked;
             cx.notify();
@@ -208,7 +207,7 @@ impl Render for PullRequestForm {
           .child(Button::new("pull-request-cancel").label(tr("commonCancel")).on_click(|_, window, cx| window.close_dialog(cx)))
           .child(
             Button::new("pull-request-create")
-              .label(if self.busy { tr("commonOpening") } else { tr("commonCreatePullRequest") })
+              .label(if self.busy { tr("commonOpening") } else { tr("commonCreatePull") })
               .primary()
               .loading(self.busy)
               .disabled(self.busy || !self.published)
