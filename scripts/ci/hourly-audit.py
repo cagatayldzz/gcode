@@ -170,7 +170,7 @@ def main():
     findings = collect_findings()
     existing = issue_list()
     labels = {entry["name"] for entry in api("GET", f"/repos/{REPOSITORY}/labels?per_page=100")}
-    created = updated = skipped = 0
+    created = skipped = 0
     for finding in findings:
         exact = [item for item in existing if f"{MARKER}{finding['key']} -->" in (item.get("body") or "")]
         # Existing human-written issues also take precedence, so don't make a second issue.
@@ -186,17 +186,8 @@ def main():
             continue
         body = render(finding)
         if exact:
-            item = exact[0]
-            if item["state"] == "open" and item.get("body") != body:
-                # Only update bot-owned issues; preserve human additions.
-                if (item.get("user") or {}).get("type") == "Bot":
-                    # Keep the original evidence and any human discussion intact.
-                    skipped += 1
-                    continue
-                    api("PATCH", f"/repos/{REPOSITORY}/issues/{item['number']}", {"body": body})
-                    updated += 1
-            else:
-                skipped += 1
+            # Do not edit previously reported evidence or reopen closed issues.
+            skipped += 1
             continue
         if created >= MAX_NEW:
             skipped += 1
