@@ -7,7 +7,7 @@ use std::{
   io::{BufRead as _, BufReader, Write as _},
   process::{Command, Stdio},
   sync::mpsc,
-  time::{Duration, Instant},
+  time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 /// How long an agent has to answer.
@@ -90,31 +90,32 @@ impl Limit {
   }
 }
 
-/// The reading that holds at `now` among several of the same window and account. One whose window has started over is out of date;
-/// within a window the use only grows, so the highest of the others is the newest.
-pub fn current_limit(readings: impl IntoIterator<Item = Limit>, now: u64) -> Option<Limit> {
-  readings.into_iter().filter(|limit| limit.resets_at == 0 || limit.resets_at > now).max_by(|first, second| first.used.total_cmp(&second.used))
-}
-
 /// The two windows of an account, and for an agent that only says it in words, when each starts again.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Usage {
   pub limits: Limits,
   pub five_hours_resets: Option<String>,
   pub week_resets: Option<String>,
+  /// When the agent answered, in seconds since 1970; 0 when it was never asked.
+  pub read_at: u64,
 }
 
 impl Usage {
-  /// This answer together with what conversations on the same account `reported`: for each window the reading that holds at `now`.
-  /// An answer may leave the windows out, and then the reports are all there is.
-  pub fn with_reported(self, reported: Limits, now: u64) -> Self {
+  /// This answer together with what a conversation on the same account `reported` at `reported_at`: for each window the newer
+  /// of the two readings that hold at `now`. The higher one is not taken, as a limit the user resets goes down within its
+  /// window. An answer may leave the windows out, and then the reports are all there is.
+  pub fn with_reported(self, reported: Limits, reported_at: u64, now: u64) -> Self {
+    let report_is_newer = reported_at > self.read_at;
     let merge = |answered: Option<Limit>, said: Option<&str>, reported: Option<Limit>| {
       // Claude Code says in words when a window starts over; as a time it can be compared.
       let answered = answered.map(|limit| match limit.resets_at {
         0 => Limit { resets_at: said.and_then(|text| reset_time(text, now)).unwrap_or(0), ..limit },
         _ => limit,
       });
-      current_limit(answered.into_iter().chain(reported), now)
+      // A reading of a window that has started over is out of date, however new it is.
+      let holds = |limit: &Limit| limit.resets_at == 0 || limit.resets_at > now;
+      let (newer, older) = if report_is_newer { (reported, answered) } else { (answered, reported) };
+      newer.filter(holds).or_else(|| older.filter(holds))
     };
     let limits = Limits {
       five_hours: merge(self.limits.five_hours, self.five_hours_resets.as_deref(), reported.five_hours),
@@ -141,6 +142,7 @@ pub fn parse_claude(line: &str) -> Option<Usage> {
     limits: Limits { five_hours: five.as_ref().map(|window| window.0), week: week.as_ref().map(|window| window.0) },
     five_hours_resets: five.and_then(|window| window.1),
     week_resets: week.and_then(|window| window.1),
+    ..Usage::default()
   })
 }
 
@@ -200,5 +202,7 @@ fn ask(mut command: Command, input: Option<&str>, accept: fn(&str) -> Option<Usa
   drop(pipe);
   let _ = child.kill();
   let _ = child.wait();
-  found
+  // The time of the answer tells it apart from what conversations reported before or after it.
+  let read_at = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |age| age.as_secs());
+  found.map(|usage| Usage { read_at, ..usage })
 }

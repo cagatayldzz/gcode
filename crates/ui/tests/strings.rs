@@ -5,7 +5,7 @@ use std::{
   fs,
   path::{Path, PathBuf},
 };
-use ws_ui::strings::{fill, placeholders, translate, Locale};
+use ws_ui::strings::{fill, key_of, placeholders, translate, Locale};
 
 /// A string literal of a Rust file and the source that stands before it, which tells what the literal is given to.
 struct Literal {
@@ -134,7 +134,7 @@ fn rust_literals(folders: &[&str]) -> Vec<Literal> {
   paths.iter().flat_map(|path| literals(&fs::read_to_string(path).expect("a readable source file"))).collect()
 }
 
-/// Every language but English, which is the source text.
+/// Every language but English, which the others are measured against.
 fn translated() -> impl Iterator<Item = Locale> {
   Locale::ALL.into_iter().filter(|locale| *locale != Locale::English)
 }
@@ -152,8 +152,10 @@ fn tags_pick_a_language_and_unknown_ones_are_english() {
 }
 
 #[test]
-fn a_text_without_a_translation_is_english() {
-  assert_eq!(translate(Locale::English, "Settings"), "Settings");
+fn a_key_and_its_english_sentence_say_the_same() {
+  let key = key_of("Settings").expect("a key for the text");
+  assert_eq!(translate(Locale::English, key), "Settings");
+  assert_eq!(translate(Locale::Turkish, key), "Ayarlar");
   assert_eq!(translate(Locale::Turkish, "Settings"), "Ayarlar");
   assert_eq!(translate(Locale::Turkish, "No such text."), "No such text.");
 }
@@ -168,19 +170,18 @@ fn values_take_the_places_the_english_text_names() {
 }
 
 #[test]
-fn every_text_the_screens_ask_for_is_translated() {
+fn every_key_the_screens_ask_for_is_in_every_language() {
   let asked: BTreeSet<String> =
     rust_literals(&["src"]).into_iter().filter(|literal| asked_for(&literal.before)).map(|literal| literal.value).collect();
-  assert!(asked.len() > 1000, "only {} texts were found: the scan no longer reads the calls", asked.len());
-  for locale in translated() {
-    let catalog = locale.catalog().expect("a translated language has a file");
-    let missing: Vec<&String> = asked.iter().filter(|text| !catalog.contains_key(*text)).collect();
+  assert!(asked.len() > 1000, "only {} keys were found: the scan no longer reads the calls", asked.len());
+  for locale in Locale::ALL {
+    let missing: Vec<&String> = asked.iter().filter(|key| !locale.catalog().contains_key(*key)).collect();
     assert!(missing.is_empty(), "{locale:?} lacks {missing:#?}");
   }
 }
 
 #[test]
-fn a_translation_has_no_unknown_keys_and_no_places_of_its_own() {
+fn every_english_text_has_one_key_and_is_shown_somewhere() {
   // What can be asked for: the literals of the interface and of the extensions, and the texts kept in data files.
   let mut known: BTreeSet<String> =
     rust_literals(&["src", "../../extensions/code-review/src", "../../extensions/notes/src", "../../extensions/simulator/src"])
@@ -194,14 +195,24 @@ fn a_translation_has_no_unknown_keys_and_no_places_of_its_own() {
     let text = fs::read_to_string(&path).expect("a readable data file");
     known.extend(literals(&text).into_iter().map(|literal| literal.value));
   }
+  let english = Locale::English.catalog();
+  let unused: Vec<&String> = english.iter().filter(|(key, text)| !known.contains(*key) && !known.contains(*text)).map(|(key, _)| key).collect();
+  assert!(unused.is_empty(), "keys nothing shows: {unused:#?}");
+  // A sentence that comes as data is found by what it says, so two keys must not say the same.
+  let repeated: Vec<&String> = english.iter().filter(|(key, text)| key_of(text) != Some(key.as_str())).map(|(key, _)| key).collect();
+  assert!(repeated.is_empty(), "keys that repeat another's text: {repeated:#?}");
+}
+
+#[test]
+fn a_translation_has_no_unknown_keys_and_no_places_of_its_own() {
+  let english = Locale::English.catalog();
   for locale in translated() {
-    let catalog = locale.catalog().expect("a translated language has a file");
-    let unknown: Vec<&String> = catalog.keys().filter(|key| !known.contains(*key)).collect();
-    assert!(unknown.is_empty(), "{locale:?} translates texts nothing shows: {unknown:#?}");
-    for (english, translation) in catalog {
-      assert!(!translation.is_empty(), "{locale:?} has an empty text for {english:?}");
-      let places = placeholders(english);
-      assert!(placeholders(translation).iter().all(|place| places.contains(place)), "{locale:?}: {translation:?} for {english:?}");
+    for (key, translation) in locale.catalog() {
+      let source = english.get(key);
+      assert!(source.is_some(), "{locale:?} has the unknown key {key:?}");
+      assert!(!translation.is_empty(), "{locale:?} has an empty text for {key:?}");
+      let places = placeholders(source.map_or("", String::as_str));
+      assert!(placeholders(translation).iter().all(|place| places.contains(place)), "{locale:?}: {translation:?} for {key:?}");
     }
   }
 }
@@ -209,8 +220,8 @@ fn a_translation_has_no_unknown_keys_and_no_places_of_its_own() {
 #[test]
 fn every_palette_command_has_a_translated_title() {
   for locale in translated() {
-    let catalog = locale.catalog().expect("a translated language has a file");
-    let missing: Vec<&str> = ws_ui::palette_command_titles().into_iter().filter(|title| !catalog.contains_key(*title)).collect();
+    let missing: Vec<&str> =
+      ws_ui::palette_command_titles().into_iter().filter(|title| !key_of(title).is_some_and(|key| locale.catalog().contains_key(key))).collect();
     assert!(missing.is_empty(), "{locale:?} lacks the commands {missing:#?}");
   }
 }

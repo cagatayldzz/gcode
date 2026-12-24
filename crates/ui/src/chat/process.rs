@@ -412,7 +412,8 @@ impl Chat {
     // An idle assistant of this app knows nothing of what was said elsewhere; the next message resumes the session anew.
     self.end_process();
     let current = &self.conversation;
-    (saved.unseen, saved.limits, saved.working) = (current.unseen, current.limits, current.working);
+    (saved.unseen, saved.working) = (current.unseen, current.working);
+    (saved.limits, saved.limits_at) = (current.limits, current.limits_at);
     self.unclear = saved.loose_files();
     self.turn_parts = Default::default();
     self.conversation = saved;

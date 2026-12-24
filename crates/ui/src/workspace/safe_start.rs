@@ -56,10 +56,12 @@ impl Workspace {
 
   /// Tells the user that this window opened without restoring anything, and how to get back to the project.
   pub(super) fn announce_safe_start(&mut self, outcome: ws_storage::LaunchOutcome, window: &mut Window, cx: &mut Context<Self>) {
-    let reason =
-      if outcome.forced { tr("Safe mode was requested").to_string() } else { trf("{} did not finish starting the last time", &[&ws_product::NAME]) };
-    let message =
-      trf("{reason}, so no project was opened. Pick a project to continue. Crash reports are in the logs folder of the data directory.", &[&reason]);
+    let reason = if outcome.forced {
+      tr("safeStartSafeModeWasRequested").to_string()
+    } else {
+      trf("safeStartDidNotFinishStartingTheLast", &[&ws_product::NAME])
+    };
+    let message = trf("safeStartReasonSoNoProjectWasOpened", &[&reason]);
     self.when_window_ready(window, cx, move |_, window, cx| {
       window.push_notification(Notification::warning(message), cx);
     });
@@ -117,20 +119,20 @@ impl Workspace {
               .px_6()
               .text_center()
               .child(img(crate::assets::APP_ICON).size_40())
-              .child(div().mt_4().text_3xl().font_bold().child(tr("Hi. Let's set up your workspace.")))
+              .child(div().mt_4().text_3xl().font_bold().child(tr("safeStartHiLetsSetUpYourWorkspace")))
               .child(
                 div()
                   .max_w_96()
                   .text_base()
                   .text_color(theme.muted_foreground)
-                  .child(trf("{name} keeps your projects, terminals and coding agents in one window.", &[&ws_product::NAME])),
+                  .child(trf("safeStartNameKeepsYourProjectsTerminalsAnd", &[&ws_product::NAME])),
               )
-              .child(div().mt_2().child(Button::new("welcome-start").primary().large().rounded_md().label(tr("Get started")).on_click(cx.listener(
-                |this, _, _, cx| {
+              .child(div().mt_2().child(Button::new("welcome-start").primary().large().rounded_md().label(tr("safeStartGetStarted")).on_click(
+                cx.listener(|this, _, _, cx| {
                   this.welcome_open = false;
                   cx.notify();
-                },
-              )))),
+                }),
+              ))),
           ),
       )
       .into_any_element()

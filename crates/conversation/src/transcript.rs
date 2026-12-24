@@ -290,6 +290,9 @@ pub struct Conversation {
   pub waiting: Vec<Request>,
   #[serde(skip)]
   pub limits: Limits,
+  /// When `limits` were reported, in seconds since 1970; of several conversations on one account the newest report counts.
+  #[serde(skip)]
+  pub limits_at: u64,
   /// A turn ended and nobody has looked since.
   #[serde(skip)]
   pub unseen: bool,
@@ -718,7 +721,8 @@ impl Conversation {
       Event::Withdrawn(id) => self.waiting.retain(|request| request.id != id),
       Event::Context(tokens) => self.context_used = tokens,
       Event::Window(tokens) => self.context_window = tokens,
-      Event::Usage(limits) => self.limits = limits,
+      // The time is kept, as `updated` also moves for events that say nothing about the limits.
+      Event::Usage(limits) => (self.limits, self.limits_at) = (limits, now()),
       Event::Finished { milliseconds, window, error, cost } => {
         // A running total; an older program that starts it over on a resumed session must not lower what was already reported.
         if let Some(cost) = cost {

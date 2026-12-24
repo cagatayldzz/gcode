@@ -228,7 +228,7 @@ impl AgentAccountsPage {
     let usage = asked
       .cloned()
       .flatten()
-      .unwrap_or_else(|| Usage { limits: self.workspace.read(cx).account_limits(&assistant.id, key.1.as_deref(), cx), ..Usage::default() });
+      .unwrap_or_else(|| Usage { limits: self.workspace.read(cx).account_limits(&assistant.id, key.1.as_deref(), cx).0, ..Usage::default() });
     let windows = [("5-hour", usage.limits.five_hours, usage.five_hours_resets), (tr("Weekly"), usage.limits.week, usage.week_resets)];
     let meters: Vec<Div> = windows
       .into_iter()

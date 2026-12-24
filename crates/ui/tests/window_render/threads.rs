@@ -410,6 +410,15 @@ fn the_usage_window_lists_every_account(cx: &mut TestAppContext) {
     window.render_frame(cx);
     assert!(window.try_find("limit-silent-claude").is_some(), "the card of the own sign-in was asked");
     assert!(window.try_find("limit-silent-claude-2").is_some(), "the card of the added account was asked");
+    assert!(window.try_find("usage-in-use-claude").is_some(), "new conversations start on the own sign-in");
+    window.click("usage-use-claude-2", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("usage-in-use-claude-2").is_some(), "the added account is the one in use now");
+    assert!(window.try_find("usage-use-claude").is_some(), "the own sign-in can be chosen again");
     fs::write(data.path().join("used"), "42").unwrap();
     window.click("usage-refresh", cx);
   })

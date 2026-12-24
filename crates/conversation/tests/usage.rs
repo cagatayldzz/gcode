@@ -1,6 +1,6 @@
 //! The usage an agent reports about its account.
 
-use ws_conversation::{current_limit, parse_claude, parse_codex, Limit, LimitAlert, Limits, Usage};
+use ws_conversation::{parse_claude, parse_codex, Limit, LimitAlert, Limits, Usage};
 
 /// The words of `/usage` give both windows, as fractions, with when they start again.
 #[test]
@@ -35,22 +35,16 @@ fn a_limit_alerts_at_half_and_warns_at_three_quarters() {
   assert_eq!(alert(1.), Some(LimitAlert::Warning));
 }
 
-/// A reading of a window that has started over is dropped, even when it is the highest; of the others the highest holds.
-#[test]
-fn the_current_limit_ignores_a_window_that_is_over() {
-  let limit = |used, resets_at| Limit { used, resets_at };
-  assert_eq!(current_limit([limit(0.9, 100), limit(0.2, 300), limit(0.3, 0)], 200), Some(limit(0.3, 0)));
-  assert_eq!(current_limit([limit(0.9, 100)], 100), None);
-}
-
-/// What conversations reported fills in for an answer without figures, and within one window the higher reading holds.
+/// What conversations reported fills in for an answer without figures, and of two readings the newer one holds, also when it
+/// is lower because the limit was reset.
 #[test]
 fn reports_of_conversations_complete_an_answer() {
   let limit = |used, resets_at| Some(Limit { used, resets_at });
-  let reported = Limits { five_hours: limit(0.82, 300), week: limit(0.08, 900) };
-  assert_eq!(Usage::default().with_reported(reported, 200).limits, reported);
-  let answered = Usage { limits: Limits { five_hours: limit(0.9, 300), week: None }, ..Usage::default() };
-  assert_eq!(answered.clone().with_reported(reported, 200).limits, Limits { five_hours: limit(0.9, 300), week: limit(0.08, 900) });
+  let reported = Limits { five_hours: limit(0.82, 300), week: limit(0.43, 900) };
+  assert_eq!(Usage::default().with_reported(reported, 100, 200).limits, reported);
+  let answered = Usage { limits: Limits { five_hours: limit(0.02, 300), week: None }, read_at: 150, ..Usage::default() };
+  assert_eq!(answered.clone().with_reported(reported, 100, 200).limits, Limits { five_hours: limit(0.02, 300), week: limit(0.43, 900) });
+  assert_eq!(answered.clone().with_reported(reported, 180, 200).limits, reported);
   // A window that has started over says nothing any more.
-  assert_eq!(answered.with_reported(Limits::default(), 400).limits, Limits::default());
+  assert_eq!(answered.with_reported(Limits::default(), 0, 400).limits, Limits::default());
 }
