@@ -63,7 +63,20 @@ impl Workspace {
   /// Adds the repositories directly inside the projects folder that are not listed yet, and says how many.
   pub(crate) fn add_projects_from_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     let folder = self.new_project_dir(cx);
-    let found = ws_git::find_repositories(&folder);
+    // Looking into every folder of it can take long, so it happens off the interface thread.
+    let work = cx.background_executor().spawn({
+      let folder = folder.clone();
+      async move { ws_git::find_repositories(&folder) }
+    });
+    cx.spawn_in(window, async move |this, cx| {
+      let found = work.await;
+      let _ = this.update_in(cx, |this, window, cx| this.add_found_projects(&folder, &found, window, cx));
+    })
+    .detach();
+  }
+
+  /// Lists the repositories found in the projects folder and says how many were new.
+  fn add_found_projects(&mut self, folder: &Path, found: &[PathBuf], window: &mut Window, cx: &mut Context<Self>) {
     let added = self.projects.add_all(found.iter().cloned());
     let message = match (added, found.len()) {
       (_, 0) => trf("projectsNoGit", &[&folder.display()]),

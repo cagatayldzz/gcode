@@ -20,6 +20,23 @@ fn is_folder(path: &Path) -> bool {
   metadata.is_dir()
 }
 
+/// The same answer for code that draws, which never waits for the disk: a path not asked about yet counts as a file, and a
+/// thread of its own asks, so that a later frame shows what it is.
+fn is_folder_drawn(path: &Path) -> bool {
+  let mut known = FOLDERS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+  if let Some(&folder) = known.get(path) {
+    return folder;
+  }
+  // The provisional answer keeps the following frames from starting more threads for the same path.
+  known.insert(path.to_path_buf(), false);
+  let path = path.to_path_buf();
+  std::thread::spawn(move || {
+    let folder = std::fs::metadata(&path).is_ok_and(|metadata| metadata.is_dir());
+    FOLDERS.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(path, folder);
+  });
+  false
+}
+
 /// What an attached path is, which decides the word of its mark and how it is previewed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -35,11 +52,21 @@ impl Kind {
 
   /// Reads the kind from the extension; only a path without a known one is asked from the disk whether it is a folder, once.
   pub fn of(path: &Path) -> Self {
+    Self::told(path, is_folder)
+  }
+
+  /// [`Self::of`] for code that draws: it reads nothing on the calling thread.
+  pub fn drawn(path: &Path) -> Self {
+    Self::told(path, is_folder_drawn)
+  }
+
+  /// Decides by the extension, and by `folder` for a path without a known one.
+  fn told(path: &Path, folder: fn(&Path) -> bool) -> Self {
     let extension = path.extension().and_then(|extension| extension.to_str()).map(str::to_ascii_lowercase);
     match extension.as_deref() {
       Some("png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp") => Kind::Image,
       Some("mov" | "mp4" | "m4v" | "webm" | "mkv" | "avi") => Kind::Video,
-      _ if is_folder(path) => Kind::Folder,
+      _ if folder(path) => Kind::Folder,
       _ => Kind::File,
     }
   }
