@@ -444,7 +444,7 @@ fn the_branch_of_a_conversation_is_named_from_its_panel(cx: &mut TestAppContext)
   draw_every_window(cx);
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
-    let row = window.elements().into_iter().find(|element| format!("{:?}", element.path()).contains("activity-chat-")).expect("the row");
+    let row = window.elements().into_iter().find(|element| format!("{:?}", element.path()).contains("nav-session-chat-")).expect("the row");
     let point = row.bounds().center();
     window.pointer_move(point, None, cx);
     window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
@@ -529,7 +529,7 @@ fn pushed_work_is_merged_once_the_remote_has_it(cx: &mut TestAppContext) {
     let row = window
       .elements()
       .into_iter()
-      .find(|element| format!("{:?}", element.path()).contains("activity-chat-"))
+      .find(|element| format!("{:?}", element.path()).contains("nav-session-chat-"))
       .expect("finished work is listed")
       .bounds()
       .center();
@@ -730,7 +730,7 @@ fn a_merge_approved_in_the_app_moves_the_base_forward(cx: &mut TestAppContext) {
     ws_ui::init(cx);
     ws_ui::open_window(Profile::default_profile(), cx);
   });
-  let handle = open_saved_conversation_in_drawer(cx);
+  let handle = open_saved_conversation(cx);
   assert_eq!(git(&["show", "main:a.txt"]), "one");
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
@@ -901,7 +901,7 @@ fn a_conflicting_pull_request_offers_the_fix_before_a_merge(cx: &mut TestAppCont
     ws_ui::init(cx);
     ws_ui::open_window(Profile::default_profile(), cx);
   });
-  let handle = open_saved_conversation_in_drawer(cx);
+  let handle = open_saved_conversation(cx);
   let offered = |cx: &mut TestAppContext| {
     draw_every_window(cx);
     cx.update_window(handle, |_, window, cx| {
@@ -917,7 +917,7 @@ fn a_conflicting_pull_request_offers_the_fix_before_a_merge(cx: &mut TestAppCont
   git(&["reset", "-q", "--hard", "gc-1"]);
   cx.dispatch_action(handle, ws_ui::NewThread);
   draw_every_window(cx);
-  let handle_again = open_saved_conversation_in_drawer(cx);
+  let handle_again = open_saved_conversation(cx);
   cx.update_window(handle_again, |_, window, cx| {
     window.render_frame(cx);
     assert!(window.try_find("chat-send").is_some(), "the conversation is open again");
@@ -953,7 +953,7 @@ fn a_named_branch_exists_before_any_work(cx: &mut TestAppContext) {
   draw_every_window(cx);
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
-    let row = window.elements().into_iter().find(|element| format!("{:?}", element.path()).contains("activity-chat-")).expect("the row");
+    let row = window.elements().into_iter().find(|element| format!("{:?}", element.path()).contains("nav-session-chat-")).expect("the row");
     let point = row.bounds().center();
     window.pointer_move(point, None, cx);
     window.pointer_down(point, gpui_kit::MouseButton::Left, cx);

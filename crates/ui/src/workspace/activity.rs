@@ -17,6 +17,8 @@ pub(super) struct Session {
   pub(super) project: SharedString,
   pub(super) title: SharedString,
   pub(super) program: SharedString,
+  /// The asset path of the logo of what runs in it; `None` draws the plain mark.
+  pub(super) icon: Option<String>,
   pub(super) state: SessionState,
   pub(super) status: Status,
   /// Its pull request conflicts with the base.
@@ -66,6 +68,7 @@ impl Workspace {
             project: name.clone(),
             title: conversation_title(&terminal.title()).to_string().into(),
             program: terminal.program().unwrap_or_else(|| UNNAMED.into()),
+            icon: Some("icons/square-terminal.svg".into()),
             state,
             // A terminal keeps no record of what it changed, so it is at work or done, and says apart when it wants to be looked at.
             conflicted: false,
@@ -94,6 +97,7 @@ impl Workspace {
         project: project.map(Project::name).unwrap_or_default().into(),
         title: conversation.title.clone().into(),
         program: shown.assistant(cx).map_or_else(|| conversation.assistant.clone(), |assistant| assistant.program).into(),
+        icon: shown.assistant(cx).and_then(|assistant| assistant.icon),
         state: SessionState::of(!conversation.waiting.is_empty(), conversation.working, conversation.unseen),
         status: conversation.board_status(),
         conflicted: shown.conflicted && conversation.board_status() == ws_conversation::Status::PullRequest,

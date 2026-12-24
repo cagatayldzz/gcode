@@ -216,8 +216,6 @@ impl Workspace {
 
   /// What the process of a conversation is started with.
   pub(super) fn show_chat(&mut self, chat: &Entity<Chat>, window: &mut Window, cx: &mut Context<Self>) {
-    // The drawer's buttons belong to the drawer only.
-    self.clear_drawer_actions(cx);
     self.leave_settings();
     self.shown_chat = Some(chat.clone());
     // Reading a conversation leaves the open project alone, unless the drawer is open: it stays open for every conversation, and
@@ -388,9 +386,9 @@ impl Workspace {
       let _ = std::fs::remove_dir_all(folder);
     }
     self.remove_task_copy(&chat.read(cx).conversation.clone(), cx);
-    // Deleting the conversation on screen leads to the Activity page, where the next one can be chosen.
+    // Deleting the conversation on screen leads to the window of a new one, beside the column where the next one can be chosen.
     if self.shown_chat.as_ref() == Some(chat) {
-      self.show_activity(window, cx);
+      self.show_new_thread(window, cx);
     }
     self.chats.retain(|other| other != chat);
     self.picked.chats.retain(|other| other != chat);
