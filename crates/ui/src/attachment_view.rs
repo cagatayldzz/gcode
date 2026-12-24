@@ -16,6 +16,7 @@ use gpui_kit::{
 };
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Arc;
 
 /// How long the pointer rests on a mark of a message box before its card shows, so that passing over it opens nothing.
 const CARD_DELAY: std::time::Duration = std::time::Duration::from_millis(400);
@@ -33,6 +34,71 @@ const FRAME_SIZE: &str = "640";
 /// How long the system may take over the still picture of a video before the icon stays instead.
 #[cfg(target_os = "macos")]
 const FRAME_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
+
+/// The longest side, in pixels, of the small copy that fills a tile behind its picture. So few pixels are cheap to blur and to keep,
+/// and stretching them over the tile softens them further.
+const BACKDROP_SIZE: u32 = 48;
+
+/// How strongly the small copy is blurred, in its own pixels.
+const BACKDROP_BLUR: f32 = 2.;
+
+/// The largest picture file that is read to make a backdrop; a bigger one gets none.
+const BACKDROP_MAX_BYTES: u64 = 64 * 1024 * 1024;
+
+/// The blurred copy of a picture, made once per file for as long as the app runs.
+enum Backdrop {}
+
+impl Asset for Backdrop {
+  type Source = PathBuf;
+  type Output = Option<Arc<RenderImage>>;
+
+  /// Reads and blurs on a background thread, so that a big picture does not stop the window.
+  // An `async fn` would borrow the `App`, which the future must outlive.
+  #[allow(clippy::manual_async_fn)]
+  fn load(source: Self::Source, cx: &mut App) -> impl std::future::Future<Output = Self::Output> + Send + 'static {
+    let renderer = cx.svg_renderer();
+    async move { backdrop(&source, renderer) }
+  }
+}
+
+/// A small blurred copy of the picture at `path`; nothing for a file that cannot be read as a picture.
+fn backdrop(path: &Path, renderer: SvgRenderer) -> Option<Arc<RenderImage>> {
+  use std::io::Read as _;
+  let format = match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
+    "png" => ImageFormat::Png,
+    "jpg" | "jpeg" => ImageFormat::Jpeg,
+    "gif" => ImageFormat::Gif,
+    "webp" => ImageFormat::Webp,
+    "bmp" => ImageFormat::Bmp,
+    _ => return None,
+  };
+  let mut bytes = Vec::new();
+  std::fs::File::open(path).ok()?.take(BACKDROP_MAX_BYTES + 1).read_to_end(&mut bytes).ok()?;
+  if bytes.len() as u64 > BACKDROP_MAX_BYTES {
+    return None;
+  }
+  let decoded = Image::from_bytes(format, bytes).to_image_data(renderer).ok()?;
+  let size = decoded.size(0);
+  let (width, height) = (u32::try_from(size.width.0).ok()?, u32::try_from(size.height.0).ok()?);
+  // The channels are in the order the renderer wants; shrinking and blurring treat them all alike, so the order stays.
+  let pixels = image::ImageBuffer::<image::Rgba<u8>, _>::from_raw(width, height, decoded.as_bytes(0)?)?;
+  let longest = width.max(height).max(1);
+  let small = image::imageops::thumbnail(&pixels, (width * BACKDROP_SIZE / longest).max(1), (height * BACKDROP_SIZE / longest).max(1));
+  Some(Arc::new(RenderImage::new(vec![image::Frame::new(image::imageops::fast_blur(&small, BACKDROP_BLUR))])))
+}
+
+/// The whole picture in the middle of its parent, never cut and never enlarged, over a blurred copy of itself that covers the rest.
+fn framed_picture(path: PathBuf, window: &mut Window, cx: &mut App) -> AnyElement {
+  // Until the copy is ready, and for a file that gives none, only the picture shows.
+  let behind = window.use_asset::<Backdrop>(&path, cx).flatten();
+  div()
+    .relative()
+    .size_full()
+    .overflow_hidden()
+    .children(behind.map(|behind| img(behind).absolute().inset_0().size_full().object_fit(ObjectFit::Cover)))
+    .child(img(path).absolute().inset_0().size_full().object_fit(ObjectFit::ScaleDown))
+    .into_any_element()
+}
 
 /// Reads a still picture out of a video, once per video for as long as the app runs.
 enum VideoFrame {}
@@ -104,12 +170,20 @@ pub(crate) fn display_name(path: &Path) -> String {
 #[derive(IntoElement)]
 pub(crate) struct Preview {
   path: PathBuf,
+  /// Whether a picture is shown whole over its blurred copy instead of being cut to fill the space.
+  framed: bool,
 }
 
 impl Preview {
   /// The preview of the attachment at `path`; its parent decides the size.
   pub(crate) fn new(path: impl Into<PathBuf>) -> Self {
-    Self { path: path.into() }
+    Self { path: path.into(), framed: false }
+  }
+
+  /// Shows a picture, or the frame of a video, whole with blurred sides. For places large enough to look at it.
+  pub(crate) fn framed(mut self) -> Self {
+    self.framed = true;
+    self
   }
 }
 
@@ -118,12 +192,18 @@ impl RenderOnce for Preview {
   fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
     let muted = cx.theme().muted_foreground;
     let middle = || div().size_full().flex().items_center().justify_center();
+    let framed = self.framed;
+    // Small tiles are cut to fill their square; larger places show the whole picture.
+    let still = |path: PathBuf, window: &mut Window, cx: &mut App| match framed {
+      true => framed_picture(path, window, cx),
+      false => img(path).size_full().object_fit(ObjectFit::Cover).into_any_element(),
+    };
     match Kind::of(&self.path) {
-      Kind::Image => img(self.path).size_full().object_fit(ObjectFit::Cover).into_any_element(),
+      Kind::Image => still(self.path, window, cx),
       Kind::Video => {
         let frame = window.use_asset::<VideoFrame>(&self.path, cx).flatten();
         let picture = match frame {
-          Some(frame) => img(frame).size_full().object_fit(ObjectFit::Cover).into_any_element(),
+          Some(frame) => still(frame, window, cx),
           None => middle().child(Icon::empty().path("icons/film.svg").size_6().text_color(muted)).into_any_element(),
         };
         // The play mark tells a video from a picture.

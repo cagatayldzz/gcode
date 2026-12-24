@@ -67,7 +67,7 @@ A conversation's assistant is told the same when it starts
 Each status is a card that can be folded: questions for permission and changed code on top, then those with a pull request, the working ones, the drafts and the finished ones.
 Waiting rows have the button of their next approval; a question for permission stands under its row and is allowed or denied there. `J`/`K` or the arrows
 choose a waiting row (not in a folded card), `A` approves, `Enter` opens. With nothing waiting a short line says so and offers a new thread.
-A conversation's header shows its status and this button as one control: while something waits for approval, the button carries the status's icon and color and names the next step (the status's name is in its tooltip); otherwise the control shows the status's name and cannot be clicked.
+A conversation's header starts with its status as an icon alone, before the project's name; the tooltip names and explains it. A new thread shows the draft icon there. While something waits for approval, the button at the right carries the status's icon and color and names the next step (the status's name is in its tooltip).
 
 **New conversation** (`workspace/composer.rs`, `composer_places.rs`). Takes the main area: the question, with the project's name as
 the menu that changes it (or opens or clones another), over a message box with attached files as `@` mentions. The model button of
@@ -87,7 +87,7 @@ Each is saved as `conversations/<id>.json` in the data directory, listed under i
 assistant's own session. An assistant without that protocol runs in a terminal and its command is typed there.
 A message of the user has copy and edit (back into the box); an answer has copy and ask again. While the assistant works, pulsing dots stand beside the
 title. A conversation opens on its newest message and stays at the end while it grows, until the reader scrolls back (`chat/follow.rs`).
-The header shows the title with the project, branch and assistant under it, then the status (text only), over the
+The header shows the title with the project, branch and assistant under it, then the approval button when one waits, over the
 whole width. Text selected in an answer offers **Cite**, with an optional comment; the quotes
 wait above the message box and are sent before the text (`chat/selection.rs`, `chat/cite.rs`). A summary of the assistant's thinking shows where it happened, folded once finished. A thread's right-click menu copies its id;
 a message that names that id takes the other conversation's transcript along (`ws-conversation`, `reference.rs`). With two or more messages, short lines at the right edge stand for them: hovering shows the message and a click scrolls to it. The message

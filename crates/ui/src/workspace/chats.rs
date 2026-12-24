@@ -311,9 +311,9 @@ impl Workspace {
     if let Some(folder) = relay {
       let _ = std::fs::remove_dir_all(folder);
     }
+    // Deleting the conversation on screen leads to the Activity page, where the next one can be chosen.
     if self.shown_chat.as_ref() == Some(chat) {
-      self.shown_chat = None;
-      self.focus_handle.focus(window, cx);
+      self.show_activity(window, cx);
     }
     self.chats.retain(|other| other != chat);
     cx.notify();

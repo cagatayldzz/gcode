@@ -8,7 +8,7 @@ mod assistants;
 #[path = "../src/model_catalog.rs"]
 mod model_catalog;
 
-use assistants::{assistants, command_line, configured, default_mode, enabled, folder_instructions, named, quoted, Choice};
+use assistants::{assistants, command_line, configured, configured_one, default_mode, enabled, folder_instructions, named, quoted, Choice};
 use ws_storage::{AgentPreferences, AgentProvider};
 
 /// The message stays one word whatever it holds, and the setup runs first.
@@ -72,4 +72,20 @@ fn the_users_changes_are_applied() {
       assert!(!account.variable.is_empty() && !account.login.is_empty() && !account.logout.is_empty() && !account.status.is_empty());
     }
   }
+}
+
+/// The list is kept between calls, so a change of the preferences or of the catalog has to show on the next one.
+#[test]
+fn a_change_of_the_preferences_or_the_catalog_shows_at_once() {
+  let mut preferences = AgentPreferences::default();
+  let before = configured_one(&preferences, "codex").expect("codex is built in");
+  preferences.providers.insert("codex".into(), AgentProvider { label: "Renamed".into(), ..Default::default() });
+  assert_eq!(configured_one(&preferences, "codex").map(|one| one.name), Some("Renamed".into()));
+  let found = model_catalog::Found { name: "fresh-model".into(), title: "Fresh".into(), ..Default::default() };
+  let mut catalog = model_catalog::Catalog::default();
+  catalog.models.insert(before.id, vec![found]);
+  model_catalog::publish(catalog);
+  let after = configured_one(&preferences, "codex").expect("codex is built in");
+  assert_eq!(after.models.iter().map(|model| model.name.as_str()).collect::<Vec<_>>(), ["fresh-model"]);
+  assert!(configured_one(&preferences, "nobody").is_none());
 }

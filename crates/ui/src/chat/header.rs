@@ -1,7 +1,7 @@
 //! The band over the conversation: its title, status and the switches of the panels.
 
 use super::{turns::thinking_dots, *};
-use crate::components::layout_switch;
+use crate::components::{layout_switch, status_mark};
 
 impl Chat {
   /// The header: the project and the title as one path, and at the right the verdict, the context figure and, in the drawer, its
@@ -29,6 +29,8 @@ impl Chat {
           .min_w_48()
           .gap_2()
           .items_center()
+          // Where the conversation stands leads the path, as an icon alone.
+          .child(status_mark(self.conversation.board_status(), self.conflicted, cx).test_support())
           .children(self.project.as_ref().map(|project| {
             let look = crate::components::avatar_look(project, false, cx);
             div()
@@ -54,39 +56,36 @@ impl Chat {
           .flex_none()
           .gap_2()
           .items_center()
-          .child(self.render_status(cx))
+          .children(self.render_approval(cx))
           // In the drawer the title band's switches are not there, so the details have their own here.
           .children(self.drawer_actions.is_some().then(|| self.details_switch(cx)))
           .children(self.drawer_actions.as_ref().map(|actions| actions())),
       )
   }
 
-  /// Where the conversation stands and, while its changed code or pull request waits for the user, the button that approves it, as
-  /// one control: the button wears the status's icon in its color and is named after the next step, with the status in its
-  /// tooltip. It spins while the approved step runs, which is all that is said about it. In every other status there is nothing to
-  /// click, so the same place shows the status's name.
-  pub(super) fn render_status(&self, cx: &mut Context<Self>) -> impl IntoElement {
+  /// The button that approves the changed code or the pull request, while one waits for the user: it wears the status's icon in
+  /// its color and is named after the next step, with the status in its tooltip. It spins while the approved step runs, which is
+  /// all that is said about it. In every other status there is nothing to click, and the icon beside the title says enough.
+  pub(super) fn render_approval(&self, cx: &mut Context<Self>) -> Option<Button> {
+    if !self.conversation.approvable() && !self.conversation.pushing {
+      return None;
+    }
     let status = self.conversation.board_status();
     let conflicted = self.conflicted && status == ws_conversation::Status::PullRequest;
     let (icon, tint) = status_look(status, conflicted, cx);
-    let icon = Icon::empty().path(icon).size_4().text_color(tint);
-    let control = h_flex().id("chat-status").test_support();
-    if self.conversation.approvable() || self.conversation.pushing {
-      return control.child(
-        Button::new("chat-approve")
-          .outline()
-          .small()
-          .h_7()
-          .rounded_md()
-          .cursor_pointer()
-          .icon(icon)
-          .label(approval_label(&self.conversation, conflicted))
-          .tooltip(if conflicted { "Conflicts with its base" } else { status.title() })
-          .loading(self.conversation.pushing)
-          .on_click(cx.listener(|_, _, _, cx| cx.emit(ChatEvent::Approve))),
-      );
-    }
-    control.h_7().px_2().gap_1p5().items_center().rounded_md().border_1().border_color(colors(cx).border).text_sm().child(icon).child(status.title())
+    Some(
+      Button::new("chat-approve")
+        .outline()
+        .small()
+        .h_7()
+        .rounded_md()
+        .cursor_pointer()
+        .icon(Icon::empty().path(icon).size_4().text_color(tint))
+        .label(approval_label(&self.conversation, conflicted))
+        .tooltip(if conflicted { "Conflicts with its base" } else { status.title() })
+        .loading(self.conversation.pushing)
+        .on_click(cx.listener(|_, _, _, cx| cx.emit(ChatEvent::Approve))),
+    )
   }
 
   /// Opens and closes the thread details at the right: actions, repository, the session and its context.
