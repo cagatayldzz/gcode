@@ -57,17 +57,18 @@ fn an_untrusted_project_does_not_run_its_scripts(cx: &mut TestAppContext) {
   assert!(!data.path().join("trust.json").exists(), "asking must not trust the project by itself");
 }
 
-// The rail's terminal belongs to no project: it opens beside the project's own terminals and gives way to them again.
+// The rail's terminal belongs to no project: it opens beside the project's own terminals, and asking for it again keeps it.
 #[gpui_kit::test]
 fn the_computer_terminal_leaves_the_project_terminals_alone(cx: &mut TestAppContext) {
   let (_data, handle) = open_window_with_project_trust(cx, true);
-  for shown in [true, false] {
+  // The second request must not close what the first one opened: the rail's button leads to a page and does not toggle it.
+  for _ in 0..2 {
     cx.dispatch_action(handle, ws_ui::ShowFullTerminal);
     allow_shell_threads(cx);
     draw_every_window(cx);
     cx.update_window(handle, |_, window, cx| {
       window.render_frame(cx);
-      assert_eq!(has_terminal_pane(window), shown);
+      assert!(has_terminal_pane(window));
     })
     .unwrap();
   }
