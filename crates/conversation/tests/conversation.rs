@@ -246,10 +246,24 @@ fn the_archived_flag_survives_saving_and_older_files_are_active() {
   assert!(loaded.iter().find(|saved| saved.id == "older").is_some_and(|saved| !saved.archived));
 }
 
+/// Talk that changed no code is not called done, while work stays done after nothing of it waits any longer.
+#[test]
+fn talk_is_told_apart_from_finished_work() {
+  let mut talk = Conversation::new("/project".into(), "/project".into(), "helper");
+  turn(&mut talk, None);
+  assert_eq!(talk.board_status(), Status::Chat);
+  assert!(talk.board_status().finished() && !talk.awaits_user());
+  let mut work = Conversation::new("/project".into(), "/project".into(), "helper");
+  turn(&mut work, Some("a.rs"));
+  work.settle();
+  turn(&mut work, None);
+  assert_eq!(work.board_status(), Status::Done);
+}
+
 /// Only a turn that wrote inside the working folder counts as changed code; talking and notes elsewhere do not.
 #[test]
 fn a_conversation_that_changed_code_says_so() {
-  for (path, expected) in [("notes.rs", Status::Changed), ("/elsewhere/memory.md", Status::Done)] {
+  for (path, expected) in [("notes.rs", Status::Changed), ("/elsewhere/memory.md", Status::Chat)] {
     let mut conversation = Conversation::new("/project".into(), "/project".into(), "helper");
     turn(&mut conversation, Some(path));
     assert_eq!(conversation.board_status(), expected, "{path}");

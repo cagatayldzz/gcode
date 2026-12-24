@@ -332,7 +332,7 @@ impl Workspace {
     // No chosen status limits nothing.
     sessions.retain(|session| self.navigator_statuses.is_empty() || self.navigator_statuses.contains(&session.status));
     // By when a session began, not by its last activity, so that rows do not trade places while their assistants work.
-    sessions.sort_by_key(|session| (!session.pinned, session.status == Status::Done, std::cmp::Reverse(session.started)));
+    sessions.sort_by_key(|session| (!session.pinned, session.status.finished(), std::cmp::Reverse(session.started)));
     sessions
   }
 
@@ -347,10 +347,10 @@ impl Workspace {
     let mut shown = None;
     let mut cards = Vec::new();
     for session in sessions {
-      // Unfinished work stays together however old it is; only done sessions are parted by the day they began.
+      // Unfinished work stays together however old it is; only finished sessions are parted by the day they began.
       let period = if session.pinned {
         tr("Pinned")
-      } else if session.status != Status::Done {
+      } else if !session.status.finished() {
         tr("Recent")
       } else {
         period_of(session.started, now, &zone)
@@ -400,7 +400,7 @@ impl Workspace {
       Target::Terminal { .. } => false,
       Target::Draft(id) => self.composer.as_ref().is_some_and(|composer| composer.draft.as_ref() == Some(id)),
     };
-    let Session { root, target, project: project_name, title, program, state, status, conflicted, awaits, age, archived, pinned, .. } = session;
+    let Session { root, target, project: project_name, title, program, state, status, conflicted, logo, awaits, age, archived, pinned, .. } = session;
     let project_name: SharedString = if project_name.is_empty() { tr("No project").into() } else { project_name };
     let title: SharedString = readable_title(&title).into();
     // The mark at the start of the card is the conversation's status, with the icons and colors of the status filter, giving way to a
@@ -409,10 +409,7 @@ impl Workspace {
     let mark = match state {
       SessionState::Working => Spinner::new().xsmall().color(cx.theme().warning).into_any_element(),
       SessionState::NeedsYou => Icon::empty().path("icons/circle-alert.svg").size_4().text_color(cx.theme().warning).into_any_element(),
-      SessionState::Done | SessionState::Idle => {
-        let (path, tint) = crate::components::status_look(status, conflicted, cx);
-        Icon::empty().path(path).size_4().text_color(tint).into_any_element()
-      }
+      SessionState::Done | SessionState::Idle => crate::components::status_icon(status, conflicted, logo.as_deref(), cx).size_4().into_any_element(),
     };
     // The end of the title's line says only what asks for attention: that it was not started yet, that its work was discarded, or that
     // it waits for the user. How long ago it did anything is told by the headings and the card with the details.

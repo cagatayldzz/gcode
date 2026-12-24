@@ -26,14 +26,16 @@ pub enum Status {
   Changed,
   /// Its branch is on the remote: a pull request brings it to the base once the user approves that too.
   PullRequest,
-  /// Its work was merged, or it was talk that changed no code. A new message starts over.
+  /// Its work was merged or taken back. A new message starts over.
   Done,
+  /// It was only talk: no code was changed, so there is no work that could be done.
+  Chat,
 }
 
 // The statuses in their order and with their names.
 impl Status {
   /// Every status, in the order a conversation goes through them.
-  pub const ALL: [Self; 6] = [Self::Draft, Self::Working, Self::Approval, Self::Changed, Self::PullRequest, Self::Done];
+  pub const ALL: [Self; 7] = [Self::Draft, Self::Working, Self::Approval, Self::Changed, Self::PullRequest, Self::Done, Self::Chat];
 
   /// The name shown to the user.
   pub fn title(self) -> &'static str {
@@ -44,6 +46,7 @@ impl Status {
       Self::Changed => "Code changed",
       Self::PullRequest => "Pull request",
       Self::Done => "Done",
+      Self::Chat => "Chat",
     }
   }
 
@@ -56,7 +59,13 @@ impl Status {
       Self::Changed => "The code changed and waits for your approval.",
       Self::PullRequest => "The work is pushed and waits to be merged.",
       Self::Done => "The work is finished. A new message starts it again.",
+      Self::Chat => "Only talk: no code was changed.",
     }
+  }
+
+  /// Whether nothing is left to happen until the user writes again.
+  pub fn finished(self) -> bool {
+    matches!(self, Self::Done | Self::Chat)
   }
 }
 
@@ -453,9 +462,25 @@ impl Conversation {
       Status::PullRequest
     } else if self.items.is_empty() {
       Status::Draft
-    } else {
+    } else if self.worked_on_code() {
       Status::Done
+    } else {
+      Status::Chat
     }
+  }
+
+  /// Whether it ever changed code: it has a branch, or files its commands or writing tools changed in its folder. Merged work
+  /// keeps its branch and written files stay in the transcript, so this holds after nothing waits any longer.
+  fn worked_on_code(&self) -> bool {
+    // The transcript is looked through last, and without collecting, since the status is asked for on every frame.
+    self.branch.is_some()
+      || !self.touched.is_empty()
+      || self.items.iter().any(|item| match item {
+        Item::Tool { name, summary, output: Some(_), failed: false, .. } => {
+          WRITERS.contains(&name.as_str()) && self.folder.join(summary).starts_with(&self.folder)
+        }
+        _ => false,
+      })
   }
 
   /// Whether the user has to act: to approve changed code or its pull request, or to answer a question for permission.

@@ -123,14 +123,22 @@ impl Workspace {
 
   /// Gives every conversation the rows of its tasks, and every task the row of its parent.
   pub(super) fn sync_tasks(&mut self, cx: &mut Context<Self>) {
-    let row = |conversation: &Conversation| TaskRow {
+    let row = |conversation: &Conversation, logo: Option<String>| TaskRow {
+      logo,
       id: conversation.id.clone(),
       title: conversation.title.clone().into(),
       status: conversation.board_status(),
       unfinished: conversation.working || conversation.waiting_task.is_some(),
     };
-    let rows: Vec<(Option<String>, TaskRow)> =
-      self.chats.iter().map(|chat| &chat.read(cx).conversation).map(|conversation| (conversation.parent.clone(), row(conversation))).collect();
+    let rows: Vec<(Option<String>, TaskRow)> = self
+      .chats
+      .iter()
+      .map(|chat| {
+        let chat = chat.read(cx);
+        let logo = chat.assistant(cx).and_then(|assistant| assistant.icon);
+        (chat.conversation.parent.clone(), row(&chat.conversation, logo))
+      })
+      .collect();
     for chat in self.chats.clone() {
       chat.update(cx, |chat, cx| {
         let id = &chat.conversation.id;
