@@ -102,9 +102,9 @@ fn read_skill(text: &str, fallback: String, group: &'static str) -> Skill {
 pub(crate) fn entries(trigger: &Trigger, files: &[PathBuf], skills: &[Skill], commands: &[Command]) -> Vec<Entry> {
   match trigger.kind {
     Kind::File => {
-      let names: Vec<String> = files.iter().map(|file| file.display().to_string()).collect();
-      // Matching the whole path lets a folder's name find the files in it.
-      fuzzy::rank(&trigger.query, names.iter().map(String::as_str), LIMIT)
+      // Matching the whole path lets a folder's name find the files in it. The names are borrowed: this runs on every key press.
+      let names = files.iter().map(|file| file.to_str().unwrap_or_default());
+      fuzzy::rank(&trigger.query, names, LIMIT)
         .into_iter()
         .map(|index| {
           let path = &files[index];

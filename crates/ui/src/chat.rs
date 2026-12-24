@@ -211,6 +211,8 @@ pub(crate) struct Chat {
   /// The skills on disk, read when the list after `$` first opens.
   skills: Option<Vec<completion::Skill>>,
   _scan: Option<Task<()>>,
+  /// The running read of the skills, so that it is started once.
+  _skills_load: Option<Task<()>>,
   /// The scrolling of the list, so that the row the keys are on stays in view.
   completion_scroll: ScrollHandle,
   /// How far the branch of the folder is behind `origin`, and whether the open pull request conflicts, as last looked at.
@@ -403,6 +405,7 @@ impl Chat {
       files: Vec::new(),
       skills: None,
       _scan: None,
+      _skills_load: None,
       completion_scroll: ScrollHandle::new(),
       behind: None,
       conflicted: false,

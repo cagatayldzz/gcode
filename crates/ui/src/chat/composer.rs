@@ -113,8 +113,16 @@ impl Chat {
         });
       }));
     }
-    if trigger.kind == completion::Kind::Skill && self.skills.is_none() {
-      self.skills = Some(completion::load_skills(&self.conversation.folder));
+    if trigger.kind == completion::Kind::Skill && self.skills.is_none() && self._skills_load.is_none() {
+      // Skills are read from disk too, so typing `$` never waits for them.
+      let folder = self.conversation.folder.clone();
+      self._skills_load = Some(cx.spawn(async move |this, cx| {
+        let skills = cx.background_spawn(async move { completion::load_skills(&folder) }).await;
+        let _ = this.update(cx, |this, cx| {
+          this.skills = Some(skills);
+          this.refresh_completion(cx);
+        });
+      }));
     }
     let entries = completion::entries(&trigger, &self.files, self.skills.as_deref().unwrap_or(&[]), &self.commands);
     // The commands are the assistant's own, so it is started to tell them when `/` is typed before the first message.
