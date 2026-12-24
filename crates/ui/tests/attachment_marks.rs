@@ -51,3 +51,16 @@ fn deleting_a_mark_takes_its_attachment_away() {
   assert_eq!(drop_unmarked("see ", &mut attachments, &mut marked), Some("see ".to_string()));
   assert_eq!(attachments, paths(&["b.png"]));
 }
+
+// Drawing must not wait for the disk, and still has to learn what a path is.
+#[test]
+fn a_drawn_folder_is_recognized_after_the_disk_was_asked_elsewhere() {
+  let folder = tempfile::tempdir().unwrap();
+  // The first answer comes before the disk was asked.
+  assert_eq!(Kind::drawn(folder.path()), Kind::File);
+  let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+  while Kind::drawn(folder.path()) != Kind::Folder {
+    assert!(std::time::Instant::now() < deadline, "the folder was never recognized");
+    std::thread::sleep(std::time::Duration::from_millis(1));
+  }
+}

@@ -184,7 +184,7 @@ impl Chat {
           let (attached, words) = split_attachments(text, &self.conversation.folder);
           let numbered = !crate::attachment_marks::find(&words).is_empty();
           let (media, others): (Vec<_>, Vec<_>) =
-            attached.iter().cloned().enumerate().partition(|(_, path)| matches!(Kind::of(path), Kind::Image | Kind::Video));
+            attached.iter().cloned().enumerate().partition(|(_, path)| matches!(Kind::drawn(path), Kind::Image | Kind::Video));
           let gallery = self.render_gallery(at, media, numbered, cx);
           // Files and folders are only their icons, so they are small tiles in a row of their own.
           let tiles: Vec<_> = others
@@ -196,9 +196,12 @@ impl Chat {
             .collect();
           // A reply quotes the words; a message of attachments alone is named by their marks.
           let quoted = match words.is_empty() {
-            true => {
-              attached.iter().enumerate().map(|(index, path)| crate::attachment_marks::mark(Kind::of(path), index + 1)).collect::<Vec<_>>().join(" ")
-            }
+            true => attached
+              .iter()
+              .enumerate()
+              .map(|(index, path)| crate::attachment_marks::mark(Kind::drawn(path), index + 1))
+              .collect::<Vec<_>>()
+              .join(" "),
             false => words.clone(),
           };
           let reply = self.reply_button(format!("chat-reply-own-{at}"), quoted, tr("turnsReplyMessage"), cx);

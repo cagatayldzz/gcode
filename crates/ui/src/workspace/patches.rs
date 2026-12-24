@@ -124,14 +124,24 @@ impl Workspace {
             Button::new("apply-patch").primary().label(tr("patchesApplyWorking")).disabled(preview.problem.is_some()).on_click(
               move |_, window, cx| {
                 window.close_dialog(cx);
-                let result = ws_git::apply_patch(&root, &file, &checked.text);
-                let _ = workspace.update(cx, |this, cx| {
-                  match result {
-                    Ok(()) => window.push_notification(Notification::success(tr("patchesPatchApplied")), cx),
-                    Err(error) => window.push_notification(crate::failure(error), cx),
-                  }
-                  this.refresh_after_change(cx);
+                // A large patch rewrites many files, so it is applied off the interface thread.
+                let work = cx.background_executor().spawn({
+                  let (root, file, text) = (root.clone(), file.clone(), checked.text.clone());
+                  async move { ws_git::apply_patch(&root, &file, &text) }
                 });
+                let workspace = workspace.clone();
+                window
+                  .spawn(cx, async move |cx| {
+                    let result = work.await;
+                    let _ = workspace.update_in(cx, |this, window, cx| {
+                      match result {
+                        Ok(()) => window.push_notification(Notification::success(tr("patchesPatchApplied")), cx),
+                        Err(error) => window.push_notification(crate::failure(error), cx),
+                      }
+                      this.refresh_after_change(cx);
+                    });
+                  })
+                  .detach();
               },
             ),
           ),
@@ -152,16 +162,23 @@ impl Workspace {
       return;
     };
     // The line numbers come from the live buffer, so the link is checked against the buffer and not only against the file on disk.
-    match ws_git::permalink_source_for_selection(&path, ws_git::Selection { text: &buffer, first, last }) {
-      Ok(source) => {
-        cx.write_to_clipboard(ClipboardItem::new_string(ws_hosting::permalink(&web, &source.commit, &source.file, first, last)));
-        match source.warning {
-          Some(warning) => window.push_notification(Notification::warning(trf("patchesLinkCopiedWarning", &[&warning])), cx),
-          None => window.push_notification(Notification::success(tr("reviewCopiedLink")), cx),
+    // Reading the commit and the file's state can take long, so both happen off the interface thread.
+    let work =
+      cx.background_executor().spawn(async move { ws_git::permalink_source_for_selection(&path, ws_git::Selection { text: &buffer, first, last }) });
+    cx.spawn_in(window, async move |_, cx| {
+      let source = work.await;
+      let _ = cx.update(|window, cx| match source {
+        Ok(source) => {
+          cx.write_to_clipboard(ClipboardItem::new_string(ws_hosting::permalink(&web, &source.commit, &source.file, first, last)));
+          match source.warning {
+            Some(warning) => window.push_notification(Notification::warning(trf("patchesLinkCopiedWarning", &[&warning])), cx),
+            None => window.push_notification(Notification::success(tr("reviewCopiedLink")), cx),
+          }
         }
-      }
-      Err(error) => window.push_notification(crate::failure(error), cx),
-    }
+        Err(error) => window.push_notification(crate::failure(error), cx),
+      });
+    })
+    .detach();
   }
 }
 
