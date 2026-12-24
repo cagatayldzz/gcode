@@ -86,6 +86,20 @@ pub struct Issue {
   pub milestone: String,
   /// The kind of a work item (`Bug`, `Task`); empty on GitHub and GitLab.
   pub kind: String,
+  /// What only a pull request (a merge request on GitLab) has; `None` for an issue.
+  pub pull: Option<Pull>,
+}
+
+/// The part of a pull request that an issue does not have. The rest (number, title, text, people, labels) is in [`Issue`].
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Pull {
+  pub merged: bool,
+  pub draft: bool,
+  /// The people asked to review it.
+  pub reviewers: Vec<String>,
+  /// The branch that is offered and the branch it goes into.
+  pub source: String,
+  pub target: String,
 }
 
 /// A comment under an issue.

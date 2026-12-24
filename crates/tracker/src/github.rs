@@ -1,7 +1,7 @@
 //! GitHub issues through the REST interface of the repository.
 
 use crate::{
-  encode, encode_all, matches, names, text, Comment, Edit, Issue, Label, Listing, Milestone, NewIssue, Query, Reason, State, Tracker, PAGE,
+  encode, encode_all, matches, names, text, Comment, Edit, Issue, Label, Listing, Milestone, NewIssue, Pull, Query, Reason, State, Tracker, PAGE,
 };
 use serde_json::{json, Value};
 
@@ -24,7 +24,34 @@ fn issue(item: &Value) -> Issue {
     assignees: names(&item["assignees"], "login"),
     milestone: text(&item["milestone"], "title"),
     kind: String::new(),
+    pull: None,
   }
+}
+
+/// Normalizes a GitHub pull request, whose common fields are written like those of an issue.
+fn pull(item: &Value) -> Issue {
+  Issue {
+    pull: Some(Pull {
+      merged: !item["merged_at"].is_null(),
+      draft: item["draft"].as_bool().unwrap_or_default(),
+      reviewers: names(&item["requested_reviewers"], "login"),
+      source: text(&item["head"], "ref"),
+      target: text(&item["base"], "ref"),
+    }),
+    ..issue(item)
+  }
+}
+
+/// The open or closed pull requests, newest first.
+pub fn pulls(tracker: &Tracker, open: bool, limit: usize) -> Result<Vec<Issue>, String> {
+  let state = if open { "open" } else { "closed" };
+  let items = tracker.collect(&format!("/pulls?state={state}&sort=created&direction=desc&per_page={PAGE}"), limit, |_| true)?;
+  Ok(items.iter().map(pull).collect())
+}
+
+/// One pull request.
+pub fn get_pull(tracker: &Tracker, number: u64) -> Result<Issue, String> {
+  tracker.get(&format!("/pulls/{number}")).map(|item| pull(&item))
 }
 
 /// Normalizes a GitHub comment.

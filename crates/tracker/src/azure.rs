@@ -138,6 +138,7 @@ fn work_item(item: &Value) -> Issue {
     assignees: Some(person(&fields["System.AssignedTo"])).filter(|name| !name.is_empty()).into_iter().collect(),
     milestone: relative(&text(fields, "System.IterationPath")),
     kind: text(fields, "System.WorkItemType"),
+    pull: None,
   }
 }
 

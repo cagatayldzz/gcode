@@ -10,7 +10,7 @@ mod model;
 
 pub use azure::plain;
 pub use model::matches;
-pub use model::{Comment, Edit, Issue, Label, Listing, Milestone, NewIssue, Query, Reason, State};
+pub use model::{Comment, Edit, Issue, Label, Listing, Milestone, NewIssue, Pull, Query, Reason, State};
 use serde_json::Value;
 
 /// The services whose issues can be handled.
@@ -59,6 +59,8 @@ pub struct Tracker<'a> {
   /// The start of every path: the repository's API path.
   prefix: String,
   io: &'a dyn Requester,
+  /// Whether comments and state changes are about pull requests, which GitLab numbers and addresses apart from issues.
+  pulls: bool,
 }
 
 /// How many items one request asks for: the most the services give.
@@ -73,12 +75,46 @@ pub const SCAN_LIMIT: usize = PAGE * MAX_PAGES;
 impl<'a> Tracker<'a> {
   /// The tracker of the repository whose API paths start with `prefix`.
   pub fn new(service: Service, prefix: impl Into<String>, io: &'a dyn Requester) -> Self {
-    Self { service, prefix: prefix.into(), io }
+    Self { service, prefix: prefix.into(), io, pulls: false }
   }
 
   /// The service the tracker talks to.
   pub fn service(&self) -> Service {
     self.service
+  }
+
+  /// The same repository, with comments and state changes about its pull requests instead of its issues.
+  pub fn on_pulls(mut self) -> Self {
+    self.pulls = true;
+    self
+  }
+
+  /// The path segment of what comments and state changes are about on GitLab.
+  fn collection(&self) -> &'static str {
+    if self.pulls {
+      "merge_requests"
+    } else {
+      "issues"
+    }
+  }
+
+  /// The open or the closed (merged ones included) pull requests, newest first. Azure DevOps has none here: its pull requests are
+  /// outside the paths an extension may reach, so the list is empty.
+  pub fn pulls(&self, open: bool, limit: usize) -> Result<Vec<Issue>, String> {
+    match self.service {
+      Service::GitHub => github::pulls(self, open, limit),
+      Service::GitLab => gitlab::pulls(self, open, limit),
+      Service::AzureDevOps => Ok(Vec::new()),
+    }
+  }
+
+  /// One pull request by its number.
+  pub fn get_pull(&self, number: u64) -> Result<Issue, String> {
+    match self.service {
+      Service::GitHub => github::get_pull(self, number),
+      Service::GitLab => gitlab::get_pull(self, number),
+      Service::AzureDevOps => Err("Pull requests of Azure DevOps are not shown here yet.".into()),
+    }
   }
 
   /// A request to `path` below the repository's own.
