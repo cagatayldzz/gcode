@@ -11,7 +11,8 @@ use std::{
   time::{Duration, Instant},
 };
 use ws_extensions::{
-  Board, Capability, ContractVersion, Effect, Event, Extension, Fields, Host, Info, Panel, PanelSpec, Provider, Repository, View, WriteRefusals, NOT_TRUSTED,
+  Board, Capability, ContractVersion, Effect, Event, Extension, Fields, Host, Info, Panel, PanelSpec, Provider, Repository, View, WriteRefusals,
+  NOT_TRUSTED,
 };
 pub use ws_tracker::{plain, Comment, Issue};
 use ws_tracker::{Edit, NewIssue, Query, Reason, Requester, Service, State, Tracker};

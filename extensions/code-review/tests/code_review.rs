@@ -24,7 +24,15 @@ struct Service {
 impl Service {
   /// A repository on `provider`.
   fn new(provider: Provider) -> Self {
-    Self { provider, requests: Mutex::default(), failing: Default::default(), untrusted: false, pulls: false, data: Mutex::default(), refusals: Default::default() }
+    Self {
+      provider,
+      requests: Mutex::default(),
+      failing: Default::default(),
+      untrusted: false,
+      pulls: false,
+      data: Mutex::default(),
+      refusals: Default::default(),
+    }
   }
 
   /// A repository on `provider` in a project the user has not trusted.
@@ -509,4 +517,29 @@ fn a_pasted_link_opens_the_item() {
   let [Effect::Queue(event)] = effects.as_slice() else { panic!("the link queues the choice") };
   panel.update(event, &Fields::default(), &host);
   assert!(panel.selected().is_some_and(|item| item.number == 5 && item.pull.is_some()));
+}
+
+#[test]
+fn a_missing_permission_is_explained_and_nothing_is_sent() {
+  let mut host = Service::new(Provider::GitHub);
+  host.refusals.issues = Some("Give the token Issues.".into());
+  let mut panel = ReviewPanel::default();
+  panel.update(&Event::Init, &Fields::default(), &host);
+  let said = |effects: Vec<Effect>| matches!(effects.as_slice(), [Effect::Error(text)] if text == "Give the token Issues.");
+
+  // The form says it before anything is typed, and publishing sends nothing.
+  panel.update(&click("new"), &Fields::default(), &host);
+  assert!(format!("{:?}", panel.view().page).contains("Give the token Issues."));
+  panel.update(&click("review"), &fields(&[("title", "A title")]), &host);
+  assert!(said(panel.update(&click("publish"), &Fields::default(), &host)));
+  panel.update(&click("cancel"), &Fields::default(), &host);
+
+  // So does the page of an issue, and commenting and closing send nothing either.
+  let first = format!("issue-{}", panel.items()[0].number);
+  panel.update(&Event::Select(first), &Fields::default(), &host);
+  assert!(format!("{:?}", panel.view().page).contains("Give the token Issues."));
+  let comment = panel.comment_field();
+  assert!(said(panel.update(&click("comment"), &fields(&[(comment.as_str(), "Hello")]), &host)));
+  assert!(said(panel.update(&click("toggle"), &Fields::default(), &host)));
+  assert!(host.log().iter().all(|request| request.starts_with("GET ")), "{:?}", host.log());
 }

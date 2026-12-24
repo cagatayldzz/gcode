@@ -821,7 +821,6 @@ impl Connection {
 /// - pull requests: a pull request is requested with an empty body, which the service refuses for a missing field when the token is
 ///   allowed to open one, and for a missing permission when it is not.
 pub fn verify_permissions(connection: &Connection, repository: &RepoRef, clone_url: &str) -> PermissionReport {
-  let provider = connection.account.provider;
   let (username, password) = connection.git_login();
   let basic = format!("Basic {}", base64(format!("{username}:{password}").as_bytes()));
   let advertisement = format!("{}/info/refs?service=git-receive-pack", clone_url.trim_end_matches('/'));

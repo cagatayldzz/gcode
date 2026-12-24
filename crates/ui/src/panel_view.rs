@@ -41,7 +41,7 @@ use std::{
 use ws_extensions::{
   WriteRefusals,
   Board, ButtonStyle, Capability, Confirm, Effect, Entry, Event, Fields, Gap, Host, ItemAction, MenuEntry, Moment, Node, Panel, PanelSpec, Post,
-  Provider, Repository, TextStyle, Tone, View, NOT_TRUSTED,
+  Provider, Repository, TextStyle, Tone, View, WriteRefusals, NOT_TRUSTED,
 };
 use ws_hosting::{Accounts, RepoRef};
 
