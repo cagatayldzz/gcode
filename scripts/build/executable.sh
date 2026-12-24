@@ -1,14 +1,19 @@
 #!/bin/bash
-# Usage: scripts/build/executable.sh <debug|release>
-# Builds the desktop executable as target/<configuration>/ws-desktop with the chosen backend (docs/forge.md).
+# Usage: scripts/build/executable.sh <debug|release> [package...]
+# Builds the desktop executable as target/<configuration>/ws-desktop with the chosen backend (docs/forge.md). The extra packages are
+# built by cargo: in the same call as the executable, or after it when Forge built that one.
 #   BUILD_BACKEND=cargo           the default: cargo and LLVM
 #   BUILD_BACKEND=forge           opt-in: Forge, when the target is validated and the pinned release is installed; otherwise, and
 #                                 when the Forge build fails, cargo, and the log says why
 #   FORGE_VALIDATION=1            also allows a target that is not validated yet, and never falls back: what is being validated
 #                                 has to be what Forge built
 set -euo pipefail
-[[ $# -eq 1 && ("$1" == debug || "$1" == release) ]] || { echo "Usage: scripts/build/executable.sh <debug|release>" >&2; exit 2; }
+[[ $# -ge 1 && ("$1" == debug || "$1" == release) ]] || { echo "Usage: scripts/build/executable.sh <debug|release> [package...]" >&2; exit 2; }
 configuration="$1"
+shift
+# The extra packages, as cargo's package arguments.
+companions=()
+for package in "$@"; do companions+=(-p "$package"); done
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$root"
 
@@ -33,9 +38,18 @@ unavailable() {
   fi
 }
 
-# Build with cargo, at the place every later step reads.
+# Build with cargo, at the place every later step reads. One call for everything, so cargo reports one build and resolves the
+# shared dependencies' features once. The guarded expansion is for macOS's Bash 3.2, where an empty array counts as unset.
 standard() {
-  cargo build "${flags[@]}"
+  cargo build "${flags[@]}" ${companions[@]+"${companions[@]}"}
+}
+
+# Build the extra packages with cargo after Forge built the executable.
+companions_only() {
+  [[ ${#companions[@]} -gt 0 ]] || return 0
+  local only=(--locked "${companions[@]}")
+  if [[ "$configuration" == release ]]; then only+=(--release); fi
+  cargo build "${only[@]}"
 }
 
 # Build with Forge and put the executable where cargo would have. Windows is not a Forge target, so there is no `.exe` here.
@@ -51,7 +65,7 @@ case "${BUILD_BACKEND:-cargo}" in
     reason="$(unavailable)"
     if [[ -z "$reason" ]]; then
       echo "Build backend: Forge (experimental)." >&2
-      if with_forge; then exit 0; fi
+      if with_forge; then companions_only; exit; fi
       reason="the Forge build failed"
     fi
     if [[ "${FORGE_VALIDATION:-}" == 1 ]]; then
