@@ -252,14 +252,16 @@ impl Chat {
       .enumerate()
       .map(|(at, path)| {
         let removed = path.clone();
-        crate::attachment_view::tile(
+        let tile = crate::attachment_view::tile(
           "chat",
           path,
           Some(at + 1),
           Some(Rc::new(cx.listener(move |this, _, window, cx| this.remove_attachment(&removed, window, cx)))),
           Some(self.open_attachment(path.clone(), cx)),
           cx,
-        )
+        );
+        let holder = div().id(SharedString::from(format!("chat-attachment-menu-{}", path.display()))).child(tile);
+        self.with_picture_menu(holder, path, false, cx)
       })
       .collect();
     let cites = self.render_cites(cx);
@@ -274,6 +276,21 @@ impl Chat {
       Kind::File => cx.emit(ChatEvent::Open(path.clone())),
       Kind::Folder => cx.reveal_path(&path),
     }))
+  }
+
+  /// Gives `element`, which shows the attachment at `path`, the menu of a picture; other kinds stay as they are.
+  pub(super) fn with_picture_menu<E>(&self, element: E, path: &Path, attachable: bool, cx: &mut Context<Self>) -> AnyElement
+  where
+    E: InteractiveElement + ParentElement + Styled + IntoElement + 'static,
+  {
+    if Kind::of(path) != Kind::Image {
+      return element.into_any_element();
+    }
+    let (chat, path) = (cx.weak_entity(), path.to_path_buf());
+    let run: crate::image_menu::RunImageCommand = Rc::new(move |command, _, cx| {
+      let _ = chat.update(cx, |_, cx| cx.emit(ChatEvent::Image(command, path.clone())));
+    });
+    crate::image_menu::with_image_menu(element, attachable, run, cx)
   }
 
   /// The branch checked out where the conversation works.

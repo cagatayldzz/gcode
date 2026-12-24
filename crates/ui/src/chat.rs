@@ -85,6 +85,8 @@ pub(crate) enum ChatEvent {
   Aside(String),
   /// A picture of the conversation was clicked; the window shows it large over everything.
   ShowImage(PathBuf),
+  /// Something was chosen in the menu of a picture of the conversation.
+  Image(crate::image_menu::ImageCommand, PathBuf),
   /// What a list of conversations shows about this one changed.
   Changed,
   /// A turn began or ended, or a tool finished that may have changed files. The workspace tells the changes in the folder apart, since

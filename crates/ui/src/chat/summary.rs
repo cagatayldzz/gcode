@@ -103,11 +103,11 @@ impl Chat {
   }
 
   /// A picture among the sources, as a small thumbnail; a click shows it large.
-  fn source_thumbnail(path: PathBuf, cx: &mut Context<Self>) -> AnyElement {
+  fn source_thumbnail(&self, path: PathBuf, cx: &mut Context<Self>) -> AnyElement {
     let palette = colors(cx);
     let name = SharedString::from(path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default());
-    let shown = path.clone();
-    div()
+    let (shown, file) = (path.clone(), path.clone());
+    let tile = div()
       .id(SharedString::from(format!("source:{}", path.display())))
       .test_support()
       .keyboard_stop(cx)
@@ -125,8 +125,8 @@ impl Chat {
       .tooltip(move |window, cx| Tooltip::new(name.clone()).build(window, cx))
       .on_click(cx.listener(move |_, _, _, cx| {
         cx.emit(ChatEvent::ShowImage(shown.clone()));
-      }))
-      .into_any_element()
+      }));
+    self.with_picture_menu(tile, &file, true, cx)
   }
 
   /// The panel.
@@ -178,7 +178,7 @@ impl Chat {
     // Pictures show as thumbnails in a row of their own, other files as lines under them.
     let (pictures, others): (Vec<_>, Vec<_>) = given.into_iter().take(shown).partition(|path| is_image(path));
     if !pictures.is_empty() {
-      let tiles = pictures.into_iter().map(|path| Self::source_thumbnail(path, cx));
+      let tiles = pictures.into_iter().map(|path| self.source_thumbnail(path, cx));
       sources = sources.child(div().grid().grid_cols(PICTURE_COLUMNS).gap_1p5().px_2().pb_1().children(tiles));
     }
     sources = sources.children(others.into_iter().map(|path| self.file_row("source", path, "icons/file.svg", cx)));

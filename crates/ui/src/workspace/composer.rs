@@ -642,7 +642,18 @@ impl Workspace {
             let shown = path.clone();
             Rc::new(cx.listener(move |this, _, window, cx| this.show_image(shown.clone(), window, cx))) as crate::attachment_view::TileAction
           });
-          crate::attachment_view::tile("composer", path, Some(at + 1), Some(Rc::new(remove)), open, cx)
+          let picture = open.is_some();
+          let tile = crate::attachment_view::tile("composer", path, Some(at + 1), Some(Rc::new(remove)), open, cx);
+          // Only pictures have the menu; this one already waits in the message, so it is not offered to be added.
+          if !picture {
+            return tile.into_any_element();
+          }
+          let (workspace, file) = (cx.weak_entity(), path.clone());
+          let run: crate::image_menu::RunImageCommand = Rc::new(move |command, window, cx| {
+            let _ = workspace.update(cx, |this, cx| this.run_image_command(command, file.clone(), window, cx));
+          });
+          let holder = div().id(SharedString::from(format!("composer-attachment-menu-{}", path.display()))).child(tile);
+          crate::image_menu::with_image_menu(holder, false, run, cx)
         })
         .collect();
       h_flex().gap_2().flex_wrap().items_center().pb_1().children(tiles).into_any_element()

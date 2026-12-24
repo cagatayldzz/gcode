@@ -58,6 +58,7 @@ const CONVERSATION: Shape = Shape::Fields(&[
   ("items", Shape::Items(&["kind", "id", "at", "text"], &ITEM)),
   ("updated", Shape::Value),
   ("changed", Shape::Value),
+  ("coded", Shape::Value),
   ("touched", Shape::Value),
   ("loose", Shape::Value),
   ("status", Shape::Value),
