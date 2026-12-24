@@ -1,7 +1,9 @@
 //! The update of Linux and Windows: the signed checksum list, the archive, the swap, the watch of the new version and the way back.
 
 use std::{cell::Cell, fs, path::Path, time::Duration};
-use ws_updater::{generate_key, platform_of, previous_executable, roll_back, sign, started_well, swap, verify_portable, verify_signature, Release};
+use ws_updater::{
+  check_listing, generate_key, platform_of, previous_executable, roll_back, sign, started_well, swap, verify_portable, verify_signature, Release,
+};
 
 /// Each system and processor has its own archive, and there is none for the others.
 #[test]
@@ -134,4 +136,15 @@ fn the_watch_tells_a_working_start_from_a_failed_one() {
   assert!(!started_well(|| true, &marker, limit), "never finished starting");
   fs::remove_file(&marker).unwrap();
   assert!(!started_well(|| false, &marker, limit), "never started");
+}
+
+/// A build with the publisher's key takes only a list signed with it, whichever system it runs on.
+#[test]
+fn an_unsigned_or_altered_checksum_list_is_refused() {
+  let (private, public) = generate_key().unwrap();
+  let (signature, _) = sign(&private, b"listing").unwrap();
+  assert!(check_listing(Some(&public), b"listing", Some(&signature)).is_ok());
+  assert!(check_listing(Some(&public), b"listing", None).is_err(), "unsigned");
+  assert!(check_listing(Some(&public), b"listing altered", Some(&signature)).is_err(), "altered");
+  assert!(check_listing(Some(&generate_key().unwrap().1), b"listing", Some(&signature)).is_err(), "another key");
 }

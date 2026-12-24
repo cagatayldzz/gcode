@@ -10,8 +10,8 @@ mod release;
 mod signature;
 
 pub use install::{
-  bundle_of, check_team, current_app_bundle, discard, failed_version, install, prepare, previous_app, remove_stale_staging, team_identifier,
-  verify_download, Stage, Staged, STALE_AFTER, SWAP_SCRIPT,
+  bundle_of, check_listing, check_team, current_app_bundle, discard, failed_version, install, prepare, previous_app, remove_stale_staging,
+  team_identifier, verify_download, Stage, Staged, STALE_AFTER, SWAP_SCRIPT,
 };
 pub use portable::{previous_executable, roll_back, run_watcher, started_well, swap, verify_portable, WATCH_ARGUMENT};
 pub use release::{check, checksum_for, parse_release, platform_of, published_version, repository_slug, Release};
