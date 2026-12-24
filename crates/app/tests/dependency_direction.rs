@@ -149,8 +149,8 @@ fn every_dependency_is_used_by_the_package_that_lists_it() {
 
 #[test]
 fn extensions_reach_the_app_only_through_the_extension_contract() {
-  // What an extension may build on: the contract, the shared data folder rules, the issue tracker operations and the process runner.
-  const ALLOWED: [&str; 5] = ["ws-extensions", "ws-storage", "ws-tracker", "ws-process", "ws-product"];
+  // What an extension may build on: the contract, the shared data folder rules, the issue tracker operations, the device operations and the process runner.
+  const ALLOWED: [&str; 6] = ["ws-extensions", "ws-storage", "ws-tracker", "ws-devices", "ws-process", "ws-product"];
   for (name, (folder, manifest)) in members(&root()) {
     if folder.starts_with("extensions/") {
       for dependency in workspace_dependencies(&manifest) {

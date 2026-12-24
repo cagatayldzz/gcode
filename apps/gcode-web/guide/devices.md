@@ -15,6 +15,23 @@ Where Google's Android CLI is installed, **Run an APK** runs a chosen file with 
 downloads it and shows any license question for you to answer. In a trusted project it also offers the newest `.apk` found under a
 `build` or `dist` folder, and a running app can be stopped.
 
+## Create and configure
+
+**New device** makes an iOS simulator from an installed runtime and a device type, or an Android virtual device from an installed
+system image and a hardware profile. A row can also be renamed and wiped; wiping erases apps, data and snapshots but keeps the
+device. An Android device has to be turned off to be renamed or wiped, and so does a simulator to be wiped.
+
+## Runtimes and system images
+
+**Runtimes** lists what is installed and removes what you no longer need. A system image that a virtual device uses is kept.
+
+- **iOS:** Xcode downloads the newest runtime, or the version or build you type. Xcode offers no list of the versions to choose
+  from. If its license is not accepted yet, open Xcode or run `sudo xcodebuild -license` first.
+- **Android:** the images for your computer's processor that Google offers can be downloaded. Licenses you have not accepted are
+  shown first. This needs the Android command-line tools, which **Set up Android Emulator** installs.
+
+Downloads show their progress and can be cancelled.
+
 ## A shown device
 
 A started device is drawn in the pane, and two can stand side by side.

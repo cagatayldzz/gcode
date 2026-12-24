@@ -19,7 +19,7 @@ repository/
 │   │   └── benches/performance.rs    benchmark suite
 │   ├── product/           ws-product: the name, as constants generated from product.toml
 │   ├── process/           ws-process: how every external program is run and stopped (one invocation, one stop request, bounded output)
-│   ├── devices/           ws-devices: the screen of an iOS simulator or Android emulator as pictures, touches, look, text size and power (the window draws it), and how an Android virtual device is started and stopped
+│   ├── devices/           ws-devices: the screen of an iOS simulator or Android emulator as pictures, touches, look, text size and power (the window draws it), how an Android virtual device is started and stopped, and how devices are created and configured and runtimes and system images are managed (`manage.rs`)
 │   ├── terminal/          PTY + emulator
 │   ├── runtime/           ws-runtime: terminals held by a process of their own, with its protocol and client (see session-host.md)
 │   ├── git/               libgit2 reads, git-program network & merge operations

@@ -2,6 +2,7 @@
 
 use crate::{
   android, apksim, ios,
+  manage::{self, Manage},
   setup::{self, AndroidSetup},
   IosDevice,
 };
@@ -9,6 +10,7 @@ use std::{
   path::{Path, PathBuf},
   sync::Arc,
 };
+use ws_devices::{AvdManager, Simctl};
 use ws_extensions::{ButtonStyle, Effect, Event, Fields, Gap, Host, ItemAction, Node, Panel, Task, TextStyle, Tone, View};
 
 /// The devices and tools the panel works with; [`System`] is the machine's own, tests use a stand-in.
@@ -35,6 +37,14 @@ pub trait Backend: Send + Sync {
   }
   /// Deletes a stopped Android virtual device.
   fn delete_android(&self, name: &str) -> Result<(), String>;
+  /// The tool that creates and configures iOS simulators; `None` where they cannot be.
+  fn simctl(&self) -> Option<Simctl> {
+    None
+  }
+  /// The managers that create and configure Android virtual devices; `None` where there is no SDK.
+  fn avd_manager(&self) -> Option<AvdManager> {
+    None
+  }
   /// The job that sets up the Android emulator.
   fn android_setup(&self) -> Result<Arc<dyn Task>, String>;
   /// Whether this machine can run an APK without an emulator.
@@ -133,6 +143,16 @@ impl Backend for System {
     android::delete(&android::emulator_path(), name)
   }
 
+  fn simctl(&self) -> Option<Simctl> {
+    cfg!(target_os = "macos").then(Simctl::default)
+  }
+
+  fn avd_manager(&self) -> Option<AvdManager> {
+    let emulator = android::emulator_path();
+    let root = emulator.parent().and_then(Path::parent).filter(|_| emulator.is_file())?;
+    Some(AvdManager::at(root.to_path_buf(), android::avd_home()?))
+  }
+
   fn android_setup(&self) -> Result<Arc<dyn Task>, String> {
     if cfg!(target_os = "macos") {
       Ok(Arc::new(AndroidSetup))
@@ -187,6 +207,8 @@ pub struct SimulatorPanel {
   apk_built: Option<PathBuf>,
   /// The APK running without an emulator.
   apk_running: Option<PathBuf>,
+  /// The screen that creates and configures devices and runtimes, when one is open.
+  manage: Manage,
 }
 
 /// The name of a file for a label.
@@ -209,6 +231,7 @@ impl SimulatorPanel {
       apk_runner: false,
       apk_built: None,
       apk_running: None,
+      manage: Manage::default(),
     }
   }
 
@@ -364,8 +387,9 @@ impl SimulatorPanel {
   }
 
   /// One device of the page: its name over its system, and the icons that start or show it, turn it off and delete it.
-  /// `stoppable` is for the devices that can be turned off from here, `deletable` for those that can be removed.
-  fn page_row(id: &str, name: &str, detail: String, running: bool, stoppable: bool, deletable: bool) -> Node {
+  /// `stoppable` is for the devices that can be turned off from here, `deletable` for those that can be removed; `configure` are
+  /// the buttons that rename or wipe it.
+  fn page_row(id: &str, name: &str, detail: String, running: bool, stoppable: bool, deletable: bool, configure: Vec<Node>) -> Node {
     let mut buttons = Vec::new();
     if running && stoppable {
       buttons.push(
@@ -381,6 +405,7 @@ impl SimulatorPanel {
         .icon(if running { "icons/panel-right-open.svg" } else { "icons/play.svg" })
         .button_style(ButtonStyle::Ghost),
     );
+    buttons.extend(configure);
     if deletable {
       buttons.push(
         Node::button(format!("{DELETE_PREFIX}{id}")).icon("icons/trash.svg").tooltip("Delete the device").button_style(ButtonStyle::Ghost).ask(
@@ -446,11 +471,13 @@ impl SimulatorPanel {
 
   /// The page of the main area: a title with the way to read the devices again, then each platform's devices in a card.
   fn page(&self) -> Node {
-    let mut sections: Vec<Node> = vec![Node::row([
-      Node::text("Devices").style(TextStyle::Title),
-      Node::button("refresh").icon("icons/rotate-cw.svg").tooltip("Refresh devices").button_style(ButtonStyle::Ghost),
-    ])
-    .between()];
+    let (ios_tool, avd_tool) = (self.backend.simctl().is_some(), self.backend.avd_manager().is_some());
+    let mut actions = Vec::new();
+    if ios_tool || avd_tool {
+      actions.extend(manage::page_buttons());
+    }
+    actions.push(Node::button("refresh").icon("icons/rotate-cw.svg").tooltip("Refresh devices").button_style(ButtonStyle::Ghost));
+    let mut sections: Vec<Node> = vec![Node::row([Node::text("Devices").style(TextStyle::Title), Node::row(actions).gap(Gap::Small)]).between()];
     let can_delete = cfg!(target_os = "macos");
     sections.push(Self::page_group(
       Self::page_section("iOS Simulators", self.ios.len(), self.loaded && self.error.is_empty()),
@@ -469,7 +496,8 @@ impl SimulatorPanel {
             let detail = if running { format!("Running · {}", device.runtime_label()) } else { device.runtime_label() };
             // A running device is turned off first.
             let deletable = can_delete && !running && ios::is_device_id(&device.id);
-            Self::page_row(&device.id, &device.name, detail, running, true, deletable)
+            let configure = if ios_tool { manage::row_buttons(&device.id, &device.name, true, !running) } else { Vec::new() };
+            Self::page_row(&device.id, &device.name, detail, running, true, deletable, configure)
           })
           .collect()
       },
@@ -489,8 +517,10 @@ impl SimulatorPanel {
       android.extend(self.android.iter().map(|name| {
         let running = self.android_running.contains(name);
         let detail = if running { "Running · Virtual device" } else { "Virtual device" };
-        // A running device is turned off before it can be deleted.
-        Self::page_row(&format!("{ANDROID_PREFIX}{name}"), name, detail.into(), running, true, !running)
+        // A running device is turned off before it can be renamed, wiped or deleted.
+        let id = format!("{ANDROID_PREFIX}{name}");
+        let configure = if avd_tool { manage::row_buttons(&id, name, !running, !running) } else { Vec::new() };
+        Self::page_row(&id, name, detail.into(), running, true, !running, configure)
       }));
     }
     sections.push(Self::page_group(Self::page_section("Android", self.android.len(), self.loaded && self.android_error.is_empty()), android));
@@ -545,11 +575,20 @@ fn delete_action(name: &str) -> ItemAction {
 
 impl Panel for SimulatorPanel {
   /// Refreshes the devices on entry and boots a device only after the user selects it.
-  fn update(&mut self, event: &Event, _: &Fields, host: &dyn Host) -> Vec<Effect> {
+  fn update(&mut self, event: &Event, fields: &Fields, host: &dyn Host) -> Vec<Effect> {
+    // Creating and configuring has screens and events of its own; a change there is read into the list again.
+    if let Some(outcome) = self.manage.update(event, fields, self.backend.as_ref()) {
+      if outcome.changed {
+        self.load();
+      }
+      return outcome.effects;
+    }
     match event {
       Event::Init => {
         self.load();
         self.read_apk(host);
+        // A job such as a download has ended: the open screen reads again.
+        return self.manage.reread();
       }
       Event::Click(id) if id == "refresh" => {
         self.load();
@@ -645,13 +684,14 @@ impl Panel for SimulatorPanel {
       ])
       .gap(Gap::None),
     )
-    .page(Some(self.page()))
+    .page(Some(self.manage.page().unwrap_or_else(|| self.page())))
   }
 
   /// The row the work concerns: for a button of the device page, the button itself, which the window finds its row by.
   fn pending_row(&self, event: &Event) -> Option<String> {
     match event {
       Event::Click(id) if [OPEN_PREFIX, STOP_PREFIX, RESTART_PREFIX, DELETE_PREFIX].iter().any(|prefix| id.starts_with(prefix)) => Some(id.clone()),
+      Event::Click(id) if manage::pending(id).is_some() => Some(id.clone()),
       Event::Select(id) | Event::Menu { item: id, .. } => Some(id.clone()),
       _ => None,
     }
@@ -660,6 +700,9 @@ impl Panel for SimulatorPanel {
   /// Shows what is happening on the row of a device: its emulator booting, a simulator opening, or the device being deleted.
   fn pending(&self, event: &Event) -> Option<&'static str> {
     match event {
+      Event::Click(id) if manage::pending(id).is_some() => manage::pending(id),
+      // Choosing a system or a device type is instant.
+      Event::Select(id) if manage::is_choice(id) => None,
       Event::Select(id) if id.starts_with(ANDROID_PREFIX) => Some("Starting…"),
       Event::Click(id) if id.starts_with(OPEN_PREFIX) => Some("Opening…"),
       Event::Click(id) if id.starts_with(STOP_PREFIX) => Some("Turning off…"),

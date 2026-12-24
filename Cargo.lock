@@ -10629,6 +10629,7 @@ dependencies = [
  "sha2",
  "tempfile",
  "ureq",
+ "ws-devices",
  "ws-extensions",
  "ws-process",
  "ws-storage",

@@ -5,6 +5,7 @@
 pub mod android;
 pub mod apksim;
 pub mod ios;
+mod manage;
 mod panel;
 pub mod setup;
 

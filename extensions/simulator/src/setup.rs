@@ -159,20 +159,20 @@ pub fn install(plan: &Plan, java_major: Option<u32>, io: &mut dyn TaskIo) -> Res
 }
 
 /// The SDK being set up, with the tools and the Java they run on.
-struct Sdk {
-  root: PathBuf,
+pub(crate) struct Sdk {
+  pub(crate) root: PathBuf,
   /// The isolated JDK, when the machine has no suitable Java.
-  java_home: Option<PathBuf>,
-  manager: PathBuf,
-  avd: PathBuf,
+  pub(crate) java_home: Option<PathBuf>,
+  pub(crate) manager: PathBuf,
+  pub(crate) avd: PathBuf,
 }
 
 /// What feeds the standard input of a tool: a function that writes answers until it is done or the tool stops reading.
-type Answers = Box<dyn FnOnce(ChildStdin) + Send>;
+pub(crate) type Answers = Box<dyn FnOnce(ChildStdin) + Send>;
 
 impl Sdk {
   /// A command for one of the SDK tools, with the environment they need.
-  fn command(&self, program: &Path) -> Command {
+  pub(crate) fn command(&self, program: &Path) -> Command {
     let mut command = Command::new(program);
     command.env("ANDROID_HOME", &self.root).env("LC_ALL", "C");
     if let Some(home) = &self.java_home {
@@ -184,7 +184,7 @@ impl Sdk {
   }
 
   /// Runs a tool of the SDK; see [`run_command`].
-  fn run(&self, command: &mut Command, answers: Option<Answers>, io: &mut dyn TaskIo) -> Result<(bool, String), String> {
+  pub(crate) fn run(&self, command: &mut Command, answers: Option<Answers>, io: &mut dyn TaskIo) -> Result<(bool, String), String> {
     run_command(command, answers, io)
   }
 }
@@ -271,7 +271,7 @@ fn ensure_tools(plan: &Plan, tools: &Path, manager: &Path, scratch: &Path, io: &
 
 /// Collects the licenses that are not accepted yet by answering "no" to each, shows them together, and accepts them all only when the
 /// user agrees.
-fn accept_licenses(sdk: &Sdk, io: &mut dyn TaskIo) -> Result<(), String> {
+pub(crate) fn accept_licenses(sdk: &Sdk, io: &mut dyn TaskIo) -> Result<(), String> {
   io.progress(None, "Reading the Android SDK licenses…");
   let root = format!("--sdk_root={}", sdk.root.display());
   // The first answer opens the review, the others decline each license, so that nothing is accepted before the user has read it.
@@ -387,7 +387,7 @@ pub fn progress(line: &str) -> Option<(f32, &str)> {
 
 /// Runs a tool with its output (standard output and error together) reported line by line, and returns whether it succeeded and
 /// everything it printed. A cancelled setup stops the tool. `answers` writes to the tool's standard input; with none the tool reads nothing.
-fn run_command(command: &mut Command, answers: Option<Answers>, io: &mut dyn TaskIo) -> Result<(bool, String), String> {
+pub(crate) fn run_command(command: &mut Command, answers: Option<Answers>, io: &mut dyn TaskIo) -> Result<(bool, String), String> {
   let (reader, writer): (PipeReader, _) = std::io::pipe().map_err(|error| format!("Could not run a setup step: {error}"))?;
   command
     .stdin(if answers.is_some() { Stdio::piped() } else { Stdio::null() })

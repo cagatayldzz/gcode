@@ -6,6 +6,7 @@ mod console;
 mod device;
 mod finger;
 mod lifecycle;
+mod manage;
 mod run;
 mod stream;
 mod tools;
@@ -16,6 +17,10 @@ pub use console::Console;
 pub use device::{Device, Picture, Place, Stroke, ANDROID_PREFIX};
 pub use finger::Finger;
 pub use lifecycle::Boot;
+pub use manage::{
+  check_image, download_percent, host_abi, parse_system_images, runtime_download_arguments, AvdManager, DeviceType, Runtime, RuntimeImage,
+  SystemImage,
+};
 pub use stream::{Geometry, Stream, STREAM_SCALE};
 pub use tools::{check_link, Recording};
 pub use touch::Axe;

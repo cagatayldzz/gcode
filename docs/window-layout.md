@@ -132,7 +132,14 @@ their steps, with the one at work showing its progress and latest output.
 
 Starting a device says what it is doing and can be cancelled, which ends only an emulator that start launched; an Android device that
 runs already is used as it is. A failed start tells the emulator's own reason. Running devices can be restarted or turned off, and the
-devices the user made are never reconfigured.
+devices the user made are never reconfigured on their own.
+
+**Creating and configuring** (`extensions/simulator/src/manage.rs` over `ws-devices` `manage.rs`). The page's **New device** and
+**Runtimes** buttons, and each row's rename and wipe buttons, open screens in the place of the list. Simulators go through `simctl`
+(`create`, `rename`, `erase`, `runtime delete`) and runtimes are downloaded by `xcodebuild -downloadPlatform iOS`; virtual devices go
+through `avdmanager` and images through `sdkmanager`, after the user agrees to the licenses. Wiping an Android device removes its data
+and snapshot files and keeps its definition. Downloads are dialog jobs with progress; everything else runs on the panel's background
+thread.
 
 A device is shown in the pane itself (`device_screen.rs` over `ws-devices` `Device`), and two can stand side by side. Its **More** menu
 follows the device log (`logcat`, or `log stream` on a simulator) in a terminal tab, and the list reads the devices again when a screen

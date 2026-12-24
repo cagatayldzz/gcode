@@ -77,7 +77,7 @@ once (an installed extension that was not disabled becomes enabled) and then rem
 | `ws-automations` | ready-made and scheduled agent tasks; only the switch lives in the crate: the page and the schedule need conversations, accounts and trust, which the contract does not offer, so they are in `ws-ui` and check the id `automations` | no |
 | `ws-notes` | notes about the open project: a list in the sidebar, an editor in the main area with a Markdown preview and pasted or picked images, saved per project | no |
 | `ws-issues` | issues of the open project's repository on GitHub and GitLab, work items on Azure DevOps: list, filter, create, edit (title, text, labels, assignees, milestone), comment, close with a reason, reopen, lock, delete; the work is done by `ws-tracker` | no |
-| `ws-simulator` | iOS simulators and Android virtual devices: list, start, delete; the Android SDK setup is a `Task` written in Rust | no |
+| `ws-simulator` | iOS simulators and Android virtual devices: list, start, create, rename, wipe, delete, runtimes and system images; the Android SDK setup is a `Task` written in Rust | no |
 
 Spotify, YouTube Music, Actions and Scanning are announced as `planned` entries and do nothing yet.
 

@@ -16,6 +16,7 @@ workspace = true
 doctest = false
 
 [dependencies]
+ws-devices.workspace = true
 ws-extensions.workspace = true
 ws-process.workspace = true
 ws-storage.workspace = true

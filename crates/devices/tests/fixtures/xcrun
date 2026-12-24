@@ -7,6 +7,21 @@ case "$2" in
     for last; do :; done
     printf 'picture' > "$last"
     ;;
+  list)
+    # `simctl list runtimes -j`: one usable iOS runtime with a phone and a television.
+    if [ "$3" = runtimes ]; then
+      cat <<'JSON'
+{"runtimes":[{"identifier":"com.apple.CoreSimulator.SimRuntime.iOS-18-0","name":"iOS 18.0","isAvailable":true,"supportedDeviceTypes":[{"identifier":"com.apple.CoreSimulator.SimDeviceType.iPhone-16","name":"iPhone 16","productFamily":"iPhone"},{"identifier":"com.apple.CoreSimulator.SimDeviceType.Apple-TV","name":"Apple TV","productFamily":"Apple TV"}]},{"identifier":"com.apple.CoreSimulator.SimRuntime.tvOS-18-0","name":"tvOS 18.0","isAvailable":true}]}
+JSON
+    fi
+    ;;
+  runtime)
+    # `simctl runtime list -j`: the disk images, keyed by their identifiers.
+    if [ "$3" = list ]; then
+      echo '{"0A1B2C3D-0000-4000-8000-000000000000":{"runtimeIdentifier":"com.apple.CoreSimulator.SimRuntime.iOS-18-0","version":"18.0","build":"22A3351","sizeBytes":8000000000,"deletable":true}}'
+    fi
+    ;;
+  create) echo "0A1B2C3D-1111-4000-8000-000000000000" ;;
   ui)
     # `simctl ui <id> appearance|content_size [value]`: reading prints a value, setting prints nothing.
     if [ -z "$5" ]; then
