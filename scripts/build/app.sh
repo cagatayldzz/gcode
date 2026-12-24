@@ -97,11 +97,8 @@ SVG
 # Build the binary. The running development app removes the old build output, so a build does not wait for it.
 compile() {
   # BUILD_BACKEND chooses the compiler; without it this is a cargo build (scripts/build/executable.sh).
-  bash "$project_dir/scripts/build/executable.sh" "$configuration"
-  # The session host that keeps terminals running while the app is closed travels in the bundle.
-  local flags=(--locked -p ws-session-host)
-  if [[ "$configuration" == release ]]; then flags+=(--release); fi
-  cargo build "${flags[@]}"
+  # The session host that keeps terminals running while the app is closed travels in the bundle, so it is built along.
+  bash "$project_dir/scripts/build/executable.sh" "$configuration" ws-session-host
 }
 
 # Assemble the executable, metadata, and resources at the selected bundle path.
