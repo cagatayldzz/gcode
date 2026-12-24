@@ -2,5 +2,5 @@
 
 ## How it was checked
 
-- [ ] Tests of the changed packages and `bun run check` pass
+- [ ] Formatting, Clippy and tests of the changed packages pass
 - [ ] `docs/` updated, if architecture changed

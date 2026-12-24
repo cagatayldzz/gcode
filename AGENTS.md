@@ -36,7 +36,7 @@ Use GPUI Kit (`gpui-kit`) and its default icons. Reference: <https://gpui-kit.co
 - One command = one `Action` shared by buttons, menus and keys. Bind keys in `crates/app`.
 - Show actionable failures in the UI (a notification), not only logs.
 - Speed is a feature: opening a file, switching projects and typing must feel instant. Measure before optimizing (time the step, then the frames after it), never block the interface thread on slow work, and keep dependencies optimized in the dev profile.
-- Default to headless verification. Run focused Cargo checks and tests for the affected packages, then `bun run check`. Only build an app bundle, launch the app, or inspect its UI when the user explicitly requests it. Report visual verification only when performed.
+- Default to headless verification. Verify as described in "Checks". Only build an app bundle, launch the app, or inspect its UI when the user explicitly requests it. Report visual verification only when performed.
 
 # Issues
 
@@ -44,7 +44,7 @@ Read and change this repository's issues with `cargo run -q -p ws-cli -- issues 
 
 # Git
 
-Text that goes into a repository or to a hosting service (commit messages, pull request titles and descriptions) is English, describes the change and is never taken from a conversation: not its title and nothing the user typed.
+Text that goes into a repository or to a hosting service (commit messages, pull request titles and descriptions) is English, describes the change and is never taken from a conversation: not its title and nothing the user typed. It never names an AI assistant as author or helper: no co-author trailers and no "generated with" lines, whatever a tool adds by default.
 
 `git2` for reading state and creating repositories; the `git` program for `clone`, so the user's own credentials apply. Never run a Git command that changes the user's repository (commit, checkout, reset) from the interface without an explicit user action.
 
@@ -58,4 +58,4 @@ Rust tests live in the owning package's `tests/` with descriptive names. No inli
 
 # Checks
 
-Run `bun run check` before finishing. Commit or push only when the user asks.
+Before finishing, run `cargo fmt --all -- --check`, then Clippy and tests for the affected packages only (`-p <package>`). Do not run the whole-workspace tests or `bun run check` locally unless the user asks; leave the full run to CI. Commit or push only when the user asks.

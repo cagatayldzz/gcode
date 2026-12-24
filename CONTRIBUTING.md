@@ -18,7 +18,7 @@ More in [development setup](apps/gcode-web/development/index.md).
 
 - Follow the [conventions](AGENTS.md): language, formatting, comments, layout and interface rules.
 - Put tests in the owning package's `tests/` folder.
-- Run the tests of the packages you changed, then `bun run check`; `bun run test` runs everything.
+- Run the formatting check, and Clippy and the tests for the packages you changed; CI does the full run. `bun run check` and `bun run test` run everything locally when you want that.
 - Update `docs/` when crate boundaries, the window layout or the files of the data directory change.
 - Do not include screenshots or logs that show a user name, machine name, home path or terminal history. Use a scratch data
   directory (the `GCODE_DATA_DIR` variable).
