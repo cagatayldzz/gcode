@@ -1,0 +1,45 @@
+# Git, code and debugging
+
+The computer's terminal, history, project actions, the title and side bars, the Git tab and debugging. Part of the [window layout](../window-layout.md).
+
+**Computer's terminal.** The rail's Terminal button (`toggle_full_terminal`) shows shells that start in the home folder and
+belong to no project; they fill the window and leave the project's terminals and their place as they were.
+
+In the Git panel, **History** is one of three views (**Uncommitted**, **Branch**, **History**); while a view with no change chosen is shown, the
+main area asks for one. The open files keep their tabs over the main area there, and choosing one goes back to the files. The
+Explorer's title names the project; the search is opened with its key or from the menu.
+
+**Project actions** (`workspace/project_actions.rs`, `project_action_form.rs`). Commands saved for a project (in `projects.json`)
+are listed on the card beside a conversation, with a row that adds one; each runs in a terminal by a click, and is changed or
+deleted from its menu.
+
+**Title band.** One control: the project's button and, after a divider, the branch (opens the branch menu under it; left out for a folder outside
+Git) and, while there are commits to push, their count (opens the Git tab's **History**); syncing is the Git tab's main button. The path row over a
+file ends with the problem counts while there are any (opens the list), the cursor (opens *Go to Line*), indentation, encoding, line
+endings and language. There is no bar under the window.
+
+**Side panel** (`render_sidebar`). Right of the rail's buttons; extension
+views show here too.
+It is *plain workspace content, not a dock panel*, in a Kit `h_resizable` pane. `⌥⌘B` shows or hides it, keeping its view and width. Settings and Zen
+mode leave it out.
+
+**Git tab** (`workspace/git_panel.rs`). The branch button (the branch menu) with the sync, list/tree and `…` buttons at its right; then
+**Uncommitted**, **Branch** (a comparison with another branch) or **History**. Uncommitted lists the changed files with their added and
+removed lines, each with a box, under the message and one main button: **Commit & Push** (**Commit** without a remote)
+for the ticked files, with the other ways to commit in the menu beside it. Without a message nothing is committed: the button is disabled. With a clean tree the button is the branch's next step: publish, pull, push or create a pull request (only while the branch has commits the remote's default branch lacks).
+**History** lists the
+commits on their lanes, two lines each (message and short hash; author, age and the marks), a search field over them and an always visible
+scrollbar. Commits not pushed yet come first under their own heading, tinted and marked with an arrow. A commit unfolds into its files;
+its actions are in the right-click menu. Lists scroll under the Kit's scrollbar (`components::scrolling_row`). A file or a commit chosen
+there fills the editor's place.
+
+**Debug panel** (`workspace/debug_panel.rs`). While a test is being debugged in the open project, a panel under the editor (below
+the Problems panel) has the controls in its header and three columns: the call stack, the variables as a tree and the program's
+output. The editor's gutter shows breakpoints, and the line the program stands on has a band. The window has the `Debugging` key
+context while the panel exists, so the stepping keys do nothing otherwise. The session, its adapter and the breakpoints are
+`ws-debugger`; breakpoints are kept in memory only and shared by all windows.
+
+**Activity log panel** (`activity_panel.rs`, debug builds). *View → Toggle Activity Log* (`ToggleActivityLog`) shows a 280 px panel fixed over
+the bottom of the workspace content, to the right of the rail. The workspace content keeps its size. The panel's own close
+button does the same, and its top edge is a grip that drags the height. It lists the lines of `ws_activity` oldest first in the Kit's read-only `Editor` (so text can be selected and scrolled), following
+the newest line while it is at the bottom; new lines wait while text is selected. Filters, Copy (the selection, else everything) and Clear.

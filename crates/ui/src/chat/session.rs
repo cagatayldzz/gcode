@@ -71,7 +71,7 @@ impl Chat {
       .items_center()
       .text_size(FONT_SIZE_SM)
       .child(div().w_16().flex_none().text_color(muted).child(title))
-      .child(div().flex_1().min_w_0().child(Progress::new(id).value(percent as f32).color(tint)))
+      .child(div().flex_1().min_w_0().child(Progress::new(id).value(percent as f32).color(tint).xsmall()))
       .child(h_flex().w_9().flex_none().justify_end().child(format!("{percent}%")))
       .tooltip(move |window, cx| Tooltip::new(detail.clone()).build(window, cx))
   }
@@ -121,6 +121,9 @@ impl Chat {
       let figure = trf("Cost reported by the assistant: ${cost:.2}", &[&format_args!("{:.2}", cost)]);
       div().id("session-cost").test_support().text_size(FONT_SIZE_SM).text_color(muted).child(figure)
     });
-    v_flex().w_full().p_3().gap_2p5().child(head).children(context).children(usage).children(cost)
+    // The meters are read as one block, so they sit closer to each other than to the rest of the card.
+    let meters: Vec<_> = context.into_iter().chain(usage).collect();
+    let meters = (!meters.is_empty()).then(|| v_flex().gap_0p5().children(meters));
+    v_flex().w_full().p_3().gap_2().child(head).children(meters).children(cost)
   }
 }
