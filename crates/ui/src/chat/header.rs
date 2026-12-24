@@ -91,10 +91,15 @@ impl Chat {
 
   /// Opens and closes the thread details at the right: actions, repository, the session and its context.
   fn details_switch(&self, cx: &mut Context<Self>) -> Button {
-    layout_switch("chat-card-button", "icons/layout-list.svg", self.summary_open, tr("Toggle thread details")).on_click(cx.listener(
+    layout_switch("chat-card-button", "icons/layout-list.svg", self.summary_open(cx), tr("Toggle thread details")).on_click(cx.listener(
       |this, _, _, cx| {
-        this.summary_open = !this.summary_open;
-        if this.summary_open {
+        // The choice goes to the settings, which saves it and redraws every window that shows them.
+        let open = !this.summary_open(cx);
+        this.settings.update(cx, |model, cx| {
+          model.preferences.thread_details = open;
+          cx.notify();
+        });
+        if open {
           cx.emit(ChatEvent::DetailsOpened);
         }
         cx.notify();

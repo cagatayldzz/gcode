@@ -26,7 +26,7 @@ ends), so widening the column in one widens it in the others.
 
 **Automations** (`automations_page.rs`, `workspace/automations.rs`). A rail page over the whole main area, without the session list, shown while the Automations extension is on.
 A run is claimed once per due time, never overlaps the run before it, is tried up to three times when its turn fails, and is kept in a short history. It offers the ready-made tasks of `assets/automations.json` (run at once in the chosen project, or scheduled) and lists the profile's
-saved ones with their next run; a dialog writes and changes them. A run the user starts opens its conversation in Activity's drawer, a
+saved ones with their next run; a dialog writes and changes them. A run the user starts opens its conversation, a
 scheduled one leaves the window as it is. Every window looks at the schedule once a minute and starts nothing while the extension is off.
 
 **Title band** (`TOOLBAR_HEIGHT`). The part right of the sidebar's edge is drawn by the window from what the page offers: the editor's tabs with
@@ -34,14 +34,14 @@ the split, bottom-terminal and maximize buttons (`editor/tab_actions.rs`), a dif
 group's tabs. Dragging an empty part moves the window. A page that fills the window from its top (the computer's terminal, the window of a
 new conversation) is drawn over the band through `terminal_overlay`, opaque, so that nothing of the band shows through.
 
-**Activity** (`workspace/activity.rs`). The page, the sidebar and the count on the rail button take only the sessions of the profile's projects (those the project menu lists) and those of no project; conversations and drafts are saved in folders all profiles share, so this is what keeps another profile's out. The sidebar lists these sessions as cards (`navigator_sessions.rs`) with a search
+**Activity** (`workspace/activity.rs`). The rail button opens the window of a new conversation in the project of the list's filter, else in the open one, without changing its branch; a second click puts it away. There is no page of its own. The sidebar and the count on the rail button take only the sessions of the profile's projects (those the project menu lists) and those of no project; conversations and drafts are saved in folders all profiles share, so this is what keeps another profile's out. The sidebar lists these sessions as cards (`navigator_sessions.rs`) with a search
 field and a new-thread button. Two project buttons work independently: the one in the band chooses the open project, which the code and Git
 views show, without changing the page the rail shows (a window of a new conversation follows the choice); the funnel beside the new-thread
-button (in a row under the Threads and Archived tabs, the funnel and the status button at the left, the usage and new-thread buttons at the right, the funnel's menu opening downward) only limits this list and leaves the open project alone: its menu has a box to tick for each project (several can be ticked, shown as overlapping avatars), no search and no Add. The status button beside the funnel limits the list to any number of statuses: it opens a panel of boxes like the funnel's, one per status with its count under the tab, search and projects in force, which stays open while boxes are ticked, and "All statuses" clears the choice; the icon is tinted while a choice is in force. "No project" lists the conversations that belong to none (the new-conversation window offers it too). Every conversation is in the one list, newest first under the headings *Last 24 hours*, *Last 7 days* and *Older*; each card starts with the mark of what the conversation is doing (a spinner while at work) and its title, over its project and branch with an icon each, and a hairline parts the cards under one heading. The list scrolls under the Kit's scrollbar (`components::scrolling_row`). The drawer of a conversation opens with a row of its status (shown only), project, assistant and branch. Archiving a conversation shows a notification with an Undo button for a few seconds. An empty list says why and offers a new thread; the new-thread button opens the conversation in that
+button (in a row under the Threads and Archived tabs, the funnel and the status button at the left, the usage and new-thread buttons at the right, the funnel's menu opening downward) only limits this list and leaves the open project alone: its menu has a box to tick for each project (several can be ticked, shown as overlapping avatars), no search and no Add. The status button beside the funnel limits the list to any number of statuses: it opens a panel of boxes like the funnel's, one per status with its count under the tab, search and projects in force, which stays open while boxes are ticked, and "All statuses" clears the choice; the icon is tinted while a choice is in force. "No project" lists the conversations that belong to none (the new-conversation window offers it too). Every conversation is in the one list, newest first under the headings *Recent* (the last hour), *Today*, *Yesterday*, *Last 7 days* and *Older*; each card starts with the icon of its status (a spinner while at work, a warning while a permission is asked) and its title, over its project and pull request at the left and its branch at the right, and a hairline parts the headings' stretches. The list scrolls under the Kit's scrollbar (`components::scrolling_row`). Archiving a conversation shows a notification with an Undo button for a few seconds. An empty list says why and offers a new thread; the new-thread button opens the conversation in that
 project, else in the open one. Pictures dropped on the window of a new conversation wait above its text as thumbnails. A click on a card opens the
 conversation.
 
-The main area is the approval queue (`workspace/approvals.rs`). The status follows from what happens to a conversation;
+The status follows from what happens to a conversation;
 nobody sets it by hand. A message that was written but not sent is a **Draft**. While the assistant is busy the conversation is
 **Working**, and at **Needs approval** when it asks for permission in between; the answer puts it back to work. A turn that changed code leaves it at **Code changed**, where it waits for the user's approval. Approving pushes its branch and opens a pull request, and it stands at **Pull request**,
 where it waits for a second approval that merges it; then it is **Done**. Talk that changed no code is **Done**, and a new message starts over. Work that earlier versions called done
@@ -92,7 +92,7 @@ ones the project switched off), a searchable list of models (⌘1–⌘9) as the
 branch the project has checked out and the permissions again. A conversation works in the project's folder.
 
 **Drafts** (`workspace/drafts.rs`, `ws-conversation`'s `draft.rs`). As soon as something is written in the window of a new conversation, it
-stands in the thread column and under **Draft** on the Activity page, named by its first line and marked *Draft*. A click goes on
+stands in the thread column, named by its first line and marked *Draft*. A click goes on
 writing it, with its pictures, project, model, permissions and account. It stays, also over a restart, until it is sent (the
 conversation takes its place), emptied, or deleted from its menu. A new thread always starts empty, so several drafts can wait.
 
@@ -111,7 +111,8 @@ box is the one of the new conversation (`message_box.rs`): it grows with its tex
 `[Pasted text #1 +561 lines]` (`pasted.rs`), so the box never lays all of it out; sending puts the text back, and a draft keeps it.
 
 **Summary of a conversation** (`chat/summary.rs`). *Toggle thread details*, beside the drawer and panel switches (in the header when the
-conversation is in the drawer), opens a panel beside the transcript: the project's actions, the assistant and
+conversation is in the drawer), opens a panel beside the transcript. Open or closed is one saved choice for all conversations of a
+profile (`thread_details` in the preferences). The panel holds the project's actions, the assistant and
 its model, one-line meters for the context and the account's 5-hour and weekly limits, the project's branch and changes (with the lines added
 and removed in all uncommitted files, counted while the panel is open), the files the
 assistant wrote and the files attached with `@` (pictures as thumbnails that open large). The panel scrolls
@@ -202,8 +203,6 @@ registry every six hours), an "Agent updates" card stands under the list of sess
 opens the offers over it: each with its versions and command, an Update button, "Update all" and "Skip these versions" (saved in the
 preferences). The programs install with their own `update` command. Closing the card hides those offers until the next start or a
 newer version. In views without the list, a round blue badge on the rail above the profile stands for each offer instead.
-
-**Activity statuses.** The list at the right of the Activity page has them in the order of the flow (Draft, Working, Needs approval, Code changed, Merged, Done), counts the conversations of each and shows one alone.
 
 **Chat parity.** The conversation view is a face on the assistant program: its commands come from the program itself, its
 questions and plans are answered in the transcript, and messages written while it works are queued. A turn that prints
@@ -342,7 +341,7 @@ project's window state (`Workspace.terminal_place`).
 
 - `ToggleTerminal` (`⌘J`) sets `terminal_open`; `render_terminal_area` draws a tab strip when there are several tabs and the shown tab as a
   tree of panes, in the place `terminal_place` names. The **Keyboard Shortcuts** command (`ShowShortcuts`) opens the shortcuts in a dialog.
-- The left rail's Terminal button (`ToggleFullTerminal`) toggles the computer's terminal; its tools float over each pane like the project terminals', and the Activity list, a conversation or a new conversation cover it while they are open (the shells go on running).
+- The left rail's Terminal button (`ToggleFullTerminal`) toggles the computer's terminal; its tools float over each pane like the project terminals', and a conversation or a new conversation cover it while they are open (the shells go on running).
 - `ToggleBottomTerminal` opens or hides the terminal in the bottom dock.
 - The app settings view also takes the place of the left rail, and its title band holds nothing but the window buttons.
   Its menu has a fixed width and its page is a centered column under a title bar.

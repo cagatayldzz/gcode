@@ -126,6 +126,14 @@ enum Stop {
   ToContinue,
 }
 
+/// The conflicts a conversation was asked to combine, which say what the combined files are for.
+pub(crate) enum Resolving {
+  /// Those of its pull request: the result is committed to its branch.
+  Branch(ws_git::Resolution),
+  /// Uncommitted changes in the way of the base: the result moves the base forward.
+  Base(ws_git::BaseResolution),
+}
+
 /// One conversation and its process.
 pub(crate) struct Chat {
   pub conversation: Conversation,
@@ -212,8 +220,6 @@ pub(crate) struct Chat {
   _tokens: Subscription,
   /// The quotes that go with the next message.
   cites: Vec<cite::Cite>,
-  /// The panel at the right, whether its written files are unfolded and whether all attached ones show.
-  pub(crate) summary_open: bool,
   /// The lines added and removed in the uncommitted files of the folder, which the workspace counts while the panel is open.
   pub(crate) changed_lines: Option<(usize, usize)>,
   /// The project's actions and local servers, as the window hands them over for the card.
@@ -245,7 +251,7 @@ pub(crate) struct Chat {
   pub(crate) checked_out: Option<SharedString>,
   pub(crate) conflicted: bool,
   /// The conflicts the assistant was asked to combine; the end of its turn takes the result to the branch.
-  pub(crate) resolving: Option<ws_git::Resolution>,
+  pub(crate) resolving: Option<Resolving>,
   /// Work of this conversation waits to be moved until conflicts are resolved.
   pub(crate) move_waits: bool,
   /// How often in a row the app asked for such a fix by itself, so that one which never succeeds reaches the user.
@@ -425,7 +431,6 @@ impl Chat {
       _comment: comment_subscription,
       _tokens: token_subscription,
       cites: Vec::new(),
-      summary_open: false,
       changed_lines: None,
       actions: Vec::new(),
       saved_actions: 0,
@@ -456,6 +461,11 @@ impl Chat {
       _input: subscription,
       _model_search: search_subscription,
     }
+  }
+
+  /// Whether the thread details are open. The choice is the profile's, so every conversation follows it.
+  pub(crate) fn summary_open(&self, cx: &App) -> bool {
+    self.settings.read(cx).preferences.thread_details
   }
 
   /// The keyboard goes to the message box.
@@ -824,7 +834,7 @@ impl Render for Chat {
     self.sync_list(self.turn_starts().len());
     let column = || v_flex().flex_none().w_full().max_w(rems(48.)).px_6();
     // In a narrow view the details give way to the messages; the user's choice to show them stays.
-    let summary = (self.summary_open && self.card_room.fits(window.rem_size())).then(|| self.render_summary(cx));
+    let summary = (self.summary_open(cx) && self.card_room.fits(window.rem_size())).then(|| self.render_summary(cx));
     // The messages run under the message box, which floats over them on a see-through card; room is left at their end so that the
     // last one can be read.
     // The box grows with its text and pictures, so the room follows its height as it was last drawn, with a gap above and below.
