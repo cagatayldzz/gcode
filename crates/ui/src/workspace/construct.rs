@@ -529,7 +529,7 @@ impl Workspace {
           round = round.wrapping_add(1);
           let refreshed = this.update_in(cx, |this, window, cx| {
             if this.window_active || round.is_multiple_of(BACKGROUND_REFRESH_EVERY) {
-              if !this.watched || round.is_multiple_of(WATCHED_REFRESH_EVERY) {
+              if !this.watched || round.is_multiple_of(WATCHED_REFRESH_EVERY) || std::env::var_os("WS_PERF_PERIODIC").is_some() {
                 this.refresh_in_background(cx);
               }
               this.sync_projects(window, cx);

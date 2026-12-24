@@ -234,11 +234,8 @@ fn github_syntax(syntax: &mut SyntaxColors, foreground: Hsla, dark: bool) {
 
 /// The code colors of the Carbon themes, over [`apply_palette`]: GitHub Dark and GitHub Light, which Synara highlights code with.
 pub(crate) fn apply_carbon(syntax: &mut SyntaxColors, dark: bool) {
-  let (keyword, function, string, literal, comment, tag) = if dark {
-    (0xf97583, 0xb392f0, 0x9ecbff, 0x79b8ff, 0x6a737d, 0x85e89d)
-  } else {
-    (0xd73a49, 0x6f42c1, 0x032f62, 0x005cc5, 0x6a737d, 0x22863a)
-  };
+  let (keyword, function, string, literal, comment, tag) =
+    if dark { (0xf97583, 0xb392f0, 0x9ecbff, 0x79b8ff, 0x6a737d, 0x85e89d) } else { (0xd73a49, 0x6f42c1, 0x032f62, 0x005cc5, 0x6a737d, 0x22863a) };
   syntax.keyword = syntax_color(hex(keyword));
   syntax.preproc = syntax.keyword;
   syntax.operator = syntax.keyword;

@@ -10,6 +10,7 @@ use std::{
 };
 use ws_storage::Profile;
 
+mod build_profile;
 mod editor;
 mod git;
 mod settings;

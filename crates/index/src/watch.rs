@@ -94,6 +94,8 @@ impl ProjectWatcher {
       }
       folders.insert(folder);
     }
+    let measured = std::env::var_os("WS_PERF_PROJECT").is_some() && !batch.paths.is_empty();
+    let started = measured.then(std::time::Instant::now);
     let changed = if rescan {
       // The rules may be different now.
       self.ignored.clear();
@@ -115,6 +117,9 @@ impl ProjectWatcher {
     if changed {
       // The index is only a cache: a failed save means the next opening walks the tree.
       let _ = self.index.save(&self.cache);
+    }
+    if let Some(started) = started {
+      eprintln!("WATCH paths={} folders={} rescan={rescan} work_us={}", batch.paths.len(), folders.len(), started.elapsed().as_micros());
     }
     changed || repository || batch.rescan
   }

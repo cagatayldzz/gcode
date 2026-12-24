@@ -1,7 +1,10 @@
 //! A shell in a view: draws the screen of a [`Session`] and sends it keys, mouse events and pastes.
 
 use crate::strings::tr;
-use crate::{selection::move_endpoint, theme::colors};
+use crate::{
+  selection::move_endpoint,
+  theme::{colors, family},
+};
 use futures::StreamExt as _;
 use gpui_kit::{
   component::{
@@ -23,6 +26,7 @@ use std::{
   },
   time::Duration,
 };
+use ws_storage::PaletteChoice;
 use ws_terminal::{
   encode_key, encode_mouse, paste_bytes, Modes, Modifiers as TermModifiers, MouseAction, MouseButton as TermButton, MouseEvent as TermMouse, Palette,
   Rgb, Session, SessionEvent, SessionOptions, SshFailure,
