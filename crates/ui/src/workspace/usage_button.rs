@@ -171,8 +171,9 @@ impl Workspace {
       // Claude Code may say only in words when a window starts over.
       let again = limit
         .and_then(|limit| (limit.resets_at > 0).then_some(limit.resets_at).or_else(|| words.and_then(|text| ws_conversation::reset_time(text, now))));
+      // The card shows no words about it, as the mark on the bar tells the pace; a screen reader cannot see the mark and is told.
       let resets = again.map(crate::chat::remaining);
-      said.push([Some(format!("{title} {percent}")), resets.clone()].into_iter().flatten().collect::<Vec<_>>().join(", "));
+      said.push([Some(format!("{title} {percent}")), resets].into_iter().flatten().collect::<Vec<_>>().join(", "));
       let tint = match share {
         share if share >= 0.85 => cx.theme().danger,
         share if share >= 0.6 => cx.theme().warning,
@@ -185,7 +186,6 @@ impl Workspace {
         // The same mark as in the usage window, so that the pace shows without opening it.
         .child(limit_bar(share, passed_share(again, length, now), tint, palette.border, cx))
         .child(h_flex().w_10().flex_none().justify_end().child(percent))
-        .children(resets.map(|resets| div().flex_none().text_color(muted).child(resets)))
     });
     let head = h_flex()
       .gap_2()
