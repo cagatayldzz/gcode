@@ -2,7 +2,7 @@
 //! then has its assistant read the file again, so that it builds on the other's work and does not write over it.
 
 use super::*;
-use ws_conversation::{proceed_line, reread_line, Turn};
+use ws_conversation::Turn;
 
 /// A tool that waits for its file.
 pub(super) struct Blocked {
@@ -24,7 +24,7 @@ impl Chat {
         cx.notify();
       }
       // Nothing was waited for, so what the assistant read is still right.
-      Turn::Granted | Turn::Circle => self.write(&proceed_line(&id), cx),
+      Turn::Granted | Turn::Circle => self.write(&self.protocol().proceed_line(&id), cx),
     }
   }
 
@@ -36,7 +36,7 @@ impl Chat {
           waiting.holder = holder;
           self.blocked.push(waiting);
         }
-        Turn::Granted | Turn::Circle => self.write(&reread_line(&waiting.id, &waiting.file), cx),
+        Turn::Granted | Turn::Circle => self.write(&self.protocol().reread_line(&waiting.id, &waiting.file), cx),
       }
     }
   }

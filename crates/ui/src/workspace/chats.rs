@@ -261,7 +261,9 @@ impl Workspace {
     }
     let program = program.ok_or("There is nothing to run.")?;
     let relay = cx.try_global::<crate::background_chats::BackgroundChats>().map(|background| background.relayed(&conversation.id));
-    Ok(Start { program, folder: conversation.folder.clone(), environment, relay })
+    let protocol =
+      ws_conversation::provider(&assistant.id).and_then(|provider| provider.protocol()).ok_or("This assistant cannot be shown as a conversation.")?;
+    Ok(Start { program, folder: conversation.folder.clone(), environment, relay, protocol })
   }
 
   /// Asks before deleting a conversation.

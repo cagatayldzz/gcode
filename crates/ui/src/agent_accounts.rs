@@ -40,14 +40,10 @@ struct Status {
 /// An account is an agent's id and, for an added one, its own id.
 pub(crate) type Key = (String, Option<String>);
 
-/// Asks an agent how much of its limits one account has used; only the built-in agents that can say it are asked.
+/// Asks an agent how much of its limits one account has used; only the ones with an adapter can say it.
 pub(crate) fn read_usage(agent: &str, program: &str, variable: &str, folder: Option<std::path::PathBuf>) -> Option<Usage> {
-  let arguments: Vec<String> = match agent {
-    "claude" => ws_conversation::CLAUDE_ARGUMENTS.map(str::to_owned).to_vec(),
-    "codex" => vec!["app-server".to_owned()],
-    _ => return None,
-  };
-  let (shell, words) = Start::login_shell(program, &arguments);
+  let provider = ws_conversation::provider(agent)?;
+  let (shell, words) = Start::login_shell(program, &provider.usage_arguments());
   let mut command = Command::new(shell);
   command.args(words);
   // The home folder, so that no project's own settings or hooks take part in the question.
@@ -57,11 +53,7 @@ pub(crate) fn read_usage(agent: &str, program: &str, variable: &str, folder: Opt
   if let Some(folder) = folder {
     command.env(variable, folder);
   }
-  if agent == "claude" {
-    ws_conversation::read_claude(command)
-  } else {
-    ws_conversation::read_codex(command)
-  }
+  provider.read_usage(command)
 }
 
 /// The content of the page.
@@ -246,7 +238,7 @@ impl AgentAccountsPage {
       })
       .collect();
     // A line in place of the bars while the answer is awaited, so that the card does not look finished without them.
-    let waiting = meters.is_empty() && asked.is_none() && matches!(assistant.id.as_str(), "claude" | "codex");
+    let waiting = meters.is_empty() && asked.is_none() && ws_conversation::provider(&assistant.id).is_some();
     let page = cx.entity();
     let signed_in = status.is_some_and(|status| status.signed_in);
     let menu_id = format!("account-menu-{}-{}", assistant.id, key.1.as_deref().unwrap_or("builtin"));

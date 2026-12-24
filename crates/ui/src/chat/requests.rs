@@ -35,7 +35,7 @@ impl Chat {
       .collect();
     let request = self.conversation.waiting.remove(at);
     self.picks.retain(|(picked, ..)| picked != id);
-    self.write(&answers_line(&request, &answers), cx);
+    self.write(&self.protocol().answers_line(&request, &answers), cx);
     self.changed(cx);
   }
 

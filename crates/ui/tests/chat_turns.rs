@@ -522,7 +522,7 @@ fn open_with_claimed_change(desk: &mut Desk, assistant: &str, cx: &mut TestAppCo
   let mut conversation = ws_conversation::Conversation::new(desk.project.clone(), desk.project.clone(), assistant);
   // Only a conversation with something said is listed.
   conversation.said("earlier");
-  conversation.apply(ws_conversation::Event::Finished { milliseconds: 1, window: None, error: None });
+  conversation.apply(ws_conversation::Event::Finished { milliseconds: 1, window: None, error: None, cost: None });
   conversation.touch(vec![desk.project.join("a.txt")]);
   ws_conversation::save(&desk.data.path().join("conversations"), &conversation).unwrap();
   desk.open(cx);

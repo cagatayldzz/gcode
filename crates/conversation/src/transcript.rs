@@ -157,6 +157,10 @@ pub struct Conversation {
   pub reported_model: String,
   pub context_used: u64,
   pub context_window: u64,
+  /// What the current session cost in US dollars, as the assistant last reported it; `None` when it reports none.
+  pub session_cost: Option<f64>,
+  /// What the earlier sessions of this conversation were reported to cost.
+  pub earlier_cost: f64,
   pub items: Vec<Item>,
   pub updated: u64,
   /// The assistant changed code that was not merged yet.
@@ -438,10 +442,29 @@ impl Conversation {
     written_in(&self.items, &self.folder)
   }
 
+  /// What the whole conversation cost in US dollars; `None` when the assistant never said.
+  pub fn reported_cost(&self) -> Option<f64> {
+    let total = self.earlier_cost + self.session_cost.unwrap_or_default();
+    (self.session_cost.is_some() || self.earlier_cost > 0.).then_some(total)
+  }
+
+  /// The assistant no longer keeps the session, so the next message starts a new one, and the transcript says so.
+  pub fn forget_session(&mut self) {
+    self.session = None;
+    self.earlier_cost += self.session_cost.take().unwrap_or_default();
+    self.items.push(Item::Notice {
+      text: "The assistant no longer has this session. The next message starts a new one, which does not know what was said before.".into(),
+    });
+  }
+
   /// Takes in one event of the assistant.
   pub fn apply(&mut self, event: Event) {
     match event {
       Event::Started { session, model } => {
+        // Each session reports its own running total, so the total of a replaced one is kept apart.
+        if self.session.as_ref() != Some(&session) {
+          self.earlier_cost += self.session_cost.take().unwrap_or_default();
+        }
         self.session = Some(session);
         self.reported_model = model;
       }
@@ -484,7 +507,11 @@ impl Conversation {
       Event::Withdrawn(id) => self.waiting.retain(|request| request.id != id),
       Event::Context(tokens) => self.context_used = tokens,
       Event::Usage(limits) => self.limits = limits,
-      Event::Finished { milliseconds, window, error } => {
+      Event::Finished { milliseconds, window, error, cost } => {
+        // A running total; an older program that starts it over on a resumed session must not lower what was already reported.
+        if let Some(cost) = cost {
+          self.session_cost = Some(self.session_cost.map_or(cost, |known| known.max(cost)));
+        }
         self.stopped();
         self.context_window = window.unwrap_or(self.context_window);
         self.items.push(Item::Worked { milliseconds });

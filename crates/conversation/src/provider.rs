@@ -1,0 +1,131 @@
+//! Everything the app has to know about one assistant program. An assistant is added by writing one adapter here and listing it in
+//! [`PROVIDERS`]; its name, icon, options and models stay data in the interface's assistant list.
+
+mod app_server;
+mod stream_json;
+
+use crate::{Agent, Event, Request, Usage};
+use serde::{Deserialize, Serialize};
+use std::{
+  ffi::OsString,
+  path::{Path, PathBuf},
+  process::Command,
+};
+
+pub use stream_json::StreamJsonProtocol;
+
+/// One model as its program describes it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Found {
+  /// The value the program is given to use the model.
+  pub name: String,
+  /// What the program calls it.
+  pub title: String,
+  /// The reasoning levels it takes, as the program names them.
+  pub efforts: Vec<String>,
+  /// The program lists it among the further ones, mostly earlier models.
+  pub more: bool,
+}
+
+/// How a program is talked to while a conversation runs: what its output means and how it is answered. Starting and resuming
+/// are options of the program, which the assistant list names.
+pub trait Protocol: Sync + std::fmt::Debug {
+  /// The events one line of output carries.
+  fn parse(&self, line: &str) -> Vec<Event>;
+
+  /// Whether a line only says that the program is still there, which is no progress of the turn.
+  fn is_heartbeat(&self, line: &str) -> bool;
+
+  /// The first line of a process, which asks what it offers.
+  fn initialize_line(&self) -> String;
+
+  /// A message of the user.
+  fn user_line(&self, message: &str) -> String;
+
+  /// Asks to stop the turn; `number` tells one request from another.
+  fn interrupt_line(&self, number: u64) -> String;
+
+  /// Lets the tool of a permission request run.
+  fn allow_line(&self, request: &Request) -> String;
+
+  /// Lets it run and has the program remember what it offered to.
+  fn allow_always_line(&self, request: &Request) -> String;
+
+  /// The user's answers to the program's questions.
+  fn answers_line(&self, request: &Request, answers: &[(String, String)]) -> String;
+
+  /// Refuses the tool.
+  fn deny_line(&self, request: &Request) -> String;
+
+  /// Lets a tool that was held before changing a file go on.
+  fn proceed_line(&self, id: &str) -> String;
+
+  /// Turns the held tool down, so that the program reads the file again.
+  fn reread_line(&self, id: &str, file: &Path) -> String;
+
+  /// Whether the error says that the program no longer has the session that was to be resumed.
+  fn session_lost(&self, error: &str) -> bool;
+}
+
+/// One assistant program.
+pub trait Provider: Sync {
+  /// The id of the assistant in the assistant list.
+  fn id(&self) -> &'static str;
+
+  /// How a conversation with it is shown; `None` when it only runs in a terminal.
+  fn protocol(&self) -> Option<&'static dyn Protocol> {
+    None
+  }
+
+  /// What the program reads on its input when asked for its models with the arguments of the assistant list.
+  fn models_request(&self) -> Option<&'static str> {
+    None
+  }
+
+  /// The models in the program's answer; empty when it cannot be read.
+  fn models(&self, output: &str) -> Vec<Found>;
+
+  /// The options that ask for a reasoning level.
+  fn effort_arguments(&self, level: &str) -> Vec<String>;
+
+  /// The options that make the program answer how much of its limits are used, without spending any.
+  fn usage_arguments(&self) -> Vec<String>;
+
+  /// Runs `command`, which holds [`Self::usage_arguments`], and reads the account's usage from it.
+  fn read_usage(&self, command: Command) -> Option<Usage>;
+
+  /// Whose session logs on this computer say what was used.
+  fn log_agent(&self) -> Agent;
+
+  /// The options that ask one question without keeping a session or using tools, such as for a title; `None` when the program
+  /// has no way to.
+  fn question_arguments(&self, _question: &str, _system: &str) -> Option<Vec<String>> {
+    None
+  }
+
+  /// The file that describes a sign-in: that of the account kept in `folder`, or the program's own without one.
+  fn sign_in_file(&self, folder: Option<PathBuf>, variable: &dyn Fn(&str) -> Option<OsString>) -> Option<PathBuf>;
+
+  /// The full name of the person in that file, when it says.
+  fn person_name(&self, sign_in: &serde_json::Value) -> Option<String>;
+}
+
+/// Every assistant the app knows more of than how to start it in a terminal.
+pub const PROVIDERS: [&dyn Provider; 2] = [&stream_json::StreamJson, &app_server::AppServer];
+
+/// The adapter of the assistant with this id.
+pub fn provider(id: &str) -> Option<&'static dyn Provider> {
+  PROVIDERS.into_iter().find(|provider| provider.id() == id)
+}
+
+/// The folder an account is kept in: the one given, else the one the variable names, else `fallback` in the home folder.
+fn account_folder(folder: Option<PathBuf>, variable: &dyn Fn(&str) -> Option<OsString>, name: &str, fallback: &str) -> Option<PathBuf> {
+  folder.or_else(|| variable(name).map(PathBuf::from)).or_else(|| Some(std::env::home_dir()?.join(fallback)))
+}
+
+/// Keeps only models whose names can be words of a command: the answer of a program is not trusted to be one.
+fn usable_only(models: Vec<Found>) -> Vec<Found> {
+  let usable =
+    |name: &str| !name.is_empty() && !name.starts_with('-') && name.chars().all(|one| one.is_ascii_alphanumeric() || "._:/-[]".contains(one));
+  models.into_iter().filter(|model| usable(&model.name) && model.efforts.iter().all(|effort| usable(effort))).collect()
+}

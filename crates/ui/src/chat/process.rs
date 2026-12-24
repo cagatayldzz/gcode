@@ -53,7 +53,7 @@ impl Chat {
     if let Some(note) = self.conversation.take_branch_note() {
       outgoing = format!("{note}\n\n{outgoing}");
     }
-    self.queued.push(user_line(&outgoing));
+    self.queued.push(self.protocol().user_line(&outgoing));
     if self.process.is_some() {
       self.mark_busy(true);
       self.flush(cx);
@@ -123,7 +123,7 @@ impl Chat {
     self.program_version = self.updates_seen(cx);
     self.read(events, self.generation, cx);
     // Asked first, so that the commands are known whether or not a message follows.
-    self.queued.insert(0, initialize_line());
+    self.queued.insert(0, self.protocol().initialize_line());
     self.flush(cx);
     // One started only for the commands rests from the beginning.
     if !self.conversation.working {
@@ -203,6 +203,9 @@ impl Chat {
       self.process = None;
     }
     let completed = matches!(event, Event::Finished { error: None, .. });
+    // A session the program no longer keeps would fail every further message the same way.
+    let lost = self.conversation.session.is_some()
+      && matches!(&event, Event::Finished { error: Some(error), .. } | Event::Closed(error) if self.protocol().session_lost(error));
     // A process that closes between turns ends none.
     let turn_ended = (matches!(event, Event::Finished { .. }) || ended) && self.conversation.working;
     let answered = if let Event::Output { id, .. } = &event { Some(id.clone()) } else { None };
@@ -219,6 +222,11 @@ impl Chat {
       self.write(&line, cx);
     } else {
       self.conversation.apply(event);
+    }
+    if lost {
+      self.conversation.forget_session();
+      // The running process was asked for that session too.
+      self.end_process();
     }
     // The folder is looked at right after each tool, before another conversation changes more.
     if let Some(reach) = answered.and_then(|id| self.conversation.reach(&id)) {
@@ -275,7 +283,7 @@ impl Chat {
   /// Takes over the turn an earlier version of the app left running, if there is one.
   pub(crate) fn resume(&mut self, cx: &mut Context<Self>) {
     let Some(folder) = self.relay_folder(cx) else { return };
-    let Some((process, events, handoff)) = Process::attach(&folder) else { return };
+    let Some((process, events, handoff)) = Process::attach(&folder, self.protocol()) else { return };
     ws_activity::record("chat", || "a running turn was taken over".to_string());
     self.generation += 1;
     self.process = Some(process);
@@ -400,7 +408,7 @@ impl Chat {
   pub(super) fn stop(&mut self, cx: &mut Context<Self>) {
     // Remembered here, since an interrupted turn does not always end with an error.
     self.stop = Stop::ByUser;
-    let line = interrupt_line(self.generation);
+    let line = self.protocol().interrupt_line(self.generation);
     self.write(&line, cx);
     cx.notify();
   }
@@ -409,7 +417,7 @@ impl Chat {
   pub(crate) fn answer(&mut self, id: &str, allowed: bool, cx: &mut Context<Self>) {
     let Some(at) = self.conversation.waiting.iter().position(|request| request.id == id) else { return };
     let request = self.conversation.waiting.remove(at);
-    let line = if allowed { allow_line(&request) } else { deny_line(&request) };
+    let line = if allowed { self.protocol().allow_line(&request) } else { self.protocol().deny_line(&request) };
     self.write(&line, cx);
     self.changed(cx);
   }
@@ -431,13 +439,13 @@ impl Chat {
     let Some(at) = self.conversation.waiting.iter().position(|request| request.id == id) else { return };
     let request = self.conversation.waiting.remove(at);
     self.conversation.allowed_tools.insert(request.tool.clone());
-    self.write(&allow_always_line(&request), cx);
+    self.write(&self.protocol().allow_always_line(&request), cx);
     // Others of the tool that are already waiting are allowed with it.
     let (same, others) = std::mem::take(&mut self.conversation.waiting).into_iter().partition(|other| other.tool == request.tool);
     self.conversation.waiting = others;
     let same: Vec<Request> = same;
     for other in same {
-      self.write(&allow_line(&other), cx);
+      self.write(&self.protocol().allow_line(&other), cx);
     }
     self.changed(cx);
   }
@@ -445,7 +453,7 @@ impl Chat {
   /// The answer to a permission request of a tool that is always allowed here; `None` leaves the request to the user.
   fn allowed_line(&self, event: &Event) -> Option<String> {
     match event {
-      Event::Permission(request) if self.conversation.allowed_tools.contains(&request.tool) => Some(allow_line(request)),
+      Event::Permission(request) if self.conversation.allowed_tools.contains(&request.tool) => Some(self.protocol().allow_line(request)),
       _ => None,
     }
   }

@@ -5,7 +5,6 @@
     "program": "claude",
     "icon": "assistants/claude.svg",
     "catalog": {
-      "format": "claude",
       "args": ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--strict-mcp-config"]
     },
     "chat": [
@@ -57,7 +56,7 @@
     "program": "codex",
     "icon": "icons/square-terminal.svg",
     "update": { "latest": "https://registry.npmjs.org/@openai/codex/latest", "args": ["update"] },
-    "catalog": { "format": "codex", "args": ["debug", "models"] },
+    "catalog": { "args": ["debug", "models"] },
     "efforts": [
       { "name": "Low", "args": ["-c", "model_reasoning_effort=low"] },
       { "name": "Medium", "args": ["-c", "model_reasoning_effort=medium"] },

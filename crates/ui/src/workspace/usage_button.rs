@@ -78,7 +78,7 @@ impl Workspace {
     }
     enabled(&preferences.agents)
       .into_iter()
-      .filter(|assistant| matches!(assistant.id.as_str(), "claude" | "codex"))
+      .filter(|assistant| ws_conversation::provider(&assistant.id).is_some())
       .filter_map(|assistant| {
         let variable = assistant.account.as_ref()?.variable.clone();
         let accounts = if every {
@@ -163,11 +163,7 @@ impl Workspace {
   fn show_usage(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     let agents = &self.settings.read(cx).preferences.agents;
     let assistants = enabled(agents).into_iter().filter_map(|assistant| {
-      let agent = match assistant.id.as_str() {
-        "claude" => ws_conversation::Agent::Claude,
-        "codex" => ws_conversation::Agent::Codex,
-        _ => return None,
-      };
+      let agent = ws_conversation::provider(&assistant.id)?.log_agent();
       let icon: SharedString = assistant.icon.clone().unwrap_or_else(|| "icons/sparkles.svg".to_string()).into();
       let name: SharedString = assistant.name.clone().into();
       // One entry for each sign-in. People are shown by their masked name, as in the box of a new conversation; an agent with
@@ -195,12 +191,8 @@ impl Workspace {
     // The logs are beside each sign-in: the agent's own and those of the added accounts.
     let mut homes = crate::usage_window::own_homes();
     for account in &agents.accounts {
-      let agent = match account.agent.as_str() {
-        "claude" => ws_conversation::Agent::Claude,
-        "codex" => ws_conversation::Agent::Codex,
-        _ => continue,
-      };
-      homes.push((agent, account.folder()));
+      let Some(provider) = ws_conversation::provider(&account.agent) else { continue };
+      homes.push((provider.log_agent(), account.folder()));
     }
     // A simulated run shows no real history.
     if ws_simulations::is_active(cx) {

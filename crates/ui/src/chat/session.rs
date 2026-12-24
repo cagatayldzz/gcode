@@ -114,6 +114,11 @@ impl Chat {
         let percent = (limit.used * 100.).round() as u64;
         Some(Self::meter(id, title, percent, Self::meter_tint(percent, cx), remaining(limit.resets_at), cx))
       });
-    v_flex().w_full().p_3().gap_2p5().child(head).children(context).children(usage)
+    // Only what the assistant itself reports; the app estimates no price for a conversation.
+    let cost = self.conversation.reported_cost().map(|cost| {
+      let figure = format!("Cost reported by the assistant: ${cost:.2}");
+      div().id("session-cost").test_support().text_size(FONT_SIZE_SM).text_color(muted).child(figure)
+    });
+    v_flex().w_full().p_3().gap_2p5().child(head).children(context).children(usage).children(cost)
   }
 }

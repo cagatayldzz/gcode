@@ -1,7 +1,7 @@
 //! The command line assistants a conversation can be started with, and the shell line that starts one. The list is data
 //! (`assets/assistants.json`), so it changes without code.
 
-use crate::model_catalog::{self, Catalog, Format, Found};
+use crate::model_catalog::{self, Catalog, Found};
 use serde::Deserialize;
 use std::{cell::RefCell, rc::Rc};
 use ws_storage::AgentPreferences;
@@ -55,10 +55,9 @@ pub(crate) struct UpdateSource {
   pub args: Vec<String>,
 }
 
-/// The arguments that make a program list its models, and how to read the answer.
+/// The arguments that make a program list its models; its adapter reads the answer.
 #[derive(Clone, Debug, Deserialize)]
 pub(crate) struct CatalogSource {
-  pub format: Format,
   pub args: Vec<String>,
 }
 
@@ -115,17 +114,9 @@ fn level_name(level: &str) -> String {
   LEVELS.iter().find(|(id, _)| *id == level).map_or_else(|| level.to_string(), |(_, name)| name.to_string())
 }
 
-/// The arguments that ask a program for a reasoning level.
-fn level_args(format: Format, level: &str) -> Vec<String> {
-  match format {
-    Format::Claude => vec!["--effort".into(), level.into()],
-    Format::Codex => vec!["-c".into(), format!("model_reasoning_effort={level}")],
-  }
-}
-
 /// Replaces the built-in models and reasoning levels with the ones the installed program reports.
 pub(crate) fn apply_found(assistant: &mut Assistant, found: &[Found]) {
-  let Some(format) = assistant.catalog.as_ref().map(|source| source.format) else { return };
+  let Some(provider) = ws_conversation::provider(&assistant.id).filter(|_| assistant.catalog.is_some()) else { return };
   assistant.models = found
     .iter()
     .map(|model| Choice {
@@ -147,7 +138,7 @@ pub(crate) fn apply_found(assistant: &mut Assistant, found: &[Found]) {
   levels.sort_by_key(|level| LEVELS.iter().position(|(id, _)| id == level).unwrap_or(LEVELS.len()));
   if !levels.is_empty() {
     assistant.efforts =
-      levels.into_iter().map(|level| Choice { name: level_name(level), args: level_args(format, level), ..Default::default() }).collect();
+      levels.into_iter().map(|level| Choice { name: level_name(level), args: provider.effort_arguments(level), ..Default::default() }).collect();
   }
 }
 

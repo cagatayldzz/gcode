@@ -38,6 +38,7 @@ fn a_turn_is_taken_over_while_it_waits_for_permission() {
     folder: folder.path().into(),
     environment: Vec::new(),
     relay: Some(Relayed { executable: std::env::current_exe().unwrap(), folder: relay.clone() }),
+    protocol: &ws_conversation::StreamJsonProtocol,
   };
   let (mut process, mut events) = Process::start(&start).unwrap();
   let mut conversation = Conversation::new(folder.path().into(), folder.path().into(), "helper");
@@ -50,8 +51,8 @@ fn a_turn_is_taken_over_while_it_waits_for_permission() {
   drop(events);
   assert!(!busy_elsewhere(&relay), "nobody is attached between the two versions");
 
-  let (mut process, mut events, handoff) = Process::attach(&relay).expect("the turn is left to be taken over");
-  assert!(Process::attach(&relay).is_none(), "a turn is taken over once");
+  let (mut process, mut events, handoff) = Process::attach(&relay, &ws_conversation::StreamJsonProtocol).expect("the turn is left to be taken over");
+  assert!(Process::attach(&relay, &ws_conversation::StreamJsonProtocol).is_none(), "a turn is taken over once");
   process.send(&allow_line(&handoff.waiting[0])).unwrap();
   conversation.waiting.clear();
   follow(&mut events, &mut conversation, |conversation| !conversation.working);

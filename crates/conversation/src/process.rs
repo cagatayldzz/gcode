@@ -1,6 +1,6 @@
 //! The assistant's process: lines written to it, events read from it.
 
-use crate::{is_heartbeat, parse, relay, Event, Request};
+use crate::{relay, Event, Protocol, Request};
 use futures::channel::mpsc::{unbounded, UnboundedReceiver, UnboundedSender};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -43,6 +43,8 @@ pub struct Start {
   pub environment: Vec<(String, String)>,
   /// `None` ties the assistant to this process.
   pub relay: Option<Relayed>,
+  /// What the lines the program writes mean.
+  pub protocol: &'static dyn Protocol,
 }
 
 impl Start {
@@ -113,6 +115,7 @@ impl Process {
       return Err("The process has no pipes.".into());
     };
     let (sender, receiver) = unbounded();
+    let protocol = start.protocol;
     let said = std::thread::spawn(move || {
       let mut text = String::new();
       let mut errors = errors;
@@ -125,7 +128,7 @@ impl Process {
       for line in BufReader::new(output).lines().map_while(Result::ok) {
         // The events of one line stay together, as in a relayed run. A line that shows nothing is passed on too: the app tells from
         // it that the turn still moves. The position only matters to a relayed run.
-        if !is_heartbeat(&line) && sender.unbounded_send(Event::Line(parse(&line), 0)).is_err() {
+        if !protocol.is_heartbeat(&line) && sender.unbounded_send(Event::Line(protocol.parse(&line), 0)).is_err() {
           return;
         }
       }
@@ -157,11 +160,11 @@ impl Process {
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut command, 0);
     let child = command.spawn().map_err(|error| error.to_string())?;
-    Self::follow(run, owner, Some(child), 0)
+    Self::follow(run, owner, Some(child), 0, start.protocol)
   }
 
   /// Takes over the turn an earlier version of the app left running; `None` when there is none or another app has it.
-  pub fn attach(folder: &Path) -> Option<(Self, UnboundedReceiver<Event>, Handoff)> {
+  pub fn attach(folder: &Path, protocol: &'static dyn Protocol) -> Option<(Self, UnboundedReceiver<Event>, Handoff)> {
     // Renamed first: only one window gets it, and a later start must not apply the same output again.
     let taken = folder.join(format!("{HANDOFF}.{}", std::process::id()));
     std::fs::rename(folder.join(HANDOFF), &taken).ok()?;
@@ -173,19 +176,25 @@ impl Process {
     if handoff.run.is_empty() || !run.is_dir() {
       return None;
     }
-    let (process, events) = Self::follow(run, owner, None, handoff.position).ok()?;
+    let (process, events) = Self::follow(run, owner, None, handoff.position, protocol).ok()?;
     Some((process, events, handoff))
   }
 
   /// Reads the output of a run from `position` on a thread of its own.
-  fn follow(run: PathBuf, owner: File, child: Option<Child>, position: u64) -> Result<(Self, UnboundedReceiver<Event>), String> {
+  fn follow(
+    run: PathBuf,
+    owner: File,
+    child: Option<Child>,
+    position: u64,
+    protocol: &'static dyn Protocol,
+  ) -> Result<(Self, UnboundedReceiver<Event>), String> {
     let input = relay::append(&run.join(relay::INPUT)).map_err(|error| error.to_string())?;
     let mut output = File::open(run.join(relay::OUTPUT)).map_err(|error| error.to_string())?;
     output.seek(SeekFrom::Start(position)).map_err(|error| error.to_string())?;
     let (sender, receiver) = unbounded();
     let released = Arc::new(AtomicBool::new(false));
     let (stopped, folder) = (released.clone(), run.clone());
-    std::thread::spawn(move || tail(&folder, output, position, &sender, &stopped));
+    std::thread::spawn(move || tail(&folder, output, position, &sender, &stopped, protocol));
     Ok((Self(Link::Relayed { run, input, _owner: owner, relay: child, released, handed_over: false }), receiver))
   }
 
@@ -213,7 +222,7 @@ impl Process {
 }
 
 /// Sends the events of a relayed run, each line with the position behind it, until the run ends or nobody listens.
-fn tail(run: &Path, output: File, mut position: u64, sender: &UnboundedSender<Event>, released: &AtomicBool) {
+fn tail(run: &Path, output: File, mut position: u64, sender: &UnboundedSender<Event>, released: &AtomicBool, protocol: &'static dyn Protocol) {
   let mut reader = BufReader::new(output);
   let mut line = Vec::new();
   let since = Instant::now();
@@ -238,7 +247,7 @@ fn tail(run: &Path, output: File, mut position: u64, sender: &UnboundedSender<Ev
         position += line.len() as u64;
         let text = String::from_utf8_lossy(&line);
         // A heartbeat is not passed on, or a stuck turn would look busy; the next line's position covers it.
-        if !is_heartbeat(text.trim_end()) && sender.unbounded_send(Event::Line(parse(text.trim_end()), position)).is_err() {
+        if !protocol.is_heartbeat(text.trim_end()) && sender.unbounded_send(Event::Line(protocol.parse(text.trim_end()), position)).is_err() {
           return;
         }
         line.clear();

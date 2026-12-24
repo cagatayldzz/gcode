@@ -25,8 +25,13 @@ fn a_turn_with_a_permission_is_followed_to_its_end() {
   let _limit = time_limit("a_turn_with_a_permission_is_followed_to_its_end");
   let script = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/assistant.sh");
   let folder = tempfile::tempdir().unwrap();
-  let start =
-    Start { program: ("/bin/sh".into(), vec![script.display().to_string()]), folder: folder.path().into(), environment: Vec::new(), relay: None };
+  let start = Start {
+    program: ("/bin/sh".into(), vec![script.display().to_string()]),
+    folder: folder.path().into(),
+    environment: Vec::new(),
+    relay: None,
+    protocol: &ws_conversation::StreamJsonProtocol,
+  };
   let (mut process, mut events) = Process::start(&start).unwrap();
   let mut conversation = Conversation::new(folder.path().into(), folder.path().into(), "helper");
   conversation.said("list the files\nplease");
@@ -102,7 +107,7 @@ fn turn(conversation: &mut Conversation, file: Option<&str>) {
     conversation.apply(Event::Tool { id: "1".into(), name: "Write".into(), summary: file.into() });
     conversation.apply(Event::Output { id: "1".into(), text: "done".into(), failed: false });
   }
-  conversation.apply(Event::Finished { milliseconds: 1, window: None, error: None });
+  conversation.apply(Event::Finished { milliseconds: 1, window: None, error: None, cost: None });
 }
 
 /// A conversation goes from draft over working, changed code and the merge to done, each by what happens to it.

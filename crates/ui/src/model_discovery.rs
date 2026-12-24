@@ -3,7 +3,7 @@
 
 use crate::{
   assistants::{configured, Assistant},
-  model_catalog::{self, Catalog, Format, CLAUDE_REQUEST},
+  model_catalog::{self, Catalog},
 };
 use gpui_kit::{App, Global, Task};
 use std::{process::Command, time::Duration};
@@ -78,16 +78,17 @@ fn read(asked: Vec<(Assistant, Vec<(String, String)>)>) -> Catalog {
     asked.iter().filter(|(assistant, _)| !found.lines().any(|line| line == assistant.program)).map(|(assistant, _)| assistant.id.clone()).collect();
   for (assistant, environment) in asked {
     let Some(source) = assistant.catalog.as_ref().filter(|_| !catalog.missing.contains(&assistant.id)) else { continue };
+    let Some(provider) = ws_conversation::provider(&assistant.id) else { continue };
     let (shell, words) = Start::login_shell(&assistant.program, &source.args);
     // Run in the data directory: no project's settings or hooks take part.
     let mut invocation = Invocation::new(shell).args(words).current_dir(ws_storage::data_dir()).timeout(TIMEOUT).label("list models");
     for (name, value) in environment {
       invocation = invocation.env(name, value);
     }
-    if source.format == Format::Claude {
-      invocation = invocation.input(CLAUDE_REQUEST);
+    if let Some(request) = provider.models_request() {
+      invocation = invocation.input(request);
     }
-    let models = run(&invocation, None).map(|output| model_catalog::parse(source.format, &output.stdout)).unwrap_or_default();
+    let models = run(&invocation, None).map(|output| provider.models(&output.stdout)).unwrap_or_default();
     if !models.is_empty() {
       catalog.models.insert(assistant.id, models);
     }

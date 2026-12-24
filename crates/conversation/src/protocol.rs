@@ -109,7 +109,13 @@ pub enum Event {
   /// The account's usage windows.
   Usage(Limits),
   /// A turn ended; `window` is the size of the model's context and `error` what went wrong.
-  Finished { milliseconds: u64, window: Option<u64>, error: Option<String> },
+  Finished {
+    milliseconds: u64,
+    window: Option<u64>,
+    error: Option<String>,
+    /// What the session has cost so far in US dollars, only when the program says so.
+    cost: Option<f64>,
+  },
   /// The process ended; the text is what it said on its error output.
   Closed(String),
   /// What one line of a relayed run reported, and how much of its output is read with it. They are taken in at once, so that a
@@ -241,7 +247,8 @@ pub fn parse(line: &str) -> Vec<Event> {
           said
         }
       });
-      vec![Event::Finished { milliseconds: value.get("duration_ms").and_then(Value::as_u64).unwrap_or_default(), window, error }]
+      let cost = value.get("total_cost_usd").and_then(Value::as_f64);
+      vec![Event::Finished { milliseconds: value.get("duration_ms").and_then(Value::as_u64).unwrap_or_default(), window, error, cost }]
     }
     _ => Vec::new(),
   }

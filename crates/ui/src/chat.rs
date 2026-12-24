@@ -48,8 +48,8 @@ use std::{
   time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use ws_conversation::{
-  allow_always_line, allow_line, answers_line, busy_elsewhere, deny_line, initialize_line, interrupt_line, questions_of, save, set_busy, user_line,
-  with_references, written_in, Command, Conversation, EditLocks, Event, Handoff, Item, Process, Request, Start, PLAN_TOOL, QUESTION_TOOL,
+  busy_elsewhere, provider, questions_of, save, set_busy, with_references, written_in, Command, Conversation, EditLocks, Event, Handoff, Item,
+  Process, Protocol, Request, Start, StreamJsonProtocol, PLAN_TOOL, QUESTION_TOOL,
 };
 
 /// What the workspace does for a conversation.
@@ -439,6 +439,12 @@ impl Chat {
   /// The assistant this conversation is with.
   pub fn assistant(&self, cx: &App) -> Option<Assistant> {
     configured_one(&self.settings.read(cx).preferences.agents, &self.conversation.assistant)
+  }
+
+  /// How the assistant of this conversation is talked to. A conversation whose assistant has no adapter was never started, and
+  /// reads as the first protocol.
+  pub(crate) fn protocol(&self) -> &'static dyn Protocol {
+    provider(&self.conversation.assistant).and_then(|provider| provider.protocol()).unwrap_or(&StreamJsonProtocol)
   }
 
   /// A conversation from a folder that is gone, such as a removed worktree, goes on in its project. The assistant's session was

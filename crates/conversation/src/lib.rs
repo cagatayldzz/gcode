@@ -5,6 +5,7 @@ mod edits;
 mod history;
 mod process;
 mod protocol;
+mod provider;
 mod reference;
 mod relay;
 mod store;
@@ -19,6 +20,7 @@ pub use protocol::{
   allow_always_line, allow_line, answers_line, deny_line, initialize_line, interrupt_line, is_heartbeat, parse, proceed_line, questions_of,
   reread_line, user_line, Command, Event, Limit, Limits, Question, Request, PLAN_TOOL, QUESTION_TOOL,
 };
+pub use provider::{provider, Found, Protocol, Provider, StreamJsonProtocol, PROVIDERS};
 pub use reference::with_references;
 pub use relay::{busy_elsewhere, run_relay, set_busy};
 pub use store::{Unreadable, TRANSCRIPT_VERSION};

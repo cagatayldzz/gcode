@@ -87,7 +87,7 @@ compiles every package of the workspace with its tests and benchmarks on each pl
 | File | Owns |
 | --- | --- |
 | `workspace.rs` | `Workspace` (one per window): projects, the sidebar, the dock and the terminals of every project |
-| `model_card.rs`, `model_catalog.rs`, `model_discovery.rs` | the model picker, the reading of the assistants' model lists, the background run that asks them |
+| `model_card.rs`, `model_catalog.rs`, `model_discovery.rs` | the model picker, the model lists that were read, the background run that asks the assistants |
 | `workspace/drawer.rs`, `browser_pane.rs` | the drawer under a conversation and the panel at its right: their tabs, shells and pages |
 | `workspace/projects.rs` | the project list, background refresh |
 | `workspace/lifecycle.rs`, `project_state.rs` | switching projects: what is kept on leaving and restored on entering |
@@ -185,7 +185,7 @@ compiles every package of the workspace with its tests and benchmarks on each pl
 | **`ws-hosting`** | `Account`, `Accounts`, `TokenStore` (`KeychainStore`, `MemoryStore`), `verify`, `repositories`, `pull_requests`, `create_pull_request`, `RepoRef`, `web_repository` |
 | **`ws-extensions`** | `Extension`, `Panel`, `Host`, `Event`, `Effect`, `View`/`Node`, `Task`, `Enablement`, `Registry` |
 | **`ws-commitgen`** | `Config` (`commit.json`), `generate`, `split_diff`, `parse_message`, `system_prompt` |
-| **`ws-conversation`** | `Process` and `Start` (an assistant that talks in JSON lines), `parse`, `Conversation`, `save` and `load_all`, `history` (`scan` and `report` over the assistants' session logs, priced by `prices.json`) |
+| **`ws-conversation`** | `Provider` and `Protocol` (one adapter per assistant in `provider/`, see below), `Process` and `Start` (an assistant that talks in lines), `parse`, `Conversation`, `save` and `load_all`, `history` (`scan` and `report` over the assistants' session logs, priced by `prices.json`) |
 | **`ws-language`** | `find_formatter` and `Formatter` (a project formatter, `rustfmt`, `gofmt` or Biome for Format Document), `find_server` (the project's own TypeScript server, else `typescript-language-server`), `Session` (`start`, `sync`, `close`), `Update`, `Problem`, `Severity` |
 | **`ws-activity`** | `timed`, `record`, `error`, `entries`, `version`, `clear` (the newest 2000 lines are always kept in memory; `start`/`stop` also write a file): lines marked `INFO`, `SLOW` (over 500 ms) or `ERROR`: Git commands, requests, refresh and history reads, the commit message steps, and every error notification. `redact` (`redact_text`, `scan_diff`, `redact_diff`, `is_sensitive_file`) finds likely credentials by shape and hides their values; every log line goes through it |
 | **`ws-updater`** | `check`, `prepare`, `install`, `SWAP_SCRIPT` (the file `src/swap.sh`, built in; macOS), `run_watcher` (Linux and Windows), `verify_signature`, `Release` |
@@ -193,6 +193,15 @@ compiles every package of the workspace with its tests and benchmarks on each pl
 | **`ws-version`** | `is_newer` |
 | **`ws-capture`** | `cargo run -p ws-capture -- window\|screen [--out FILE] [--delay SECONDS]`: saves a PNG (default `<data dir>/captures/`) with macOS `screencapture`; needs Accessibility and Screen Recording access for the terminal |
 | **`ws-visual-check`** | `cargo run -p ws-visual-check -- <png> <x> <y> <w> <h>` samples a pixel; `… compare BASELINE ACTUAL` and `… baseline DIR NAME ACTUAL [--update]` compare a screenshot with the baseline of the platform it runs on (see [Testing](../apps/gcode-web/development/testing.md)) |
+
+## Assistant adapters
+
+Everything that differs between assistant programs is behind `ws_conversation::Provider` (`crates/conversation/src/provider/`): the
+model list, the reasoning options, the account's limits, the session logs, the sign-in file, the one-off question that names a
+conversation and, for an assistant that is shown as a conversation, its `Protocol` (reading its lines, writing messages and
+permission answers, telling that a session is gone). Names, icons, modes and the options that start and resume are data in
+`crates/ui/assets/assistants.json`. An assistant is added by writing an adapter, listing it in `PROVIDERS` and adding its entry to
+that file. The cost shown in a conversation is only what the program reports.
 
 ## Finding things quickly
 
