@@ -810,6 +810,8 @@ pub struct Workspace {
   scripts_discovery: Option<Task<()>>,
   /// The local servers of the project whose card is on screen, and the task that keeps looking for them.
   servers: Vec<ws_process::Server>,
+  /// The ports whose servers are being stopped.
+  stopping_servers: HashSet<u16>,
   _servers: Task<()>,
   /// The commands of each project's `tasks.json`, as last read for its card.
   shared_actions: HashMap<PathBuf, Vec<ws_storage::ProjectAction>>,
@@ -1234,6 +1236,7 @@ impl Workspace {
       script_runs: HashMap::new(),
       scripts_discovery: None,
       servers: Vec::new(),
+      stopping_servers: HashSet::new(),
       _servers: Self::watch_servers(cx),
       shared_actions: HashMap::new(),
       card_changes: None,
