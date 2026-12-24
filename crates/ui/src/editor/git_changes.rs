@@ -9,7 +9,23 @@ use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::component::diff::{DiffLinePosition, DiffSide};
 use gpui_kit::component::{h_flex, label::Label, Disableable as _};
 use ws_git::conflict_markers::{conflict_regions, ConflictRegion};
-use ws_git::editor_diff::{apply_editor_hunk, editor_diff, EditorChange, EditorDiff, HunkAction};
+use ws_git::editor_diff::{apply_editor_hunk, diff_stamp, editor_diff, DiffStamp, EditorChange, EditorDiff, HunkAction};
+
+/// After this long the markers are read again even though nothing they are known to depend on changed, for changed ignore rules.
+const REREAD_AFTER: Duration = Duration::from_secs(30);
+
+/// The last read of the open buffer's Git state, kept so that an idle editor does not read the repository again.
+#[derive(Clone)]
+struct BufferRead {
+  path: PathBuf,
+  text: SharedString,
+  line: u32,
+  stamp: Option<DiffStamp>,
+  at: std::time::Instant,
+  diff: EditorDiff,
+  conflicts: Vec<ConflictRegion>,
+  blame: Option<ws_git::LineBlame>,
+}
 
 /// Keeps the selected editor change preview and its source comparison.
 pub(super) struct GitPreview {
@@ -100,8 +116,8 @@ impl EditorPanel {
   /// Refresh editor Git markers from the current buffer and repository state.
   pub(super) fn watch_git_changes(cx: &mut Context<Self>) -> Task<()> {
     cx.spawn(async move |this, cx| {
-      // Avoid recomputing Git attribution while the cursor, buffer, and commit are unchanged.
-      let mut last_blame = None;
+      // Markers and attribution are only worked out again when the buffer, the cursor line or the repository changed.
+      let mut last: Option<BufferRead> = None;
       loop {
         cx.background_executor().timer(Duration::from_millis(700)).await;
         let Ok(snapshot) = this.read_with(cx, |this, cx| {
@@ -114,25 +130,39 @@ impl EditorPanel {
           break;
         };
         let Some((path, id, text, line)) = snapshot else { continue };
-        let target = path.clone();
-        let buffer = text.clone();
-        let previous = last_blame.take();
-        let (diff, conflicts, blame_cache) = cx
+        let (target, buffer, previous) = (path.clone(), text.clone(), last.take());
+        let now = cx.background_executor().now();
+        let read = cx
           .background_executor()
           .spawn(async move {
-            let diff = editor_diff(&target, &buffer).unwrap_or_default();
-            let conflicts = conflict_regions(&buffer);
-            let head = target.parent().and_then(ws_git::head_id);
-            let key = (target, buffer, line, head);
-            let blame = match previous {
-              Some((old, blame)) if old == key => blame,
-              _ => ws_git::blame_line(&key.0, line as usize + 1, key.1.as_bytes()),
-            };
-            (diff, conflicts, (key, blame))
+            let stamp = diff_stamp(&target);
+            match previous {
+              Some(read)
+                if read.path == target
+                  && read.line == line
+                  && read.stamp == stamp
+                  && read.text == buffer
+                  && now.saturating_duration_since(read.at) < REREAD_AFTER =>
+              {
+                read
+              }
+              _ => BufferRead {
+                diff: editor_diff(&target, &buffer).unwrap_or_default(),
+                conflicts: conflict_regions(&buffer),
+                blame: ws_git::blame_line(&target, line as usize + 1, buffer.as_bytes()),
+                path: target,
+                text: buffer,
+                line,
+                stamp,
+                at: now,
+              },
+            }
           })
           .await;
-        let blame = blame_cache.1.clone().map(|item| (line, item));
-        last_blame = Some(blame_cache);
+        // The result is applied on every round, also a kept one: an edit clears the attribution even when it is undone at once.
+        let (diff, conflicts) = (read.diff.clone(), read.conflicts.clone());
+        let blame = read.blame.clone().map(|item| (line, item));
+        last = Some(read);
         if this
           .update(cx, |this, cx| {
             let Some(file) = this.files.get_mut(&path) else { return };

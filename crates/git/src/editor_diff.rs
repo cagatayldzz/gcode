@@ -62,6 +62,24 @@ pub fn editor_diff(file: &Path, text: &str) -> Result<EditorDiff, git2::Error> {
   Ok(EditorDiff { changes, unstaged: preview(indexed, text.as_bytes())?, staged: preview(committed, indexed)? })
 }
 
+/// What [`editor_diff`] and line attribution read from the repository besides the buffer: the checked-out commit and the index
+/// file. While it stays the same, their results for the same text do too (ignore rules aside).
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct DiffStamp {
+  head: Option<git2::Oid>,
+  /// When the index file was written and how long it is, which tells a new index without loading it.
+  index: Option<(std::time::SystemTime, u64)>,
+}
+
+/// Looks at the repository of `file` without loading its index, which is slow in a large one. `None` outside a repository.
+pub fn diff_stamp(file: &Path) -> Option<DiffStamp> {
+  let canonical = file.canonicalize().ok()?;
+  let repository = Repository::discover(canonical.parent()?).ok()?;
+  let head = repository.head().ok().and_then(|head| head.peel_to_commit().ok()).map(|commit| commit.id());
+  let index = std::fs::metadata(repository.path().join("index")).ok().and_then(|data| Some((data.modified().ok()?, data.len())));
+  Some(DiffStamp { head, index })
+}
+
 /// The action the editor applies to a selected change block.
 #[derive(Clone, Copy)]
 pub enum HunkAction {
