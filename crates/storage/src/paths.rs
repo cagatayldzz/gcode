@@ -10,6 +10,18 @@ pub fn data_dir() -> PathBuf {
   application_support().join(ws_product::NAME)
 }
 
+/// Makes `folder` readable by the user alone, creating it when it is missing. Nothing inside can be reached by another user then,
+/// whatever its own permissions are: conversations and terminal history can hold anything.
+pub fn make_private(folder: &std::path::Path) -> std::io::Result<()> {
+  std::fs::create_dir_all(folder)?;
+  #[cfg(unix)]
+  {
+    use std::os::unix::fs::PermissionsExt as _;
+    std::fs::set_permissions(folder, std::fs::Permissions::from_mode(0o700))?;
+  }
+  Ok(())
+}
+
 /// Resolve the platform application-support location used for product data.
 fn application_support() -> PathBuf {
   let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);

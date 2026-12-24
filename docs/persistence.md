@@ -39,6 +39,12 @@ Everything gCode owns lives in one data directory:
 └── profiles/<id>/           another profile: its own projects.json, accounts.json, preferences.json, editor-recovery/
 ```
 
+## Privacy of the files
+
+The data directory is set to mode 0700 at every start (macOS and Linux), so no other user can reach anything in it, whatever the
+mode of a single file or folder. Conversations, drafts, attachments, terminal history, logs, local history and recovery snapshots
+can hold sensitive text; secrets themselves are in the system keychain.
+
 ## Crash reports
 
 `ws_app::run` calls `ws_storage::install_panic_hook` first. A panic anywhere (a click handler, a background task) writes a report to
