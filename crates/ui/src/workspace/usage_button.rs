@@ -294,7 +294,7 @@ impl Workspace {
         .title(tr("usageButtonUsage"))
         .width(width)
         .h(viewport.height * LARGE_MODAL_HEIGHT_SHARE)
-        .p_5()
+        .p_6()
         .content(move |content, _, _| content.min_h_0().child(view.clone()))
     });
   }
