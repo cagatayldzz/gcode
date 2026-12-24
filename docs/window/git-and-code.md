@@ -2,7 +2,7 @@
 
 The computer's terminal, history, project actions, the title and side bars, the Git tab and debugging. Part of the [window layout](../window-layout.md).
 
-**Computer's terminal.** The rail's Terminal button (`toggle_full_terminal`) shows shells that start in the home folder and
+**Computer's terminal.** The rail's Terminal button (`show_full_terminal`) shows shells that start in the home folder and
 belong to no project; they fill the window and leave the project's terminals and their place as they were.
 
 In the Git panel, **History** is one of three views (**Uncommitted**, **Branch**, **History**); while a view with no change chosen is shown, the

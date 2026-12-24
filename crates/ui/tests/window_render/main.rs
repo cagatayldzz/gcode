@@ -84,7 +84,7 @@ fn open_saved_conversation(cx: &mut TestAppContext) -> gpui_kit::AnyWindowHandle
 
   draw_every_window(cx);
   let handle = cx.windows()[0];
-  cx.dispatch_action(handle, ws_ui::ToggleFullTerminal);
+  cx.dispatch_action(handle, ws_ui::ShowFullTerminal);
   draw_every_window(cx);
   let click = |window: &mut gpui_kit::Window, point, cx: &mut gpui_kit::App| {
     window.pointer_move(point, None, cx);

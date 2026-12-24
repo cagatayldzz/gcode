@@ -62,7 +62,7 @@ fn an_untrusted_project_does_not_run_its_scripts(cx: &mut TestAppContext) {
 fn the_computer_terminal_leaves_the_project_terminals_alone(cx: &mut TestAppContext) {
   let (_data, handle) = open_window_with_project_trust(cx, true);
   for shown in [true, false] {
-    cx.dispatch_action(handle, ws_ui::ToggleFullTerminal);
+    cx.dispatch_action(handle, ws_ui::ShowFullTerminal);
     allow_shell_threads(cx);
     draw_every_window(cx);
     cx.update_window(handle, |_, window, cx| {

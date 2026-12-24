@@ -198,8 +198,8 @@ actions!(
     ToggleSidePanel,
     // Shows or hides the terminal specifically in the bottom dock.
     ToggleBottomTerminal,
-    // Shows or hides the terminal across the workspace.
-    ToggleFullTerminal,
+    // Shows the terminal of the computer across the workspace.
+    ShowFullTerminal,
     // Opens the active project's runnable task and script picker.
     ShowProjectScripts,
     // Lists the tests declared in the open project, to run one.

@@ -23,7 +23,7 @@ fn a_thread_card_opens_its_conversation(cx: &mut TestAppContext) {
   });
   draw_every_window(cx);
   let handle = cx.windows()[0];
-  cx.dispatch_action(handle, ws_ui::ToggleFullTerminal);
+  cx.dispatch_action(handle, ws_ui::ShowFullTerminal);
   draw_every_window(cx);
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
@@ -130,7 +130,7 @@ fn the_thread_list_leaves_plain_shells_out(cx: &mut TestAppContext) {
 
   allow_shell_threads(cx);
   let (_data, handle) = open_window_with_project(cx);
-  cx.dispatch_action(handle, ws_ui::ToggleFullTerminal);
+  cx.dispatch_action(handle, ws_ui::ShowFullTerminal);
   draw_every_window(cx);
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
@@ -179,7 +179,7 @@ fn a_saved_conversation_opens_from_the_thread_list(cx: &mut TestAppContext) {
   draw_every_window(cx);
   let handle = cx.windows()[0];
   // The code view has no column of conversations: the conversation is reached from the thread column.
-  cx.dispatch_action(handle, ws_ui::ToggleFullTerminal);
+  cx.dispatch_action(handle, ws_ui::ShowFullTerminal);
   draw_every_window(cx);
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
