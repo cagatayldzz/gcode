@@ -569,7 +569,7 @@ impl Chat {
             .flex_none()
             .overflow_hidden()
             .cursor_pointer()
-            .child(crate::attachment_view::Preview::new(path.clone()))
+            .child(crate::attachment_view::Preview::new(path.clone()).framed())
             .children(number)
             .on_click(move |event, window, cx| open(event, window, cx))
         });
