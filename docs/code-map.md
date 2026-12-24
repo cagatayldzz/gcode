@@ -89,6 +89,9 @@ compiles every package of the workspace with its tests and benchmarks on each pl
 | File | Owns |
 | --- | --- |
 | `workspace.rs` | `Workspace` (one per window): projects, the sidebar, the dock and the terminals of every project |
+| `workspace/construct.rs` | building a window: its entities, subscriptions and recurring tasks |
+| `workspace/window_render.rs`, `window_parts.rs` | drawing the window; the second group's terminals, the settings window and the tab row |
+| `workspace/editor_commands.rs` | the editing commands, passed on to the focused editor |
 | `model_card.rs`, `model_catalog.rs`, `model_discovery.rs` | the model picker, the model lists that were read, the background run that asks the assistants |
 | `workspace/drawer.rs`, `browser_pane.rs` | the drawer under a conversation and the panel at its right: their tabs, shells and pages |
 | `workspace/projects.rs` | the project list, background refresh |
@@ -97,7 +100,8 @@ compiles every package of the workspace with its tests and benchmarks on each pl
 | `workspace/file_actions.rs` | the file menu: cut/copy/paste, rename, delete, reveal, timeline |
 | `workspace/changes.rs` | the list of changed files: discard, commit |
 | `workspace/commit.rs` | updates, account connection, commit message generation |
-| `workspace/git.rs` | Git state: sync button, history, comparing, tags, pull requests, branch menu |
+| `workspace/git.rs` | Git state: sync button, pull requests, branch menu |
+| `workspace/git_history.rs` | the History view: reading commits, tags, undo and comparing with a branch |
 | `workspace/branches.rs` | branch actions: switch with changes, stash prompts, rename, delete; commit actions: revert, cherry-pick, branch from commit, amend, co-authors, ignore rules |
 | `workspace/search.rs` | project search and replacement |
 | `projects_overview.rs`, `workspace/overview.rs` | the dashboard of all projects: Git status of each and a search through every one |
@@ -135,9 +139,12 @@ compiles every package of the workspace with its tests and benchmarks on each pl
 
 | File | Owns |
 | --- | --- |
-| `editor.rs` | `EditorPanel`: file editors in tabs, SVG/ICNS previews, the editor cache |
+| `editor.rs` | `EditorPanel`: its state, tabs and the editor cache |
+| `editor/opening.rs`, `editor/editing.rs` | opening files and previews; editing commands and unsaved state |
+| `editor/tab_strip.rs`, `editor/view.rs` | the tab strip and breadcrumb; drawing the document and its previews |
 | `minimap.rs`, `minimap/` | the minimap beside long files |
-| `terminal.rs` | `Terminal`: draws a `Session`; keys, mouse, selection, scrolling, paste, right-click menu |
+| `terminal.rs` | `Terminal`: a `Session` in a view; keys, mouse, selection, scrolling, paste |
+| `terminal/view.rs` | drawing the terminal screen and its right-click menu |
 | `change_view.rs` | `ChangeView`: the diff of the chosen file in the Changes view |
 | `commit_view.rs` | `CommitView`: a commit of History (message, files, diff) |
 | `all_changes.rs` | `AllChanges`: one virtualized diff of the whole working tree |
@@ -154,6 +161,7 @@ compiles every package of the workspace with its tests and benchmarks on each pl
 | `quick_open.rs`, `command_palette.rs` | the Go to File and command palette dialogs |
 | `mention_picker.rs` | the project list opened by `⇧⌘M` |
 | `project_setup.rs` | the Add project dialog (New, Clone, Import) |
+| `secrets_list/rows.rs` | the form, rows, groups and import/export panels of the Secrets page |
 | `secrets_list.rs` | the Secrets page of Settings: filter, add, import and export (`ws_hosting::secrets_transfer`: `.env` file or JSON bundle in plain text, or a bundle sealed under a password by `ws_hosting::secrets_vault`; every export is written with mode `0600`), rename, replace, bulk move and delete |
 | `disk_usage.rs` | the Disk usage section of the Projects folder page: measures each project in the background (`ws_disk::scan`) and removes generated folders after a confirmation (`ws_disk::clean`) |
 | `workspace/project_config.rs` | applies the project's config folder (`ws_storage::ProjectConfig`): editor overrides, recommended extensions, problems; tasks and agent instructions are read where scripts are listed and agents start |

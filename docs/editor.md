@@ -52,7 +52,7 @@ Two systems cover all languages:
 
 ### Adding a language
 
-1. Add the file extension to `language_for` in `crates/ui/src/editor.rs` and a label in `language_label`.
+1. Add the file extension to `language_for` in `crates/ui/src/syntax.rs` and a label in `language_label` (`crates/ui/src/editor/view.rs`).
 2. If the Kit has the grammar, enable its feature in the workspace `Cargo.toml`. Otherwise add the grammar crate to `crates/ui` and register it
    in `syntax.rs` with its upstream highlight query when available.
 3. Add a sample to `WARMUP_SAMPLES` (and update the array length).
