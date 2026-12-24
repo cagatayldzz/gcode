@@ -179,6 +179,8 @@ pub(crate) struct ChangeView {
   index: Option<IndexInfo>,
   spans: Vec<Spans>,
   task: Option<Task<()>>,
+  /// Lets one read of the shown file run at a time, with a single follow-up.
+  reading: crate::refresh_gate::RefreshGate<()>,
   show_preview: bool,
   svg_preview: Option<Load<ImageChanges>>,
   preview_task: Option<Task<()>>,
@@ -218,6 +220,7 @@ impl ChangeView {
       index: None,
       spans: Vec::new(),
       task: None,
+      reading: Default::default(),
       show_preview: false,
       svg_preview: None,
       preview_task: None,
@@ -242,6 +245,8 @@ impl ChangeView {
     self.svg_preview = None;
     self.preview_task = None;
     self.patch.clear();
+    // Another file does not wait for the read of the one before; its result is dropped with its task.
+    self.reading = Default::default();
     self.reload(cx);
     cx.notify();
   }
@@ -264,8 +269,16 @@ impl ChangeView {
     }
   }
 
-  /// Reads the file's changes again, and redraws only if they differ from what is shown.
+  /// Reads the file's changes again, and redraws only if they differ from what is shown. While a read runs, another one only
+  /// follows it, so that a slow repository cannot pile them up.
   pub fn reload(&mut self, cx: &mut Context<Self>) {
+    if self.reading.request(None) {
+      self.read(cx);
+    }
+  }
+
+  /// Starts the read that the gate has let through.
+  fn read(&mut self, cx: &mut Context<Self>) {
     self.epoch += 1;
     let (epoch, root, file, from) = (self.epoch, self.root.clone(), self.file.clone(), self.from.clone());
     let files = self.stage_paths();
@@ -323,6 +336,11 @@ impl ChangeView {
           return;
         }
         this.task = None;
+        // Deferred, so that the follow-up compares against what this result puts on screen.
+        if this.reading.finish().is_some() {
+          let view = cx.entity();
+          cx.defer(move |cx| view.update(cx, |this, cx| this.read(cx)));
+        }
         match result {
           Ok(None) => return,
           Ok(Some((_, true, _, _, _, index))) => {
