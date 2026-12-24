@@ -1,7 +1,7 @@
-//! The usage button in the toolbar of the thread column, and asking the assistants how much of their limits is taken.
+//! The usage card under the search field of the thread column, and asking the assistants how much of their limits is taken.
 
 use super::*;
-use crate::strings::{tr, trf};
+use crate::strings::tr;
 use crate::{
   account_names::{masked, masked_label, told_apart},
   agent_accounts::{read_usage, Key},
@@ -9,7 +9,7 @@ use crate::{
   usage_window::Answer,
 };
 use std::time::Duration;
-use ws_conversation::{Limit, LimitAlert, Limits};
+use ws_conversation::{Limit, Limits};
 
 /// How long after a window opens the first question is asked, so that opening is not slowed by it.
 pub(super) const FIRST: Duration = Duration::from_secs(3);
@@ -31,7 +31,13 @@ impl Workspace {
         let Ok(asked) = this.update(cx, |this, cx| {
           let by_itself = this.settings.read(cx).preferences.check_updates;
           if by_itself {
-            this.usage_questions(false, cx)
+            // The card names the account, which may not have been read since the window opened.
+            this.read_account_names(cx);
+            // The conversation shown can be on another account than new ones use, and the card tells about that one.
+            let shown = this.active_account(cx);
+            let agents = &this.settings.read(cx).preferences.agents;
+            let selected = |key: &Key| agents.selected_account(&key.0).map(|account| account.id.as_str()) == key.1.as_deref();
+            this.usage_questions(true, cx).into_iter().filter(|(key, ..)| selected(key) || shown.as_ref() == Some(key)).collect()
           } else {
             Vec::new()
           }
@@ -98,18 +104,6 @@ impl Workspace {
       .collect()
   }
 
-  /// The usage icon beside the new-thread button; the limits and what was used are in the window it opens.
-  pub(super) fn render_usage_button(&self, cx: &mut Context<Self>) -> Button {
-    let muted = cx.theme().muted_foreground;
-    Button::new("usage-open")
-      .ghost()
-      .small()
-      .icon(Icon::empty().path("icons/gauge.svg").text_color(muted))
-      .tooltip(tr("Usage"))
-      .accessibility_label(tr("Usage"))
-      .on_click(cx.listener(|this, _, window, cx| this.show_usage(window, cx)))
-  }
-
   /// The agent and the added account in use: those of the conversation shown, else of the one being written, else the ones a new
   /// conversation would start with.
   fn active_account(&self, cx: &App) -> Option<Key> {
@@ -128,36 +122,96 @@ impl Workspace {
     Some((agent, account))
   }
 
-  /// How much of its 5-hour limit the active account has used, from what its conversations reported and what the agent last answered.
-  fn active_five_hours(&self, cx: &App) -> Option<Limit> {
-    let key = self.active_account(cx)?;
-    let reported = self.account_limits(&key.0, key.1.as_deref(), cx);
-    // Answers are kept by account, so one about another account is never taken for this one's.
-    let answered = self.usage.get(&key).cloned().flatten().unwrap_or_default();
-    answered.with_reported(reported, crate::usage_window::now()).limits.five_hours
+  /// What the card and the window call each sign-in of an assistant, its own first. People are shown by their masked name, as in
+  /// the box of a new conversation.
+  fn account_labels(&self, agent: &str, cx: &App) -> Vec<(Option<String>, String)> {
+    let added = self.settings.read(cx).preferences.agents.accounts.iter().filter(|account| account.agent == agent);
+    let accounts = std::iter::once((None, tr("Built-in"))).chain(added.map(|account| (Some(account.id.clone()), account.name.as_str())));
+    let (ids, labels): (Vec<_>, Vec<_>) = accounts
+      .map(|(id, label)| {
+        let person = self.account_names.get(&(agent.to_string(), id.clone()));
+        (id, person.map_or_else(|| masked_label(label), |person| masked(person)))
+      })
+      .unzip();
+    ids.into_iter().zip(told_apart(labels)).collect()
   }
 
-  /// The note between the project filter and the usage button once half of the active agent's 5-hour limit is used. It only informs:
-  /// quiet text at first, and from three quarters on a tinted label that also says when the window starts over.
-  pub(super) fn render_limit_alert(&self, cx: &App) -> Option<AnyElement> {
-    let limit = self.active_five_hours(cx)?;
-    let alert = limit.alert()?;
-    let used = trf("5h limit {}%", &[&limit.percent()]);
-    let resets = (limit.resets_at > 0).then(|| crate::chat::remaining(limit.resets_at));
-    // The whole text is under the pointer, since a narrow column cuts it short.
-    let detail = SharedString::from([Some(used.clone()), resets.clone()].into_iter().flatten().collect::<Vec<_>>().join(" · "));
-    let label = div().min_w_0().truncate().text_size(crate::theme::FONT_SIZE_SM);
-    let label = match alert {
-      LimitAlert::Notice => label.id("limit-notice").text_color(cx.theme().muted_foreground).child(used),
-      LimitAlert::Warning => {
-        let warning = cx.theme().warning;
-        label.id("limit-warning").px_2().rounded_md().bg(warning.opacity(0.14)).text_color(warning).child(detail.clone())
-      }
-    };
+  /// The card under the search field: which account is in use and how much of its 5-hour and weekly limits is taken. It looks like
+  /// the search field, and a click opens the usage window with every account and what was used.
+  pub(super) fn render_usage_card(&self, cx: &mut Context<Self>) -> AnyElement {
+    let palette = colors(cx);
+    let muted = palette.text_secondary;
+    let now = crate::usage_window::now();
+    let active = self.active_account(cx);
+    let agents = &self.settings.read(cx).preferences.agents;
+    let assistant = active.as_ref().and_then(|key| enabled(agents).into_iter().find(|assistant| assistant.id == key.0));
+    let name: SharedString = assistant.as_ref().map_or_else(|| tr("Usage").into(), |assistant| assistant.name.clone().into());
+    let icon: SharedString = assistant.and_then(|assistant| assistant.icon.clone()).map_or_else(|| "icons/gauge.svg".into(), Into::into);
+    // Which account, when the assistant has more than one to be told apart.
+    let account = active.as_ref().and_then(|key| {
+      let labels = self.account_labels(&key.0, cx);
+      (labels.len() > 1).then(|| labels.into_iter().find(|(id, _)| *id == key.1)).flatten().map(|(_, label)| label)
+    });
+    // Answers are kept by account, so one about another account is never taken for this one's.
+    let usage = active.map(|key| {
+      let answered = self.usage.get(&key).cloned().flatten().unwrap_or_default();
+      answered.with_reported(self.account_limits(&key.0, key.1.as_deref(), cx), now)
+    });
+    let usage = usage.unwrap_or_default();
+    let windows =
+      [(tr("5h"), usage.limits.five_hours, usage.five_hours_resets.as_deref()), (tr("1w"), usage.limits.week, usage.week_resets.as_deref())];
+    // The same facts as one line, for a screen reader and the tests.
+    let mut said = vec![name.to_string()];
+    said.extend(account.clone());
+    let rows = windows.map(|(title, limit, words): (&'static str, Option<Limit>, Option<&str>)| {
+      let share = limit.map_or(0., |limit| limit.used.clamp(0., 1.) as f32);
+      let percent = limit.map_or_else(|| "—".to_string(), |limit| format!("{}%", limit.percent()));
+      // Claude Code may say only in words when a window starts over.
+      let again = limit
+        .and_then(|limit| (limit.resets_at > 0).then_some(limit.resets_at).or_else(|| words.and_then(|text| ws_conversation::reset_time(text, now))));
+      let resets = again.map(crate::chat::remaining);
+      said.push([Some(format!("{title} {percent}")), resets.clone()].into_iter().flatten().collect::<Vec<_>>().join(", "));
+      let tint = match share {
+        share if share >= 0.85 => cx.theme().danger,
+        share if share >= 0.6 => cx.theme().warning,
+        _ => cx.theme().primary,
+      };
+      h_flex()
+        .gap_2()
+        .items_center()
+        .child(div().w_6().flex_none().text_color(muted).child(title))
+        .child(div().flex_1().min_w_0().h_1p5().rounded_full().overflow_hidden().bg(palette.border).child(div().h_full().w(relative(share)).bg(tint)))
+        .child(h_flex().w_10().flex_none().justify_end().child(percent))
+        .children(resets.map(|resets| div().flex_none().text_color(muted).child(resets)))
+    });
+    let head = h_flex()
+      .gap_2()
+      .items_center()
+      .child(Icon::empty().path(icon).size_3p5().text_color(muted))
+      .child(div().flex_none().child(name))
+      .children(account.map(|account| div().flex_1().min_w_0().truncate().text_color(muted).child(account)));
+    let card = v_flex()
+      .id("usage-open")
+      .px_2p5()
+      .py_2()
+      .gap_1p5()
+      .rounded_md()
+      .border_1()
+      .border_color(palette.border)
+      .bg(crate::theme::raised(palette.surface_alt, cx))
+      .cursor_pointer()
+      .hover(|card| card.bg(palette.hover))
+      .text_size(crate::theme::FONT_SIZE_SM)
+      .child(head)
+      .children(rows);
     // A plain element tells neither a screen reader nor the tests about itself unless it is asked to.
-    let label = label.test_support().role(gpui_kit::accesskit::Role::Label).aria_value(detail.clone());
-    let label = label.tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(detail.clone()).build(window, cx));
-    Some(h_flex().flex_1().min_w_0().justify_center().child(label).into_any_element())
+    card
+      .test_support()
+      .role(gpui_kit::accesskit::Role::Button)
+      .aria_label(tr("Usage"))
+      .aria_value(SharedString::from(said.join(" · ")))
+      .on_click(cx.listener(|this, _, window, cx| this.show_usage(window, cx)))
+      .into_any_element()
   }
 
   /// Opens the usage window: the limits, and what the session logs of this computer say was used.
@@ -168,18 +222,10 @@ impl Workspace {
       let agent = ws_conversation::Agent(provider.id());
       let icon: SharedString = assistant.icon.clone().unwrap_or_else(|| "icons/sparkles.svg".to_string()).into();
       let name: SharedString = assistant.name.clone().into();
-      // One entry for each sign-in. People are shown by their masked name, as in the box of a new conversation; an agent with
-      // only its own sign-in needs no name to be told apart.
-      let added: Vec<_> = agents.accounts.iter().filter(|account| account.agent == assistant.id).collect();
-      let accounts = std::iter::once((None, tr("Built-in"))).chain(added.iter().map(|account| (Some(account.id.clone()), account.name.as_str())));
-      let (ids, labels): (Vec<_>, Vec<_>) = accounts
-        .map(|(id, label)| {
-          let person = self.account_names.get(&(assistant.id.clone(), id.clone()));
-          (id, person.map_or_else(|| masked_label(label), |person| masked(person)))
-        })
-        .unzip();
-      let several = !added.is_empty();
-      let entries = ids.into_iter().zip(told_apart(labels)).map(move |(account, label)| crate::usage_window::Assistant {
+      // One entry for each sign-in; an agent with only its own needs no name to be told apart.
+      let labels = self.account_labels(&assistant.id, cx);
+      let several = labels.len() > 1;
+      let entries = labels.into_iter().map(move |(account, label)| crate::usage_window::Assistant {
         agent,
         id: assistant.id.clone(),
         account,
