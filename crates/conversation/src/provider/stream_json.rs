@@ -143,6 +143,18 @@ impl Provider for StreamJson {
     Some(words.map(str::to_owned).to_vec())
   }
 
+  fn tool_server_arguments(&self, blocked: &[String], added: &serde_json::Map<String, Value>) -> Vec<String> {
+    let mut arguments = Vec::new();
+    // Without a question to ask, the program would start every server of the project; a rejected one stays off in every mode.
+    if !blocked.is_empty() {
+      arguments.extend(["--settings".to_string(), serde_json::json!({ "disabledMcpjsonServers": blocked }).to_string()]);
+    }
+    if !added.is_empty() {
+      arguments.extend(["--mcp-config".to_string(), serde_json::json!({ "mcpServers": added }).to_string()]);
+    }
+    arguments
+  }
+
   fn sign_in_file(&self, folder: Option<PathBuf>, variable: &dyn Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
     // Without a folder of its own, this file is kept in the home folder itself.
     Some(account_folder(folder, variable, "CLAUDE_CONFIG_DIR", "")?.join(".claude.json"))

@@ -103,6 +103,11 @@ pub trait Provider: Sync {
     None
   }
 
+  /// The options that keep the project's tool servers named in `blocked` from starting and add the servers in `added`.
+  fn tool_server_arguments(&self, _blocked: &[String], _added: &serde_json::Map<String, serde_json::Value>) -> Vec<String> {
+    Vec::new()
+  }
+
   /// The file that describes a sign-in: that of the account kept in `folder`, or the program's own without one.
   fn sign_in_file(&self, folder: Option<PathBuf>, variable: &dyn Fn(&str) -> Option<OsString>) -> Option<PathBuf>;
 

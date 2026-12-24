@@ -33,6 +33,7 @@ mod workspace_export;
 // Versions and migrations of the persisted documents.
 mod schema;
 mod shapes;
+mod tool_servers;
 mod trust;
 mod window;
 
@@ -85,6 +86,7 @@ pub use ssh_profiles::{SshProfile, SshProfiles, DEFAULT_PORT};
 pub use templates::{create_from_template, Template, Templates, MAX_TEMPLATE_BYTES, MAX_TEMPLATE_FILES};
 pub use terminal_layouts::{Cut as LayoutCut, SavedLayout, SavedNode, TerminalLayouts, MAX_DEPTH as MAX_LAYOUT_DEPTH, MAX_PANES, MAX_TABS};
 pub use theme_colors::{export_theme, import_theme, is_color, ThemeColors, THEME_TOKENS};
+pub use tool_servers::{project_tool_servers, tool_servers_in, ToolServer, PROJECT_TOOL_FILE};
 pub use trust::{migrate_language_approvals, Access, Grant, ProcessKind, Trust};
 pub use window::{WindowMode, WindowPlacement};
 pub use workspace_export::{export_workspace, import_workspace, Imported};

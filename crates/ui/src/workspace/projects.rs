@@ -286,7 +286,8 @@ impl Workspace {
   pub(super) fn open_project_modal(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
     let Some(project) = self.projects.projects.iter().find(|project| project.path == path).cloned() else { return };
     let workspace = cx.weak_entity();
-    let modal = cx.new(|cx| crate::project_modal::ProjectModal::new(project, workspace, window, cx));
+    let servers = self.listed_servers(&project.path, &project.path, cx);
+    let modal = cx.new(|cx| crate::project_modal::ProjectModal::new(project, servers, workspace, window, cx));
     // The content has its own close button beside its heading.
     window.open_dialog(cx, move |dialog, _, _| dialog.centered_modal().close_button(false).p_0().child(modal.clone()));
   }

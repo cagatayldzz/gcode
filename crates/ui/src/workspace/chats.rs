@@ -276,6 +276,10 @@ impl Workspace {
       let choice = name.as_ref().and_then(|name| choices.iter().find(|choice| &choice.name == name));
       arguments.extend(choice.into_iter().flat_map(|choice| choice.args.clone()));
     }
+    if let Some(provider) = ws_conversation::provider(&assistant.id) {
+      let tools = self.tool_choice(&conversation.project, &conversation.folder, cx);
+      arguments.extend(provider.tool_server_arguments(&tools.blocked, &tools.added));
+    }
     if let (Some(flag), Some(session)) = (&assistant.resume_flag, &conversation.session) {
       arguments.extend([flag.clone(), session.clone()]);
     }

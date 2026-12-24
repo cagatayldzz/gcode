@@ -157,7 +157,9 @@ mod stall_alert;
 mod terminals;
 mod thread_selection;
 // The card under the list of sessions that offers newer assistant programs.
+mod tool_servers;
 mod tool_update_card;
+pub(crate) use tool_servers::{ListedServer, INSTRUCTION_FILES};
 mod trust;
 
 use file_actions::FileActions;

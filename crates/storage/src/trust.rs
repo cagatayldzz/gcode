@@ -67,6 +67,8 @@ pub struct Trust {
   pub grants: Vec<Grant>,
   /// Canonical folders of the projects in which the user confirmed that agents may act without asking.
   pub full_access: Vec<PathBuf>,
+  /// The tool servers the user allowed, each as project folder, server name and exact definition.
+  pub tools: Vec<(PathBuf, String, String)>,
 }
 
 /// One secret a trusted project may receive.
@@ -101,7 +103,17 @@ impl Trust {
       })
       .collect();
     let full_access = root.get("full_access").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(PathBuf::from).collect();
-    Self { projects, grants, full_access }
+    let tools = root
+      .get("tools")
+      .and_then(Value::as_array)
+      .into_iter()
+      .flatten()
+      .filter_map(|item| {
+        let text = |key: &str| item.get(key).and_then(Value::as_str);
+        Some((PathBuf::from(text("project")?), text("name")?.to_owned(), text("definition")?.to_owned()))
+      })
+      .collect();
+    Self { projects, grants, full_access, tools }
   }
 
   /// Writes `trust.json`, private to the user.
@@ -109,6 +121,11 @@ impl Trust {
     let value = json!({
       "projects": self.projects.iter().map(|project| project.to_string_lossy()).collect::<Vec<_>>(),
       "full_access": self.full_access.iter().map(|project| project.to_string_lossy()).collect::<Vec<_>>(),
+      "tools": self.tools.iter().map(|(project, name, definition)| json!({
+        "project": project.to_string_lossy(),
+        "name": name,
+        "definition": definition,
+      })).collect::<Vec<_>>(),
       "grants": self.grants.iter().map(|grant| json!({
         "secret": grant.secret,
         "project": grant.project.as_ref().map(|project| project.to_string_lossy()),
@@ -152,6 +169,20 @@ impl Trust {
     self.projects.retain(|project| project != root);
     self.grants.retain(|grant| grant.project.as_deref() != Some(root));
     self.full_access.retain(|project| project != root);
+    self.tools.retain(|(project, ..)| project != root);
+  }
+
+  /// Whether the user allowed this exact definition of the server `name` in the project at `root`.
+  pub fn tool_approved(&self, root: &Path, name: &str, definition: &str) -> bool {
+    self.tools.iter().any(|(project, known, allowed)| project == root && known == name && allowed == definition)
+  }
+
+  /// Allows one definition of a server in a project, or takes that back.
+  pub fn set_tool_approved(&mut self, root: &Path, name: &str, definition: &str, approved: bool) {
+    self.tools.retain(|(project, known, allowed)| !(project == root && known == name && allowed == definition));
+    if approved {
+      self.tools.push((root.to_owned(), name.to_owned(), definition.to_owned()));
+    }
   }
 
   /// Whether the secret `secret` may be handed to a process of `kind` started in the project at `root`: the project is trusted

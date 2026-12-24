@@ -135,3 +135,16 @@ fn a_lost_session_is_forgotten() {
   assert_eq!((conversation.session.as_deref(), conversation.reported_cost()), (None, Some(1.)));
   assert!(matches!(conversation.items.last(), Some(Item::Notice { .. })));
 }
+
+/// Only what was not allowed is blocked and only what was allowed is added; without either nothing is said.
+#[test]
+fn tool_servers_are_named_in_the_start_options() {
+  let adapter = provider("claude").unwrap();
+  let mut added = serde_json::Map::new();
+  assert!(adapter.tool_server_arguments(&[], &added).is_empty());
+  added.insert("docs".into(), serde_json::json!({ "command": "docs-server" }));
+  let arguments = adapter.tool_server_arguments(&["other".into()], &added);
+  assert_eq!(arguments[0], "--settings");
+  assert_eq!(arguments[1], r#"{"disabledMcpjsonServers":["other"]}"#);
+  assert_eq!(arguments[2..], ["--mcp-config".to_string(), r#"{"mcpServers":{"docs":{"command":"docs-server"}}}"#.to_string()]);
+}

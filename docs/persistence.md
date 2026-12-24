@@ -24,6 +24,7 @@ Everything gCode owns lives in one data directory:
 ├── drafts/<id>.json         messages for new conversations that were not sent yet (mode 0600), each until it is sent, emptied or deleted
 ├── relays/<id>/             the running assistant of a conversation (see Conversations); mode 0700
 ├── worktrees/<id>/          the separate checkout a delegated task works in; kept when deleting the task if it holds changes
+├── tool_servers.json        the profile's tool servers, as an `mcpServers` object, edited by the user
 ├── edits/                   which conversation has which file, and who waits for it (see Conversations)
 ├── attachments/<time>-<name>   copies of the pictures and videos attached in a message box, so that a sent message still shows them after the original is gone; removed with the only conversation that names them, or 30 days after being made when nothing names them
 ├── thumbnails/<hash>/<name>.png   still pictures of attached videos, made once by Quick Look (macOS)
@@ -395,6 +396,11 @@ under `worktrees/<id>`, made from a checkpoint of the parent's files, so it cann
 At most three tasks of one parent run at once; the others keep their message in `waiting_task`. When the first turn of a task ends,
 its answer, the changed files and the place of the copy are sent to the parent. Stopping the parent stops its tasks. A task
 delegates no tasks of its own, and a folder outside Git cannot delegate.
+
+Tool servers come from a project's `.mcp.json` and from the profile's `tool_servers.json`. All are off until allowed in Project
+settings; `trust.json` keeps each approval as project, name and exact definition. A start of a conversation rejects the project's
+unapproved servers (the program would otherwise load them without asking when it runs without a terminal) and adds the approved
+profile servers. Servers the user configured in the program itself are not touched, and a terminal session asks on its own.
 
 Conversations take turns on files (`ws-conversation` `edits.rs`, `chat/edit_queue.rs`). The app asks the assistant, with a
 `PreToolUse` hook in its first request, to wait before `Edit`, `MultiEdit`, `Write` and `NotebookEdit`. The first conversation

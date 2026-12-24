@@ -5,7 +5,7 @@ use crate::{
   components::{avatar_look, display_path, icon_path, PROJECT_ICONS},
   project_setup::field,
   theme::{colors, FONT_SIZE_SM},
-  workspace::Workspace,
+  workspace::{ListedServer, Workspace, INSTRUCTION_FILES},
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -36,13 +36,15 @@ pub(crate) struct ProjectModal {
   draft: Project,
   name: Entity<InputState>,
   standing: Standing,
+  /// The tool servers as they were when the dialog opened, with what was allowed since.
+  servers: Vec<ListedServer>,
   workspace: WeakEntity<Workspace>,
   _observer: Subscription,
 }
 
 impl ProjectModal {
   /// Opens the dialog's content; the repository is read off the interface thread.
-  pub fn new(project: Project, workspace: WeakEntity<Workspace>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+  pub fn new(project: Project, servers: Vec<ListedServer>, workspace: WeakEntity<Workspace>, window: &mut Window, cx: &mut Context<Self>) -> Self {
     let field = |value: String, hint: &'static str, window: &mut Window, cx: &mut Context<Self>| {
       cx.new(|cx| InputState::new(window, cx).placeholder(hint).default_value(value))
     };
@@ -65,7 +67,7 @@ impl ProjectModal {
       });
     })
     .detach();
-    Self { saved: project.clone(), draft: project, name, standing: Standing::default(), workspace, _observer: observer }
+    Self { saved: project.clone(), draft: project, name, standing: Standing::default(), servers, workspace, _observer: observer }
   }
 
   /// The project as the fields have it now.
@@ -83,6 +85,79 @@ impl ProjectModal {
     let folder = self.draft.folder_name();
     self.name.update(cx, |input, cx| input.set_value(folder, window, cx));
     cx.notify();
+  }
+
+  /// Allows the server in this row, or takes that back, at once: it is a permission and not part of what Save keeps.
+  fn toggle_server(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
+    let Some(listed) = self.servers.get_mut(at) else { return };
+    listed.approved = !listed.approved;
+    let (server, approved, project) = (listed.server.clone(), listed.approved, self.saved.path.clone());
+    let _ = self.workspace.update(cx, |workspace, cx| workspace.set_server_approved(&project, &server, approved, window, cx));
+    cx.notify();
+  }
+
+  /// Closes the dialog and has the workspace open a file.
+  fn leave_for(&mut self, window: &mut Window, cx: &mut Context<Self>, open: impl FnOnce(&mut Workspace, &mut Window, &mut Context<Workspace>)) {
+    window.close_dialog(cx);
+    let _ = self.workspace.update(cx, |workspace, cx| open(workspace, window, cx));
+  }
+
+  /// The tool servers with their switches, and the files that configure and instruct the assistants.
+  fn render_assistant_files(&self, cx: &mut Context<Self>) -> Div {
+    let palette = colors(cx);
+    let muted = cx.theme().muted_foreground;
+    let rows: Vec<_> = self
+      .servers
+      .iter()
+      .enumerate()
+      .map(|(at, listed)| {
+        let origin = if listed.from_project { "Project" } else { "Profile" };
+        let id = SharedString::from(format!("tool-server-{origin}-{}-{}", listed.server.name, listed.server.signature()));
+        h_flex()
+          .gap_2()
+          .items_center()
+          .child(
+            v_flex()
+              .flex_1()
+              .min_w_0()
+              .child(Label::new(format!("{} · {origin}", listed.server.name)))
+              .child(Label::new(listed.server.runs()).truncate().text_size(FONT_SIZE_SM).text_color(muted)),
+          )
+          .child(
+            Button::new(id)
+              .small()
+              .label(if listed.approved { "Allowed" } else { "Allow" })
+              .when(listed.approved, |button| button.primary())
+              .on_click(cx.listener(move |this, _, window, cx| this.toggle_server(at, window, cx))),
+          )
+      })
+      .collect();
+    let file = |id: &'static str, label: String| Button::new(id).ghost().small().label(label);
+    let instructions = INSTRUCTION_FILES.into_iter().map(|name| {
+      file(name, format!("Edit {name}")).on_click(cx.listener(move |this, _, window, cx| {
+        let project = this.saved.path.clone();
+        this.leave_for(window, cx, |workspace, window, cx| workspace.edit_instructions(project, name, window, cx));
+      }))
+    });
+    let servers = [("tool-servers-project", "Edit project servers", false), ("tool-servers-profile", "Edit profile servers", true)];
+    let servers = servers.into_iter().map(|(id, label, profile)| {
+      file(id, label.to_string()).on_click(cx.listener(move |this, _, window, cx| {
+        let project = this.saved.path.clone();
+        this.leave_for(window, cx, |workspace, window, cx| workspace.edit_servers(project, profile, window, cx));
+      }))
+    });
+    v_flex()
+      .rounded_md()
+      .border_1()
+      .border_color(palette.border)
+      .p_2()
+      .gap_2()
+      .child(Label::new("Tool servers"))
+      .child(Label::new("A server runs only in the projects you allow it in.").text_size(FONT_SIZE_SM).text_color(muted))
+      .children(rows)
+      .child(h_flex().flex_wrap().gap_1().children(servers))
+      .child(Label::new("Instructions for assistants"))
+      .child(h_flex().flex_wrap().gap_1().children(instructions))
   }
 
   /// The avatar, with the pencil on its corner that chooses its icon.
@@ -135,6 +210,7 @@ impl ProjectModal {
 impl Render for ProjectModal {
   /// Heading, identity, the dangerous actions and the two buttons.
   fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    let files = self.render_assistant_files(cx);
     let palette = colors(cx);
     let muted = cx.theme().muted_foreground;
     let edited = self.edited(cx);
@@ -214,7 +290,13 @@ impl Render for ProjectModal {
           .child(Label::new("Project settings").flex_1().font_weight(FontWeight::SEMIBOLD))
           .child(Button::new("project-close").ghost().xsmall().icon(IconName::Close).on_click(|_, window, cx| window.close_dialog(cx))),
       )
-      .child(div().id("project-modal-body").max_h(rems(30.)).overflow_y_scroll().child(v_flex().px_4().pb_4().gap_3().child(identity).child(actions)))
+      .child(
+        div()
+          .id("project-modal-body")
+          .max_h(rems(30.))
+          .overflow_y_scroll()
+          .child(v_flex().px_4().pb_4().gap_3().child(identity).child(files).child(actions)),
+      )
       .child(
         h_flex()
           .px_4()
