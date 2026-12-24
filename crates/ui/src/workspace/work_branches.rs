@@ -824,6 +824,14 @@ impl Workspace {
       move || {
         let (connection, repository) = repository_of(&accounts, &folder)?;
         let head = ws_git::branch_tip(&folder, &branch).ok_or_else(|| format!("There is no local branch named {branch}."))?;
+        // A service that does not require its checks would merge over failed ones, so they are looked at first. Only GitHub
+        // reports them; elsewhere, and when they cannot be read, the service decides.
+        if let Ok(status) = ws_hosting::review_status(&connection, &repository, number) {
+          let failed = ws_hosting::failed_checks(&status.checks);
+          if !failed.is_empty() {
+            return Err(format!("Pull request #{number} was not merged because checks failed: {}.", failed.join(", ")));
+          }
+        }
         let refused = ws_hosting::merge_pull_request(&connection, &repository, number, &head).err();
         // The merge stands, or the base moved on and the fetch shows how; a remote that cannot be asked now is read by the user's next fetch.
         let credentials = credentials_for_repository(&accounts, &folder);
