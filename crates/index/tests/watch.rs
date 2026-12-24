@@ -73,3 +73,13 @@ fn events_from_the_system_arrive() {
   }
   panic!("no event reached the watcher");
 }
+
+#[test]
+fn ignore_files_written_by_a_build_do_not_walk_the_tree() {
+  let (_directory, root, mut watcher) = watched();
+  assert!(!watcher.apply(batch(&root, &["target/out.o"])));
+  // A full walk would find this file and report a change.
+  fs::write(root.join("src/unreported.rs"), "u").unwrap();
+  fs::write(root.join("target/.gitignore"), "*\n").unwrap();
+  assert!(!watcher.apply(batch(&root, &["target/.gitignore", "target/debug/app"])));
+}

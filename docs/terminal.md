@@ -70,6 +70,11 @@ Output is read by the PTY thread and drawn by the interface, so the events betwe
 wakeup covers any number that follow), only the newest title waits, a bell is dropped (it does nothing here), and at most 256 other
 events (clipboard stores, directory changes) wait at once; further ones are dropped. The exit is never dropped, so the tab always closes.
 Output itself is never dropped: it goes straight into the terminal grid, which a redraw reads.
+Redraws for new output are at least 33 ms apart, and a terminal that was not drawn since the last request (it is not on screen) asks for
+no further ones, so a build in a hidden tab does not redraw the window.
+
+The file watcher has the same concern: `ProjectWatcher` remembers the ignored folders it met and skips what is written below them, and
+`ChangeThrottle` (`crates/ui/src/refresh_gate.rs`) reads the repository at most every two seconds while changes keep arriving.
 
 ## Running commands
 

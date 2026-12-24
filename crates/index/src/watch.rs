@@ -4,7 +4,7 @@
 use crate::ProjectIndex;
 use notify::{event::Flag, RecommendedWatcher, RecursiveMode, Watcher as _};
 use std::{
-  collections::BTreeSet,
+  collections::{BTreeSet, HashSet},
   path::{Path, PathBuf},
   sync::mpsc,
 };
@@ -25,6 +25,8 @@ pub struct ProjectWatcher {
   index: ProjectIndex,
   cache: PathBuf,
   events: mpsc::Receiver<notify::Result<notify::Event>>,
+  /// Folders found to be left out by the ignore rules, so that what a build writes below them costs no look at the disk.
+  ignored: HashSet<PathBuf>,
   /// Watching stops when this is dropped.
   _watcher: RecommendedWatcher,
 }
@@ -37,7 +39,7 @@ impl ProjectWatcher {
     let mut watcher = notify::recommended_watcher(sender)?;
     watcher.watch(&real, RecursiveMode::Recursive)?;
     let index = ProjectIndex::open(cache, root).index;
-    Ok(Self { real, index, cache: cache.to_path_buf(), events, _watcher: watcher })
+    Ok(Self { real, index, cache: cache.to_path_buf(), events, ignored: HashSet::new(), _watcher: watcher })
   }
 
   /// The index as of the last look.
@@ -66,6 +68,8 @@ impl ProjectWatcher {
     let mut rescan = batch.rescan;
     let mut repository = false;
     let mut folders = BTreeSet::new();
+    // The first folder below a listed one that an event names: either new, or ignored.
+    let mut unlisted = BTreeSet::new();
     for path in &batch.paths {
       let Ok(relative) = path.strip_prefix(&self.real).or_else(|_| path.strip_prefix(self.index.root())) else { continue };
       let mut parts = relative.components().map(|part| part.as_os_str());
@@ -77,19 +81,36 @@ impl ProjectWatcher {
         repository |= !noise;
         continue;
       }
-      rescan |= relative.file_name().is_some_and(|name| name == ".gitignore");
-      if let Some(folder) = self.index.known_folder(relative.parent().unwrap_or(Path::new(""))) {
-        folders.insert(folder);
+      if relative.ancestors().skip(1).any(|folder| self.ignored.contains(folder)) {
+        continue;
       }
+      let parent = relative.parent().unwrap_or(Path::new(""));
+      let Some(folder) = self.index.known_folder(parent) else { continue };
+      // Only the rules of a listed folder count: builds write their own `.gitignore` files into ignored output folders, and a new
+      // folder is read with its rules anyway.
+      rescan |= folder == parent && relative.file_name().is_some_and(|name| name == ".gitignore");
+      if let Some(below) = relative.strip_prefix(&folder).ok().filter(|_| folder != parent).and_then(|rest| rest.components().next()) {
+        unlisted.insert(folder.join(below));
+      }
+      folders.insert(folder);
     }
     let changed = if rescan {
+      // The rules may be different now.
+      self.ignored.clear();
       let fresh = ProjectIndex::scan(self.index.root());
       let changed = fresh != self.index;
       self.index = fresh;
       changed
     } else {
       // Every folder is read, also after one already reported a change.
-      folders.iter().fold(false, |changed, folder| self.index.reread(folder) | changed)
+      let changed = folders.iter().fold(false, |changed, folder| self.index.reread(folder) | changed);
+      // A folder that is still not listed after its parent was read is ignored.
+      for folder in unlisted {
+        if self.index.known_folder(&folder).as_ref() != Some(&folder) && self.index.root().join(&folder).is_dir() {
+          self.ignored.insert(folder);
+        }
+      }
+      changed
     };
     if changed {
       // The index is only a cache: a failed save means the next opening walks the tree.

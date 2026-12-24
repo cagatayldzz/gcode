@@ -30,6 +30,8 @@ impl Workspace {
       if this.update(cx, |this, _| this.watched = sees_repository).is_err() {
         return;
       }
+      // A build or a checkout that keeps writing must not keep the repository being read.
+      let mut throttle = crate::refresh_gate::ChangeThrottle::default();
       loop {
         // Events that arrive within one interval are handled as one change.
         cx.background_executor().timer(WATCH_INTERVAL).await;
@@ -42,7 +44,7 @@ impl Workspace {
           .await;
         watcher = returned;
         let alive = this.update(cx, |this, cx| {
-          if changed {
+          if throttle.poll(changed, cx.background_executor().now()) {
             this.refresh_in_background(cx);
           }
         });

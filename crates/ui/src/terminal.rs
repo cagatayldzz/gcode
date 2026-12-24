@@ -40,6 +40,8 @@ const LINE_HEIGHT: Pixels = px(18.);
 const PADDING: Pixels = px(10.);
 const LINK_UNDERLINE_OFFSET: Pixels = px(14.);
 const LINK_UNDERLINE_THICKNESS: Pixels = px(1.);
+/// The shortest time between two redraws for new output, so that a build printing without pause does not take the interface.
+const REDRAW_INTERVAL: Duration = Duration::from_millis(33);
 /// Scroll one row per tick while a selection is held at the edge.
 const SELECTION_SCROLL_INTERVAL: Duration = Duration::from_millis(35);
 
@@ -131,6 +133,9 @@ pub(crate) struct Terminal {
   exited: bool,
   /// Set for a terminal that runs `ssh`.
   ssh: Option<Ssh>,
+  /// A redraw for new output was asked for and the terminal has not been drawn since. While it is not on screen it is never drawn,
+  /// so its output asks for no further redraws; showing it draws the newest screen anyway.
+  awaiting_draw: bool,
   _events_task: Task<()>,
   _activity_task: Option<Task<()>>,
 }
@@ -250,12 +255,20 @@ impl Terminal {
     let Started { session, mut receiver, pending, queued, title: newest_title, rang, directory, is_shell } = started;
     let title = std::env::var("SHELL").ok().and_then(|path| path.rsplit('/').next().map(|name| name.to_string())).unwrap_or_else(|| "shell".into());
     let events_task = cx.spawn(async move |this, cx| {
+      let mut redrawn: Option<std::time::Instant> = None;
       while let Some(event) = receiver.next().await {
         if !matches!(event, SessionEvent::Wakeup | SessionEvent::Title(_) | SessionEvent::Exit(_)) {
           queued.fetch_sub(1, Ordering::AcqRel);
         }
         // Only a redraw that is being handled lets the next one in.
         if event == SessionEvent::Wakeup {
+          // Waiting before the next one is let in loses nothing: what arrives meanwhile is part of the screen that is then drawn.
+          let executor = cx.background_executor().clone();
+          let wait = redrawn.and_then(|last| REDRAW_INTERVAL.checked_sub(executor.now().saturating_duration_since(last)));
+          if let Some(wait) = wait {
+            executor.timer(wait).await;
+          }
+          redrawn = Some(executor.now());
           pending.store(false, Ordering::Release);
         }
         // The queued title event may be older than what arrived since: take the newest.
@@ -356,6 +369,7 @@ impl Terminal {
       ssh: None,
       is_shell,
       exited: false,
+      awaiting_draw: false,
       _events_task: events_task,
       _activity_task: activity_task,
     }
@@ -548,6 +562,8 @@ impl Terminal {
   /// Apply visible session changes and emit lifecycle events to the owning workspace.
   fn handle_event(&mut self, event: SessionEvent, cx: &mut Context<Self>) {
     match event {
+      // A terminal that was not drawn since the last request is not on screen: asking again would only redraw the window.
+      SessionEvent::Wakeup if std::mem::replace(&mut self.awaiting_draw, true) => return,
       SessionEvent::Wakeup => {}
       SessionEvent::Bell => return,
       SessionEvent::Title(title) => self.title = title.into(),
@@ -787,6 +803,7 @@ fn selection_scroll_direction(bounds: Bounds<Pixels>, position: Point<Pixels>) -
 impl Render for Terminal {
   /// Draw the latest grid snapshot and attach keyboard, pointer, and scroll interactions.
   fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    self.awaiting_draw = false;
     let palette = palette(cx);
     self.session.set_palette(palette.clone());
     let snapshot = Rc::new(self.session.snapshot(&palette));

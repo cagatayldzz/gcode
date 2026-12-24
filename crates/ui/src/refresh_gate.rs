@@ -1,6 +1,8 @@
 //! Lets one repository read run at a time. Requests that arrive while it runs are folded into a single follow-up, so a burst of
 //! changes (a branch switch, a checkout, saving many files) costs one more read instead of one per request.
 
+use std::time::{Duration, Instant};
+
 /// The state of the read in flight and of what is waiting behind it. `T` is what a request wants done once its read is shown.
 #[derive(Debug, Default)]
 pub struct RefreshGate<T> {
@@ -36,5 +38,40 @@ impl<T> RefreshGate<T> {
   /// Whether a read is in flight.
   pub fn is_running(&self) -> bool {
     self.running
+  }
+}
+
+/// How long changes must have stopped before the ones held back are shown.
+const SETTLE: Duration = Duration::from_millis(600);
+
+/// How often changes are shown while they do not stop.
+const WHILE_BUSY: Duration = Duration::from_secs(2);
+
+/// Spreads out the reads caused by file events. A change after a quiet time is read at once; while a build or a checkout keeps
+/// writing, a read happens only every couple of seconds, and once more after the writing stops.
+#[derive(Debug, Default)]
+pub struct ChangeThrottle {
+  /// A change has not been read yet.
+  pending: bool,
+  last_change: Option<Instant>,
+  last_read: Option<Instant>,
+}
+
+impl ChangeThrottle {
+  /// Looks at the events at `now`: `changed` says whether any arrived since the last look. Returns whether to read now.
+  pub fn poll(&mut self, changed: bool, now: Instant) -> bool {
+    let since = |time: Option<Instant>| time.map(|time| now.saturating_duration_since(time));
+    if changed {
+      self.pending = true;
+      self.last_change = Some(now);
+    }
+    let settled = since(self.last_change).is_some_and(|quiet| quiet >= SETTLE);
+    let due = since(self.last_read).is_none_or(|waited| waited >= WHILE_BUSY);
+    let read = self.pending && (settled || due);
+    if read {
+      self.pending = false;
+      self.last_read = Some(now);
+    }
+    read
   }
 }
