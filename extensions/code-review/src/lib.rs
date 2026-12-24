@@ -11,7 +11,8 @@ use std::{
   time::{Duration, Instant},
 };
 use ws_extensions::{
-  Board, Capability, ContractVersion, Effect, Event, Extension, Fields, Host, Info, Panel, PanelSpec, Provider, Repository, View, NOT_TRUSTED,
+  Board, Capability, ContractVersion, Effect, Event, Extension, Fields, Host, Info, Panel, PanelSpec, Provider, Repository, View, WriteRefusals,
+  NOT_TRUSTED,
 };
 pub use ws_tracker::{plain, Comment, Issue};
 use ws_tracker::{Edit, NewIssue, Query, Reason, Requester, Service, State, Tracker};
@@ -22,11 +23,11 @@ const INFO: Info = Info::new(
   "Code Review",
   "The pull requests and issues of the repository's host in one place: find, review, comment and hand them to an agent without leaving the app.",
   "gcode",
-  "0.8.0",
+  "0.9.0",
   "icons/git-pull-request.svg",
 )
 .contributes(&["Activity bar: Code Review"])
-.requires(ContractVersion::new(1, 4))
+.requires(ContractVersion::new(1, 5))
 .formerly("issues");
 
 /// How long a list that was read is shown again, when the user comes back to its tab, before the service is asked once more.
@@ -206,6 +207,8 @@ pub struct ReviewPanel {
   pub(crate) comments_error: String,
   /// The project boards that were asked for: of the chosen issue, or with no issue chosen of the repository.
   pub(crate) boards: Option<Result<Vec<Board>, String>>,
+  /// What the account's token is known not to allow, as of the last time an item or the form was opened or an action was tried.
+  pub(crate) refusals: WriteRefusals,
   pub(crate) composing: bool,
   pub(crate) reviewing: bool,
   /// Whether the chosen issue is being edited in the main area.
@@ -266,6 +269,7 @@ impl Default for ReviewPanel {
       comments: Vec::new(),
       comments_error: String::new(),
       boards: None,
+      refusals: WriteRefusals::default(),
       composing: false,
       reviewing: false,
       editing: false,
@@ -363,6 +367,26 @@ impl ReviewPanel {
   /// The issue shown in the main area.
   pub fn selected(&self) -> Option<&Issue> {
     self.selected.as_ref()
+  }
+
+  /// Why changing the issue, or with `pull` the pull request, would be refused.
+  pub(crate) fn change_refusal(&self, pull: bool) -> Option<&String> {
+    if pull {
+      self.refusals.pulls.as_ref()
+    } else {
+      self.refusals.issues.as_ref()
+    }
+  }
+
+  /// Why a comment would be refused. A pull request takes comments from a token that may write either of the two.
+  pub(crate) fn comment_refusal(&self, pull: bool) -> Option<&String> {
+    self.change_refusal(pull).filter(|_| !pull || self.refusals.issues.is_some())
+  }
+
+  /// Asks the host again what is allowed and, when the action is not, gives the effect that says why instead of sending it.
+  fn refused(&mut self, host: &dyn Host, why: impl Fn(&Self) -> Option<&String>) -> Option<Vec<Effect>> {
+    self.refusals = host.write_refusals();
+    why(self).map(|reason| vec![Effect::Error(reason.clone())])
   }
 
   /// The id of the field in which a comment is written.
@@ -523,6 +547,9 @@ impl ReviewPanel {
       self.form_error = "The repository connection changed. Review the draft again before publishing.".into();
       return Vec::new();
     }
+    if let Some(effects) = self.refused(host, |panel| panel.change_refusal(false)) {
+      return effects;
+    }
     let draft = self.draft.clone();
     let new = NewIssue {
       title: draft.title,
@@ -584,6 +611,9 @@ impl ReviewPanel {
     let text = self.written(fields);
     let reason = self.reason;
     let pull = current.pull.is_some();
+    if let Some(effects) = self.refused(host, |panel| panel.change_refusal(pull)) {
+      return effects;
+    }
     let result = with_item(host, pull, |tracker| {
       if with_comment {
         tracker.comment(current.number, &text)?;
@@ -612,6 +642,9 @@ impl ReviewPanel {
   /// Locks the conversation of the chosen issue, or opens it again.
   fn toggle_lock(&mut self, host: &dyn Host) -> Vec<Effect> {
     let Some(current) = self.selected.clone() else { return Vec::new() };
+    if let Some(effects) = self.refused(host, |panel| panel.change_refusal(false)) {
+      return effects;
+    }
     let result = with_tracker(host, |tracker, _| tracker.lock(current.number, !current.locked, None));
     self.applied(result, host)
   }
@@ -620,6 +653,9 @@ impl ReviewPanel {
   fn delete(&mut self, host: &dyn Host) -> Vec<Effect> {
     let Some(current) = self.selected.clone() else { return Vec::new() };
     self.confirm_delete = false;
+    if let Some(effects) = self.refused(host, |panel| panel.change_refusal(false)) {
+      return effects;
+    }
     match with_tracker(host, |tracker, _| tracker.delete(current.number)) {
       Ok(()) => {
         self.selected = None;
@@ -664,6 +700,9 @@ impl ReviewPanel {
       remove_assignees: missing(&current.assignees, &people),
       milestone: (milestone != current.milestone).then_some(milestone),
     };
+    if let Some(effects) = self.refused(host, |panel| panel.change_refusal(false)) {
+      return effects;
+    }
     match with_tracker(host, |tracker, _| tracker.edit(current.number, &edit)) {
       Ok(changed) => {
         self.editing = false;
@@ -684,6 +723,10 @@ impl ReviewPanel {
     let Some(current) = self.selected.clone() else { return Vec::new() };
     let text = self.written(fields);
     let editing = self.editing_comment.clone();
+    let pull = current.pull.is_some();
+    if let Some(effects) = self.refused(host, |panel| panel.comment_refusal(pull)) {
+      return effects;
+    }
     let result = with_item(host, current.pull.is_some(), |tracker| match &editing {
       Some(id) => tracker.edit_comment(current.number, id, &text),
       None => tracker.comment(current.number, &text),
@@ -728,6 +771,10 @@ impl ReviewPanel {
   /// Deletes the comment the user confirmed.
   fn delete_comment(&mut self, host: &dyn Host) -> Vec<Effect> {
     let (Some(current), Some(id)) = (self.selected.clone(), self.deleting_comment.take()) else { return Vec::new() };
+    let pull = current.pull.is_some();
+    if let Some(effects) = self.refused(host, |panel| panel.comment_refusal(pull)) {
+      return effects;
+    }
     match with_item(host, current.pull.is_some(), |tracker| tracker.delete_comment(current.number, &id)) {
       Ok(()) => {
         self.threads.remove(&key(&current));
@@ -810,6 +857,7 @@ impl ReviewPanel {
         self.selected = Some(item);
         self.reset_conversation();
         self.load_comments(host);
+        self.refusals = host.write_refusals();
       }
       Some(Err(message)) => effects.push(Effect::Error(message)),
       None => {}
@@ -992,6 +1040,7 @@ impl ReviewPanel {
         self.draft = Draft::default();
         self.form_error.clear();
         self.load_choices(host);
+        self.refusals = host.write_refusals();
       }
       "cancel" if self.editing => {
         self.editing = false;
