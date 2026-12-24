@@ -184,10 +184,10 @@ fn github_themes_match_the_reference_colors() {
   }
 }
 
-/// Carbon replaces the colors its themes name and leaves the rest of the palette as it was.
+/// Carbon replaces the colors of the shared palette with those of Synara's code theme.
 #[test]
-fn carbon_recolors_keywords_functions_strings_and_comments() {
-  for (dark, keyword) in [(true, 0xd19dff), (false, 0x8e4ec6)] {
+fn carbon_recolors_code() {
+  for (dark, keyword) in [(true, 0xf97583), (false, 0xd73a49)] {
     let mut theme = if dark { HighlightTheme::default_dark() } else { HighlightTheme::default_light() };
     let style = &mut Arc::make_mut(&mut theme).style.syntax;
     syntax::apply_palette(style, gpui_kit::rgb(0).into(), dark);

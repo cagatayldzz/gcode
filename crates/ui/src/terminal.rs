@@ -714,6 +714,18 @@ const LIGHT_ANSI: [u32; 16] = [
   0x3192aa, 0x8c959f,
 ];
 
+/// ANSI 0–15 of Carbon Dark, in terminal index order, as Synara colors its terminal: blue and cyan are its orange accent.
+const CARBON_DARK_ANSI: [u32; 16] = [
+  0x5a5c60, 0xe02e2a, 0x008534, 0xf5b44a, 0xf2612d, 0xb06dff, 0xf2612d, 0xfcfcfc, 0x91969c, 0xe02e2a, 0x008534, 0xf5b44a, 0xf2612d, 0xb06dff,
+  0xf2612d, 0xfcfcfc,
+];
+
+/// ANSI 0–15 of Carbon Light, in terminal index order, as Synara colors its terminal.
+const CARBON_LIGHT_ANSI: [u32; 16] = [
+  0x838588, 0xe02e2a, 0x008534, 0xd97706, 0xc74614, 0x751ed9, 0xc74614, 0x0d0d0d, 0x6b6e72, 0xe02e2a, 0x008534, 0xd97706, 0xc74614, 0x751ed9,
+  0xc74614, 0x0d0d0d,
+];
+
 /// The terminal colors for the current light or dark theme.
 pub(crate) fn palette(cx: &App) -> Palette {
   let dark = cx.theme().is_dark();
@@ -723,9 +735,16 @@ pub(crate) fn palette(cx: &App) -> Palette {
     let color: Rgba = color.into();
     Rgb::new((color.r * 255.).round() as u8, (color.g * 255.).round() as u8, (color.b * 255.).round() as u8)
   };
-  // The terminal is part of the window it sits in, so it has the window's background; indexed output uses the reference ANSI colors.
+  // The terminal is part of the window it sits in, so it has the window's background; indexed output uses the reference ANSI colors,
+  // except under Carbon, which has its own.
   palette.background = terminal_color(theme.background);
-  palette.ansi = if dark { DARK_ANSI } else { LIGHT_ANSI }.map(|value| Rgb::new((value >> 16) as u8, (value >> 8) as u8, value as u8));
+  let ansi = match (family(cx), dark) {
+    (PaletteChoice::Carbon, true) => CARBON_DARK_ANSI,
+    (PaletteChoice::Carbon, false) => CARBON_LIGHT_ANSI,
+    (_, true) => DARK_ANSI,
+    (_, false) => LIGHT_ANSI,
+  };
+  palette.ansi = ansi.map(|value| Rgb::new((value >> 16) as u8, (value >> 8) as u8, value as u8));
   palette.foreground = terminal_color(theme.text);
   palette
 }
