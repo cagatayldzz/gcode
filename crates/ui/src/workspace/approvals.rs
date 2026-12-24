@@ -165,7 +165,7 @@ impl Workspace {
   /// that the project and the age keep their columns in all sections.
   fn render_session_line(&self, session: &Session, extra: Vec<AnyElement>, cx: &App) -> Div {
     let muted = cx.theme().muted_foreground;
-    let (icon, tint) = status_look(session.status, cx);
+    let (icon, tint) = status_look(session.status, session.conflicted, cx);
     let lead = match session.status {
       Status::Working => Spinner::new().xsmall().into_any_element(),
       _ => Icon::empty().path(icon).size_4().text_color(tint).into_any_element(),
@@ -202,7 +202,7 @@ impl Workspace {
     // A question for permission is answered under the row: approving the conversation would not answer it.
     if let Some(chat) = chat.filter(|_| requests.is_empty()) {
       let key = SharedString::from(format!("activity-approve-{}", chat.entity_id()));
-      let label = approval_label(&chat.read(cx).conversation);
+      let label = approval_label(&chat.read(cx).conversation, session.conflicted);
       let approve = Button::new(key).xsmall().outline().cursor_pointer().icon(IconName::Check).label(label);
       extra.push(
         approve
@@ -352,7 +352,7 @@ impl Workspace {
     let palette = colors(cx);
     let muted = cx.theme().muted_foreground;
     let rows = counts.into_iter().map(|(status, count)| {
-      let (icon, tint) = status.map_or(("icons/list.svg", muted), |status| status_look(status, cx));
+      let (icon, tint) = status.map_or(("icons/list.svg", muted), |status| status_look(status, false, cx));
       let title = status.map_or("All", Status::title);
       let chosen = self.activity_status == status;
       h_flex()

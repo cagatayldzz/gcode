@@ -25,6 +25,8 @@ pub(super) struct Session {
   pub(super) program: SharedString,
   pub(super) state: SessionState,
   pub(super) status: Status,
+  /// Its pull request conflicts with the base.
+  pub(super) conflicted: bool,
   /// Whether the user has to act: to approve changed code, or to answer.
   pub(super) awaits: bool,
   /// Set aside by the user; terminals are never archived.
@@ -70,6 +72,7 @@ impl Workspace {
             program: terminal.program().unwrap_or_else(|| UNNAMED.into()),
             state,
             // A terminal keeps no record of what it changed, so it is at work or done, and says apart when it wants to be looked at.
+            conflicted: false,
             status: match state {
               SessionState::Working => Status::Working,
               SessionState::NeedsYou => Status::Approval,
@@ -96,6 +99,7 @@ impl Workspace {
         program: shown.assistant(cx).map_or_else(|| conversation.assistant.clone(), |assistant| assistant.program).into(),
         state: SessionState::of(!conversation.waiting.is_empty(), conversation.working, conversation.unseen),
         status: conversation.board_status(),
+        conflicted: shown.conflicted && conversation.board_status() == ws_conversation::Status::PullRequest,
         awaits: conversation.awaits_user(),
         archived: conversation.archived,
         age: age(std::time::Duration::from_secs(since.saturating_sub(conversation.updated))),

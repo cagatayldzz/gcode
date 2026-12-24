@@ -67,7 +67,8 @@ impl Chat {
   /// click, so the same place shows the status's name.
   pub(super) fn render_status(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let status = self.conversation.board_status();
-    let (icon, tint) = status_look(status, cx);
+    let conflicted = self.conflicted && status == ws_conversation::Status::PullRequest;
+    let (icon, tint) = status_look(status, conflicted, cx);
     let icon = Icon::empty().path(icon).size_4().text_color(tint);
     let control = h_flex().id("chat-status").test_support();
     if self.conversation.approvable() || self.conversation.pushing {
@@ -79,8 +80,8 @@ impl Chat {
           .rounded_md()
           .cursor_pointer()
           .icon(icon)
-          .label(approval_label(&self.conversation))
-          .tooltip(status.title())
+          .label(approval_label(&self.conversation, conflicted))
+          .tooltip(if conflicted { "Conflicts with its base" } else { status.title() })
           .loading(self.conversation.pushing)
           .on_click(cx.listener(|_, _, _, cx| cx.emit(ChatEvent::Approve))),
       );

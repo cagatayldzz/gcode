@@ -409,11 +409,13 @@ impl Conversation {
         self.items.push(Item::Reply { text, at: now() });
       }
       Event::Tool { id, name, summary } => self.items.push(Item::Tool { id, name, summary, output: None, failed: false }),
-      Event::Output { id, text, failed: error } => {
+      Event::Output { id, failed: error, .. } => {
         for item in self.items.iter_mut().rev() {
           if let Item::Tool { id: tool, output, failed, .. } = item {
             if *tool == id {
-              (*output, *failed) = (Some(text), error);
+              // Only that a result arrived is kept: the text is never shown and made up most of a saved conversation. The field
+              // stays a string, so that other versions of the app read the file.
+              (*output, *failed) = (Some(String::new()), error);
               break;
             }
           }
