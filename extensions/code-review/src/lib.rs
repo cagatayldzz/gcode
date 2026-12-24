@@ -193,8 +193,6 @@ pub struct ReviewPanel {
   pub(crate) pinned: BTreeSet<String>,
   /// Whether the comment field shows the preview of its text instead of the text being written.
   pub(crate) previewing: bool,
-  /// The question field under an item gets a new id after each question, which empties it.
-  pub(crate) ask_serial: u32,
   /// The connected account's name, which the participation filter compares with.
   login: Option<String>,
   /// Why the pull requests could not be read while the issues could.
@@ -259,7 +257,6 @@ impl Default for ReviewPanel {
       label: None,
       pinned: BTreeSet::new(),
       previewing: false,
-      ask_serial: 0,
       login: None,
       pulls_error: String::new(),
       repository_name: String::new(),
@@ -566,7 +563,6 @@ impl ReviewPanel {
     self.comment_text.clear();
     self.comment_serial += 1;
     self.previewing = false;
-    self.ask_serial += 1;
   }
 
   /// Takes what the service answered for the chosen issue, reads the list again and reports a failure as an effect.
@@ -928,23 +924,6 @@ impl ReviewPanel {
     effects
   }
 
-  /// Hands the question written under the item to a new conversation, with the item it is about.
-  fn ask(&mut self, fields: &Fields) -> Vec<Effect> {
-    let Some(item) = &self.selected else { return Vec::new() };
-    let question = fields.get(&self.ask_field()).trim().to_string();
-    if question.is_empty() {
-      return vec![Effect::Error("Write the question first.".into())];
-    }
-    let text = format!("{question}\n\n{}", context(item));
-    self.ask_serial += 1;
-    vec![Effect::Compose(text)]
-  }
-
-  /// The id of the field in which a question about the chosen item is written.
-  pub fn ask_field(&self) -> String {
-    format!("ask-{}", self.ask_serial)
-  }
-
   /// Handles a choice of the sort and filter menus; `None` when `id` is none of them.
   fn choose(&mut self, id: &str) -> Option<Vec<Effect>> {
     let (group, value) = id.split_once(':')?;
@@ -969,8 +948,6 @@ impl ReviewPanel {
           _ => Status::Open,
         }))
       }
-      // Enter in the question field asks, like its send button.
-      "enter" if value == self.ask_field() => return None,
       "enter" => {}
       _ => return None,
     }
@@ -1002,8 +979,6 @@ impl ReviewPanel {
       }
       "pin" => return self.selected.as_ref().map(key).map(|id| self.toggle_pin(&id, host)).unwrap_or_default(),
       "link" => return self.selected.iter().flat_map(|item| [Effect::Copy(item.url.clone()), Effect::Notify("Copied the link.".into())]).collect(),
-      "ask" => return self.ask(fields),
-      _ if id.starts_with("enter:ask-") => return self.ask(fields),
       // With an issue shown, its boards; from the list, those of the repository.
       "boards" if !self.composing => {
         self.boards = Some(host.boards(self.selected.as_ref().map(|issue| issue.number)));

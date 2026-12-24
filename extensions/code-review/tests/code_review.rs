@@ -504,15 +504,3 @@ fn a_pasted_link_opens_the_item() {
   panel.update(event, &Fields::default(), &host);
   assert!(panel.selected().is_some_and(|item| item.number == 5 && item.pull.is_some()));
 }
-
-/// A question about the chosen item starts a conversation that names it, and the field is emptied.
-#[test]
-fn a_question_goes_to_a_new_conversation() {
-  let (host, mut panel) = (Service::with_pulls(), ReviewPanel::default());
-  panel.update(&Event::Init, &Fields::default(), &host);
-  panel.update(&Event::Select("pull-5".into()), &Fields::default(), &host);
-  let field = panel.ask_field();
-  let effects = panel.update(&click(&format!("enter:{field}")), &fields(&[(&field, "Is it safe?")]), &host);
-  assert!(matches!(effects.as_slice(), [Effect::Compose(text)] if text.starts_with("Is it safe?\n\nPull request #5: ")));
-  assert_ne!(panel.ask_field(), field);
-}
