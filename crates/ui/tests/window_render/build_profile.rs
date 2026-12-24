@@ -1,7 +1,10 @@
 //! Drives the headless workspace with a build running against the fixture.
+//!
+//! The runner supplies the project path as `WS_PERF_PROJECT` and a signal path as `WS_PERF_SIGNAL`. It starts the build when
+//! the signal appears, ends sampling when the extension becomes `sampled`, and writes the `finished` signal when the build exits.
 
 use super::*;
-use gpui_kit::test::TestQueryExt as _;
+use gpui_kit::test::{TestEventExt as _, TestQueryExt as _};
 use gpui_kit::{point, px, InputEvent, ScrollDelta, ScrollEvent};
 use std::time::{Duration, Instant};
 
@@ -10,6 +13,8 @@ use std::time::{Duration, Instant};
 #[ignore = "requires a prepared build fixture"]
 fn measure_workspace_during_build(cx: &mut TestAppContext) {
   let data = scratch_data_dir();
+  // Keep update and usage probes out of the fixture without using any user accounts.
+  ws_storage::Preferences { welcome_shown: true, check_updates: false, ..Default::default() }.save(&data.path().join("preferences.json")).unwrap();
   let project = std::path::PathBuf::from(std::env::var_os("WS_PERF_PROJECT").unwrap());
   let signal = std::path::PathBuf::from(std::env::var_os("WS_PERF_SIGNAL").unwrap());
   let entry = SharedString::from(format!("entry-{}", project.join("settled.txt").display()));
@@ -50,6 +55,9 @@ fn measure_workspace_during_build(cx: &mut TestAppContext) {
     cx.run_until_parked();
     std::thread::sleep(Duration::from_millis(25));
   }
+  // Let the startup editor language warmups finish before driving steady interactions.
+  cx.executor().advance_clock(Duration::from_secs(6));
+  draw_every_window(cx);
   let start_id = ws_activity::version();
   fs::write(&signal, "").unwrap();
   let started = Instant::now();
@@ -104,9 +112,10 @@ fn measure_workspace_during_build(cx: &mut TestAppContext) {
       slow.push((elapsed, step, drained));
     }
   }
+  // Verify that the timed key events produced text in the composer.
   cx.update_window(handle, |_, window, _| {
     let values: Vec<_> = window.elements().into_iter().filter_map(|element| element.value().map(str::len)).collect();
-    eprintln!("COMPOSER values={values:?}");
+    assert!(values.contains(&159), "all keystrokes reached the composer");
     let _ = window.find("composer-send");
   })
   .unwrap();
@@ -123,7 +132,18 @@ fn measure_workspace_during_build(cx: &mut TestAppContext) {
     scroll[159], scroll[303], scroll[319], typing[79], typing[151], typing[158], switch.as_micros(), missed, worst_lateness, reads.len(), started.elapsed().as_millis()
   );
 
-  // Exercise the normal watcher path for a visible file created after the measured burst.
+  // Wait until the build runner has completed the compiler processes.
+  fs::write(signal.with_extension("sampled"), "").unwrap();
+  let build_finished = signal.with_extension("finished");
+  let limit = Instant::now() + Duration::from_secs(90);
+  while !build_finished.exists() {
+    assert!(Instant::now() < limit, "build runner did not signal completion");
+    cx.executor().advance_clock(Duration::from_millis(25));
+    cx.run_until_parked();
+    std::thread::sleep(Duration::from_millis(25));
+  }
+  let settle_id = ws_activity::version();
+  // Exercise the normal watcher path for a visible file created after the build finishes.
   fs::write(project.join("settled.txt"), "visible\n").unwrap();
   cx.update_window(handle, |_, window, cx| window.click("code-view", cx)).unwrap();
   let settling = Instant::now();
@@ -141,7 +161,36 @@ fn measure_workspace_during_build(cx: &mut TestAppContext) {
   }
   let refreshes = ws_activity::entries()
     .iter()
-    .filter(|entry| entry.id >= start_id && entry.message.starts_with("refresh ") && entry.message.contains("(git status + folder tree)"))
+    .filter(|entry| entry.id >= settle_id && entry.message.starts_with("refresh ") && entry.message.contains("(git status + folder tree)"))
     .count();
-  eprintln!("SETTLED explorer_ms={} shown={} total_refreshes={refreshes}", settling.elapsed().as_millis(), shown);
+  eprintln!("SETTLED explorer_ms={} shown={shown} settle_refreshes={refreshes}", settling.elapsed().as_millis());
+  assert!(shown, "list the new file in Explorer");
+  // Check the same file in Git status, then time choosing its row through the diff draw.
+  cx.dispatch_action(handle, ws_ui::ShowChangesPane);
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.click_at("git-view-header", point(px(25.), px(16.)), cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  let diff_started = Instant::now();
+  cx.update_window(handle, |_, window, cx| {
+    let row = gpui_kit::ElementId::from("change-row-settled.txt");
+    let file = window.elements().into_iter().find(|el| el.path().contains(&row)).expect("new file in Changes");
+    let position = file.bounds().center();
+    window.pointer_move(position, None, cx);
+    window.pointer_down(position, gpui_kit::MouseButton::Left, cx);
+    window.pointer_up(position, gpui_kit::MouseButton::Left, cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  assert!(
+    cx.update_window(handle, |_, window, _| {
+      let line = gpui_kit::ElementId::from(("diff-code", 0usize));
+      window.elements().iter().any(|el| el.path().contains(&line))
+    })
+    .unwrap(),
+    "show the new file's diff"
+  );
+  eprintln!("DIFF open_ms={}", diff_started.elapsed().as_millis());
 }
