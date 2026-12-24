@@ -1,0 +1,35 @@
+# Review a fresh main checkout hourly without duplicating the heavier CI, security and quality workflows.
+name: Hourly audit
+
+on:
+  schedule:
+    - cron: "23 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+  actions: read
+
+concurrency:
+  group: hourly-audit
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    name: Review main and maintain findings
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Clone the latest main branch
+        shell: bash
+        run: |
+          git clone --depth 1 --branch main "https://github.com/${GITHUB_REPOSITORY}.git" source
+          git -C source rev-parse HEAD >> "$GITHUB_STEP_SUMMARY"
+      - name: Audit the source tree and existing CI results
+        working-directory: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          AUDIT_RUN_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: python3 scripts/ci/hourly-audit.py
