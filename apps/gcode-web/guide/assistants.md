@@ -16,7 +16,7 @@ allow** for the rest of the conversation, or deny), and you can stop it. Claude 
 assistants run in a terminal. A conversation with Codex does not load the project's own `.codex` configuration, does not wait for
 other conversations before changing a file, and shows no cost, because Codex reports none.
 
-A conversation can also start from an issue: **Start conversation** in the [Issues](./issues.md) panel. The pull request opened from
+A conversation can also start from an issue: **Send to agent** in [Code Review](./code-review.md). The pull request opened from
 it closes that issue.
 
 ## Approving changes

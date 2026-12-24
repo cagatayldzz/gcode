@@ -155,7 +155,7 @@ impl ExtensionsPanel {
     with_state(cx, |registry, enablement| {
       let all = registry.all().iter().map(|extension| {
         let info = *extension.info();
-        Entry { info, enabled: enablement.is_chosen(info.id), restart_due: enablement.restart_due(&info) }
+        Entry { info, enabled: enablement.is_switched_on(&info), restart_due: enablement.restart_due(&info) }
       });
       all.partition(|entry| entry.enabled && !entry.info.planned)
     })
@@ -194,7 +194,7 @@ impl ExtensionsPanel {
       Some(tint(tr("Soon"), palette.text_secondary).into_any_element())
     } else if entry.restart_due {
       Some(tint(tr("Restart"), cx.theme().warning).into_any_element())
-    } else if !entry.enabled && self.recommended.contains(info.id) {
+    } else if !entry.enabled && (self.recommended.contains(info.id) || self.recommended.contains(info.formerly)) {
       Some(tint(tr("Recommended"), cx.theme().success).into_any_element())
     } else {
       None

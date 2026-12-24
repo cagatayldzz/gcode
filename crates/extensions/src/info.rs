@@ -23,6 +23,8 @@ pub struct Info {
   pub planned: bool,
   /// The oldest contract that has everything the extension uses.
   pub contract: ContractVersion,
+  /// The id the extension had before it was renamed, so that a choice kept under it still counts; empty for none.
+  pub formerly: &'static str,
 }
 
 impl Info {
@@ -35,7 +37,7 @@ impl Info {
     version: &'static str,
     icon: &'static str,
   ) -> Self {
-    Self { id, name, description, publisher, version, icon, restart: false, contributes: &[], planned: false, contract: FIRST_CONTRACT }
+    Self { id, name, description, publisher, version, icon, restart: false, contributes: &[], planned: false, contract: FIRST_CONTRACT, formerly: "" }
   }
 
   /// The same extension, which needs a restart of the app to be switched on or off.
@@ -53,6 +55,12 @@ impl Info {
   /// The same extension, which uses something added to the contract in `version`.
   pub const fn requires(mut self, version: ContractVersion) -> Self {
     self.contract = version;
+    self
+  }
+
+  /// The same extension, which was known under `id` before.
+  pub const fn formerly(mut self, id: &'static str) -> Self {
+    self.formerly = id;
     self
   }
 

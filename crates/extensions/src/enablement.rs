@@ -65,15 +65,25 @@ impl Enablement {
     self.chosen.contains(id)
   }
 
+  /// Whether `choice` holds the extension, under the id it has or the one it had.
+  fn holds(choice: &BTreeSet<String>, info: &Info) -> bool {
+    choice.contains(info.id) || (!info.formerly.is_empty() && choice.contains(info.formerly))
+  }
+
+  /// Like [`Enablement::is_chosen`], which also counts a choice kept under the extension's former id.
+  pub fn is_switched_on(&self, info: &Info) -> bool {
+    Self::holds(&self.chosen, info)
+  }
+
   /// Whether the extension is running now: its choice when it takes effect at once, what it was at the start when it needs a restart.
   pub fn is_active(&self, info: &Info) -> bool {
     // A choice kept from another version of the app does not start an extension this one cannot serve.
-    !info.planned && CONTRACT.supports(info.contract) && if info.restart { self.started.contains(info.id) } else { self.chosen.contains(info.id) }
+    !info.planned && CONTRACT.supports(info.contract) && if info.restart { Self::holds(&self.started, info) } else { Self::holds(&self.chosen, info) }
   }
 
   /// Whether the extension is switched on or off in a way that only a restart will apply.
   pub fn restart_due(&self, info: &Info) -> bool {
-    info.restart && !info.planned && self.chosen.contains(info.id) != self.started.contains(info.id)
+    info.restart && !info.planned && Self::holds(&self.chosen, info) != Self::holds(&self.started, info)
   }
 
   /// Switches an extension on or off and keeps the choice.
@@ -86,6 +96,8 @@ impl Enablement {
       return Err(ExtensionError::new(format!("{} needs extension contract {}; this app offers {CONTRACT}.", info.name, info.contract)));
     }
     let mut chosen = self.chosen.clone();
+    // The choice is only kept under the id the extension has now.
+    chosen.remove(info.formerly);
     if enabled {
       chosen.insert(info.id.to_string());
     } else {

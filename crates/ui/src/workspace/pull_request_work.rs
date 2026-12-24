@@ -168,6 +168,27 @@ impl Workspace {
     );
   }
 
+  /// Says `notification` with a button that merges the pull request, since the notification covers the one in the title band.
+  fn offer_merge(&self, chat: &Entity<Chat>, notification: Notification, window: &mut Window, cx: &mut Context<Self>) {
+    let chat = chat.downgrade();
+    self.offer_in(
+      notification,
+      tr("Merge pull request"),
+      move |workspace, window, cx| {
+        // The notification stays, so the request may be merged or gone by now. Approving then would push new work instead.
+        let open = |chat: &Entity<Chat>| {
+          let conversation = &chat.read(cx).conversation;
+          conversation.open_branch().is_some() && conversation.board_status() == ws_conversation::Status::PullRequest
+        };
+        if let Some(chat) = chat.upgrade().filter(open) {
+          workspace.approve(chat, window, cx);
+        }
+      },
+      window,
+      cx,
+    );
+  }
+
   /// A warning that stays until it is closed or its one button, which runs `action`, is pressed.
   pub(super) fn offer(
     &self,
@@ -177,9 +198,21 @@ impl Workspace {
     window: &mut Window,
     cx: &mut Context<Self>,
   ) {
+    self.offer_in(Notification::warning(said), label, action, window, cx);
+  }
+
+  /// The same for a `notification` of any kind.
+  fn offer_in(
+    &self,
+    notification: Notification,
+    label: &'static str,
+    action: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    window: &mut Window,
+    cx: &mut Context<Self>,
+  ) {
     let (workspace, action) = (cx.entity().downgrade(), std::rc::Rc::new(action));
     // As content the button sits under the message instead of squeezing it.
-    let notification = Notification::warning(said).autohide(false).content(move |_, _, cx| {
+    let notification = notification.autohide(false).content(move |_, _, cx| {
       let (workspace, action) = (workspace.clone(), action.clone());
       h_flex()
         .pt_2()
@@ -210,9 +243,12 @@ impl Workspace {
         let root = ws_git::repository_root(&folder)?;
         Ok(ws_git::prepare_resolution(&folder, &branch.name, &branch.base)?.map(|resolution| (resolution, root)))
       },
-      move |_, prepared, window, cx| {
+      move |this, prepared, window, cx| {
         let Some((resolution, root)) = prepared else {
-          window.push_notification(Notification::info(tr("There is no conflict any more. Merge the pull request again.")), cx);
+          // The fetch showed that the conflict is gone; until that is read, merging would look for it again.
+          this.check_bases(cx);
+          let said = Notification::info(tr("There is no conflict any more. Merge the pull request again."));
+          this.offer_merge(&chat, said, window, cx);
           return;
         };
         let message = request(&resolution, &root);
@@ -322,7 +358,10 @@ impl Workspace {
             match open.filter(|_| this.merges_by_itself(cx)) {
               Some((number, target)) => this.merge_request(chat, target, number, window, cx),
               None => {
-                window.push_notification(Notification::success(trf("Fixed the conflicts of {done}. Merge the pull request again.", &[&done])), cx)
+                // The pushed branch no longer conflicts, which the button of the notification has to know.
+                this.check_bases(cx);
+                let said = Notification::success(trf("Fixed the conflicts of {done}. Merge the pull request again.", &[&done]));
+                this.offer_merge(&chat, said, window, cx);
               }
             }
           }

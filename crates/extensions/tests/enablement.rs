@@ -73,3 +73,16 @@ fn extensions_installed_by_earlier_versions_are_switched_on() {
   assert!(!dir.path().join("extensions").exists());
   assert!(Enablement::load_from(dir.path()).is_active(&LIVE));
 }
+
+/// A renamed extension stays on for a user who switched it on under its former id, and switching it off forgets both.
+#[test]
+fn a_renamed_extension_keeps_the_choice() {
+  const OLD: Info = Info::new("old", "Old", "Before the rename.", "test", "0.1.0", "icons/package.svg");
+  const NEW: Info = Info::new("new", "New", "After the rename.", "test", "0.2.0", "icons/package.svg").formerly("old");
+  let dir = tempfile::tempdir().unwrap();
+  Enablement::load_from(dir.path()).set(&OLD, true).unwrap();
+  let mut enablement = Enablement::load_from(dir.path());
+  assert!(enablement.is_active(&NEW) && enablement.is_switched_on(&NEW));
+  enablement.set(&NEW, false).unwrap();
+  assert!(!Enablement::load_from(dir.path()).is_active(&NEW));
+}

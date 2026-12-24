@@ -4,7 +4,7 @@
 
 use crate::components::KeyboardStop as _;
 use crate::components::{SpinButton, REFRESH_ICON};
-use crate::menu::MenuOnRightClick as _;
+use crate::menu::{Menu, MenuButton as _, MenuOnRightClick as _};
 use crate::strings::{tr, trf};
 use crate::{
   components::{icon_tile, section_heading, soft_input, soft_textarea, CenteredModal as _},
@@ -14,6 +14,7 @@ use crate::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
   component::{
+    avatar::Avatar,
     button::{Button, ButtonVariant, ButtonVariants as _},
     empty::{Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyMediaVariant, EmptyTitle},
     h_flex,
@@ -38,8 +39,8 @@ use std::{
   sync::{Arc, Mutex},
 };
 use ws_extensions::{
-  Board, ButtonStyle, Capability, Confirm, Effect, Event, Fields, Gap, Host, ItemAction, Node, Panel, PanelSpec, Provider, Repository, TextStyle,
-  Tone, View, NOT_TRUSTED,
+  Board, ButtonStyle, Capability, Confirm, Effect, Entry, Event, Fields, Gap, Host, ItemAction, MenuEntry, Moment, Node, Panel, PanelSpec, Provider,
+  Repository, TextStyle, Tone, View, NOT_TRUSTED,
 };
 use ws_hosting::{Accounts, RepoRef};
 
@@ -150,6 +151,13 @@ impl Host for WorkspaceHost {
       };
       Some(Repository { provider, owner: repository.namespace, name: repository.name, url: url.clone(), path })
     })
+  }
+
+  /// The account that serves the open project, as the service named it.
+  fn login(&self) -> Option<String> {
+    let (remote, accounts) = self.current();
+    let url = remote?;
+    accounts.items.iter().find(|account| RepoRef::for_account(account, &url).is_some()).map(|account| account.username.clone())
   }
 
   /// Route an allowed extension request through the hosting account for the project.
@@ -476,6 +484,7 @@ impl PanelView {
         Effect::Notify(message) => window.push_notification(Notification::info(tr(&message).to_string()), cx),
         Effect::Error(message) => window.push_notification(crate::failure(tr(&message).to_string()), cx),
         Effect::OpenUrl(url) => cx.open_url(&url),
+        Effect::Copy(text) => cx.write_to_clipboard(ClipboardItem::new_string(text)),
         Effect::PickImage => self.pick_image(cx),
         Effect::PickFile { id, prompt } => self.pick_file(id, prompt, cx),
         // The view does not own the Settings window, so it tells the workspace that holds it.
@@ -582,16 +591,18 @@ impl PanelView {
             Field::Area(area)
           } else {
             let input = cx.new(|cx| InputState::new(window, cx).placeholder(tr(&placeholder).to_string()));
-            if live {
-              let field_id = id.clone();
-              let subscription = cx.subscribe(&input, move |this, input, event: &InputEvent, cx| {
-                if let InputEvent::Change = event {
-                  let value = input.read(cx).value().to_string();
-                  this.send_event(Event::Input { id: field_id.clone(), value }, cx);
-                }
-              });
-              self._subscriptions.insert(id.clone(), subscription);
-            }
+            // A live field tells the panel at every change; Enter in any one-line field sends `Click("enter:ID")`, so that a box with a
+            // send button can also be sent from the keyboard.
+            let field_id = id.clone();
+            let subscription = cx.subscribe(&input, move |this, input, event: &InputEvent, cx| match event {
+              InputEvent::Change if live => {
+                let value = input.read(cx).value().to_string();
+                this.send_event(Event::Input { id: field_id.clone(), value }, cx);
+              }
+              InputEvent::PressEnter { .. } => this.send_event(Event::Click(format!("enter:{field_id}")), cx),
+              _ => {}
+            });
+            self._subscriptions.insert(id.clone(), subscription);
             Field::Line(input)
           };
           self.fields.insert(id.clone(), field);
@@ -638,6 +649,140 @@ fn holds_button(node: &Node, id: &str) -> bool {
   node.walk(&mut |inner| found |= matches!(inner, Node::Button { id: button, .. } if button == id));
   found
 }
+
+/// The entries of a panel's menu in the app's menu; choosing one is a press of the panel's button with its id.
+fn menu_entries(menu: Menu, entries: &[MenuEntry], view: &WeakEntity<PanelView>, window: &mut Window, cx: &mut App) -> Menu {
+  entries.iter().fold(menu, |menu, entry| match entry {
+    MenuEntry::Heading(text) => menu.label(tr(text).to_string()),
+    MenuEntry::Separator => menu.separator(),
+    MenuEntry::Choice { id, label, icon, checked, translate } => {
+      let label = if *translate { tr(label).to_string() } else { label.clone() };
+      let item = PopupMenuItem::new(label).checked(*checked);
+      let item = match icon {
+        Some(icon) => item.icon(Icon::empty().path(SharedString::from(icon.clone()))),
+        None => item,
+      };
+      let (view, event) = (view.clone(), Event::Click(id.clone()));
+      menu.item(item.on_click(move |_, _, cx| {
+        let _ = view.update(cx, |this, cx| this.send_event(event.clone(), cx));
+      }))
+    }
+    MenuEntry::Submenu { label, icon, entries } => {
+      let (entries, view) = (entries.clone(), view.clone());
+      let icon = icon.clone().map(|icon| Icon::empty().path(SharedString::from(icon)));
+      menu.submenu_with_icon(icon, tr(label).to_string(), window, cx, move |menu, window, cx| menu_entries(menu, &entries, &view, window, cx))
+    }
+  })
+}
+
+/// Gives a row the context menu with its actions, when it has any.
+fn with_actions<E>(row: E, id: &str, actions: &[ItemAction], view: &Entity<PanelView>, data: &PanelView, cx: &App) -> AnyElement
+where
+  E: InteractiveElement + ParentElement + Styled + IntoElement + 'static,
+{
+  if actions.is_empty() {
+    return row.into_any_element();
+  }
+  let (view, item, actions) = (view.downgrade(), id.to_string(), actions.to_vec());
+  let busy = data.slot.pending_row.is_some() || data.slot.busy;
+  row.native_context_menu(
+    move |menu, _, _| {
+      actions.iter().fold(menu, |menu, action| {
+        let (view, item, action) = (view.clone(), item.clone(), action.clone());
+        let entry = PopupMenuItem::new(tr(&action.label).to_string()).disabled(busy);
+        let entry = match &action.icon {
+          Some(icon) => entry.icon(Icon::empty().path(icon.clone())),
+          None => entry,
+        };
+        menu.item(entry.on_click(move |_, window, cx| {
+          let _ = view.update(cx, |this, cx| this.choose_action(&item, &action, window, cx));
+        }))
+      })
+    },
+    cx,
+  )
+}
+
+/// A row of a review list: the title over the state, the author, the age and the number, as a rounded block.
+fn draw_entry(entry: &Entry, view: &Entity<PanelView>, data: &PanelView, cx: &App) -> AnyElement {
+  let palette = colors(cx);
+  let pending = data.slot.pending_row.as_ref().is_some_and(|(row, _)| row == &entry.id);
+  let (target, event) = (view.clone(), Event::Select(entry.id.clone()));
+  // The first letter only: a name of several words would give two.
+  let initial: String = entry.author.chars().take(1).collect();
+  let title = h_flex()
+    .w_full()
+    .gap_2()
+    .items_start()
+    .child(div().flex_1().min_w_0().child(Label::new(entry.title.clone()).font_weight(FontWeight::MEDIUM)))
+    .when(entry.pinned, |row| row.child(Icon::empty().path("icons/pin.svg").size_3p5().text_color(palette.text_secondary)))
+    .when(pending, |row| row.child(Spinner::new().xsmall()));
+  let meta = h_flex()
+    .w_full()
+    .gap_1p5()
+    .items_center()
+    .text_size(FONT_SIZE_SM)
+    .text_color(palette.text_secondary)
+    .when_some(entry.icon.clone(), |row, icon| {
+      let color = tone_color(entry.tone, cx).unwrap_or(palette.text_secondary);
+      row.child(Icon::empty().path(SharedString::from(icon)).size_3p5().text_color(color))
+    })
+    .when(!initial.is_empty(), |row| row.child(Avatar::new().name(initial).xsmall()))
+    .child(div().min_w_0().truncate().child(entry.author.clone()))
+    .when(!entry.when.is_empty(), |row| row.child("·").child(div().flex_none().child(entry.when.clone())))
+    .child(div().flex_1())
+    .child(div().flex_none().child(entry.number.clone()));
+  let row = v_flex()
+    .id(SharedString::from(format!("{}-entry-{}", data.key, entry.id)))
+    .keyboard_row(cx)
+    .aria_label(entry.title.clone())
+    .w_full()
+    .gap_1p5()
+    .px_3()
+    .py_2()
+    .rounded_lg()
+    .cursor_pointer()
+    .when(entry.selected || pending, |row| row.bg(palette.selected))
+    .hover(|row| row.bg(if entry.selected { palette.selected_hover } else { palette.hover }))
+    .child(title)
+    .child(meta)
+    .on_click(move |_, _, cx| target.update(cx, |this, cx| this.send_event(event.clone(), cx)));
+  div().w_full().px_1p5().child(with_actions(row, &entry.id, &entry.menu, view, data, cx)).into_any_element()
+}
+
+/// The points of a timeline, each beside a dot on a line that runs down the left.
+fn draw_timeline(moments: &[Moment], cx: &App) -> AnyElement {
+  let palette = colors(cx);
+  v_flex()
+    .w_full()
+    .children(moments.iter().map(|moment| {
+      h_flex()
+        .w_full()
+        .gap_3()
+        .items_stretch()
+        .child(
+          v_flex()
+            .flex_none()
+            .items_center()
+            .child(div().mt_1p5().size_2().rounded_full().border_1().border_color(palette.text_secondary))
+            .child(div().flex_1().w_px().bg(palette.border)),
+        )
+        .child(
+          v_flex()
+            .flex_1()
+            .min_w_0()
+            .pb_4()
+            .gap_0p5()
+            .child(Label::new(moment.title.clone()).font_weight(FontWeight::SEMIBOLD))
+            .child(Label::new(moment.when.clone()).text_size(FONT_SIZE_SM).text_color(palette.text_secondary))
+            .when(!moment.text.is_empty(), |column| column.child(Label::new(moment.text.clone()).text_color(palette.text_secondary))),
+        )
+    }))
+    .into_any_element()
+}
+
+/// The width of a column of text that is comfortable to read, in `rem` so that it follows the interface size.
+const READING_WIDTH: f32 = 48.;
 
 /// Draws one element of a view.
 fn draw(node: &Node, view: &Entity<PanelView>, data: &PanelView, cx: &App) -> AnyElement {
@@ -857,30 +1002,7 @@ fn draw(node: &Node, view: &Entity<PanelView>, data: &PanelView, cx: &App) -> An
         // A row whose work has no words of its own shows only a small spinner at its end, so the row keeps its text.
         .when(pending == Some(""), |row| row.child(Spinner::new().xsmall()))
         .on_click(send(Event::Select(id.clone())));
-      if menu.is_empty() {
-        row.into_any_element()
-      } else {
-        let (view, item, actions) = (view.downgrade(), id.clone(), menu.clone());
-        let busy = data.slot.pending_row.is_some() || data.slot.busy;
-        row
-          .native_context_menu(
-            move |menu, _, _| {
-              actions.iter().fold(menu, |menu, action| {
-                let (view, item, action) = (view.clone(), item.clone(), action.clone());
-                let entry = PopupMenuItem::new(tr(&action.label).to_string()).disabled(busy);
-                let entry = match &action.icon {
-                  Some(icon) => entry.icon(Icon::empty().path(icon.clone())),
-                  None => entry,
-                };
-                menu.item(entry.on_click(move |_, window, cx| {
-                  let _ = view.update(cx, |this, cx| this.choose_action(&item, &action, window, cx));
-                }))
-              })
-            },
-            cx,
-          )
-          .into_any_element()
-      }
+      with_actions(row, id, menu, view, data, cx)
     }
     Node::Spinner { text } => h_flex()
       .gap_2()
@@ -929,6 +1051,45 @@ fn draw(node: &Node, view: &Entity<PanelView>, data: &PanelView, cx: &App) -> An
       .id(SharedString::from(format!("{}-scroll-{id}", data.key)))
       .into_any_element(),
     Node::Divider => div().w_full().h_px().flex_none().bg(palette.border).into_any_element(),
+    Node::Menu { id, icon, tooltip, entries } => {
+      let (weak, entries) = (view.downgrade(), entries.clone());
+      Button::new(SharedString::from(format!("{}-{id}", data.key)))
+        .ghost()
+        .small()
+        .icon(Icon::empty().path(SharedString::from(icon.clone())).text_color(cx.theme().muted_foreground))
+        .tooltip(tr(tooltip).to_string())
+        .accessibility_label(tr(tooltip).to_string())
+        .native_dropdown_menu(move |menu, window, cx| menu_entries(menu, &entries, &weak, window, cx))
+        .into_any_element()
+    }
+    Node::Segments { id, items, value } => {
+      let ids: Vec<String> = items.iter().map(|(item, ..)| item.clone()).collect();
+      let (view, id) = (view.clone(), id.clone());
+      let tabs = TabBar::new(SharedString::from(format!("{}-{id}", data.key)))
+        .segmented()
+        .small()
+        .selected_index(items.iter().position(|(item, ..)| item == value).unwrap_or(0))
+        .on_click(move |index: &usize, _, cx| {
+          if let Some(item) = ids.get(*index) {
+            let event = Event::Tab { id: id.clone(), value: item.clone() };
+            view.update(cx, |this, cx| this.send_event(event, cx));
+          }
+        })
+        .children(items.iter().map(|(_, label, count)| {
+          let label = tr(label);
+          let label = if count.is_empty() { label.to_string() } else { format!("{label} {count}") };
+          Tab::new().cursor_pointer().label(label)
+        }));
+      // As wide as its choices, not as its column.
+      h_flex().flex_none().child(tabs).into_any_element()
+    }
+    Node::Entry(entry) => draw_entry(entry, view, data, cx),
+    Node::Timeline { moments } => draw_timeline(moments, cx),
+    Node::Reading { children } => h_flex()
+      .w_full()
+      .justify_center()
+      .child(v_flex().w_full().max_w(rems(READING_WIDTH)).gap_4().px_6().py_4().children(children.iter().map(|child| draw(child, view, data, cx))))
+      .into_any_element(),
   }
 }
 

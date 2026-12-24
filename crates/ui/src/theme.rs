@@ -715,8 +715,6 @@ pub(crate) fn apply_theme(preferences: &Preferences, window: &mut Window, cx: &m
     // A focused control only tints its border; the Kit's extra ring around it is off.
     theme.focus_ring = false;
     theme.notification.width = px(360.);
-    // Notifications drop from the middle of the top edge: in the corner they covered the title bar's side and the panel below it.
-    theme.notification.placement = Anchor::TopCenter;
     let style = &mut std::sync::Arc::make_mut(&mut theme.highlight_theme).style;
     // Over the glass the editor paints no fill of its own; its text is clipped beside the line numbers, not hidden under them.
     let editor_fill = if see_through { gpui_kit::transparent_black() } else { c.background };

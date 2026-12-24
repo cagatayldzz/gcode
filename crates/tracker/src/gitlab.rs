@@ -1,6 +1,6 @@
 //! GitLab issues through the REST interface of the project.
 
-use crate::{encode, encode_all, matches, names, text, Comment, Edit, Issue, Label, Listing, Milestone, NewIssue, Query, State, Tracker, PAGE};
+use crate::{encode, encode_all, matches, names, text, Comment, Edit, Issue, Label, Listing, Milestone, NewIssue, Pull, Query, State, Tracker, PAGE};
 use serde_json::{json, Map, Value};
 
 /// Normalizes a GitLab issue (`iid` is the number the project shows).
@@ -22,7 +22,38 @@ fn issue(item: &Value) -> Issue {
     assignees: names(&item["assignees"], "username"),
     milestone: text(&item["milestone"], "title"),
     kind: String::new(),
+    pull: None,
   }
+}
+
+/// Normalizes a merge request, whose common fields are written like those of an issue.
+fn pull(item: &Value) -> Issue {
+  Issue {
+    pull: Some(Pull {
+      merged: item["state"] == "merged",
+      draft: item["draft"].as_bool().unwrap_or_default(),
+      reviewers: names(&item["reviewers"], "username"),
+      source: text(item, "source_branch"),
+      target: text(item, "target_branch"),
+    }),
+    ..issue(item)
+  }
+}
+
+/// The open merge requests, or the closed and the merged ones (GitLab keeps those two apart), newest first.
+pub fn pulls(tracker: &Tracker, open: bool, limit: usize) -> Result<Vec<Issue>, String> {
+  let states: &[&str] = if open { &["opened"] } else { &["closed", "merged"] };
+  let mut found = Vec::new();
+  for state in states {
+    let path = format!("/merge_requests?state={state}&order_by=created_at&sort=desc&per_page={PAGE}");
+    found.extend(tracker.collect(&path, limit, |_| true)?.iter().map(pull));
+  }
+  Ok(found)
+}
+
+/// One merge request.
+pub fn get_pull(tracker: &Tracker, number: u64) -> Result<Issue, String> {
+  tracker.get(&format!("/merge_requests/{number}")).map(|item| pull(&item))
 }
 
 /// Normalizes a note, which is what GitLab calls a comment.
@@ -68,9 +99,10 @@ pub fn get(tracker: &Tracker, number: u64) -> Result<Issue, String> {
 
 /// The comments under an issue, without the notes GitLab writes about changes ("changed the description").
 pub fn comments(tracker: &Tracker, number: u64) -> Result<Vec<Comment>, String> {
-  let items = tracker.collect(&format!("/issues/{number}/notes?sort=asc&order_by=created_at&per_page={PAGE}"), usize::MAX, |note| {
-    !note["system"].as_bool().unwrap_or_default()
-  })?;
+  let items =
+    tracker.collect(&format!("/{}/{number}/notes?sort=asc&order_by=created_at&per_page={PAGE}", tracker.collection()), usize::MAX, |note| {
+      !note["system"].as_bool().unwrap_or_default()
+    })?;
   Ok(items.iter().map(comment).collect())
 }
 
@@ -148,22 +180,24 @@ pub fn edit(tracker: &Tracker, number: u64, edit: &Edit) -> Result<Issue, String
 
 /// Closes an issue, or opens it again; GitLab keeps no reason.
 pub fn set_state(tracker: &Tracker, number: u64, open: bool) -> Result<Issue, String> {
-  tracker.send("PUT", &format!("/issues/{number}"), Some(json!({"state_event": if open { "reopen" } else { "close" }}))).map(|item| issue(&item))
+  tracker
+    .send("PUT", &format!("/{}/{number}", tracker.collection()), Some(json!({"state_event": if open { "reopen" } else { "close" }})))
+    .map(|item| issue(&item))
 }
 
 /// Adds a comment.
 pub fn add_comment(tracker: &Tracker, number: u64, body: &str) -> Result<Comment, String> {
-  tracker.send("POST", &format!("/issues/{number}/notes"), Some(json!({"body": body}))).map(|item| comment(&item))
+  tracker.send("POST", &format!("/{}/{number}/notes", tracker.collection()), Some(json!({"body": body}))).map(|item| comment(&item))
 }
 
 /// Replaces the text of a comment.
 pub fn edit_comment(tracker: &Tracker, number: u64, id: &str, body: &str) -> Result<Comment, String> {
-  tracker.send("PUT", &format!("/issues/{number}/notes/{}", encode(id)), Some(json!({"body": body}))).map(|item| comment(&item))
+  tracker.send("PUT", &format!("/{}/{number}/notes/{}", tracker.collection(), encode(id)), Some(json!({"body": body}))).map(|item| comment(&item))
 }
 
 /// Removes a comment.
 pub fn delete_comment(tracker: &Tracker, number: u64, id: &str) -> Result<(), String> {
-  tracker.send("DELETE", &format!("/issues/{number}/notes/{}", encode(id)), None).map(|_| ())
+  tracker.send("DELETE", &format!("/{}/{number}/notes/{}", tracker.collection(), encode(id)), None).map(|_| ())
 }
 
 /// Locks or unlocks the conversation.

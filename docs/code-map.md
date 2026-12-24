@@ -29,7 +29,7 @@ repository/
 │   ├── index/             project file index, fuzzy matching, line highlighters
 │   ├── cli/               command line tool (binary ws-cli): `secrets list|set|category|remove|env|run` (logic in `ws_hosting::secrets_cli`) and `issues list|view|create|edit|close|reopen|comment|lock|delete|label|milestone` (logic in `ws_cli::issues`, work done by `ws-tracker`) and `backup create|verify|restore|restore-points|undo|run|status|schedule-password` (arguments and printing in `ws_cli::backup`; the engine shared with the app is `ws_hosting::backup`; the archive, restore points, schedule rules and settings are `ws_storage` (`backup*.rs`, `restore_points.rs`); the secrets are sealed by `ws_hosting::secrets_backup`; the app side is `ui/src/backup_service.rs` (the one owner of automatic backups), `backup_page.rs` (Settings → Backup) and `workspace/backup_restore.rs`, `backup_actions.rs`; see [backup](./backup.md) and persistence.md)
 │   ├── hosting/           hosting-service accounts and APIs
-│   ├── tracker/           issues of GitHub, GitLab and Azure Boards behind one interface (list, create, edit, close, comment, lock, labels, milestones); used by the Issues panel and `ws-cli`
+│   ├── tracker/           issues of GitHub, GitLab and Azure Boards behind one interface (list, create, edit, close, comment, lock, labels, milestones); used by the Code Review panel and `ws-cli`
 │   ├── activity/         activity log (debug button opens its bottom panel)
 │   ├── language/          language server adapters and client (errors, warnings) and formatter programs
 │   ├── simulations/      debug workflow fixtures and shared update control
@@ -38,7 +38,7 @@ repository/
 │   ├── capture/           screenshot CLI for the running app (window or screen)
 │   └── visual-check/      screenshot pixel inspection and baseline comparison tool
 ├── extensions/            one Rust crate per extension, with its own tests
-│   ├── issues/             repository issues and work items
+│   ├── code-review/        repository pull requests, issues and work items
 │   ├── notes/              notes about the open project
 │   └── simulator/          iOS and Android device tools
 ├── docs/                  architecture and subsystem documentation

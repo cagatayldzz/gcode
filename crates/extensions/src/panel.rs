@@ -76,6 +76,12 @@ pub trait Host: Send + Sync {
   /// The open project's repository, or `None` when no connected account serves it.
   fn repository(&self) -> Option<Repository>;
 
+  /// The name of the connected account that serves the open project, so a panel can tell which things are the user's own. Since
+  /// contract 1.2.
+  fn login(&self) -> Option<String> {
+    None
+  }
+
   /// A request to the open project's repository on its service, signed in with the account the user connected. `path` must continue
   /// [`Repository::path`]; the host refuses any other. The panel never sees the token.
   fn request(&self, method: &str, path: &str, body: Option<Value>) -> Result<Value, String>;
@@ -154,6 +160,8 @@ pub enum Effect {
   Notify(String),
   /// Shows a message about something that failed.
   Error(String),
+  /// Puts this text on the clipboard. Since contract 1.2.
+  Copy(String),
   /// Opens an `https` address in the browser.
   OpenUrl(String),
   /// Asks the user for an image file; the app answers with [`Event::Attach`] when one is chosen.
