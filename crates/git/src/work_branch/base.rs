@@ -14,6 +14,19 @@ const SUBMODULE: u32 = 0o160000;
 /// the way. A base that has commits `origin` lacks is left as it is, with an error when both sides have some. Another branch
 /// being checked out is no failure: there is nothing in the folder to move then.
 pub fn fast_forward(path: &Path, base: &str) -> Result<MovedWork, String> {
+  advance(path, base, None)
+}
+
+/// The files of the move that were combined by hand, with the two commits they were combined for.
+pub(super) struct Combined {
+  pub head: Oid,
+  pub target: Oid,
+  /// By file: the folder's version that was combined, and what takes its place.
+  pub files: HashMap<PathBuf, (Version, Version)>,
+}
+
+/// The move itself, which may bring versions that were combined by hand.
+pub(super) fn advance(path: &Path, base: &str, combined_by_hand: Option<&Combined>) -> Result<MovedWork, String> {
   let repository = Repository::discover(path).map_err(message)?;
   if !is_checked_out(&repository, base) {
     return Ok(MovedWork::default());
@@ -22,6 +35,10 @@ pub fn fast_forward(path: &Path, base: &str) -> Result<MovedWork, String> {
   let head = repository.head().and_then(|head| head.peel_to_commit()).map_err(message)?;
   let target = repository.find_reference(&format!("refs/remotes/origin/{base}")).and_then(|reference| reference.peel_to_commit()).map_err(message)?;
   let (head_id, target_id) = (head.id(), target.id());
+  // Versions combined by hand only fit the commits they were made from.
+  if combined_by_hand.is_some_and(|by_hand| (by_hand.head, by_hand.target) != (head_id, target_id)) {
+    return Err(format!("{base} or origin/{base} moved while the conflicts were being resolved. Update again."));
+  }
   // Nothing new has arrived, also when only the local base has commits.
   if head_id == target_id || repository.graph_descendant_of(head_id, target_id).map_err(message)? {
     return Ok(MovedWork::default());
@@ -41,11 +58,18 @@ pub fn fast_forward(path: &Path, base: &str) -> Result<MovedWork, String> {
     return Ok(MovedWork { files, kept: Vec::new() });
   }
   // Git refuses as soon as a file differs, also where the two changes do not touch each other.
-  move_over_changes(&repository, base, head_id, target_id, files)
+  move_over_changes(&repository, base, head_id, target_id, files, combined_by_hand)
 }
 
 /// Moves `base` from `head` to `target` file by file, combining the uncommitted changes with the incoming ones.
-fn move_over_changes(repository: &Repository, base: &str, head: Oid, target: Oid, files: Vec<PathBuf>) -> Result<MovedWork, String> {
+fn move_over_changes(
+  repository: &Repository,
+  base: &str,
+  head: Oid,
+  target: Oid,
+  files: Vec<PathBuf>,
+  combined_by_hand: Option<&Combined>,
+) -> Result<MovedWork, String> {
   let workdir = repository.workdir().ok_or("The repository has no working folder.")?;
   // Holding the index lock keeps other Git commands from staging or committing under the move.
   let index = IndexTransaction::open(repository, workdir)?;
@@ -83,7 +107,13 @@ fn move_over_changes(repository: &Repository, base: &str, head: Oid, target: Oid
       kept.push(file.clone());
       continue;
     }
-    let next = if here == before { Some(after) } else { combined(repository, before, here, after)?.map(Some) };
+    // A version combined by hand counts only while the folder still holds what it was made from.
+    let by_hand = combined_by_hand.and_then(|by_hand| by_hand.files.get(file)).filter(|(seen, _)| *seen == here);
+    let next = match by_hand {
+      _ if here == before => Some(after),
+      Some((_, version)) => Some(*version),
+      None => combined(repository, before, here, after)?.map(Some),
+    };
     match next {
       Some(next) if next != here => writes.push((file.clone(), before, next)),
       Some(_) => {}
