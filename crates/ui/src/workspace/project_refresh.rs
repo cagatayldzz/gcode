@@ -11,10 +11,13 @@ impl Workspace {
   /// changed as it happens. Replacing the task stops watching the project being left. Where watching is not possible, the periodic
   /// refresh still finds the changes.
   pub(crate) fn warm_index(&mut self, cx: &mut Context<Self>) {
+    self.watched = false;
     let Some(root) = self.projects.active.clone() else {
       self.index_task = Task::ready(());
       return;
     };
+    // A project that is a folder of a repository, or a linked worktree, has its Git files elsewhere, where nothing watches.
+    let sees_repository = root.join(".git").is_dir();
     let work = cx.background_executor().spawn(async move {
       let cache = ws_storage::index_dir();
       ws_index::ProjectWatcher::start(&cache, &root).inspect_err(|error| {
@@ -24,6 +27,9 @@ impl Workspace {
     });
     self.index_task = cx.spawn(async move |this, cx| {
       let Ok(mut watcher) = work.await else { return };
+      if this.update(cx, |this, _| this.watched = sees_repository).is_err() {
+        return;
+      }
       loop {
         // Events that arrive within one interval are handled as one change.
         cx.background_executor().timer(WATCH_INTERVAL).await;
