@@ -25,7 +25,7 @@ warning badge while an account needs attention. All six views have the same widt
 ends), so widening the column in one widens it in the others.
 
 **Automations** (`automations_page.rs`, `workspace/automations.rs`). A rail page over the whole main area, without the session list, shown while the Automations extension is on.
-It offers the ready-made tasks of `assets/automations.json` (run at once in the chosen project, or scheduled) and lists the profile's
+A run is claimed once per due time, never overlaps the run before it, is tried up to three times when its turn fails, and is kept in a short history. It offers the ready-made tasks of `assets/automations.json` (run at once in the chosen project, or scheduled) and lists the profile's
 saved ones with their next run; a dialog writes and changes them. A run the user starts opens its conversation in Activity's drawer, a
 scheduled one leaves the window as it is. Every window looks at the schedule once a minute and starts nothing while the extension is off.
 
