@@ -189,8 +189,8 @@ impl Workspace {
     }
     let history = &self.history_list;
     let rows = list(history.list.clone(), cx.processor(|this, ix: usize, _, cx| this.history_item(ix, cx))).size_full();
-    // Tab reaches the list, so that the arrow keys work without a first click.
-    let ring = cx.theme().ring;
+    // Tab reaches the list, so that the arrow keys work without a first click. The list draws no focus ring: the highlighted row
+    // already shows where the arrow keys are.
     let focus = self.history_focus.clone().tab_index(0).tab_stop(true);
     let body = div()
       .id("history-list")
@@ -198,7 +198,6 @@ impl Workspace {
       .size_full()
       .key_context("HistoryList")
       .track_focus(&focus)
-      .focus_visible(move |area| area.border_1().border_color(ring))
       .child(rows);
     // The Kit's scrollbar stays over the list's right edge, so the long history can be seen and dragged.
     let scrollbar = crate::components::ListScrollbar(history.list.clone());

@@ -26,5 +26,7 @@ pub use provider::{provider, AppServerProtocol, Found, Logs, Opening, Protocol, 
 pub use reference::with_references;
 pub use relay::{busy_elsewhere, run_relay, set_busy};
 pub use store::{Unreadable, TRANSCRIPT_VERSION};
-pub use transcript::{linked_issue, load, load_all, load_reporting, remove, save, written_in, Conversation, Item, Reach, Status, WorkBranch};
+pub use transcript::{
+  linked_issue, load, load_all, load_reporting, remove, save, written_in, Conversation, IssueStage, Item, Reach, Status, WorkBranch,
+};
 pub use usage::{parse_claude, parse_codex, read_claude, read_codex, reset_time, LimitAlert, Usage, CLAUDE_ARGUMENTS};
