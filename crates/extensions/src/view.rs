@@ -231,6 +231,12 @@ pub enum Node {
   Reading {
     children: Vec<Node>,
   },
+  /// The main content with a narrow column at its right for what describes it and what can be done with it; each side scrolls on its
+  /// own when it holds a [`Node::Scroll`]. Since contract 1.3.
+  Split {
+    main: Box<Node>,
+    side: Box<Node>,
+  },
 }
 
 /// What a panel shows: the sidebar, and a page for the main area when there is one.
@@ -358,6 +364,11 @@ impl Node {
   /// A centered column for reading.
   pub fn reading(children: impl IntoIterator<Item = Node>) -> Node {
     Node::Reading { children: children.into_iter().collect() }
+  }
+
+  /// `main` with a narrow column, `side`, at its right.
+  pub fn split(main: Node, side: Node) -> Node {
+    Node::Split { main: Box::new(main), side: Box::new(side) }
   }
 
   /// A thin line across the width.
@@ -556,6 +567,10 @@ impl Node {
       | Node::Scroll { children, .. }
       | Node::Card { children }
       | Node::Reading { children } => children.iter().for_each(|child| child.walk(visit)),
+      Node::Split { main, side } => {
+        main.walk(visit);
+        side.walk(visit);
+      }
       _ => {}
     }
   }

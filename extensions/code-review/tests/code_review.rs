@@ -197,6 +197,19 @@ fn a_tab_switch_does_not_wait_for_the_service() {
   assert!(format!("{:?}", panel.view()).contains("Skeleton"), "the list shows a skeleton until the queued read ends");
 }
 
+/// Going back and forth between items asks for the comments of each once; Refresh makes them be read again.
+#[test]
+fn comments_are_read_once_per_item() {
+  let (host, mut panel) = (Service::new(Provider::GitHub), ReviewPanel::default());
+  panel.update(&Event::Init, &Fields::default(), &host);
+  let asked = |host: &Service| host.log().iter().filter(|request| request.contains("/issues/2/comments")).count();
+  for id in ["issue-2", "issue-1", "issue-2"] {
+    panel.update(&Event::Select(id.into()), &Fields::default(), &host);
+  }
+  assert_eq!(asked(&host), 1);
+  assert_eq!(panel.comments().len(), 2, "the kept comments are shown");
+}
+
 /// Coming back to a state within a minute shows the list that was read, without a new request.
 #[test]
 fn coming_back_to_a_tab_uses_the_cached_list() {

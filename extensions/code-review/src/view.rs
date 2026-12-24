@@ -449,7 +449,7 @@ fn actions(panel: &ReviewPanel, issue: &crate::Issue) -> Option<Node> {
       row.push(button("delete", "Delete", ButtonStyle::Ghost));
     }
   }
-  let mut nodes = vec![Node::row(row).gap(Gap::Small).wrap()];
+  let mut nodes = vec![Node::column(row).gap(Gap::Small)];
   // The reason is chosen before closing.
   if issue.open && service.is_some_and(Service::has_close_reasons) {
     let value = match panel.reason {
@@ -458,7 +458,7 @@ fn actions(panel: &ReviewPanel, issue: &crate::Issue) -> Option<Node> {
       ws_tracker::Reason::Duplicate => "duplicate",
     };
     nodes.push(
-      Node::row([
+      Node::column([
         label("Close as", TextStyle::Small, Tone::Muted),
         Node::tabs("reason", [("completed", "Completed"), ("not-planned", "Not planned"), ("duplicate", "Duplicate")], value),
       ])
@@ -517,7 +517,19 @@ fn facts(issue: &crate::Issue) -> Node {
   Node::card(lines)
 }
 
-/// The summary of the chosen item: its state, title, facts, what can be done with it, its text and the conversation under it.
+/// What stands at the right of the chosen item, in view while its text scrolls: who it is with and how it is marked, what can be done
+/// with it and the projects it is on.
+fn side(panel: &ReviewPanel, issue: &crate::Issue) -> Node {
+  let mut children = vec![facts(issue)];
+  children.extend(actions(panel, issue));
+  if let Some(found) = &panel.boards {
+    children.push(Node::heading("Projects", ""));
+    children.extend(boards(found, true));
+  }
+  Node::scroll(format!("side-{}", key(issue)), [Node::column(children).pad()])
+}
+
+/// The summary of the chosen item: its state, title, text and the conversation under it.
 fn summary(panel: &ReviewPanel, issue: &crate::Issue) -> Vec<Node> {
   let azure = panel.provider == Some(Provider::AzureDevOps);
   let state_text = if merged(issue) {
@@ -544,15 +556,8 @@ fn summary(panel: &ReviewPanel, issue: &crate::Issue) -> Vec<Node> {
     Node::row(headline).gap(Gap::Small).wrap(),
     label(issue.title.clone(), TextStyle::Title, Tone::Normal),
     label(byline(&issue.author, &issue.created, "opened"), TextStyle::Body, Tone::Muted),
-    facts(issue),
   ];
-  children.extend(actions(panel, issue));
   children.push(prose(&issue.body, "No description provided."));
-
-  if let Some(found) = &panel.boards {
-    children.push(Node::heading("Projects", ""));
-    children.extend(boards(found, true));
-  }
 
   // The conversation: every comment in order, or why they could not be read.
   children.push(Node::divider());
@@ -594,7 +599,8 @@ fn timeline(panel: &ReviewPanel, issue: &crate::Issue) -> Vec<Node> {
   vec![title.gap(Gap::Small).wrap(), Node::timeline(moments)]
 }
 
-/// The page of the chosen item: its two views and its buttons above, the scrolling view, and the field that asks an agent about it.
+/// The page of the chosen item: its two views and its buttons above, then the scrolling view with the field that asks an agent about it,
+/// and at their right what describes the item.
 fn review(panel: &ReviewPanel, issue: &crate::Issue) -> Node {
   let pinned = panel.pinned.contains(&key(issue));
   let tab = |id: &str, label: &str| (id.to_string(), label.to_string(), String::new());
@@ -620,10 +626,16 @@ fn review(panel: &ReviewPanel, issue: &crate::Issue) -> Node {
   Node::column([
     Node::column([header]).pad(),
     Node::divider(),
-    Node::scroll(format!("detail-{}-{value}", key(issue)), [Node::reading(children)]),
-    Node::reading([Node::row([Node::input(panel.ask_field()).placeholder(ask), icon_button("ask", "icons/arrow-up.svg", "Ask the agent")])
-      .gap(Gap::Small)
-      .between()]),
+    Node::split(
+      Node::column([
+        Node::scroll(format!("detail-{}-{value}", key(issue)), [Node::reading(children)]),
+        Node::reading([Node::row([Node::input(panel.ask_field()).placeholder(ask), icon_button("ask", "icons/arrow-up.svg", "Ask the agent")])
+          .gap(Gap::Small)
+          .between()]),
+      ])
+      .gap(Gap::None),
+      side(panel, issue),
+    ),
   ])
   .gap(Gap::None)
 }

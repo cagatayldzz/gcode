@@ -6,7 +6,7 @@ mod link;
 mod view;
 
 use std::{
-  collections::BTreeSet,
+  collections::{BTreeSet, HashMap},
   sync::Arc,
   time::{Duration, Instant},
 };
@@ -22,11 +22,11 @@ const INFO: Info = Info::new(
   "Code Review",
   "The pull requests and issues of the repository's host in one place: find, review, comment and hand them to an agent without leaving the app.",
   "gcode",
-  "0.6.0",
+  "0.7.0",
   "icons/git-pull-request.svg",
 )
 .contributes(&["Activity bar: Code Review"])
-.requires(ContractVersion::new(1, 2))
+.requires(ContractVersion::new(1, 3))
 .formerly("issues");
 
 /// How long a list that was read is shown again, when the user comes back to its tab, before the service is asked once more.
@@ -48,6 +48,14 @@ impl Cached {
   fn fresh(&self) -> bool {
     self.at.elapsed() < CACHE_TTL
   }
+}
+
+/// The comments of one item as they were read, with what the item said about itself then: while it says the same, they are shown
+/// again without a request.
+struct Thread {
+  updated: String,
+  count: u64,
+  comments: Vec<Comment>,
 }
 
 /// The most of an issue's text that goes into the message of a conversation, in characters.
@@ -232,6 +240,8 @@ pub struct ReviewPanel {
   force: bool,
   /// The last list read for each state (open, closed), so that coming back to one needs no new request.
   cache: [Option<Cached>; 2],
+  /// The comments read for each item, by [`key`], so that going back and forth between items asks the service once.
+  threads: HashMap<String, Thread>,
   /// How many open items the activity button counts.
   pub(crate) badge: usize,
   /// The service of the open project's repository, as of the last event.
@@ -279,6 +289,7 @@ impl Default for ReviewPanel {
       loading: false,
       force: false,
       cache: [None, None],
+      threads: HashMap::new(),
       badge: 0,
       provider: None,
     }
@@ -582,6 +593,7 @@ impl ReviewPanel {
       }
     });
     if result.is_ok() && with_comment {
+      self.threads.remove(&key(&current));
       self.comment_serial += 1;
       self.comment_text.clear();
     }
@@ -678,6 +690,7 @@ impl ReviewPanel {
         self.editing_comment = None;
         self.comment_text.clear();
         self.comment_serial += 1;
+        self.threads.remove(&key(&current));
         // The count on the item changes with a new comment.
         if let Ok(now) = fresh(host, &current) {
           self.selected = Some(now);
@@ -711,6 +724,7 @@ impl ReviewPanel {
     let (Some(current), Some(id)) = (self.selected.clone(), self.deleting_comment.take()) else { return Vec::new() };
     match with_item(host, current.pull.is_some(), |tracker| tracker.delete_comment(current.number, &id)) {
       Ok(()) => {
+        self.threads.remove(&key(&current));
         if let Ok(now) = fresh(host, &current) {
           self.selected = Some(now);
         }
@@ -765,6 +779,10 @@ impl ReviewPanel {
 
   /// The queued read: asks the service for the shown list, unless a newer step already did it.
   fn load_queued(&mut self, host: &dyn Host) {
+    // Refresh asks for everything again, the comments too: an edited comment does not always change what the list says about its item.
+    if self.force {
+      self.threads.clear();
+    }
     // States switched quickly queue several reads; the first one fills the cache and the rest find it fresh.
     if !self.force && self.loaded && self.cache[self.status.index()].as_ref().is_some_and(Cached::fresh) {
       self.loading = false;
@@ -800,13 +818,23 @@ impl ReviewPanel {
     self.comments.clear();
     self.comments_error.clear();
     let Some(item) = &self.selected else { return };
+    let id = key(item);
+    // What was read before still holds while the item was not updated since.
+    if let Some(thread) = self.threads.get(&id).filter(|thread| thread.updated == item.updated && thread.count == item.comments) {
+      self.comments = thread.comments.clone();
+      return;
+    }
     // An issue says how many it has; the list of pull requests does not, so those are always asked for.
     if item.pull.is_none() && item.comments == 0 {
       return;
     }
-    let (number, pull) = (item.number, item.pull.is_some());
+    let (number, pull, updated, count) = (item.number, item.pull.is_some(), item.updated.clone(), item.comments);
     match with_item(host, pull, |tracker| tracker.comments(number)) {
-      Ok(comments) => self.comments = comments,
+      // Only an answer is kept; a failure is asked again with the next choice.
+      Ok(comments) => {
+        self.threads.insert(id, Thread { updated, count, comments: comments.clone() });
+        self.comments = comments;
+      }
       Err(message) => self.comments_error = message,
     }
   }

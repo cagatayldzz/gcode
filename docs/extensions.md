@@ -18,7 +18,7 @@ does not download or interpret anything: extensions are compiled in, and the use
 
 ## Contract version
 
-The contract is versioned apart from the app: `CONTRACT` in `crates/extensions/src/contract.rs`, now **1.2**. An extension's own
+The contract is versioned apart from the app: `CONTRACT` in `crates/extensions/src/contract.rs`, now **1.3**. An extension's own
 `version` is unrelated.
 
 - An extension needs `1.0` unless it says otherwise with `Info::requires`. It says so when it uses something added later.
@@ -35,6 +35,7 @@ The contract is versioned apart from the app: `CONTRACT` in `crates/extensions/s
 | 1.0 | first versioned contract: the items below |
 | 1.1 | `Host::boards` and `Board`: the GitHub Projects of the repository and of an issue |
 | 1.2 | `Host::login`, `Effect::Copy`, the nodes `Menu`, `Segments`, `Entry`, `Timeline` and `Reading`, `Info::formerly`; Enter in a one-line field sends `Click("enter:ID")` |
+| 1.3 | the node `Split`: main content with a column at its right |
 
 Third-party loading, isolation, permissions and distribution are designed in
 [Third-party extensions](./extensions-third-party.md) and not built.
@@ -49,7 +50,7 @@ Third-party loading, isolation, permissions and distribution are designed in
 | `Event` | `Init`, `Refresh` (a quiet nudge when the window comes to the front and every minute while it is: panels that show a service's data read it again, keeping the user's choice and drafts), `Click`, `Select`, `Tab`, `Input`, `Menu` (an action of a row's context menu), `Attach` (an image pasted or picked), `File` (a picked file), `Load` (slow work queued by the panel) |
 | `Effect` | `Notify`, `Error`, `Copy`, `OpenUrl`, `OpenAccounts`, `AskTrust`, `PickImage`, `PickFile`, `Queue`, `ShowDevice`, `Task` (a long job in a dialog) |
 | `Host` | what a panel may ask the app for: `repository()`, `login()`, `request()` to that repository's service, `load_data()` and `save_data()` (a saved document per project), `save_attachment()` (an image kept next to it, in `<id>/<project key>.files/`) |
-| `View`, `Node` | the declarative tree a panel returns (`column`, `row`, `text`, `markdown`, `button`, `input`, `tabs`, `list`, `item`, `entry`, `segments`, `menu_button`, `timeline`, `reading`, …); `ws-ui` draws it with the app's own components, so every extension looks like the app |
+| `View`, `Node` | the declarative tree a panel returns (`column`, `row`, `text`, `markdown`, `button`, `input`, `tabs`, `list`, `item`, `entry`, `segments`, `menu_button`, `timeline`, `reading`, `split`, …); `ws-ui` draws it with the app's own components, so every extension looks like the app |
 | `Task`, `TaskIo` | a job with a log, progress, cancel and an optional review step (for example license prompts); shown by the task dialog |
 | `Enablement` | which extensions are switched on, in `extensions.json` in the data directory |
 | `Registry` | the extensions the app is built with; `planned()` makes a "soon" placeholder |
