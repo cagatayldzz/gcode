@@ -222,5 +222,7 @@ fn an_app_server_is_given_the_allowed_tool_servers() {
   assert!(!adapter.reads_project_servers() && adapter.tool_server_arguments(&["other".into()], &added).is_empty());
   added.insert("docs".into(), serde_json::json!({ "type": "http", "url": "https://example.invalid", "headers": { "a": "b" } }));
   let arguments = adapter.tool_server_arguments(&[], &added);
-  assert_eq!(arguments[1], r#"{"docs":{"http_headers":{"a":"b"},"url":"https://example.invalid"}}"#);
+  // Compared as values: the order of the keys depends on which `serde_json` features the other packages in the build turn on.
+  let given: serde_json::Value = serde_json::from_str(&arguments[1]).unwrap();
+  assert_eq!(given, serde_json::json!({ "docs": { "http_headers": { "a": "b" }, "url": "https://example.invalid" } }));
 }

@@ -951,7 +951,8 @@ fn an_approved_thread_branch_is_listed(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_named_branch_exists_before_any_work(cx: &mut TestAppContext) {
   use gpui_kit::test::{TestEventExt as _, TestQueryExt as _};
-  let (data, repository, handle) = open_project_with_thread(cx, serde_json::json!({ "branch_name": "pr-1" }));
+  // The kept name shows only once the thread has changed code; none of that work is committed yet.
+  let (data, repository, handle) = open_project_with_thread(cx, serde_json::json!({ "branch_name": "pr-1", "coded": true }));
   cx.update_window(handle, |_, window, cx| window.click("activity-toggle", cx)).unwrap();
   draw_every_window(cx);
   cx.update_window(handle, |_, window, cx| {
