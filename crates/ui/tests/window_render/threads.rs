@@ -69,8 +69,8 @@ fn a_clicked_picture_shows_large_until_escape(cx: &mut TestAppContext) {
   let data = scratch_data_dir();
   let project = data.path().join("project");
   fs::create_dir(&project).unwrap();
-  // Only the name has to be a picture's: what is checked is the box around it.
-  fs::write(project.join("shot.png"), "").unwrap();
+  // Far taller than any window, so that a picture sized by its own proportions would run past the bottom.
+  image::RgbaImage::new(100, 2000).save(project.join("shot.png")).unwrap();
   let mut projects = ws_storage::ProjectList::default();
   projects.add(project.clone());
   projects.save(&data.path().join("projects.json")).unwrap();
@@ -104,6 +104,14 @@ fn a_clicked_picture_shows_large_until_escape(cx: &mut TestAppContext) {
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
     assert!(shown(window), "the picture is shown over the window");
+    let picture = window
+      .elements()
+      .into_iter()
+      .find(|element| format!("{:?}", element.path()).contains("image-preview-picture"))
+      .expect("the large picture")
+      .bounds();
+    let view = window.viewport_size();
+    assert!(picture.top() >= gpui_kit::px(0.) && picture.bottom() <= view.height, "the whole picture is inside the window: {picture:?}");
     window.dispatch_keystroke(gpui_kit::Keystroke::parse("escape").unwrap(), cx);
   })
   .unwrap();
@@ -1156,12 +1164,6 @@ fn deleting_the_open_conversation_shows_a_new_thread(cx: &mut TestAppContext) {
     ws_ui::open_window(Profile::default_profile(), cx);
   });
   let handle = open_saved_conversation(cx);
-  cx.update_window(handle, |_, window, cx| {
-    window.render_frame(cx);
-    window.click("activity-drawer-open", cx);
-  })
-  .unwrap();
-  draw_every_window(cx);
   let drawn = |window: &mut gpui_kit::Window, part: &str| window.elements().iter().any(|element| format!("{:?}", element.path()).contains(part));
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);

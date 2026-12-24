@@ -144,16 +144,6 @@ impl Workspace {
     div().relative().size_9().flex_none().child(button).children((waiting > 0).then(|| activity_corner_count(waiting, cx)))
   }
 
-  /// The name a row is known by.
-  pub(super) fn session_id(target: &Target) -> SharedString {
-    match target {
-      Target::Terminal { pane, .. } => format!("activity-session-{}", pane.entity_id()),
-      Target::Chat(chat) => format!("activity-chat-{}", chat.entity_id()),
-      Target::Draft(id) => format!("activity-draft-{id}"),
-    }
-    .into()
-  }
-
   /// The project's letter in its color.
   pub(super) fn project_mark(&self, root: &Path, cx: &App) -> Option<Div> {
     let project = self.projects.projects.iter().find(|project| project.path == *root)?;
