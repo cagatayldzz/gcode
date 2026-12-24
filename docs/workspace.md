@@ -48,7 +48,7 @@ the folder tree — on a background thread:
  window activated ─┐
                    ├─► refresh_in_background()
  file events ──────┤     │
- every 2 s ────────┘     │  (REFRESH_INTERVAL; every 10 s while events arrive)
+ every 2 s ────────┘     │  (REFRESH_INTERVAL; every 30 s while events arrive)
                          ▼
                 background thread: summary(root) + explorer::rows(root, expanded)
                          │

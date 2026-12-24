@@ -233,9 +233,10 @@ const REFRESH_INTERVAL: Duration = Duration::from_secs(2);
 /// to the window reads it at once).
 const BACKGROUND_REFRESH_EVERY: u32 = 5;
 
-/// While the file system's events report the changes of the project and its repository, only every this many rounds read them again,
-/// for what the events leave out (ignored files, a missed event).
-const WATCHED_REFRESH_EVERY: u32 = 5;
+/// While the file system's events report the changes of the project and its repository, the timer is only a slow fallback: every this
+/// many rounds (half a minute) it reads them again, for what the events leave out (ignored files, a missed event). An idle window on
+/// an unchanged project does close to no work in between.
+const WATCHED_REFRESH_EVERY: u32 = 15;
 
 /// Every this many rounds of [`REFRESH_INTERVAL`] (a minute) the panels of extensions read their service again.
 const PANEL_REFRESH_EVERY: u32 = 30;
