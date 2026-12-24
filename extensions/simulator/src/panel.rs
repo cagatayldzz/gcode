@@ -5,7 +5,10 @@ use crate::{
   setup::{self, AndroidSetup},
   IosDevice,
 };
-use std::{path::Path, sync::Arc};
+use std::{
+  path::{Path, PathBuf},
+  sync::Arc,
+};
 use ws_extensions::{ButtonStyle, Effect, Event, Fields, Gap, Host, ItemAction, Node, Panel, Task, TextStyle, Tone, View};
 
 /// The devices and tools the panel works with; [`System`] is the machine's own, tests use a stand-in.
@@ -49,6 +52,18 @@ pub trait Backend: Send + Sync {
   /// Runs one APK without an emulator.
   fn run_apk(&self, _apk: &Path) -> Result<(), String> {
     Err("apksim is not available on this machine.".into())
+  }
+  /// The APK running without an emulator now.
+  fn running_apk(&self) -> Option<PathBuf> {
+    None
+  }
+  /// Stops the APK that runs without an emulator.
+  fn stop_apk(&self) -> Result<(), String> {
+    Err("No app is running.".into())
+  }
+  /// The newest APK built by the project at `project`.
+  fn newest_apk(&self, project: &Path) -> Option<PathBuf> {
+    apksim::newest_build(project)
   }
 }
 
@@ -106,6 +121,14 @@ impl Backend for System {
     apksim::run(&tool, apk)
   }
 
+  fn running_apk(&self) -> Option<PathBuf> {
+    apksim::running()
+  }
+
+  fn stop_apk(&self) -> Result<(), String> {
+    apksim::stop()
+  }
+
   fn delete_android(&self, name: &str) -> Result<(), String> {
     android::delete(&android::emulator_path(), name)
   }
@@ -140,6 +163,12 @@ const APK: &str = "apk";
 /// The button that downloads apksim, shown until it has been.
 const APK_SETUP: &str = "apksim-setup";
 
+/// The button that runs the newest APK the project built.
+const APK_BUILT: &str = "apk-built";
+
+/// The button that stops the app running without an emulator.
+const APK_STOP: &str = "apk-stop";
+
 /// The state of the picker.
 pub struct SimulatorPanel {
   backend: Arc<dyn Backend>,
@@ -154,6 +183,15 @@ pub struct SimulatorPanel {
   selected: String,
   /// Whether an APK can be run here without an emulator.
   apk_runner: bool,
+  /// The newest APK the project built.
+  apk_built: Option<PathBuf>,
+  /// The APK running without an emulator.
+  apk_running: Option<PathBuf>,
+}
+
+/// The name of a file for a label.
+fn file_name(path: &Path) -> String {
+  path.file_name().map_or_else(|| path.display().to_string(), |name| name.to_string_lossy().into_owned())
 }
 
 impl SimulatorPanel {
@@ -169,7 +207,31 @@ impl SimulatorPanel {
       loaded: false,
       selected: String::new(),
       apk_runner: false,
+      apk_built: None,
+      apk_running: None,
     }
+  }
+
+  /// Looks again at what the project built and whether an app runs.
+  fn read_apk(&mut self, host: &dyn Host) {
+    self.apk_running = self.backend.running_apk();
+    self.apk_built = if self.apk_runner { host.project_folder().and_then(|project| self.backend.newest_apk(&project)) } else { None };
+  }
+
+  /// Runs an APK; the first run downloads apksim, which is followed in a dialog.
+  fn run_apk(&mut self, path: &Path) -> Vec<Effect> {
+    if self.backend.apk_needs_setup() {
+      return vec![match self.backend.apk_task(Some(path)) {
+        Ok(task) => Effect::Task(task),
+        Err(message) => Effect::Error(message),
+      }];
+    }
+    let result = self.backend.run_apk(path);
+    self.apk_running = self.backend.running_apk();
+    vec![match result {
+      Ok(()) => Effect::Notify("Starting the app…".into()),
+      Err(message) => Effect::Error(message),
+    }]
   }
 
   /// Reads both platforms; a missing Android SDK must not hide the devices of the other platform.
@@ -333,8 +395,19 @@ impl SimulatorPanel {
   }
 
   /// The row that runs one APK without any virtual device; until apksim is there, it also offers to fetch it.
-  fn apk_row(needs_setup: bool) -> Node {
+  fn apk_row(needs_setup: bool, built: Option<&Path>, running: Option<&Path>) -> Node {
     let mut buttons = Vec::new();
+    if running.is_some() {
+      buttons.push(Node::button(APK_STOP).label("Stop").tooltip("Stop the running app").button_style(ButtonStyle::Outline));
+    }
+    if let Some(built) = built {
+      buttons.push(
+        Node::button(APK_BUILT)
+          .label(format!("Run {}", file_name(built)))
+          .tooltip("The newest APK the project built")
+          .button_style(ButtonStyle::Outline),
+      );
+    }
     if needs_setup {
       buttons.push(
         Node::button(APK_SETUP)
@@ -345,8 +418,14 @@ impl SimulatorPanel {
     }
     buttons.push(Node::button(APK).label("Choose APK…").tooltip("Experimental: runs one app without an emulator").button_style(ButtonStyle::Outline));
     Node::row([
-      Node::column([Node::text("Run an APK").style(TextStyle::Bold), Node::text("No emulator · apksim").style(TextStyle::Small).tone(Tone::Muted)])
-        .gap(Gap::None),
+      Node::column([
+        Node::text("Run an APK").style(TextStyle::Bold),
+        match running {
+          Some(apk) => Node::text(format!("Running {}", file_name(apk))).style(TextStyle::Small).tone(Tone::Success),
+          None => Node::text("No emulator · apksim").style(TextStyle::Small).tone(Tone::Muted),
+        },
+      ])
+      .gap(Gap::None),
       Node::row(buttons).gap(Gap::Small),
     ])
     .between()
@@ -397,7 +476,7 @@ impl SimulatorPanel {
     ));
     let mut android: Vec<Node> = Vec::new();
     if self.apk_runner {
-      android.push(Self::apk_row(self.backend.apk_needs_setup()));
+      android.push(Self::apk_row(self.backend.apk_needs_setup(), self.apk_built.as_deref(), self.apk_running.as_deref()));
     }
     if !self.android_error.is_empty() {
       android.push(Self::status("Android Emulator unavailable", &self.android_error, true));
@@ -466,10 +545,34 @@ fn delete_action(name: &str) -> ItemAction {
 
 impl Panel for SimulatorPanel {
   /// Refreshes the devices on entry and boots a device only after the user selects it.
-  fn update(&mut self, event: &Event, _: &Fields, _: &dyn Host) -> Vec<Effect> {
+  fn update(&mut self, event: &Event, _: &Fields, host: &dyn Host) -> Vec<Effect> {
     match event {
-      Event::Init => self.load(),
-      Event::Click(id) if id == "refresh" => self.load(),
+      Event::Init => {
+        self.load();
+        self.read_apk(host);
+      }
+      Event::Click(id) if id == "refresh" => {
+        self.load();
+        self.read_apk(host);
+      }
+      // A build may have finished, or the app may have been closed.
+      Event::Refresh => self.read_apk(host),
+      Event::Click(id) if id == APK_BUILT => {
+        // Looked up again, so that the file built last is the one that runs.
+        self.read_apk(host);
+        return match self.apk_built.clone() {
+          Some(apk) => self.run_apk(&apk),
+          None => vec![Effect::Error("The project has no built APK any more.".into())],
+        };
+      }
+      Event::Click(id) if id == APK_STOP => {
+        let result = self.backend.stop_apk();
+        self.apk_running = self.backend.running_apk();
+        return vec![match result {
+          Ok(()) => Effect::Notify("The app was stopped.".into()),
+          Err(message) => Effect::Error(message),
+        }];
+      }
       Event::Click(id) if id == "android-setup" => match self.backend.android_setup() {
         Ok(task) => return vec![Effect::Task(task)],
         Err(message) => self.android_error = message,
@@ -488,19 +591,7 @@ impl Panel for SimulatorPanel {
           Err(message) => Effect::Error(message),
         }]
       }
-      Event::File { id, path } if id == APK => {
-        // The first run downloads apksim, which is followed in a dialog; after that the app starts at once.
-        if self.backend.apk_needs_setup() {
-          return vec![match self.backend.apk_task(Some(path)) {
-            Ok(task) => Effect::Task(task),
-            Err(message) => Effect::Error(message),
-          }];
-        }
-        return vec![match self.backend.run_apk(path) {
-          Ok(()) => Effect::Notify("Starting the app…".into()),
-          Err(message) => Effect::Error(message),
-        }];
-      }
+      Event::File { id, path } if id == APK => return self.run_apk(path),
       _ => {}
     }
     Vec::new()

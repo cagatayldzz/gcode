@@ -1,0 +1,14 @@
+#!/bin/sh
+# Stands in for Google's Android CLI: `apksim -- version` asks to accept terms and "downloads"; `apksim -- <apk>` stays running.
+if [ "$3" = version ]; then
+  echo "Terms of the stand-in"
+  printf 'Accept? (y/N) '
+  read -r answer
+  [ "$answer" = y ] || exit 1
+  echo
+  echo "Downloading 50%"
+  mkdir -p "$HOME/.android/cli/packs/stand-in/apksim/bin"
+  : > "$HOME/.android/cli/packs/stand-in/apksim/bin/apksim"
+  exit 0
+fi
+exec sleep 60

@@ -56,6 +56,11 @@ pub trait Host: Send + Sync {
     true
   }
 
+  /// The open project's folder, for a panel that may read its files ([`Capability::ProjectFiles`]); `None` otherwise.
+  fn project_folder(&self) -> Option<std::path::PathBuf> {
+    None
+  }
+
   /// The open project's repository, or `None` when no connected account serves it.
   fn repository(&self) -> Option<Repository>;
 

@@ -125,7 +125,9 @@ window, so they work while the second group is not drawn.
 **Devices.** The device list is a page of the Simulator extension (`extensions/simulator`): the iOS simulators and the Android
 emulators as rows of a card, each with icon buttons to start or show it, to turn a running iOS device off and to delete it (after a
 question). Where Google's Android CLI is installed, the Android card starts with **Run an APK**, which hands a chosen file to the
-CLI's experimental `apksim` (`apksim.rs`); the first run downloads it in a dialog. Long jobs (the Android setup, `apksim`, AXe) list
+CLI's experimental `apksim` (`apksim.rs`); the first run downloads it in a dialog, with the CLI's percentage as progress and a
+question it asks (a license) shown in full and answered only by the user. In a trusted project the row also runs the newest `.apk` found
+under a `build` or `dist` folder, and while an app runs it offers **Stop**, which ends the tool's process group. Long jobs (the Android setup, `apksim`, AXe) list
 their steps, with the one at work showing its progress and latest output.
 
 Starting a device says what it is doing and can be cancelled, which ends only an emulator that start launched; an Android device that

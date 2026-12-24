@@ -128,6 +128,12 @@ impl Host for WorkspaceHost {
     !capability.needs_trust() || self.context.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).trusted
   }
 
+  /// The folder is only told for a project the user trusts.
+  fn project_folder(&self) -> Option<PathBuf> {
+    let context = self.context.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    context.project.clone().filter(|_| context.trusted)
+  }
+
   /// Resolve the open project to the repository available to the extension.
   fn repository(&self) -> Option<Repository> {
     let (remote, accounts) = self.current();

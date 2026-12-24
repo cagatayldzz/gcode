@@ -2,14 +2,71 @@
 //! device. The tool and its arguments are fixed here; only the file the user picked is passed to it.
 
 use std::{
+  io::Write as _,
   path::{Path, PathBuf},
-  process::{Command, Stdio},
+  process::{Child, Command, Stdio},
+  sync::{Mutex, MutexGuard},
   time::{Duration, Instant},
 };
 use ws_extensions::{Task, TaskIo};
 
 /// How long the start is watched for a failure before the app is taken to be running.
 const START_WATCH: Duration = Duration::from_secs(5);
+
+/// How long an app asked to stop may take before it is ended.
+const STOP_LIMIT: Duration = Duration::from_secs(5);
+
+/// The app `apksim` is showing, kept so that it can be stopped from the panel.
+struct Running {
+  apk: PathBuf,
+  child: Child,
+  /// The tool writes here for as long as it runs.
+  _log: tempfile::NamedTempFile,
+}
+
+/// One app at a time: the panel has one row for it, and every window shows the same machine.
+static RUNNING: Mutex<Option<Running>> = Mutex::new(None);
+
+/// The running app, usable after a panic elsewhere.
+fn current() -> MutexGuard<'static, Option<Running>> {
+  RUNNING.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// The APK that is running now; an app that was closed is forgotten.
+pub fn running() -> Option<PathBuf> {
+  let mut current = current();
+  if current.as_mut().is_some_and(|running| !matches!(running.child.try_wait(), Ok(None))) {
+    *current = None;
+  }
+  current.as_ref().map(|running| running.apk.clone())
+}
+
+/// Stops the running app and the processes the tool started for it.
+pub fn stop() -> Result<(), String> {
+  let Some(mut running) = current().take() else { return Ok(()) };
+  signal_group(running.child.id());
+  let deadline = Instant::now() + STOP_LIMIT;
+  while Instant::now() < deadline {
+    if running.child.try_wait().map_err(|error| format!("Could not stop the app: {error}"))?.is_some() {
+      return Ok(());
+    }
+    std::thread::sleep(Duration::from_millis(50));
+  }
+  running.child.kill().and_then(|()| running.child.wait()).map(drop).map_err(|error| format!("Could not stop the app: {error}"))
+}
+
+/// Asks the process group that `id` leads to end. `apksim` runs behind the Android CLI, so ending only the CLI would leave it.
+fn signal_group(id: u32) {
+  #[cfg(unix)]
+  {
+    let arguments = ["-TERM".to_owned(), "--".to_owned(), format!("-{id}")];
+    let _ = ws_process::run(&ws_process::Invocation::new("kill").args(arguments).timeout(STOP_LIMIT), None);
+  }
+  #[cfg(not(unix))]
+  {
+    let _ = id;
+  }
+}
 
 /// The Android CLI of this machine, when it is one that can have `apksim`: Apple Silicon macOS and x86_64 Linux only.
 pub fn command_line_tool() -> Option<PathBuf> {
@@ -97,7 +154,21 @@ impl Task for Prepare {
   }
 }
 
-/// Asks `apksim` for its version, which makes the Android CLI fetch it, and passes on what the CLI writes while it does.
+/// Whether the last thing the tool wrote waits for a yes or no, as a license prompt does.
+fn asks_for_consent(text: &str) -> bool {
+  let tail = text.trim_end().rsplit(['\n', '\r']).next().unwrap_or_default().to_ascii_lowercase();
+  ["(y/n)", "[y/n]", "(yes/no)", "[yes/no]", "y/n?", "y/n:"].iter().any(|question| tail.contains(question))
+}
+
+/// The last percentage the tool wrote, as its progress bar does.
+fn percent(line: &str) -> Option<f32> {
+  let end = line.rfind('%')?;
+  let start = line[..end].rfind(|c: char| !c.is_ascii_digit() && c != '.').map_or(0, |at| at + 1);
+  line[start..end].parse().ok().filter(|value| (0.0..=100.0).contains(value))
+}
+
+/// Asks `apksim` for its version, which makes the Android CLI fetch it, and passes on what the CLI writes while it does. A
+/// license it asks to accept is shown in full, and nothing is answered without the user.
 fn download(tool: &Path, io: &mut dyn TaskIo) -> Result<(), String> {
   io.progress(None, "Downloading apksim (about 600 MB)…");
   let log = tempfile::NamedTempFile::new().map_err(|error| format!("Could not download apksim: {error}"))?;
@@ -106,12 +177,13 @@ fn download(tool: &Path, io: &mut dyn TaskIo) -> Result<(), String> {
   let mut child = Command::new(tool)
     .args(["apksim", "--", "version"])
     .env("ANDROID_CLI_APKSIM", "1")
-    .stdin(Stdio::null())
+    .stdin(Stdio::piped())
     .stdout(out)
     .stderr(errors)
     .spawn()
     .map_err(|error| format!("Could not start the Android CLI: {error}"))?;
-  let mut shown = 0;
+  let mut answers = child.stdin.take();
+  let (mut shown, mut answered) = (0, 0);
   loop {
     let status = child.try_wait().map_err(|error| format!("Could not check the download: {error}"))?;
     // A progress bar rewrites its line with carriage returns, so those end a line too.
@@ -119,6 +191,9 @@ fn download(tool: &Path, io: &mut dyn TaskIo) -> Result<(), String> {
     let lines: Vec<&str> = text.split(['\n', '\r']).filter(|line| !line.trim().is_empty()).collect();
     for line in lines.iter().skip(shown) {
       io.log(line.trim());
+      if let Some(value) = percent(line) {
+        io.progress(Some(value), "Downloading apksim (about 600 MB)…");
+      }
     }
     shown = lines.len();
     if let Some(status) = status {
@@ -127,6 +202,19 @@ fn download(tool: &Path, io: &mut dyn TaskIo) -> Result<(), String> {
       } else {
         Err(format!("apksim could not be downloaded: {}", lines.last().map_or("No message was given.", |line| line.trim())))
       };
+    }
+    // Each question is answered once: only text written after the last answer can ask again.
+    if text.len() > answered && asks_for_consent(&text) {
+      let agreed = io.review("Accept what the Android CLI asks?", text.trim());
+      answered = text.len();
+      if !agreed {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err("The license was not accepted, so apksim was not installed.".into());
+      }
+      if let Some(input) = answers.as_mut() {
+        input.write_all(b"y\n").and_then(|()| input.flush()).map_err(|error| format!("Could not answer the Android CLI: {error}"))?;
+      }
     }
     if io.cancelled() {
       let _ = child.kill();
@@ -142,7 +230,12 @@ fn start(tool: &Path, apk: &Path) -> Result<(), String> {
   // A file takes the tool's messages, so that it never waits for someone to read a pipe.
   let log = tempfile::NamedTempFile::new().map_err(|error| format!("Could not start apksim: {error}"))?;
   let errors = log.reopen().map_err(|error| format!("Could not start apksim: {error}"))?;
-  let mut child = Command::new(tool)
+  stop()?;
+  let mut command = Command::new(tool);
+  // A group of its own, so that stopping reaches what the CLI starts.
+  #[cfg(unix)]
+  std::os::unix::process::CommandExt::process_group(&mut command, 0);
+  let mut child = command
     .args(["apksim", "--"])
     .arg(apk)
     // The command is off unless asked for.
@@ -170,10 +263,40 @@ fn start(tool: &Path, apk: &Path) -> Result<(), String> {
     }
     std::thread::sleep(Duration::from_millis(100));
   }
-  // Still running: it is left to itself and collected when the app it shows is closed. The log stays until then.
-  std::thread::spawn(move || {
-    let _ = child.wait();
-    drop(log);
-  });
+  // Still running: it is kept, to be stopped from the panel or collected once the app it shows is closed.
+  *current() = Some(Running { apk: apk.to_path_buf(), child, _log: log });
   Ok(())
+}
+
+/// How deep below the project an APK is looked for, and how many entries are looked at before giving up.
+const SEARCH_DEPTH: usize = 9;
+const SEARCH_ENTRIES: usize = 20_000;
+
+/// The most recently built APK of the project: the newest `.apk` under a `build` or `dist` folder. Test packages, hidden
+/// folders, dependencies and links are passed over.
+pub fn newest_build(project: &Path) -> Option<PathBuf> {
+  let mut pending = vec![(project.to_path_buf(), 0, false)];
+  let mut left = SEARCH_ENTRIES;
+  let mut newest: Option<(std::time::SystemTime, PathBuf)> = None;
+  while let Some((folder, depth, in_output)) = pending.pop() {
+    for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+      if left == 0 {
+        return newest.map(|(_, path)| path);
+      }
+      left -= 1;
+      let name = entry.file_name().to_string_lossy().into_owned();
+      let Ok(kind) = entry.file_type() else { continue };
+      if kind.is_dir() {
+        if depth < SEARCH_DEPTH && !name.starts_with('.') && name != "node_modules" && name != "target" {
+          pending.push((entry.path(), depth + 1, in_output || name == "build" || name == "dist"));
+        }
+      } else if kind.is_file() && in_output && name.ends_with(".apk") && !name.ends_with("-androidTest.apk") {
+        let Ok(modified) = entry.metadata().and_then(|metadata| metadata.modified()) else { continue };
+        if newest.as_ref().is_none_or(|(time, _)| modified > *time) {
+          newest = Some((modified, entry.path()));
+        }
+      }
+    }
+  }
+  newest.map(|(_, path)| path)
 }
