@@ -66,6 +66,10 @@ pub fn run() {
   }
   // A crash is written to the logs folder of the data directory before the process ends.
   ws_storage::install_panic_hook();
+  // Closed to other users on every start, so that directories made by earlier versions are closed too.
+  if let Err(error) = ws_storage::make_private(&ws_storage::data_dir()) {
+    ws_activity::error("storage", || format!("the data directory could not be made private: {error}"));
+  }
   // A launch that never finishes makes the next one start in safe mode; see `ws_storage::begin_launch`.
   ws_storage::begin_launch();
   let app = gpui_kit::application().with_assets(Assets);
