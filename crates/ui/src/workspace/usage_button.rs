@@ -1,7 +1,7 @@
 //! The usage card under the search field of the thread column, and asking the assistants how much of their limits is taken.
 
 use super::*;
-use crate::strings::{tr, trf};
+use crate::strings::tr;
 use crate::{
   account_names::{masked, masked_label, told_apart},
   agent_accounts::{read_usage, Key},
