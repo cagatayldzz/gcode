@@ -32,10 +32,15 @@ fn unreadable_message(unreadable: &[Unreadable]) -> Option<String> {
 impl Workspace {
   /// Reads the saved conversations in the background and lists them.
   pub(super) fn load_chats(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-    // Quitting ends the assistants; an update has handed the running ones over before.
+    // Quitting ends the assistants; an update has handed the running ones over before. A quit that the development script asks for
+    // hands them over here, to the build it starts next.
     let on_quit = cx.on_app_quit(|this, cx| {
-      for chat in &this.chats {
-        chat.update(cx, |chat, _| chat.end_process());
+      if cx.try_global::<crate::background_chats::BackgroundChats>().is_some_and(|background| background.restarting()) {
+        this.hand_over_chats(cx);
+      } else {
+        for chat in &this.chats {
+          chat.update(cx, |chat, _| chat.end_process());
+        }
       }
       async {}
     });

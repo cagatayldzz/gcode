@@ -143,16 +143,26 @@ sign() {
   output="$(codesign --force --sign "$identity" "$app_dir" 2>&1)" || fail "$output"
 }
 
+# The process of the running development app. Its relays run the same executable with arguments and have to live on, so only the
+# command without any counts.
+running_app() {
+  ps -axo pid=,command= | awk -v app="$app_dir/Contents/MacOS/$product_name" \
+    '{ pid = $1; sub(/^ *[0-9]+ +/, "") } $0 == app { print pid }'
+}
+
 # `open` only brings an already running instance forward, so quit the running development app first: politely, then by force.
 stop_running_app() {
-  local identifier="$product_bundle_id.dev" attempt
-  pgrep -f "$app_dir/Contents/MacOS/$product_name" >/dev/null 2>&1 || return 0
+  local identifier="$product_bundle_id.dev" attempt pids
+  [[ -n "$(running_app)" ]] || return 0
+  # Tells the app to leave its running turns to the build that starts next; replacing the bundle removes the file.
+  touch "$app_dir/Contents/MacOS/restarting"
   osascript -e "tell application id \"$identifier\" to quit" >/dev/null 2>&1 || true
   for attempt in 1 2 3 4 5 6 7 8 9 10; do
-    pgrep -f "$app_dir/Contents/MacOS/$product_name" >/dev/null 2>&1 || return 0
+    [[ -n "$(running_app)" ]] || return 0
     sleep 0.3
   done
-  pkill -f "$app_dir/Contents/MacOS/$product_name" >/dev/null 2>&1 || true
+  pids="$(running_app)"
+  [[ -z "$pids" ]] || kill $pids 2>/dev/null || true
   sleep 0.5
 }
 
