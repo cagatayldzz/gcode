@@ -88,8 +88,7 @@ def collect_findings():
     findings = []
     sha = command(["git", "rev-parse", "HEAD"])[1].strip()
     print(f"Audited main commit: {sha}")
-    status, output = command(["git", "diff", "--check", "HEAD^", "HEAD"])
-    # Shallow clones often have no HEAD^; validate the current index directly instead.
+    # A shallow checkout has no parent, so inspect the current commit directly.
     status, output = command(["git", "diff-tree", "--check", "--root", "-r", "HEAD"])
     if status != 0 and "unknown option" not in output.lower():
         findings.append(make_finding(
@@ -175,13 +174,11 @@ def main():
     for finding in findings:
         exact = [item for item in existing if f"{MARKER}{finding['key']} -->" in (item.get("body") or "")]
         # Existing human-written issues also take precedence, so don't make a second issue.
-        title_prefix = finding["title"].split(":")[0]
         similar = [
             item for item in existing
             if item["state"] == "open" and (
                 item["title"] == finding["title"]
-                or (finding["path"] and finding["path"] in (item.get("body") or "") and
-                    item["title"].startswith(title_prefix))
+                or (finding["path"] and finding["path"] in (item.get("title") or ""))
             )
         ]
         if similar and not exact:
@@ -193,6 +190,9 @@ def main():
             if item["state"] == "open" and item.get("body") != body:
                 # Only update bot-owned issues; preserve human additions.
                 if (item.get("user") or {}).get("type") == "Bot":
+                    # Keep the original evidence and any human discussion intact.
+                    skipped += 1
+                    continue
                     api("PATCH", f"/repos/{REPOSITORY}/issues/{item['number']}", {"body": body})
                     updated += 1
             else:
