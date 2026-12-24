@@ -18,25 +18,21 @@ The release is signed and notarized. To build from source, follow the [developme
 
 ## Your first five minutes
 
-1. Press the folder button above the projects. Choose **Import** to open an existing folder, **Clone** to download a repository, or **New** to create a project. See [adding a project](./projects.md#adding-a-project) for clone credentials and folder options.
+1. Open the project menu in the title band and press **Add** (or **File → Add Project…**). Choose **Import** to open an existing folder, **Clone** to download a repository, or **New** to create a project. See [adding a project](./projects.md#adding-a-project) for clone credentials and folder options.
 2. Double-click a file in **Explorer** to keep its tab open, or press `⌘P` to find it by name. Edit the file and press `⌘S` to save.
-3. Press `⌘J` to open the terminal in the project folder. To keep the terminal and editor visible together, press `⌥⌘J` to dock the terminal below the editor.
-4. Open **Git → Changes** in the side panel. Click the edited file to review its diff. Select the files you want in the commit, enter a summary, and click **Commit**. See [committing changes](./git-changes.md#committing) for partial staging and other options.
+3. Press `⌘J` to open the terminal in the project folder. `⌥⌘J` moves it between the right of the editor, below it and the whole area.
+4. Choose **Git** on the rail. On the **Uncommitted** tab, click the edited file to review its diff, tick the files you want in the commit, write a message, and click **Commit & Push** (**Commit** without a remote). See [committing changes](./git-changes.md#committing) for partial staging and other options.
 5. Press `⇧⌘P` whenever you need to find a command by name.
 
 ## The window at a glance
 
-![The editor occupies the main area.](../static/images/window-layout.svg)
-
 | Area | What you can do there |
 | --- | --- |
-| **Title band** (top) | A button to add a project, and your favorite projects with the open one. A project's button lists its conversations; right-click it for its actions. |
-| **Profile avatar** (over Settings) | Switch profiles. |
-| **Activity bar** | **Activity** lists the conversations with assistants in every project by status (Draft to Done), which you can set from a card. Also open the terminals and extensions. **Settings** sits at the bottom. |
-| **Projects** (left) | Your projects with their conversations, and **Threads**, conversations that belong to no project. |
-| **Side panel** (left) | **Code** and **Changes** on the rail switch between the files and the repository. Drag the divider to resize it; `⌥⌘B` hides it. |
+| **Title band** (top) | The project button opens the menu of projects (favorites first), the branch button beside it opens the branch menu, and a count shows the commits waiting to be pushed. The open files have their tabs here. |
+| **Rail** (left edge) | **Activity** (conversations with assistants in every project), **Code** (the folder tree and editor), **Git** and **Terminal** (shells that belong to no project), then **Extensions** and the buttons of the extensions you switched on. Your profile's mark at the bottom holds the profiles and **Settings**. |
+| **Side panel** | The folder tree, the Git views or the list of threads, depending on the button chosen. Drag the divider to resize it; `⌥⌘B` hides it. |
 | **Command palette** (`⇧⌘P`) | Find a project or run any command. |
-| **Main area** | Edit a file, review a diff, or work in a terminal. |
+| **Main area** | A file, a diff, a conversation or a terminal. |
 
 ## Where to go next
 
@@ -44,8 +40,13 @@ The release is signed and notarized. To build from source, follow the [developme
 | --- | --- |
 | Organize several repositories or keep work and personal projects separate | [Projects and profiles](./projects.md) |
 | Edit side by side, format a file, or search across a repository | [Explorer & editor](./editor.md) and [Search & navigation](./search.md) |
+| Work with a coding assistant and approve what it changed | [Assistants](./assistants.md) |
 | Run a project script | [Terminals](./terminals.md) |
 | Review, commit, or sync my changes | [Changes & commits](./git-changes.md), [History](./git-history.md), and [Branches, sync & merging](./git-branches.md) |
 | Connect a hosting account | [Accounts](./accounts.md) |
+| Try an app on a simulator or emulator | [Devices](./devices.md) |
+| Switch features on or add one | [Extensions](./extensions.md) |
+| Know what is stored and what leaves this computer | [Privacy](./privacy.md) |
+| Fix something that does not work | [Troubleshooting](./troubleshooting.md) |
 | Share editor settings and tasks with my team | [The project folder](./project-folder.md) |
 | Customize the workspace or look up a key binding | [Settings](./settings.md) and [Keyboard shortcuts](./shortcuts.md) |

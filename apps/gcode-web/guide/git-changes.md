@@ -1,6 +1,6 @@
 # Git: Changes & commits
 
-Open **Git → Uncommitted** to review your working tree. Select a file to see its diff, check the files you want to include, then write a message and commit (`⌘↩`). The first line is the summary, the rest the description. The arrow beside **Commit** offers **Commit & Push**, **Commit, push and create pull request**, **Amend Last Commit** and **Undo Last Commit**. To select individual hunks, use [partial staging](#staging-part-of-a-file).
+Choose **Git** on the rail and open **Uncommitted** to review your working tree. Select a file to see its diff, tick the files you want to include, then write a message and commit (`⌘↩`). The first line is the summary, the rest the description. The main button is **Commit & Push** (**Commit** without a remote); the arrow beside it has the other ways to commit. To commit part of a file, use [partial staging](#staging-part-of-a-file).
 
 ## The list of changes
 
@@ -37,11 +37,11 @@ Right-click a file:
 | **Ignore File / Ignore Folder / Ignore All .ext Files** | Appends a rule to the repository's `.gitignore` (`/path/file.rs`, `/dir/`, `*.ext`). A rule already in the file is not added twice. Files Git already tracks stay tracked, as with any ignore rule. |
 | **Discard Changes…** | Asks first, then throws away every change to the file and deletes it if it is new. |
 
-Right-click the **Show all changes** button (top right of the list) for **Discard All Changes…**.
+The **…** menu of the Git panel has **Show all changes** and **Discard all changes…**.
 
 ### Show all changes
 
-The button in the Changes header opens every file's diff in **one scrollable panel**.
+**Show all changes** opens every file's diff in **one scrollable panel**.
 
 - A bar on top shows the totals and has **Jump to file** (a menu with each file's line counts; reviewed files are checked),
   **Next unviewed**, and buttons to collapse or expand every file.
@@ -52,18 +52,18 @@ The button in the Changes header opens every file's diff in **one scrollable pan
 
 ## Staging part of a file
 
-1. Open a file in **Changes** and choose **Unstaged** to compare the index with the working copy.
-2. Choose **Stage Hunk** and pick the range shown in the diff. **Stage File** adds the whole file.
-3. Switch to **Staged** to compare the last commit with the index. Use **Unstage Hunk** or **Unstage File** to move changes back.
-4. Review what is staged and choose **Commit Staged**. The button appears only while a file is staged in part (its row says *Partially Staged*); a fully staged file is committed with the normal **Commit** button. This includes staging done in the terminal and leaves the other working-copy edits in place.
+1. Open a changed file. Click a line number in its diff to stage that block of changes, and click again to unstage it.
+2. In the editor, a changed block offers **Stage block**, **Unstage block** and **Revert block…**.
+3. A file staged in part is marked **Partially Staged**. Choose **Commit staged** from the arrow beside the commit button to commit only
+   what is staged, including what you staged in a terminal; the other edits stay in place.
 
-New files, deletions, renames, and binary or mode changes use the whole-file buttons.
+New files, deletions, renames, and binary or mode changes are staged as whole files.
 
 ## Committing
 
-1. **Tick** the files that belong in the commit (the header checkbox ticks them all; it shows a mixed state when only some are ticked).
-2. Write a **Summary** (required) and, if you like, a **Description**.
-3. Press **Commit N files to &lt;branch&gt;**.
+1. **Tick** the files that belong in the commit (the box above the list ticks them all; it shows a mixed state when only some are ticked).
+2. Write a message. Nothing is committed while the box is empty.
+3. Press **Commit & Push N files** (**Commit N files** without a remote).
 
 Ticking a file includes its whole working copy, including any unstaged edits to that file. Staged changes for unticked files
 remain staged and are kept out of the commit. Repository hooks can edit the message or stage fixes, and Git applies your signing
@@ -72,16 +72,22 @@ configuration. If a hook or signing rejects the commit, the app shows Git’s ou
 A commit needs a Git author identity. The commit button is disabled when the summary is empty, no file is selected, or a Git
 operation is in progress.
 
-### Commit options (right-click the Commit button)
+### Other ways to commit
+
+The arrow beside the commit button:
 
 | Item | Does |
 | --- | --- |
-| **Amend Last Commit** | Replaces the last commit with one that also contains the ticked files and the message in the box. **Leave the summary empty to keep the old message.** A commit a remote branch already has is refused: that would rewrite published history. |
-| **Add Co-author ▸** | Lists people from recent history (not you). Choosing one adds a `Co-authored-by: Name <email>` line to the description, once. |
+| **Commit only** | Commits without pushing. |
+| **Commit, push and create pull request** | Does all three, for a repository on a connected hosting service. |
+| **Commit staged** | Commits only what is staged. |
+| **Amend Last Commit** | Replaces the last commit with one that also contains the ticked files and the message in the box. **Leave the box empty to keep the old message.** A commit a remote branch already has is refused: that would rewrite published history. |
+| **Undo Last Commit** | Takes back the last commit that is not pushed; the changes and the message return. |
+| **Add Co-author** | Lists people from recent history (not you). Choosing one adds a `Co-authored-by: Name <email>` line to the message, once. |
 
 ### Writing the message with AI
 
-The sparkle button beside the description writes the summary and description from the diff of the **ticked** files, as a
+The sparkle button in the commit box writes the message from the diff of the **ticked** files, as a
 Conventional Commits message. Nothing is committed by generating. Configure the provider, model and style with the settings button beside it
 (see [Commit messages](../../../docs/commit-messages.md)). With **Push after commit** on, the commit button pushes right after committing.
 
@@ -97,9 +103,6 @@ The Git panel shows an operation stopped by conflicts. For a merge, choose **Res
 For a rebase, cherry-pick, or revert, resolve the files and stage them in the terminal before choosing **Continue**.
 **Skip** leaves out the current commit. **Abort** asks Git to return to the state before the operation.
 
-## Merging a conversation's work by itself
+## Work of a conversation
 
-**Settings → Editor → Merge each turn by itself** is off at first. With it on, the commit made at the end of a turn is pushed, its pull
-request is opened and merged without waiting for checks, and the checked-out base moves forward. Files that other conversations also
-changed are merged along. You are asked only about a possible secret, or about conflicts the assistant could not fix. A failed step, such
-as a base with uncommitted edits in the way, is shown as a notification.
+Committing, pushing and merging what an assistant changed is described in [Assistants](./assistants.md#approving-changes).

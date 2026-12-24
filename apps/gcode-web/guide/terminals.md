@@ -1,10 +1,10 @@
 # Terminals
 
-Press `⌘J` to open or hide the terminal, or `⌥⌘J` to dock it below the editor. Docking, hiding, and switching projects keep your shells running. Each project has its own tabs and panes.
+Press `⌘J` to open or hide the terminals. They open as a panel over the right side of the editor; `⌥⌘J` (**Toggle Terminal Dock**)
+moves them below the editor, then over the whole area, then back to the right. The **Layout: …** commands place them directly. Moving,
+hiding and switching projects keep your shells running, and each project has its own tabs and panes.
 
-Choose **Dock Terminal** in the terminal header or press **⌥⌘J** to put the terminal below the editor. Drag the divider to
-resize it. **Maximize Terminal** restores the full view and **Hide Terminal** or **⌘J** hides it. The same shells, tabs and
-panes continue running as you change layouts. Each open project remembers its layout while the window is open.
+**Terminal** on the rail is different: it shows shells that start in your home folder and belong to no project.
 
 Each project starts with one `zsh` (your login shell) in the project folder and keeps its **own** tabs and panes.
 
@@ -34,14 +34,14 @@ with breakpoints is not available.
 | New tab | `⌘T` | Shows the terminals if they were hidden. |
 | Split side by side | `⌘D` | The shell with the keyboard is split; the new one gets the keyboard. |
 | Split one above the other | `⇧⌘D` | |
-| Close pane | the pane's ✕ or its menu (`⌘W` does nothing in a terminal) | The sibling takes the whole place; a tab left without panes goes; when the last goes the editor returns. |
+| Close pane | the pane's close tool or its menu (`⌘W` does nothing in a terminal) | The sibling takes the whole place; a tab left without panes goes; when the last goes the editor returns. |
 | Resize | drag the divider | |
 
-A tab with several panes gives each a small header with **×**, the shell's title, and **⋯** (New Tab, Split Pane Vertically,
-Split Pane Horizontally, Restart Session, Close).
+Each pane has a small group of tools over its top right corner: split either way, new terminal, close (after a confirmation) and hide
+the terminals. Right-click in a terminal for **Restart Session** and **Close**.
 
 - **Restart Session** replaces the shell in the same pane and folder.
-- A shell that exits (`exit`, `⌃D`) closes its pane the same way as ×.
+- A shell that exits (`exit`, `⌃D`) closes its pane.
 
 Right-click in a terminal for New Tab, Split Pane Vertically/Horizontally, Copy, Paste, Clear Buffer and Close; each shows its shortcut, if it has one.
 
@@ -66,3 +66,9 @@ Right-click in a terminal for New Tab, Split Pane Vertically/Horizontally, Copy,
 - Dropping files on a terminal pastes their shell-escaped paths, each followed by a space, without running anything.
 
 Run **Keyboard Shortcuts** from the command palette to open the shortcuts in a dialog, read from the keymap, so it always matches your bindings.
+
+## Restarting the app
+
+Terminal tabs and panes come back after a restart with **new** shells: programs that were running in them are ended when the app quits.
+**Restart to Update** asks first when a command is still running. Keeping terminals alive without the app is designed and partly built
+(a separate session host), but the app does not use it yet.

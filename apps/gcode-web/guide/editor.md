@@ -4,12 +4,13 @@ Use **Explorer** to browse the open project. Single-click a file for a preview, 
 
 ## Explorer
 
-The **Explorer** is the sidebar's folder tree for the open project. A row at the top shows the project's name and four buttons:
+The **Explorer** is the folder tree of the open project, shown by **Code** on the rail. A row at the top shows the project's name and four
+buttons:
 
 | Button | Does |
 | --- | --- |
-| New file | Creates a file inside the selected folder, next to the selected file, or in the project folder. Type the name and press Enter; `dir/name.rs` creates the subfolder too. |
-| New folder | The same, for a folder. |
+| Search in files | Opens [project search](./search.md#search-in-project--f) in the side panel. |
+| New file or folder | Creates a file or a folder inside the selected folder, next to the selected file, or in the project folder. Type the name and press Enter; `dir/name.rs` creates the subfolder too. |
 | Refresh | Reads the tree again. |
 | Collapse folders | Folds every open folder. |
 

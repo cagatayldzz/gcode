@@ -16,6 +16,11 @@ Run **Keyboard Shortcuts** from the command palette to see the active shortcuts.
 | `⌥⌘4` | Review a pull request |
 | `⌥⌘5` / `⌥⌘6` | Show the project's terminals or the Simulator |
 | `⌘J` | Show or hide the terminals |
+| `⌥⌘J` | Move the terminals: right of the editor, below it, the whole area |
+| `⇧⌘O` | New thread |
+| `⌘\` | Show or hide the split editor |
+| `⌥⌘E` | Give the second group the whole main area |
+| `⌥⌘Z` | Zen Mode |
 | `⇧⌘M` | Mention projects (in terminals) |
 | `⇧⌘G` | Open the repository on its hosting service |
 | `⌘T` | New terminal tab (shows the terminals) |

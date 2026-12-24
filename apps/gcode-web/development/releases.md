@@ -102,8 +102,8 @@ path comes from `DOCS_BASE` (default `/`; the workflow passes the repository's P
 
 ## Screenshots
 
-The images in `apps/gcode-web/images/` show a **staged demo project** ("atlas"), so that no real name, machine name, path or terminal history appears.
-To redo them:
+The site has no screenshots of the current window yet; the diagrams in `apps/gcode-web/static/images/` are drawings. A screenshot has to show a
+**staged demo project** ("atlas"), so that no real name, machine name, path or terminal history appears. To take one:
 
 1. Make a scratch home with a few small Git repositories (one with uncommitted changes) in `~/Developer`.
 2. Put a `.zshrc` in a scratch `ZDOTDIR` that clears the screen and sets a plain prompt such as `atlas main $ `, and a `projects.json` and a
@@ -111,7 +111,7 @@ To redo them:
 3. Run `HOME=<scratch home> ZDOTDIR=<scratch zsh> GCODE_DATA_DIR=<scratch data> ./target/debug/ws-desktop`, size the window to about 1040×660, open
    the file or diff to show, then capture only the window without its shadow (`screencapture -o -l <window id>`).
 
-**Check every image for names, paths and dates before committing it** — the status bar shows the home folder as `~`.
+**Check every image for names, paths and dates before committing it.**
 
 ## Visual inspection with a computer-use agent
 

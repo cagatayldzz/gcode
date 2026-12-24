@@ -19,34 +19,22 @@
 
 <br>
 
-<table>
-  <tr>
-    <td width="50%"><img src="apps/gcode-web/static/images/workspace-light.svg" alt="Light theme: the rail, the folder tree, a Rust file in the editor and a bottom terminal"></td>
-    <td width="50%"><img src="apps/gcode-web/static/images/workspace-dark.svg" alt="Dark theme: the rail, the folder tree, a Rust file in the editor and a bottom terminal"></td>
-  </tr>
-  <tr>
-    <td align="center"><sub>Light</sub></td>
-    <td align="center"><sub>Dark</sub></td>
-  </tr>
-</table>
-
 Everything a project needs lives in one window: Claude Code and Codex conversations you can follow and approve, an editor with language
 servers, terminals that keep running while you switch projects, a Git client with hunk-level staging, a browser for your local server,
 and iOS and Android devices beside your code. It follows the system appearance, or wears your own colors.
 
-## One window, six views
+## One window
 
-A narrow rail at the left picks what the side panel and the main area show; the title band above holds your projects (star them, switch between
-them) and the layout buttons. [How the window is composed](docs/window-layout.md)
+A narrow rail at the left picks what the side panel and the main area show; the title band above holds the project menu, the branch and
+the tabs of the open files. [How the window is composed](docs/window-layout.md)
 
 | View | What it is for |
 | --- | --- |
 | **Activity** | Every conversation with an assistant, across all projects: what waits for your approval, what is working and what is done. |
 | **Code** | The folder tree, project-wide search and replace, and the editor with its terminals. |
-| **Git** | Uncommitted changes, branch comparison and the commit graph, with the commit box. |
-| **Terminal** | A terminal that takes the whole window. |
-| **Extensions** | The features you switch on, such as Issues and the Simulator. |
-| **Notes** | Notes about the open project. |
+| **Git** | Uncommitted changes, branch comparison and history, with the commit box. |
+| **Terminal** | Shells in your home folder that belong to no project. |
+| **Extensions** | The features you switch on, such as Issues, Notes, Automations and the Simulator. |
 
 ## Work with assistants
 
@@ -59,6 +47,8 @@ them) and the layout buttons. [How the window is composed](docs/window-layout.md
   Conversations are saved and resume with the assistant's own session.
 - **Keep the context at hand.** *Thread details* shows the project's actions, branch and changes, the context in use, the files written
   and the files attached. A terminal and a browser open in a drawer under the conversation or in a panel beside it.
+- **Take a turn back, or split the work.** Put the files back to how they were before a message, delegate tasks that run in separate
+  copies of the repository, and merge or discard the work of threads. [Assistant guide](apps/gcode-web/guide/assistants.md)
 - **Know what you use.** The **Usage** window shows the 5-hour and weekly limits, and the cost and tokens of the last 24 hours to 90 days,
   estimated at API list prices from the session logs on your computer.
 - **Only where you trust it.** Assistants start only in projects you have marked trusted.
@@ -76,7 +66,7 @@ them) and the layout buttons. [How the window is composed](docs/window-layout.md
     </td>
     <td width="33%" valign="top">
       <h3>Terminals</h3>
-      Dock a terminal under or beside the editor, or give it the whole window. Split panes, apply layout presets, search your command
+      Put the terminals under or beside the editor, or give them the whole area. Split panes, apply layout presets, search your command
       history and run project scripts.<br><br>
       <a href="apps/gcode-web/guide/terminals.md">Terminal guide →</a>
     </td>
@@ -90,7 +80,7 @@ them) and the layout buttons. [How the window is composed](docs/window-layout.md
   <tr>
     <td width="33%" valign="top">
       <h3>Projects</h3>
-      Create, clone or import projects, or start from your own template. Star them, group them, see their open issues, and switch
+      Create, clone or import projects, or start from your own template. Star them, see their open issues, and switch
       between them while their terminals keep running.<br><br>
       <a href="apps/gcode-web/guide/projects.md">Project guide →</a>
     </td>
@@ -122,10 +112,10 @@ them) and the layout buttons. [How the window is composed](docs/window-layout.md
 
 ## Git, the way you read a diff
 
-Tick the files, pick single lines or hunks, write the message and commit. AI-written commit messages come from any OpenAI-compatible
+Tick the files or stage blocks of changes, write the message and commit. AI-written commit messages come from any OpenAI-compatible
 service you configure. History, branch comparison, and rebase are one click away in the same panel.
 
-- **Stage exactly what you mean.** Partial staging by file, hunk or line, with an inline diff and a *Commit Staged* button.
+- **Stage exactly what you mean.** Partial staging by file or block of changes, with an inline diff and **Commit staged**.
 - **Merge without leaving the window.** See how many files would conflict before you merge, compare base, ours, theirs and the result,
   and resolve each conflict by taking a side or editing the file.
 - **Read history.** Browse the commit graph with a **Load more** button instead of reading everything at once, bookmark commits, search
@@ -145,24 +135,25 @@ service you configure. History, branch comparison, and rebase are one click away
 ## Make it yours
 
 - Edit the theme's colors for light and dark, with contrast warnings, and import or export them.
-- Rebind shortcuts, star favorite commands, and reorder or hide rail buttons.
+- Rebind shortcuts and star favorite commands.
 - Put a second editor group beside the first (a file, a terminal or a device) and maximize either one, or switch to **Zen Mode**.
 
 ## Devices and browser
 
 - **iOS and Android beside your code.** Start a simulator or an emulator in the right panel or in a second editor group, touch and swipe
-  it, rotate it, switch light and dark, and save screenshots. Two devices can stand side by side. Touching an iOS simulator needs
+  it, record it, install an app or open a deep link ([device guide](apps/gcode-web/guide/devices.md)). Two devices can stand side by side. Touching an iOS simulator needs
   [AXe](https://github.com/cameroncooke/AXe), which the app offers to set up.
 - **Built-in browser (macOS).** Open your local server next to a conversation, take a screenshot or mark up the page, and attach it to
   your message.
 
 ## Extensions
 
-Features that not everyone needs are extensions with their own code, installed from the Extensions view and removed completely when you
-switch them off: their button leaves the rail and their settings disappear. [How extensions work](docs/extensions.md)
+Features that not everyone needs are extensions with their own code, switched on and off in the Extensions view: one that is off has no
+button on the rail. [Extension guide](apps/gcode-web/guide/extensions.md) · [How extensions work](docs/extensions.md)
 
 | Extension | What it adds |
 | --- | --- |
+| **Automations** | Ready-made and scheduled assistant tasks. |
 | **Notes** | Notes about the open project, kept on your computer, with pinning and search. |
 | **Issues** | The issues of the open project's repository on GitHub, GitLab or Azure DevOps: list, search, create, edit, comment and close. |
 | **Simulator** | Browse and start iOS simulators and Android virtual devices, and set up the Android emulator without Android Studio. |
@@ -174,12 +165,12 @@ A project can recommend extensions in `.gcode/extensions.json`; they are marked 
 | Shortcut | Action |
 | --- | --- |
 | `⇧⌘P` | Open the Command Palette |
-| `⇧⌘O` | Start a new conversation |
+| `⇧⌘O` | Start a new thread |
 | `⌘T` | Open a terminal |
 | `⌘P` | Go to a project file |
 | `⇧⌘F` | Search in the project |
 | `⌘J` | Toggle the terminal |
-| `⌥⌘J` | Dock the terminal below the editor |
+| `⌥⌘J` | Move the terminals to the next place |
 | `⌥⌘Z` | Toggle Zen Mode |
 | `⌘D` | Add the next occurrence of the selection (multiple cursors) |
 | `⌘W` | Close the tab; unsaved files ask to save first |
@@ -187,6 +178,10 @@ A project can recommend extensions in `.gcode/extensions.json`; they are marked 
 | `⌘,` | Open Settings |
 
 See the [full shortcut list](apps/gcode-web/guide/shortcuts.md).
+
+## Privacy and help
+
+[Privacy](apps/gcode-web/guide/privacy.md) · [Troubleshooting](apps/gcode-web/guide/troubleshooting.md)
 
 ## Platform support
 

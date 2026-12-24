@@ -42,7 +42,7 @@ After connecting, gCode reports what it could confirm:
 ## When a token is refused
 
 A push, pull, fetch or pull request that the host turns down, or a permission found missing while connecting, marks the account. A small
-**warning** appears on the Settings button in the activity bar. It opens **Settings → Git accounts**, where the account shows what is missing
+**warning** appears by your profile's mark at the bottom of the rail. It opens **Settings → Git accounts**, where the account shows what is missing
 and which permissions to give the token, with a button that opens the service's token page.
 
 The warning stays until it is fixed. After changing the token's permissions (or connecting again with a new token) press **Check

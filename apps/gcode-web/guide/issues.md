@@ -1,6 +1,6 @@
 # Issues
 
-Open **Extensions → Issues** and choose **Enable**. Then select **Issues** in the activity bar to work with the issues of the open project's repository on **GitHub** or **GitLab**, or its work items on **Azure Boards**. Everything is saved on the hosting service, with the token of the account you connected.
+Open **Extensions → Issues** and choose **Enable**. Then select **Issues** on the rail to work with the issues of the open project's repository on **GitHub** or **GitLab**, or its work items on **Azure Boards**. Everything is saved on the hosting service, with the token of the account you connected.
 
 - Connect an account for the repository's host in [Accounts](./accounts.md). For a fine-grained GitHub token, grant **Issues: Read and write** on the repository; GitLab needs the `api` scope and Azure DevOps *Work Items: Read & write*.
 - **Open** and **Closed** switch the list. The field filters it: words look in the title, number, author and text, and `label:bug`, `assignee:ada`, `author:ada`, `milestone:v1` (or `assignee:none`) narrow it down. Put a name with spaces in quotes: `label:"good first issue"`.

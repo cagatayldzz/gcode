@@ -24,7 +24,7 @@ Choosing a command runs it exactly as the menu item or shortcut would; the palet
 
 ## Search in project — `⇧⌘F`
 
-1. Press `⇧⌘F` or select the magnifier in the activity bar. Enter the text you want to find.
+1. Press `⇧⌘F` or select the magnifier at the top of the Explorer. Enter the text you want to find.
 2. Add an **Include** or **Exclude** glob such as `crates/**/*.rs` to narrow the search. Use **Case sensitive**, **Whole word**, or **Regex** to control what matches.
 3. Click a match to open its file at that line. Press `⌘↵` to open all results in a read-only editor tab.
 4. To update matches, enter replacement text and choose **Replace**. Regex replacements can use capture groups. **Preserve case** keeps the case pattern of the original, such as `foo` → `bar` and `FOO` → `BAR`.

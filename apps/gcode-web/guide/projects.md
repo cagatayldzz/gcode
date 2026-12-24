@@ -4,7 +4,7 @@ Add an existing folder, clone a repository, or start a new project. Each project
 
 ## Adding a project
 
-Press the folder button above the projects, or open **File → Add Project…**. The selected project opens as soon as the operation finishes.
+Open the project menu in the title band and press **Add**, or open **File → Add Project…**. The selected project opens as soon as the operation finishes.
 
 | If you have… | Choose |
 | --- | --- |
@@ -19,8 +19,8 @@ Cloning uses a [connected account](./accounts.md) when its host matches the repo
 
 ## Switching projects
 
-Press `⇧⌘P` and type the name of a project. The **Projects** column beside the rail lists your projects, each with its conversations under it, and **+** on a
-project's row starts a new one.
+Choose a project in the project menu of the title band, or press `⇧⌘P` and type its name. The menu has a search field and lists
+**Favorites** first, then the other projects. A project whose remote belongs to a connected account also shows how many issues are open.
 
 ![Switching from project A to project B restores B’s explorer, editor tabs and Git summary while A’s shells keep running.](../static/images/project-switching.svg)
 
@@ -37,15 +37,11 @@ read (no permission, an unmounted disk) is **not** counted as deleted.
 
 ## Favorites and project settings
 
-Right-click a project in the column to start a conversation, add it to or remove it from the favorites, open its
-**Project settings…** or remove it. A conversation works in the project's
-folder.
+In the project menu, the star on a row adds the project to your favorites or removes it, and the gear that appears on the row opens
+**Project settings**.
 
-Where the assistant supports it, the conversation is shown as messages rather than a terminal: you are asked before it uses a tool you
-have not allowed, and can stop it. The project must be trusted. A project's conversations are listed under its button until you
-delete them.
-
-**Project settings** holds the project's icon and name, and removes the project from the list.
+**Project settings** holds the project's icon and name, its [tool servers and instruction files](./assistants.md#tool-servers-and-instructions),
+resetting it to the defaults and removing it from the list. Removing a project leaves its files on disk.
 
 ## Profiles
 

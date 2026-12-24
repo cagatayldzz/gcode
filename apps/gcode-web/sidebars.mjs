@@ -12,8 +12,13 @@ export default {
     },
     {
       type: 'category',
+      label: 'Assistants',
+      items: ['guide/assistants']
+    },
+    {
+      type: 'category',
       label: 'Terminals',
-      items: ['guide/terminals']
+      items: ['guide/terminals', 'guide/devices']
     },
     {
       type: 'category',
@@ -23,7 +28,12 @@ export default {
     {
       type: 'category',
       label: 'Configure',
-      items: ['guide/accounts', 'guide/settings', 'guide/shortcuts']
+      items: ['guide/accounts', 'guide/settings', 'guide/shortcuts', 'guide/extensions']
+    },
+    {
+      type: 'category',
+      label: 'Help',
+      items: ['guide/privacy', 'guide/troubleshooting']
     },
   ],
   development: [
