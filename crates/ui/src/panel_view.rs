@@ -106,7 +106,7 @@ impl WorkspaceHost {
     let context = self.context.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     match (&context.data_root, &context.project) {
       (Some(root), Some(project)) => Ok(ws_extensions::attachment_dir(root, &self.extension, project)),
-      _ => Err(tr("Open a project to keep files for it.").into()),
+      _ => Err(tr("panelViewOpenAProjectToKeepFiles").into()),
     }
   }
 
@@ -120,7 +120,7 @@ impl WorkspaceHost {
     let context = self.context.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     match (&context.data_root, &context.project) {
       (Some(root), Some(project)) => Ok(ws_extensions::data_file(root, &self.extension, project)),
-      _ => Err(tr("Open a project to keep data for it.").into()),
+      _ => Err(tr("panelViewOpenAProjectToKeepData").into()),
     }
   }
 }
@@ -166,10 +166,8 @@ impl Host for WorkspaceHost {
       return Err(NOT_TRUSTED.into());
     }
     let (remote, accounts) = self.current();
-    let url = remote.ok_or(tr("This project has no repository on a connected account."))?;
-    let (connection, repository) = accounts
-      .for_remote(&url, &accounts.keychain())
-      .ok_or(tr("The token for this account is not in the Keychain. Connect the account again in Settings → Git accounts."))?;
+    let url = remote.ok_or(tr("commonThisProjectHasNoRepositoryOn"))?;
+    let (connection, repository) = accounts.for_remote(&url, &accounts.keychain()).ok_or(tr("commonTheTokenForThisAccountIs"))?;
     // The kind of the failure is kept for the panel, which asks for it instead of reading the text.
     let result = ws_hosting::repository_request(&connection, &repository, method, path, body);
     self.refused.store(result.as_ref().is_err_and(ws_hosting::HostingError::is_credential_problem), std::sync::atomic::Ordering::Relaxed);
@@ -182,10 +180,8 @@ impl Host for WorkspaceHost {
       return Err(NOT_TRUSTED.into());
     }
     let (remote, accounts) = self.current();
-    let url = remote.ok_or(tr("This project has no repository on a connected account."))?;
-    let (connection, repository) = accounts
-      .for_remote(&url, &accounts.keychain())
-      .ok_or(tr("The token for this account is not in the Keychain. Connect the account again in Settings → Git accounts."))?;
+    let url = remote.ok_or(tr("commonThisProjectHasNoRepositoryOn"))?;
+    let (connection, repository) = accounts.for_remote(&url, &accounts.keychain()).ok_or(tr("commonTheTokenForThisAccountIs"))?;
     let boards = ws_hosting::repository_boards(&connection, &repository, issue).map_err(|error| error.user_message())?;
     Ok(
       boards
@@ -553,7 +549,7 @@ impl PanelView {
         // A file that cannot be read is told to the user, not only dropped.
         Err(error) => {
           let _ =
-            handle.update(cx, |_, window, cx| window.push_notification(crate::failure(trf("Could not read the image: {error}", &[&error])), cx));
+            handle.update(cx, |_, window, cx| window.push_notification(crate::failure(trf("panelViewCouldNotReadTheImageError", &[&error])), cx));
         }
       }
     })
@@ -1143,7 +1139,7 @@ impl Render for PanelPage {
     let palette = colors(cx);
     let content = match data.page() {
       Some(page) => draw(page, &self.view, data, cx),
-      None => Empty::new().size_full().child(EmptyHeader::new().title(EmptyTitle::new().child(tr("Nothing selected")))).into_any_element(),
+      None => Empty::new().size_full().child(EmptyHeader::new().title(EmptyTitle::new().child(tr("panelViewNothingSelected")))).into_any_element(),
     };
     v_flex().size_full().bg(crate::theme::surface(palette.background, cx)).text_size(FONT_SIZE).child(content)
   }

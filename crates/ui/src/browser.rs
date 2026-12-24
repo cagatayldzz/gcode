@@ -86,8 +86,8 @@ impl EventEmitter<BrowserEvent> for Browser {}
 impl Browser {
   /// A tab showing `url`.
   pub fn new(url: String, window: &mut Window, cx: &mut Context<Self>) -> Self {
-    let address = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Address")).default_value(url.clone()));
-    let finder = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Find on page")));
+    let address = cx.new(|cx| InputState::new(window, cx).placeholder(tr("browserAddress")).default_value(url.clone()));
+    let finder = cx.new(|cx| InputState::new(window, cx).placeholder(tr("browserFindOnPage")));
     let entered = cx.subscribe_in(&address, window, |this, address, event: &InputEvent, window, cx| {
       if matches!(event, InputEvent::PressEnter { .. }) {
         let typed = address.read(cx).value().to_string();
@@ -102,7 +102,7 @@ impl Browser {
         this.run(&format!("{}({argument})", FIND.trim_end()), window, cx);
       }
     });
-    let note = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Describe the change…")));
+    let note = cx.new(|cx| InputState::new(window, cx).placeholder(tr("browserDescribeTheChange")));
     let noted = cx.subscribe_in(&note, window, |this, _, event: &InputEvent, window, cx| {
       if matches!(event, InputEvent::PressEnter { .. }) {
         this.attach_marks(window, cx);
@@ -276,21 +276,23 @@ impl Browser {
       .gap_1()
       .items_center()
       .child(Icon::empty().path("icons/circle-check.svg").size_4().flex_none().text_color(cx.theme().success))
-      .child(div().flex_1().min_w_24().text_size(FONT_SIZE_SM).child(tr("Screenshot saved")))
+      .child(div().flex_1().min_w_24().text_size(FONT_SIZE_SM).child(tr("browserScreenshotSaved")))
       .child(
         Button::new("browser-shot-copy")
           .small()
           .outline()
-          .label(tr("Copy path"))
+          .label(tr("commonCopyPath"))
           .on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(copied.display().to_string()))),
       )
-      .child(Button::new("browser-shot-reveal").small().outline().label(tr("Reveal in Finder")).on_click(move |_, _, cx| cx.reveal_path(&revealed)))
-      .child(Button::new("browser-shot-attach").small().primary().label(tr("Attach to chat")).on_click(cx.listener(move |this, _, _, cx| {
+      .child(
+        Button::new("browser-shot-reveal").small().outline().label(tr("commonRevealInFinder")).on_click(move |_, _, cx| cx.reveal_path(&revealed)),
+      )
+      .child(Button::new("browser-shot-attach").small().primary().label(tr("browserAttachToChat")).on_click(cx.listener(move |this, _, _, cx| {
         this.shot = None;
         cx.emit(BrowserEvent::Attach(attached.clone(), None));
         cx.notify();
       })))
-      .child(Button::new("browser-shot-close").ghost().xsmall().icon(IconName::Close).accessibility_label(tr("Dismiss")).on_click(cx.listener(
+      .child(Button::new("browser-shot-close").ghost().xsmall().icon(IconName::Close).accessibility_label(tr("commonDismiss")).on_click(cx.listener(
         |this, _, _, cx| {
           this.shot = None;
           cx.notify();
@@ -302,22 +304,22 @@ impl Browser {
   fn show_menu(&mut self, position: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
     // Its commands are heard where the keyboard is.
     self.focus.focus(window, cx);
-    let zoom = trf("Actual Size ({}%)", &[&((self.zoom * 100.).round())]);
+    let zoom = trf("browserActualSize", &[&((self.zoom * 100.).round())]);
     let menu = NativeMenu::new()
-      .menu(tr("Find on Page"), Box::new(FindOnPage))
-      .menu(tr("Reload"), Box::new(ReloadPage))
-      .menu(tr("Open DevTools"), Box::new(OpenDevTools))
-      .menu(tr("Open in System Browser"), Box::new(OpenInSystemBrowser))
+      .menu(tr("browserFindOnPage2"), Box::new(FindOnPage))
+      .menu(tr("browserReload"), Box::new(ReloadPage))
+      .menu(tr("browserOpenDevtools"), Box::new(OpenDevTools))
+      .menu(tr("browserOpenInSystemBrowser"), Box::new(OpenInSystemBrowser))
       .separator()
-      .menu_with_check(tr("Phone Width"), self.width == Some(PHONE_WIDTH), Box::new(PhoneWidth))
-      .menu_with_check(tr("Tablet Width"), self.width == Some(TABLET_WIDTH), Box::new(TabletWidth))
-      .menu_with_check(tr("Full Width"), self.width.is_none(), Box::new(FullWidth))
+      .menu_with_check(tr("browserPhoneWidth"), self.width == Some(PHONE_WIDTH), Box::new(PhoneWidth))
+      .menu_with_check(tr("browserTabletWidth"), self.width == Some(TABLET_WIDTH), Box::new(TabletWidth))
+      .menu_with_check(tr("browserFullWidth"), self.width.is_none(), Box::new(FullWidth))
       .separator()
-      .menu(tr("Zoom In"), Box::new(ZoomIn))
-      .menu(tr("Zoom Out"), Box::new(ZoomOut))
+      .menu(tr("browserZoomIn"), Box::new(ZoomIn))
+      .menu(tr("browserZoomOut"), Box::new(ZoomOut))
       .menu(zoom, Box::new(ActualSize))
       .separator()
-      .menu(tr("Clear Cookies and Cache"), Box::new(ClearBrowsingData));
+      .menu(tr("browserClearCookiesAndCache"), Box::new(ClearBrowsingData));
     window.defer(cx, move |window, cx| menu.show(position, window, cx));
   }
 
@@ -334,18 +336,21 @@ impl Browser {
       .gap_1()
       .items_center()
       .child(
-        button("browser-back", "icons/arrow-up.svg", tr("Back"))
+        button("browser-back", "icons/arrow-up.svg", tr("commonBack"))
           .icon(IconName::ArrowLeft)
           .on_click(cx.listener(|this, _, window, cx| this.run(BACK, window, cx))),
       )
       .child(
-        button("browser-forward", "icons/arrow-up.svg", tr("Forward"))
+        button("browser-forward", "icons/arrow-up.svg", tr("browserForward"))
           .icon(IconName::ArrowRight)
           .on_click(cx.listener(|this, _, window, cx| this.run(FORWARD, window, cx))),
       )
-      .child(button("browser-reload", "icons/rotate-cw.svg", tr("Reload")).on_click(cx.listener(|this, _, window, cx| this.run(RELOAD, window, cx))))
+      .child(
+        button("browser-reload", "icons/rotate-cw.svg", tr("browserReload"))
+          .on_click(cx.listener(|this, _, window, cx| this.run(RELOAD, window, cx))),
+      )
       .child(div().flex_1().min_w_0().child(crate::components::soft_input(&self.address, cx).small()))
-      .child(button("browser-annotate", "icons/pencil.svg", tr("Mark up the page")).selected(self.annotating).on_click(cx.listener(
+      .child(button("browser-annotate", "icons/pencil.svg", tr("browserMarkUpThePage")).selected(self.annotating).on_click(cx.listener(
         |this, _, window, cx| {
           this.annotating = !this.annotating;
           this.run(ANNOTATE, window, cx);
@@ -353,10 +358,11 @@ impl Browser {
         },
       )))
       .child(
-        button("browser-capture", "icons/camera.svg", tr("Screenshot")).on_click(cx.listener(|this, _, window, cx| this.take_screenshot(window, cx))),
+        button("browser-capture", "icons/camera.svg", tr("browserScreenshot"))
+          .on_click(cx.listener(|this, _, window, cx| this.take_screenshot(window, cx))),
       )
       .child(
-        button("browser-menu", "icons/ellipsis.svg", tr("More"))
+        button("browser-menu", "icons/ellipsis.svg", tr("commonMore"))
           .on_click(cx.listener(|this, event: &ClickEvent, window, cx| this.show_menu(event.position(), window, cx))),
       )
   }
@@ -375,7 +381,7 @@ impl Render for Browser {
         .gap_1()
         .items_center()
         .child(div().flex_1().child(crate::components::soft_input(&self.finder, cx).small()))
-        .child(Button::new("browser-find-close").tooltip(tr("Close find")).ghost().xsmall().icon(IconName::Close).on_click(cx.listener(
+        .child(Button::new("browser-find-close").tooltip(tr("browserCloseFind")).ghost().xsmall().icon(IconName::Close).on_click(cx.listener(
           |this, _, _, cx| {
             this.finding = false;
             cx.notify();
@@ -388,7 +394,7 @@ impl Render for Browser {
         // The room the page takes is measured each frame, and the native view follows it.
         canvas(move |bounds, _, _| view.set_bounds(bounds), |_, _, _, _| {}).size_full().into_any_element()
       }
-      None => div().p_4().text_size(FONT_SIZE_SM).text_color(muted).child(tr("The page cannot be shown here.")).into_any_element(),
+      None => div().p_4().text_size(FONT_SIZE_SM).text_color(muted).child(tr("browserThePageCannotBeShownHere")).into_any_element(),
     };
     v_flex()
       .key_context("Browser")
@@ -455,7 +461,7 @@ impl Render for Browser {
             Button::new("browser-marks-attach")
               .small()
               .primary()
-              .label(tr("Attach"))
+              .label(tr("commonAttach"))
               .on_click(cx.listener(|this, _, window, cx| this.attach_marks(window, cx))),
           )
       }))
@@ -476,17 +482,17 @@ pub(crate) fn address_of(typed: &str) -> String {
 
 /// Saves a picture of the given part of the screen with the system's own program.
 fn capture_region(region: Bounds<Pixels>, folder: &std::path::Path, file: &std::path::Path) -> Result<(), String> {
-  std::fs::create_dir_all(folder).map_err(|error| trf("Could not keep the screenshot: {error}", &[&error]))?;
+  std::fs::create_dir_all(folder).map_err(|error| trf("browserCouldNotKeepTheScreenshotError", &[&error]))?;
   let numbers = [region.origin.x, region.origin.y, region.size.width, region.size.height].map(|value| f32::from(value).round() as i32);
   let area = format!("-R{},{},{},{}", numbers[0], numbers[1], numbers[2], numbers[3]);
   let invocation = ws_process::Invocation::new("screencapture")
     .args(["-x".to_string(), area, file.display().to_string()])
     .timeout(std::time::Duration::from_secs(10))
-    .label(tr("Take a picture of the page"));
+    .label(tr("browserTakeAPictureOfThePage"));
   let output = ws_process::run(&invocation, None).map_err(|error| error.to_string())?;
   match output.success && file.is_file() {
     true => Ok(()),
-    false => Err(tr("The screenshot was not taken. Allow screen recording for the app in System Settings.").to_string()),
+    false => Err(tr("browserTheScreenshotWasNotTakenAllow").to_string()),
   }
 }
 
@@ -559,7 +565,7 @@ mod native {
           let _ = titled.unbounded_send(PageEvent::Title(title));
         })
         .build_as_child(window)
-        .map_err(|error| trf("Could not open the browser: {error}", &[&error]))?;
+        .map_err(|error| trf("browserCouldNotOpenTheBrowserError", &[&error]))?;
       ws_activity::record("browser", || format!("opened {url}"));
       Ok(Self { web, at: Default::default(), shown: Default::default() })
     }
@@ -641,7 +647,7 @@ struct View;
 impl View {
   /// There is none to build.
   fn build(_: &str, _: UnboundedSender<PageEvent>, _: Hsla, _: &mut Window) -> Result<Self, String> {
-    Err(tr("The built-in browser is available on macOS. Open the address in your own browser.").to_string())
+    Err(tr("browserTheBuiltInBrowserIsAvailable").to_string())
   }
 
   /// Nothing to load.

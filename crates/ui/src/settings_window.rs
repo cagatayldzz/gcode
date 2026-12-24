@@ -139,23 +139,23 @@ impl Page {
   /// Build the descriptive text used to match a settings search.
   fn description(self) -> String {
     match self {
-      Self::General => tr("Language and notifications.").into(),
-      Self::Shortcuts => tr("Every command with a key, as the keymap has it now.").into(),
-      Self::Appearance => tr("Theme, colors and fonts of the app.").into(),
-      Self::Editor => tr("How files are saved and shown.").into(),
-      Self::Terminal => tr("What new terminals record and how far back they scroll.").into(),
-      Self::Commits => tr("How commit messages are checked, and what happens to an assistant's work after each turn.").into(),
-      Self::LanguageServers => tr("The programs that find errors, complete and navigate code. Each is off until you turn it on, here or from the notice that offers it when you first open a file of that language. A server runs code of its project, so it starts only in a trusted project. Nothing is installed for you.").into(),
-      Self::ProjectsFolder => tr("Where new and cloned projects are created, and where the Add project dialog starts. Add every Git repository in that folder to the project menu. See what the projects take on disk and clean the build output.").into(),
-      Self::Profiles => tr("Each profile keeps its own projects, settings and connected accounts, like a browser profile. Choose one from the Profiles menu to open its window.").into(),
-      Self::Agents => tr("The coding agents you use, and what a new conversation starts with.").into(),
-      Self::AgentAccounts => tr("The sign-ins of your agents. New conversations start on the marked one.").into(),
-      Self::Accounts => trf("A connected account lets {} list your repositories to clone, list and open pull requests, and gives Git the token for that host over HTTPS. Tokens are kept in the macOS Keychain.", &[&ws_product::NAME]),
-      Self::Secrets => tr("Passwords and keys shared by every project. A program gets one as an environment variable only in a trusted project and with access from the secret's menu. They are kept in the macOS Keychain. Import them from an .env file or a bundle, export them, rename them or move several at once.").into(),
-      Self::Trust => tr("The projects you trust to run their own scripts, language servers and agent instructions, and the secrets each may receive. Everything is denied until you trust a project. Take trust or a secret back here.").into(),
-      Self::Backup => tr("Back up your settings, projects, accounts and (sealed under a password) your secrets to a folder you choose, on a schedule or on demand. Restore them here, on this machine or a new one.").into(),
-      Self::Experimental => tr("New features that are not settled yet, each off until you turn it on.").into(),
-      Self::About => trf("The version of {}, its updates, where it keeps its files and where to find the project.", &[&ws_product::NAME]),
+      Self::General => tr("settingsWindowLanguageAndNotifications").into(),
+      Self::Shortcuts => tr("settingsWindowEveryCommandWithAKeyAs").into(),
+      Self::Appearance => tr("settingsWindowThemeColorsAndFontsOfThe").into(),
+      Self::Editor => tr("settingsWindowHowFilesAreSavedAndShown").into(),
+      Self::Terminal => tr("settingsWindowWhatNewTerminalsRecordAndHow").into(),
+      Self::Commits => tr("settingsWindowHowCommitMessagesAreCheckedAnd").into(),
+      Self::LanguageServers => tr("settingsWindowTheProgramsThatFindErrorsComplete").into(),
+      Self::ProjectsFolder => tr("settingsWindowWhereNewAndClonedProjectsAre").into(),
+      Self::Profiles => tr("settingsWindowEachProfileKeepsItsOwnProjects").into(),
+      Self::Agents => tr("settingsWindowTheCodingAgentsYouUseAnd").into(),
+      Self::AgentAccounts => tr("settingsWindowTheSignInsOfYourAgents").into(),
+      Self::Accounts => trf("settingsWindowAConnectedAccountLetsListYour", &[&ws_product::NAME]),
+      Self::Secrets => tr("settingsWindowPasswordsAndKeysSharedByEvery").into(),
+      Self::Trust => tr("settingsWindowTheProjectsYouTrustToRun").into(),
+      Self::Backup => tr("settingsWindowBackUpYourSettingsProjectsAccounts").into(),
+      Self::Experimental => tr("settingsWindowNewFeaturesThatAreNotSettled").into(),
+      Self::About => trf("settingsWindowTheVersionOfItsUpdatesWhere", &[&ws_product::NAME]),
     }
   }
 
@@ -236,7 +236,7 @@ impl SettingsWindow {
     let backup = cx.new(|cx| BackupPage::new(window, cx));
     let disk = cx.new(|_| DiskUsage::new(model.clone(), fallback_dir.clone()));
     let language_servers = cx.new(|cx| LanguageServers::new(model.clone(), workspace.clone(), cx));
-    let search = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Search")));
+    let search = cx.new(|cx| InputState::new(window, cx).placeholder(tr("commonSearch")));
     let percent = model.read(cx).preferences.window_opacity;
     let opacity = cx.new(|_| SliderState::new().min(MIN_WINDOW_OPACITY as f32).max(MAX_WINDOW_OPACITY as f32).step(1.).default_value(percent as f32));
     let subscriptions = vec![
@@ -388,9 +388,13 @@ impl SettingsWindow {
             }
             _ => {}
           }))
-          .child(soft_input(&self.search, cx).bg(palette.surface_alt).prefix(Icon::empty().path("icons/search.svg").size_4()).suffix(
-            Label::new(if cfg!(target_os = "macos") { "⌘F" } else { tr("Ctrl+F") }).text_size(FONT_SIZE_SM).text_color(palette.text_secondary),
-          )),
+          .child(
+            soft_input(&self.search, cx).bg(palette.surface_alt).prefix(Icon::empty().path("icons/search.svg").size_4()).suffix(
+              Label::new(if cfg!(target_os = "macos") { "⌘F" } else { tr("settingsWindowCtrlF") })
+                .text_size(FONT_SIZE_SM)
+                .text_color(palette.text_secondary),
+            ),
+          ),
       )
       .child(
         div()
@@ -399,7 +403,7 @@ impl SettingsWindow {
           .min_h_0()
           .overflow_y_scroll()
           .child(list)
-          .when(!any, |column| column.child(div().px_6().py_2().text_color(palette.text_secondary).child(tr("No settings match.")))),
+          .when(!any, |column| column.child(div().px_6().py_2().text_color(palette.text_secondary).child(tr("settingsWindowNoSettingsMatch")))),
       )
   }
 
@@ -445,7 +449,7 @@ impl SettingsWindow {
     let step = |delta: i32, enabled: bool, icon: &'static str| {
       let store = self.store.clone();
       Button::new(SharedString::from(format!("{id}-{icon}")))
-        .tooltip(if delta < 0 { tr("Smaller") } else { tr("Larger") })
+        .tooltip(if delta < 0 { tr("settingsWindowSmaller") } else { tr("settingsWindowLarger") })
         .outline()
         .small()
         .icon(Icon::empty().path(format!("icons/{icon}.svg")))
@@ -462,14 +466,14 @@ impl SettingsWindow {
       .gap_1()
       .items_center()
       .child(step(-1, value > min, "minus"))
-      .child(div().w_12().text_center().child(trf("{value} px", &[&value])))
+      .child(div().w_12().text_center().child(trf("settingsWindowValuePx", &[&value])))
       .child(step(1, value < max, "plus"))
       .when(value != default, |row| {
         row.child(
           Button::new(SharedString::from(format!("{id}-reset")))
             .ghost()
             .small()
-            .label(tr("Reset"))
+            .label(tr("commonReset"))
             .on_click(move |_, _, cx| reset.update(cx, |preferences| *size(preferences) = default)),
         )
       })
@@ -517,14 +521,14 @@ impl SettingsWindow {
           .text_size(FONT_SIZE_SM)
           .child(format!("{percent}%")),
       )
-      .child(div().w_48().child(Slider::new(&self.opacity).accessibility_label(tr("Window opacity"))))
+      .child(div().w_48().child(Slider::new(&self.opacity).accessibility_label(tr("commonWindowOpacity"))))
   }
 
   /// The menu of the interface fonts.
   fn font_picker(&self, cx: &App) -> impl IntoElement {
     let current = self.store.0.read(cx).preferences.font;
     let store = self.store.clone();
-    let names = [(FontChoice::Geist, "Geist"), (FontChoice::Inter, "Inter"), (FontChoice::GitHub, tr("System"))];
+    let names = [(FontChoice::Geist, "Geist"), (FontChoice::Inter, "Inter"), (FontChoice::GitHub, tr("commonSystem"))];
     let label = names.iter().find(|(choice, _)| *choice == current).map_or("Geist", |(_, name)| *name);
     Button::new("interface-font").small().outline().label(label).dropdown_caret(true).native_dropdown_menu(move |mut menu, _, _| {
       for (choice, name) in names {
@@ -570,7 +574,7 @@ impl SettingsWindow {
       };
       div().px_3().whitespace_nowrap().when_some(tint, |row, tint| row.bg(tint.opacity(0.12))).child(line.to_string())
     });
-    v_flex().px_4().py_3().gap_2().child(Label::new(tr("Preview")).font_weight(FontWeight::MEDIUM)).child(
+    v_flex().px_4().py_3().gap_2().child(Label::new(tr("commonPreview")).font_weight(FontWeight::MEDIUM)).child(
       v_flex()
         .py_2()
         .rounded_md()
@@ -594,7 +598,7 @@ impl SettingsWindow {
       .child(div().max_w_64().truncate().text_color(palette.text_secondary).child(display_path(&path)))
       .child(
         Button::new("choose-projects-folder")
-          .label(tr("Change…"))
+          .label(tr("commonChange"))
           .small()
           .outline()
           .on_click(move |_, _, cx| choose_projects_folder(choose.clone(), cx)),
@@ -602,7 +606,7 @@ impl SettingsWindow {
       .when(chosen.is_some(), |row| {
         row.child(
           Button::new("reset-projects-folder")
-            .label(tr("Reset"))
+            .label(tr("commonReset"))
             .small()
             .ghost()
             .on_click(move |_, _, cx| reset.update(cx, |preferences| preferences.projects_dir = None)),
@@ -611,12 +615,12 @@ impl SettingsWindow {
     card(
       &palette,
       vec![
-        row(tr("Projects folder"), tr("New and cloned projects are created here, and the Add project dialog starts here."), folder, &palette),
+        row(tr("settingsWindowProjectsFolder"), tr("settingsWindowNewAndClonedProjectsAreCreated"), folder, &palette),
         row(
-          tr("Add every project in the folder"),
-          tr("Adds every Git repository directly inside the projects folder to the project menu."),
+          tr("settingsWindowAddEveryProjectInTheFolder"),
+          tr("settingsWindowAddsEveryGitRepositoryDirectlyInside"),
           Button::new("add-all-projects")
-            .label(tr("Add all"))
+            .label(tr("settingsWindowAddAll"))
             .small()
             .outline()
             .on_click(move |_, window, cx| workspace.update(cx, |workspace, cx| workspace.add_projects_from_folder(window, cx))),
@@ -635,16 +639,19 @@ impl SettingsWindow {
     let info = card(
       &palette,
       vec![
-        plain_row(tr("Version"), value(env!("CARGO_PKG_VERSION").into()), &palette),
-        plain_row(tr("Data folder"), value(display_path(&ws_storage::data_dir())), &palette),
+        plain_row(tr("commonVersion"), value(env!("CARGO_PKG_VERSION").into()), &palette),
+        plain_row(tr("settingsWindowDataFolder"), value(display_path(&ws_storage::data_dir())), &palette),
       ],
     );
     let launch_check = card(
       &palette,
       vec![row(
-        tr("Check for updates on launch"),
-        trf("{} asks GitHub (api.github.com) for the latest release of its repository. Nothing about you or your projects is sent. An update is only downloaded when you choose to.", &[&ws_product::NAME]),
-        Switch::new("check-updates").accessibility_label(tr("Check for updates on launch")).checked(checking).on_click(move |value, _, cx| store.update(cx, |preferences| preferences.check_updates = *value)),
+        tr("settingsWindowCheckForUpdatesOnLaunch"),
+        trf("settingsWindowAsksGithubApiGithubComFor", &[&ws_product::NAME]),
+        Switch::new("check-updates")
+          .accessibility_label(tr("settingsWindowCheckForUpdatesOnLaunch"))
+          .checked(checking)
+          .on_click(move |value, _, cx| store.update(cx, |preferences| preferences.check_updates = *value)),
         &palette,
       )],
     );
@@ -667,12 +674,12 @@ impl SettingsWindow {
       card(
         &palette,
         vec![
-          link("link-repository", tr("Repository"), base.clone()),
-          link("link-releases", tr("Releases"), format!("{base}/releases")),
-          link("link-issues", tr("Issues"), format!("{base}/issues")),
+          link("link-repository", tr("commonRepository"), base.clone()),
+          link("link-releases", tr("settingsWindowReleases"), format!("{base}/releases")),
+          link("link-issues", tr("commonIssues"), format!("{base}/issues")),
           plain_row(
-            tr("Report a problem or suggest something"),
-            Button::new("send-feedback").label(tr("Send Feedback…")).small().on_click(|_, _, cx| cx.dispatch_action(&crate::SendFeedback)),
+            tr("settingsWindowReportAProblemOrSuggestSomething"),
+            Button::new("send-feedback").label(tr("commonSendFeedback")).small().on_click(|_, _, cx| cx.dispatch_action(&crate::SendFeedback)),
             &palette,
           ),
         ],
@@ -775,8 +782,9 @@ impl SettingsWindow {
     let mut restored = current.clone();
     restore(&mut restored);
     let store = self.store.clone();
-    (restored != current)
-      .then(|| Button::new("settings-restore").small().outline().label(tr("Restore defaults")).on_click(move |_, _, cx| store.update(cx, restore)))
+    (restored != current).then(|| {
+      Button::new("settings-restore").small().outline().label(tr("settingsWindowRestoreDefaults")).on_click(move |_, _, cx| store.update(cx, restore))
+    })
   }
 
   /// The settings navigation and the page matching the current selection. The workspace puts them in the resizable group it shares

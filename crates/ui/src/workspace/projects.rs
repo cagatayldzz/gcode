@@ -9,25 +9,25 @@ impl Workspace {
   /// project is trusted already, they start at once.
   pub(super) fn confirm_enable_language_servers(&mut self, _: &EnableProjectLanguageServers, window: &mut Window, cx: &mut Context<Self>) {
     let Some(project) = self.projects.active.clone() else {
-      window.push_notification(crate::failure(tr("Open a project before enabling language servers.")), cx);
+      window.push_notification(crate::failure(tr("projectsOpenAProjectBeforeEnablingLanguage")), cx);
       return;
     };
     if self.project_trusted(&project, cx) {
       self.apply_language_approval(window, cx);
-      window.push_notification(Notification::info(tr("Language servers enabled for this project.")), cx);
+      window.push_notification(Notification::info(tr("projectsLanguageServersEnabledForThisProject")), cx);
       return;
     }
     let asked = project.clone();
     self.ask_to_trust(
       project,
-      tr("run its code"),
+      tr("commonRunItsCode"),
       move |this, window, cx| {
         if this.projects.active.as_ref() != Some(&asked) {
           return;
         }
         // Replace the permission prompt with confirmation once trust is saved.
         window.remove_notification::<EnableProjectLanguageServers>(cx);
-        window.push_notification(Notification::info(tr("Language servers enabled for this project.")), cx);
+        window.push_notification(Notification::info(tr("projectsLanguageServersEnabledForThisProject")), cx);
         this.apply_language_approval(window, cx);
       },
       window,
@@ -50,18 +50,14 @@ impl Workspace {
   /// Says why ⌘-click found no definition: the project's language servers are not approved yet (with a button for it), or none was found.
   pub(super) fn explain_language_servers(&mut self, hint: &LanguageHint, window: &mut Window, cx: &mut Context<Self>) {
     let notification = match hint {
-      LanguageHint::NotApproved => Notification::info(tr(
-        "Go to definition needs the project's language server, which runs code from the project. Approve it once for this project.",
-      ))
-      .id::<EnableProjectLanguageServers>()
-      .action(|_, _, _| {
-        Button::new("enable-language-servers").primary().small().label(tr("Enable")).on_click(|_, window, cx| {
-          window.dispatch_action(Box::new(EnableProjectLanguageServers), cx);
+      LanguageHint::NotApproved => {
+        Notification::info(tr("projectsGoToDefinitionNeedsTheProjects")).id::<EnableProjectLanguageServers>().action(|_, _, _| {
+          Button::new("enable-language-servers").primary().small().label(tr("commonEnable")).on_click(|_, window, cx| {
+            window.dispatch_action(Box::new(EnableProjectLanguageServers), cx);
+          })
         })
-      }),
-      LanguageHint::NoServer => {
-        Notification::info(tr("No language server was found for this file. Settings → Language servers shows what each language needs."))
       }
+      LanguageHint::NoServer => Notification::info(tr("projectsNoLanguageServerWasFoundFor")),
     };
     window.push_notification(notification, cx);
   }
@@ -72,14 +68,14 @@ impl Workspace {
     let found = ws_git::find_repositories(&folder);
     let added = self.projects.add_all(found.iter().cloned());
     let message = match (added, found.len()) {
-      (_, 0) => trf("No Git repositories in {}.", &[&folder.display()]),
-      (0, _) => tr("Every project in that folder is already listed.").to_string(),
-      (1, _) => tr("Added 1 project.").to_string(),
-      (count, _) => trf("Added {count} projects.", &[&count]),
+      (_, 0) => trf("projectsNoGitRepositoriesIn", &[&folder.display()]),
+      (0, _) => tr("projectsEveryProjectInThatFolderIs").to_string(),
+      (1, _) => tr("projectsAdded1Project").to_string(),
+      (count, _) => trf("projectsAddedCountProjects", &[&count]),
     };
     if added > 0 {
       if let Err(error) = self.projects.save(&self.profile.projects_path()) {
-        crate::failures::save_failed(tr("the project list"), error, cx);
+        crate::failures::save_failed(tr("commonTheProjectList"), error, cx);
       }
       // With no project open before, the first one just opened.
       if self.terminal_tabs.is_empty() {
@@ -158,7 +154,7 @@ impl Workspace {
       // Trust is asked for the project that opens, never one dialog on top of another; the others are asked about when
       // something first needs it.
       if !this.project_trusted(&path, cx) {
-        this.ask_to_trust(path, tr("run its code"), |_, _, _| {}, window, cx);
+        this.ask_to_trust(path, tr("commonRunItsCode"), |_, _, _| {}, window, cx);
       }
     }));
     self._clone_subscription = Some(cx.subscribe_in(&setup, window, |this, _, event: &CloneRequested, window, cx| {
@@ -170,7 +166,7 @@ impl Workspace {
   /// Accept one clone batch and give the first repository the existing progress view.
   fn start_clones(&mut self, urls: Vec<String>, parent: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
     if self.clone_work.is_some() {
-      window.push_notification(crate::failure(tr("Wait for the current clone to finish before starting another.")), cx);
+      window.push_notification(crate::failure(tr("projectsWaitForTheCurrentCloneTo")), cx);
       return;
     }
     window.close_all_dialogs(cx);
@@ -182,7 +178,7 @@ impl Workspace {
     let Some(url) = urls.next() else { return };
     let Some(name) = ws_git::repository_name(&url) else { return };
     let root = parent.join(&name);
-    let progress = Arc::new(Mutex::new(String::from(tr("Connecting…"))));
+    let progress = Arc::new(Mutex::new(String::from(tr("commonConnecting"))));
     let fraction = Arc::new(AtomicU32::new(0));
     self.clone_work = Some(CloneWork { root: root.clone(), progress: progress.clone(), fraction: fraction.clone() });
     // Open the first pending project and add later ones without moving focus away from the user's work.
@@ -246,7 +242,7 @@ impl Workspace {
               this.projects.remove(&root);
               this.persist_projects(cx);
             }
-            window.push_notification(crate::failure(trf("Could not clone {name}: {message}", &[&name, &message])), cx);
+            window.push_notification(crate::failure(trf("projectsCouldNotCloneNameMessage", &[&name, &message])), cx);
           }
         }
         cx.notify();
@@ -259,22 +255,22 @@ impl Workspace {
   /// Writes the project list; a failure is shown, the window keeps working.
   pub(super) fn persist_projects(&self, cx: &mut App) {
     if let Err(error) = self.projects.save(&self.profile.projects_path()) {
-      crate::failures::save_failed(tr("the project list"), error, cx);
+      crate::failures::save_failed(tr("commonTheProjectList"), error, cx);
     }
   }
 
   /// Asks before taking a project out of the app: its shells stop, its folder stays on disk.
   pub(crate) fn confirm_remove_project(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
     let Some(project) = self.projects.projects.iter().find(|project| project.path == path) else { return };
-    let (title, workspace) = (SharedString::from(trf("Remove {}?", &[&project.name()])), cx.entity());
+    let (title, workspace) = (SharedString::from(trf("commonRemoveQuestion", &[&project.name()])), cx.entity());
     window.open_alert_dialog(cx, move |alert, _, _| {
       let (workspace, path) = (workspace.clone(), path.clone());
       alert
         .centered_modal()
         .title(title.clone())
-        .description(tr("The project leaves the list and its terminals stop. The folder and its files stay on disk."))
+        .description(tr("projectsTheProjectLeavesTheListAnd"))
         .confirm()
-        .ok_text(tr("Remove"))
+        .ok_text(tr("commonRemove"))
         .ok_variant(ButtonVariant::Danger)
         .on_ok(move |_, window, cx| {
           workspace.update(cx, |this, cx| this.remove_project(&path, window, cx));
@@ -338,7 +334,7 @@ impl Workspace {
     let mut environments = ws_storage::Environments::load(&environments_path);
     environments.forget(&Self::trust_key(path));
     if let Err(error) = environments.save(&environments_path) {
-      crate::failures::save_failed(tr("the environments"), error, cx);
+      crate::failures::save_failed(tr("projectsTheEnvironments"), error, cx);
     }
     crate::recent::forget_project(&self.profile.id, path, cx);
     cx.notify();
@@ -354,7 +350,7 @@ impl Workspace {
       .max_by_key(|project| project.path.components().count())
       .map(|project| project.path.clone());
     let Some(project) = project else {
-      window.push_notification(crate::failure(trf("{} is no longer in this profile.", &[&path.display()])), cx);
+      window.push_notification(crate::failure(trf("projectsIsNoLongerInThisProfile", &[&path.display()])), cx);
       crate::recent::forget_project(&self.profile.id, &path, cx);
       return;
     };

@@ -22,17 +22,17 @@ use ws_storage::{Grant, ProcessKind};
 /// How the kinds of process that get a secret are worded in the list.
 pub(crate) fn describe_kinds(kinds: &[ProcessKind]) -> String {
   if kinds == ProcessKind::ALL {
-    return tr("shells, scripts and agents").to_owned();
+    return tr("trustListShellsScriptsAndAgents").to_owned();
   }
   let names: Vec<&str> = kinds
     .iter()
     .map(|kind| match kind {
-      ProcessKind::Shell => tr("shells"),
-      ProcessKind::Script => tr("scripts"),
-      ProcessKind::Agent => tr("agents"),
+      ProcessKind::Shell => tr("trustListShells"),
+      ProcessKind::Script => tr("commonScripts"),
+      ProcessKind::Agent => tr("commonAgentsLower"),
     })
     .collect();
-  names.join(tr(" and "))
+  names.join(tr("trustListAnd"))
 }
 
 /// The trusted projects of the profile, each with the secrets it may receive.
@@ -81,13 +81,13 @@ impl Render for TrustList {
             .child(Label::new(display_path(project)).text_size(FONT_SIZE_SM).text_color(theme.muted_foreground)),
         )
         .child(div().flex_none().text_size(FONT_SIZE_SM).text_color(theme.muted_foreground).child(match access.len() {
-          0 => tr("No secrets").to_owned(),
-          1 => tr("1 secret").to_owned(),
-          count => trf("{count} secrets", &[&count]),
+          0 => tr("trustListNoSecrets").to_owned(),
+          1 => tr("trustList1Secret").to_owned(),
+          count => trf("trustListCountSecrets", &[&count]),
         }))
         .child(
           Button::new(SharedString::from(format!("trust-revoke-{}", project.display())))
-            .label(tr("Revoke trust"))
+            .label(tr("trustListRevokeTrust"))
             .small()
             .outline()
             .on_click(revoke_all),
@@ -121,7 +121,7 @@ impl Render for TrustList {
               .ghost()
               .xsmall()
               .icon(Icon::empty().path("icons/x.svg"))
-              .tooltip(tr("Remove access"))
+              .tooltip(tr("trustListRemoveAccess"))
               .on_click(move |_, _, cx| {
                 let result = model.update(cx, |model, cx| {
                   model.change_trust(
@@ -140,7 +140,7 @@ impl Render for TrustList {
                   )
                 });
                 if let Err(error) = result {
-                  crate::failures::save_failed(tr("the trust settings"), error, cx);
+                  crate::failures::save_failed(tr("trustListTheTrustSettings"), error, cx);
                 }
               }),
           )
@@ -151,7 +151,7 @@ impl Render for TrustList {
           .py_3()
           .border_t_1()
           .border_color(palette.border)
-          .child(div().text_size(FONT_SIZE_SM).text_color(theme.muted_foreground).child(trf("Given to {kind}", &[&kind])))
+          .child(div().text_size(FONT_SIZE_SM).text_color(theme.muted_foreground).child(trf("trustListGivenToKind", &[&kind])))
           .child(h_flex().flex_wrap().gap_1p5().children(chips))
       });
       v_flex()
@@ -164,13 +164,7 @@ impl Render for TrustList {
         .children(groups)
     });
     v_flex().gap_2().children(blocks).when(trust.projects.is_empty(), |list: Div| {
-      list.child(
-        Label::new(tr(
-          "No project is trusted. Projects run no scripts, language servers or agent instructions, and receive no secrets, until you trust them.",
-        ))
-        .text_size(FONT_SIZE_SM)
-        .text_color(theme.muted_foreground),
-      )
+      list.child(Label::new(tr("trustListNoProjectIsTrustedProjectsRun")).text_size(FONT_SIZE_SM).text_color(theme.muted_foreground))
     })
   }
 }

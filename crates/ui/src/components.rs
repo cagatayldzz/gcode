@@ -290,7 +290,7 @@ pub(crate) fn tab_close(
     .rounded_md()
     .cursor_pointer()
     .icon(Icon::empty().path("icons/x.svg").size_3p5())
-    .tooltip(if cfg!(target_os = "macos") { tr("Close (⌘W)") } else { tr("Close (Ctrl+W)") })
+    .tooltip(if cfg!(target_os = "macos") { tr("componentsCloseW") } else { tr("componentsCloseCtrlW") })
     .on_click(move |event, window, cx| {
       // The click must not also reach the tab and select it.
       cx.stop_propagation();
@@ -392,7 +392,7 @@ pub(crate) fn file_path_bar(id: &str, path: &str, from: Option<&str>, cx: &App) 
       div()
         .flex_none()
         .cursor_pointer()
-        .child(Clipboard::new(SharedString::from(format!("copy-{id}-path"))).value(path.to_string()).tooltip(tr("Copy relative path"))),
+        .child(Clipboard::new(SharedString::from(format!("copy-{id}-path"))).value(path.to_string()).tooltip(tr("commonCopyRelativePath"))),
     )
     .child(
       TextView::markdown(SharedString::from(format!("{id}-path")), text)
@@ -593,7 +593,7 @@ pub(crate) fn icon_path(name: &str) -> Option<SharedString> {
 /// What is said about a branch that fell behind `origin`.
 pub(crate) fn behind_text(behind: &ws_git::BehindBase) -> String {
   let commits = if behind.commits == 1 { "commit" } else { "commits" };
-  trf("{} is {} {commits} behind origin, so new work starts from old files.", &[&behind.base, &behind.commits, &commits])
+  trf("componentsIsCommitsBehindOriginSoNew", &[&behind.base, &behind.commits, &commits])
 }
 
 /// One line above a message box about the repository, with the button that does something about it.
@@ -647,7 +647,7 @@ pub(crate) fn status_icon(status: ws_conversation::Status, conflicted: bool, log
 pub(crate) fn status_mark(status: ws_conversation::Status, conflicted: bool, logo: Option<&str>, cx: &App) -> Stateful<Div> {
   // A conflict is what holds a pull request back, so it is said instead of the usual sentence.
   let about: SharedString = if conflicted && status == ws_conversation::Status::PullRequest {
-    tr("Pull request: it conflicts with its base.").into()
+    tr("componentsPullRequestItConflictsWithIts").into()
   } else {
     format!("{}: {}", status.title(), status.description()).into()
   };
@@ -661,11 +661,11 @@ pub(crate) fn status_mark(status: ws_conversation::Status, conflicted: bool, log
 /// What approving a conversation does next, as the name of its button.
 pub(crate) fn approval_label(conversation: &ws_conversation::Conversation, conflicted: bool) -> &'static str {
   match conversation.open_branch().filter(|_| conversation.board_status() == ws_conversation::Status::PullRequest) {
-    Some(_) if conflicted => tr("Fix conflicts"),
-    Some(branch) if branch.pull_request.is_some() => tr("Merge pull request"),
+    Some(_) if conflicted => tr("componentsFixConflicts"),
+    Some(branch) if branch.pull_request.is_some() => tr("commonMergePullRequest"),
     // Opening it failed, so the button tries again.
-    Some(_) => tr("Open pull request"),
-    None => tr("Commit & push"),
+    Some(_) => tr("componentsOpenPullRequest"),
+    None => tr("commonCommitPush"),
   }
 }
 
@@ -724,7 +724,7 @@ fn picker(surfaces: Vec<Surface>, column: bool, cx: &App) -> Div {
     .justify_center()
     .gap_2()
     .px_3()
-    .child(div().text_size(FONT_SIZE_SM).text_color(muted).child(tr("Open a surface")))
+    .child(div().text_size(FONT_SIZE_SM).text_color(muted).child(tr("componentsOpenASurface")))
     .child(match column {
       true => v_flex().items_center().gap_2().children(tiles),
       false => h_flex().flex_wrap().justify_center().gap_2().children(tiles),
@@ -847,12 +847,12 @@ pub(crate) fn actions_section(actions: &[ProjectAction], saved: usize, act: Card
           let (edit, delete) = (menu.clone(), menu.clone());
           shown
             .item(
-              PopupMenuItem::new(tr("Edit…"))
+              PopupMenuItem::new(tr("commonEditEllipsis"))
                 .icon(Icon::empty().path("icons/pencil.svg"))
                 .on_click(move |_, window, cx| edit(CardRequest::Edit(index), window, cx)),
             )
             .item(
-              PopupMenuItem::new(tr("Delete"))
+              PopupMenuItem::new(tr("commonDelete"))
                 .icon(Icon::empty().path("icons/trash.svg"))
                 .on_click(move |_, window, cx| delete(CardRequest::Delete(index), window, cx)),
             )
@@ -868,10 +868,15 @@ pub(crate) fn actions_section(actions: &[ProjectAction], saved: usize, act: Card
     .xsmall()
     .cursor_pointer()
     .icon(Icon::empty().path("icons/plus.svg"))
-    .tooltip(tr("Add action"))
+    .tooltip(tr("componentsAddAction"))
     .on_click(move |_, window, cx| add_act(CardRequest::Add, window, cx));
-  let heading =
-    h_flex().justify_between().items_center().pl_2().pb_1().child(div().text_size(FONT_SIZE_SM).text_color(muted).child(tr("Actions"))).child(add);
+  let heading = h_flex()
+    .justify_between()
+    .items_center()
+    .pl_2()
+    .pb_1()
+    .child(div().text_size(FONT_SIZE_SM).text_color(muted).child(tr("commonActions")))
+    .child(add);
   // Without actions only the heading is left, with nothing under it.
   v_flex().child(heading).when(!actions.is_empty(), |section| section.child(div().grid().grid_cols(3).gap_1p5().px_1().children(cards)))
 }
@@ -891,7 +896,7 @@ pub(crate) fn server_rows(servers: &[Server], act: CardAct, cx: &App) -> Option<
         .ghost()
         .xsmall()
         .icon(Icon::empty().path("icons/square.svg"))
-        .tooltip(trf("Stop the server on port {port}", &[&port]))
+        .tooltip(trf("componentsStopTheServerOnPortPort", &[&port]))
         .loading(stopping)
         .disabled(stopping)
         .on_click(move |_, window, cx| {
@@ -906,7 +911,7 @@ pub(crate) fn server_rows(servers: &[Server], act: CardAct, cx: &App) -> Option<
       .group(group.clone())
       .child(v_flex().min_w_0().child(format!("localhost:{port}")).child(
         div().text_size(FONT_SIZE_SM).text_color(muted).truncate().child(if stopping {
-          tr("Stopping…").to_string()
+          tr("commonStopping").to_string()
         } else {
           server.program.clone()
         }),
@@ -917,16 +922,18 @@ pub(crate) fn server_rows(servers: &[Server], act: CardAct, cx: &App) -> Option<
     div().id(SharedString::from(format!("card-server-menu-{port}"))).child(row).native_context_menu(
       move |menu, _, _| {
         let (open, stop) = (menu_act.clone(), menu_act.clone());
-        let menu = menu.item(PopupMenuItem::new(tr("Open")).on_click(move |_, window, cx| open(CardRequest::Open(port), window, cx)));
+        let menu = menu.item(PopupMenuItem::new(tr("commonOpen")).on_click(move |_, window, cx| open(CardRequest::Open(port), window, cx)));
         if !stoppable {
           return menu;
         }
-        menu.item(PopupMenuItem::new(tr("Stop Server")).disabled(stopping).on_click(move |_, window, cx| stop(CardRequest::Stop(port), window, cx)))
+        menu.item(
+          PopupMenuItem::new(tr("componentsStopServer")).disabled(stopping).on_click(move |_, window, cx| stop(CardRequest::Stop(port), window, cx)),
+        )
       },
       cx,
     )
   });
-  Some(v_flex().child(div().px_2().text_size(FONT_SIZE_SM).text_color(muted).child(tr("Servers"))).children(rows))
+  Some(v_flex().child(div().px_2().text_size(FONT_SIZE_SM).text_color(muted).child(tr("componentsServers"))).children(rows))
 }
 
 /// One choice of a [`segmented`] control: what it is called and its mark.

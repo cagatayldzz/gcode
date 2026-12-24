@@ -458,9 +458,13 @@ impl Terminal {
         h_flex()
           .gap_2()
           .child(
-            Button::new("ssh-reconnect").small().primary().label(tr("Reconnect")).on_click(cx.listener(|_, _, _, cx| cx.emit(SshNotice::Reconnect))),
+            Button::new("ssh-reconnect")
+              .small()
+              .primary()
+              .label(tr("commonReconnect"))
+              .on_click(cx.listener(|_, _, _, cx| cx.emit(SshNotice::Reconnect))),
           )
-          .child(Button::new("ssh-close").small().label(tr("Close")).on_click(cx.listener(|_, _, _, cx| cx.emit(SshNotice::Close)))),
+          .child(Button::new("ssh-close").small().label(tr("commonClose")).on_click(cx.listener(|_, _, _, cx| cx.emit(SshNotice::Close)))),
       )
   }
 

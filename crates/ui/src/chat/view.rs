@@ -12,18 +12,19 @@ impl Chat {
     let conversation = &self.conversation;
     let in_request = conversation.board_status() == ws_conversation::Status::PullRequest;
     if let Some(branch) = conversation.open_branch().filter(|_| self.conflicted && in_request && !conversation.working) {
-      let fix = Button::new("chat-fix-conflicts").label(tr("Fix")).on_click(cx.listener(|_, _, _, cx| cx.emit(ChatEvent::FixConflicts)));
-      strips.push(crate::components::repository_notice(trf("This pull request conflicts with {}.", &[&branch.base]), fix, cx));
+      let fix = Button::new("chat-fix-conflicts").label(tr("commonFix")).on_click(cx.listener(|_, _, _, cx| cx.emit(ChatEvent::FixConflicts)));
+      strips.push(crate::components::repository_notice(trf("viewThisPullRequestConflictsWith", &[&branch.base]), fix, cx));
     }
     if self.move_waits && !conversation.working {
-      let review = Button::new("chat-review-move").label(tr("Review")).on_click(cx.listener(|_, _, _, cx| cx.emit(ChatEvent::ReviewMove)));
-      strips.push(crate::components::repository_notice(tr("Work waits to be moved until its conflicts are resolved.").to_string(), review, cx));
+      let review = Button::new("chat-review-move").label(tr("commonReview")).on_click(cx.listener(|_, _, _, cx| cx.emit(ChatEvent::ReviewMove)));
+      strips.push(crate::components::repository_notice(tr("viewWorkWaitsToBeMovedUntil").to_string(), review, cx));
     }
     // Work on a branch of its own has started already, from where it started.
     if let Some(behind) = self.behind.as_ref().filter(|_| conversation.open_branch().is_none() && !conversation.working) {
       let base = behind.base.clone();
-      let update =
-        Button::new("chat-update-base").label(tr("Update")).on_click(cx.listener(move |_, _, _, cx| cx.emit(ChatEvent::UpdateBase(base.clone()))));
+      let update = Button::new("chat-update-base")
+        .label(tr("commonUpdate"))
+        .on_click(cx.listener(move |_, _, _, cx| cx.emit(ChatEvent::UpdateBase(base.clone()))));
       strips.push(crate::components::repository_notice(crate::components::behind_text(behind), update, cx));
     }
     strips
@@ -123,7 +124,7 @@ impl Render for Chat {
         .rounded_md()
         .outline()
         .icon(Icon::empty().path("icons/chevron-down.svg"))
-        .label(tr("Scroll to end"))
+        .label(tr("viewScrollToEnd"))
         .on_click(cx.listener(|this, _, _, cx| this.glide_to_end(cx)))
     });
     // The button stands over the messages, so it has a solid ground of its own: the window's surface may be see-through.

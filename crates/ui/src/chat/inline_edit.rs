@@ -112,10 +112,13 @@ impl Chat {
         )
       })
       .collect();
-    let cancel =
-      Button::new("chat-edit-cancel").outline().small().label(tr("Cancel")).on_click(cx.listener(|this, _, window, cx| this.cancel_edit(window, cx)));
+    let cancel = Button::new("chat-edit-cancel")
+      .outline()
+      .small()
+      .label(tr("commonCancel"))
+      .on_click(cx.listener(|this, _, window, cx| this.cancel_edit(window, cx)));
     let send =
-      Button::new("chat-edit-send").primary().small().label(tr("Send")).on_click(cx.listener(|this, _, window, cx| this.send_edit(window, cx)));
+      Button::new("chat-edit-send").primary().small().label(tr("commonSend")).on_click(cx.listener(|this, _, window, cx| this.send_edit(window, cx)));
     Some(
       v_flex()
         .id("chat-editing")

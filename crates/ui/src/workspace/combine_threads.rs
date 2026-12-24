@@ -89,7 +89,7 @@ impl Render for MovePlanView {
 pub(super) fn thread_title(conversation: &Conversation) -> String {
   let title = readable_title(&conversation.title);
   if title.is_empty() {
-    tr("Untitled thread").to_string()
+    tr("combineThreadsUntitledThread").to_string()
   } else {
     title
   }
@@ -126,7 +126,7 @@ impl Workspace {
     chats.iter().find_map(|chat| {
       let conversation = &chat.read(cx).conversation;
       (conversation.working || !conversation.waiting.is_empty() || self.branch_jobs.contains_key(&conversation.id))
-        .then(|| trf("\"{}\" is still working. Wait until it has finished.", &[&thread_title(conversation)]))
+        .then(|| trf("combineThreadsIsStillWorkingWaitUntilIt", &[&thread_title(conversation)]))
     })
   }
 
@@ -146,12 +146,9 @@ impl Workspace {
       .collect();
     let checked_out = ws_git::checked_out_branch(&folder);
     let open_base = std::iter::once(&chat).chain(&there).find_map(|chat| chat.read(cx).conversation.open_branch().map(|branch| branch.base.clone()));
-    let base = open_base.or_else(|| checked_out.clone()).ok_or(tr("Open a Git repository with a branch checked out first."))?;
+    let base = open_base.or_else(|| checked_out.clone()).ok_or(tr("commonOpenAGitRepositoryWithA"))?;
     if target == base || checked_out.as_deref() == Some(target.as_str()) {
-      return Err(trf(
-        "{target} is the branch the work is based on, so this thread cannot move onto it. Its work is merged there instead.",
-        &[&target],
-      ));
+      return Err(trf("combineThreadsTargetIsTheBranchTheWork", &[&target]));
     }
     // The thread that worked on the branch last is the one that stays.
     there.sort_by_key(|other| std::cmp::Reverse(other.read(cx).conversation.updated));
@@ -160,13 +157,13 @@ impl Workspace {
     if keep != chat {
       others.push(chat.clone());
     }
-    let request = MoveRequest { keep, others, target, base, ask_assistant: false, action: tr("Move work") };
+    let request = MoveRequest { keep, others, target, base, ask_assistant: false, action: tr("combineThreadsMoveWork") };
     let involved: Vec<&Entity<Chat>> = request.chats().collect();
     if let Some(problem) = self.busy_thread(&involved, cx) {
       return Err(problem);
     }
     if self.combining.is_some() {
-      return Err(tr("Finish or cancel the move that waits for its conflicts first.").into());
+      return Err(tr("commonFinishOrCancelTheMoveThat").into());
     }
     self.prepare_move(request, window, cx);
     Ok(())
@@ -199,7 +196,7 @@ impl Workspace {
     // Whether a thread worked on the target already: then it was not "there before" for the remaining one.
     let taken = request.chats().any(|chat| chat.read(cx).conversation.own_branch() == Some(target.as_str()));
     let accounts = self.settings.read(cx).accounts.clone();
-    window.push_notification(Notification::info(trf("Reading what {target} would hold…", &[&target])), cx);
+    window.push_notification(Notification::info(trf("combineThreadsReadingWhatTargetWouldHold", &[&target])), cx);
     self.run_branch_job(
       id,
       move || {
@@ -230,37 +227,34 @@ impl Workspace {
   fn confirm_move(&mut self, pending: PendingMove, window: &mut Window, cx: &mut Context<Self>) {
     let PendingMove { request, combination, empty_branches, .. } = &pending;
     let keep = thread_title(&request.keep.read(cx).conversation);
-    let joined: Vec<String> = request
-      .others
-      .iter()
-      .map(|chat| trf("\"{}\" joins \"{keep}\" and is archived", &[&(thread_title(&chat.read(cx).conversation)), &keep]))
-      .collect();
+    let joined: Vec<String> =
+      request.others.iter().map(|chat| trf("combineThreadsJoinsKeepAndIsArchived", &[&(thread_title(&chat.read(cx).conversation)), &keep])).collect();
     let pushed: Vec<String> = request
       .chats()
       .filter_map(|chat| chat.read(cx).conversation.open_branch())
       .filter(|branch| branch.name != request.target && (branch.pushed || branch.pull_request.is_some()))
       .map(|branch| match branch.pull_request {
-        Some(number) => trf("{} and pull request #{number} stay as they are", &[&branch.name, &number]),
-        None => trf("{} stays on origin", &[&branch.name]),
+        Some(number) => trf("combineThreadsAndPullRequestNumberStayAs", &[&branch.name, &number]),
+        None => trf("combineThreadsStaysOnOrigin", &[&branch.name]),
       })
       .collect();
     let mut removed = combination.removed.clone();
     removed.extend(empty_branches.iter().cloned());
     let sections = vec![
-      (trf("Files that go to {}", &[&request.target]), shown(&combination.files)),
-      (tr("Threads").to_string(), joined),
-      (tr("Branches that are deleted here").to_string(), removed),
-      (tr("On the remote").to_string(), pushed),
-      (tr("Conflicts to resolve first").to_string(), shown(&combination.to_resolve())),
-      (tr("Left uncommitted, since they build on other work").to_string(), shown(&combination.left)),
+      (trf("combineThreadsFilesThatGoTo", &[&request.target]), shown(&combination.files)),
+      (tr("combineThreadsThreads").to_string(), joined),
+      (tr("combineThreadsBranchesThatAreDeletedHere").to_string(), removed),
+      (tr("combineThreadsOnTheRemote").to_string(), pushed),
+      (tr("combineThreadsConflictsToResolveFirst").to_string(), shown(&combination.to_resolve())),
+      (tr("combineThreadsLeftUncommittedSinceTheyBuildOn").to_string(), shown(&combination.left)),
     ];
     let view = cx.new(|_| MovePlanView { sections });
-    let title: SharedString = trf("Move this work to {}?", &[&request.target]).into();
+    let title: SharedString = trf("combineThreadsMoveThisWorkTo", &[&request.target]).into();
     let action = request.action;
     let workspace = cx.entity();
     window.open_dialog(cx, move |dialog, _, _| {
       let (workspace, pending) = (workspace.clone(), pending.clone());
-      let cancel = Button::new("move-cancel").label(tr("Cancel")).primary().on_click(|_, window, cx| window.close_dialog(cx));
+      let cancel = Button::new("move-cancel").label(tr("commonCancel")).primary().on_click(|_, window, cx| window.close_dialog(cx));
       let agree = Button::new("move-confirm").label(action).on_click(move |_, window, cx| {
         window.close_dialog(cx);
         workspace.update(cx, |this, cx| this.start_move(pending.clone(), window, cx));
@@ -283,7 +277,7 @@ impl Workspace {
       return;
     }
     if self.combining.is_some() {
-      window.push_notification(Notification::info(tr("Finish or cancel the move that waits for its conflicts first.")), cx);
+      window.push_notification(Notification::info(tr("commonFinishOrCancelTheMoveThat")), cx);
       return;
     }
     if pending.combination.to_resolve().is_empty() {
@@ -317,7 +311,7 @@ impl Workspace {
       let rows = files.iter().map(|file| {
         let (workspace, path, project) = (workspace.clone(), folder.join(file), project.clone());
         let open =
-          Button::new(SharedString::from(format!("move-open-{}", file.display()))).small().label(tr("Open")).on_click(move |_, window, cx| {
+          Button::new(SharedString::from(format!("move-open-{}", file.display()))).small().label(tr("commonOpen")).on_click(move |_, window, cx| {
             window.close_dialog(cx);
             workspace.update(cx, |this, cx| {
               this.open_chat_project(project.clone(), window, cx);
@@ -327,37 +321,37 @@ impl Workspace {
           });
         h_flex().gap_2().items_center().child(div().flex_1().min_w_0().child(file.display().to_string())).child(open)
       });
-      let cancel = Button::new("move-abort").label(tr("Cancel move")).on_click({
+      let cancel = Button::new("move-abort").label(tr("combineThreadsCancelMove")).on_click({
         let workspace = workspace.clone();
         move |_, window, cx| {
           window.close_dialog(cx);
           workspace.update(cx, |this, cx| this.cancel_move(window, cx));
         }
       });
-      let ask = Button::new("move-ask").label(tr("Ask the assistant")).on_click({
+      let ask = Button::new("move-ask").label(tr("combineThreadsAskTheAssistant")).on_click({
         let workspace = workspace.clone();
         move |_, window, cx| {
           window.close_dialog(cx);
           workspace.update(cx, |this, cx| this.resolve_with_assistant(window, cx));
         }
       });
-      let finish = Button::new("move-finish").label(tr("Finish move")).on_click({
+      let finish = Button::new("move-finish").label(tr("combineThreadsFinishMove")).on_click({
         let workspace = workspace.clone();
         move |_, window, cx| {
           window.close_dialog(cx);
           workspace.update(cx, |this, cx| this.finish_move(window, cx));
         }
       });
-      let close = Button::new("move-close").label(tr("Close")).primary().on_click(|_, window, cx| window.close_dialog(cx));
+      let close = Button::new("move-close").label(tr("commonClose")).primary().on_click(|_, window, cx| window.close_dialog(cx));
       dialog
         .text_size(crate::theme::FONT_SIZE)
         .centered_modal()
-        .title(tr("Resolve the conflicts"))
+        .title(tr("combineThreadsResolveTheConflicts"))
         .p_5()
         .child(
           v_flex()
             .gap_2()
-            .child(tr("Edit these copies until no conflict marker is left, then finish the move. Nothing else changes until then."))
+            .child(tr("combineThreadsEditTheseCopiesUntilNoConflict"))
             .child(v_flex().id("move-conflicts").max_h_64().gap_1().children(rows).overflow_y_scrollbar()),
         )
         .footer(DialogFooter::new().child(close).child(cancel).child(ask).child(finish))
@@ -407,7 +401,7 @@ impl Workspace {
       id,
       move || {
         let fallback = ws_git::diff_files(&folder, &combination.files).map(|diff| ws_commitgen::fallback_message(&diff).summary);
-        let fallback = fallback.unwrap_or_else(|_| tr("Update files").to_string());
+        let fallback = fallback.unwrap_or_else(|_| tr("combineThreadsUpdateFiles").to_string());
         // A refusal leaves everything as it was, so it is told and the move goes on waiting.
         let warning = match combination.publish(&folder, &fallback) {
           Ok(warning) => warning,
@@ -492,7 +486,7 @@ impl Workspace {
     if let Some(warning) = published.warning {
       window.push_notification(crate::failure(warning), cx);
     }
-    window.push_notification(Notification::success(trf("The work is on {target}.", &[&target])), cx);
+    window.push_notification(Notification::success(trf("combineThreadsTheWorkIsOnTarget", &[&target])), cx);
     cx.notify();
   }
 }

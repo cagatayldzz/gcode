@@ -133,9 +133,13 @@ impl Render for SvgPreview {
         .inset_4(),
       )
       .children(self.error.clone().map(|error| {
-        v_flex().size_full().child(Empty::new().size_full().header(
-          EmptyHeader::new().title(EmptyTitle::new().child(tr("Image preview unavailable"))).description(EmptyDescription::new().child(error)),
-        ))
+        v_flex().size_full().child(
+          Empty::new().size_full().header(
+            EmptyHeader::new()
+              .title(EmptyTitle::new().child(tr("svgPreviewImagePreviewUnavailable")))
+              .description(EmptyDescription::new().child(error)),
+          ),
+        )
       }))
   }
 }

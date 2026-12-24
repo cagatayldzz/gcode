@@ -19,7 +19,7 @@ impl EditorPanel {
   /// Request formatting for the current document. The project's own formatter (Biome or Prettier) goes first, then the language
   /// session, then the defaults (`rustfmt`, `gofmt`, Biome through Bun). A selection can only be formatted by the session.
   pub(crate) fn request_format(&self, path: &Path, selection_only: bool, cx: &App) -> Result<Task<Result<FormatResult, String>>, String> {
-    let file = self.files.get(path).ok_or(tr("Open a text file to format it."))?;
+    let file = self.files.get(path).ok_or(tr("formattingOpenATextFileToFormat"))?;
     let session =
       self.session_for(path).filter(|session| if selection_only { session.supports_range_formatting() } else { session.supports_formatting() });
     let program = if selection_only { None } else { ws_language::find_formatter(path, self.trusted_language_root.as_deref()) };
@@ -32,11 +32,8 @@ impl EditorPanel {
         Ok(FormatResult { state, source, formatted, session: None })
       }));
     }
-    let session = session.ok_or(if selection_only {
-      tr("No formatter is available. Enable a project language server that supports range formatting.")
-    } else {
-      tr("No formatter is available for this file. Install rustfmt or gofmt, or Bun for JavaScript and TypeScript, or enable a language server that formats.")
-    })?;
+    let session =
+      session.ok_or(if selection_only { tr("formattingNoFormatterIsAvailableEnableA") } else { tr("formattingNoFormatterIsAvailableForThis") })?;
     let editor = file.state.read(cx);
     let source = editor.value();
     let state = file.state.entity_id();
@@ -50,7 +47,7 @@ impl EditorPanel {
     let method = if selection_only {
       let range = editor.selected_range();
       if range.is_empty() {
-        return Err(tr("Select the code to format first.").into());
+        return Err(tr("formattingSelectTheCodeToFormatFirst").into());
       }
       let start = super::definitions::wire_position(editor.text(), range.start);
       let end = super::definitions::wire_position(editor.text(), range.end);
@@ -61,7 +58,7 @@ impl EditorPanel {
     };
     let reply = session.request(method, params);
     Ok(cx.background_executor().spawn(async move {
-      let result = reply.await.map_err(|_| tr("The formatter stopped or did not answer in time."))??;
+      let result = reply.await.map_err(|_| tr("formattingTheFormatterStoppedOrDidNot"))??;
       let edits: Option<Vec<TextEdit>> = serde_json::from_value(result).map_err(|error| error.to_string())?;
       let formatted = ws_language::apply_text_edits(&source, edits.as_deref().unwrap_or_default())?;
       Ok(FormatResult { state, source, formatted, session: Some(session) })

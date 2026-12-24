@@ -41,7 +41,7 @@ impl ShortcutEditor {
   /// Reads the keymap the app started with and the changes made so far.
   pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
     let entries = cx.try_global::<Keymap>().map(|keymap| keymap.0.clone()).unwrap_or_default();
-    let search = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Search commands or keys")));
+    let search = cx.new(|cx| InputState::new(window, cx).placeholder(tr("shortcutEditorSearchCommandsOrKeys")));
     // Typing in the search field redraws the list.
     let subscription = cx.subscribe_in(&search, window, |_, _, _: &InputEvent, _, cx| cx.notify());
     Self {
@@ -57,7 +57,7 @@ impl ShortcutEditor {
   /// Opens the field for a command, with its current keys in it.
   fn edit(&mut self, action: String, window: &mut Window, cx: &mut Context<Self>) {
     let current = self.entries.iter().find(|entry| entry.action == action).map(|entry| entry.keys.clone()).unwrap_or_default();
-    let input = cx.new(|cx| InputState::new(window, cx).placeholder(tr("For example cmd-shift-k")).default_value(current));
+    let input = cx.new(|cx| InputState::new(window, cx).placeholder(tr("shortcutEditorForExampleCmdShiftK")).default_value(current));
     let subscription = cx.subscribe_in(&input, window, |this, input, event: &InputEvent, _, cx| {
       if let InputEvent::PressEnter { .. } = event {
         let text = input.read(cx).value().to_string();
@@ -95,7 +95,7 @@ impl ShortcutEditor {
     let taken = conflicts(&self.entries, &wanted);
     if !taken.is_empty() {
       let names: Vec<String> = taken.iter().map(|entry| command_label(&entry.action)).collect();
-      self.message = Some(trf("{keys} is already used by {}. Change that one first.", &[&keys, &(names.join(", "))]).into());
+      self.message = Some(trf("shortcutEditorKeysIsAlreadyUsedByChange", &[&keys, &(names.join(", "))]).into());
       cx.notify();
       return;
     }
@@ -107,9 +107,9 @@ impl ShortcutEditor {
           self.entries.push(wanted);
         }
         self.editing = None;
-        self.message = Some(tr("Saved. The new keys work after the app is restarted.").into());
+        self.message = Some(tr("shortcutEditorSavedTheNewKeysWorkAfter").into());
       }
-      Err(error) => self.message = Some(trf("Could not save the keys: {error}", &[&error]).into()),
+      Err(error) => self.message = Some(trf("shortcutEditorCouldNotSaveTheKeysError", &[&error]).into()),
     }
     cx.notify();
   }
@@ -118,8 +118,8 @@ impl ShortcutEditor {
   fn reset(&mut self, action: &str, cx: &mut Context<Self>) {
     self.changes.reset(action);
     self.message = Some(match self.changes.save(&KeyOverrides::default_path()) {
-      Ok(()) => tr("The shipped keys return after the app is restarted.").into(),
-      Err(error) => trf("Could not save the keys: {error}", &[&error]).into(),
+      Ok(()) => tr("shortcutEditorTheShippedKeysReturnAfterThe").into(),
+      Err(error) => trf("shortcutEditorCouldNotSaveTheKeysError", &[&error]).into(),
     });
     cx.notify();
   }
@@ -151,8 +151,11 @@ impl Render for ShortcutEditor {
         query.is_empty() || command_label(action).to_lowercase().contains(&query) || keys.iter().any(|entry| entry.keys.contains(&query))
       })
       .map(|(action, keys)| {
-        let shown =
-          if keys.is_empty() { tr("No keys").to_string() } else { keys.iter().map(|entry| entry.keys.clone()).collect::<Vec<_>>().join(" · ") };
+        let shown = if keys.is_empty() {
+          tr("shortcutEditorNoKeys").to_string()
+        } else {
+          keys.iter().map(|entry| entry.keys.clone()).collect::<Vec<_>>().join(" · ")
+        };
         let place = keys.iter().filter_map(|entry| entry.context.clone()).next().map(|context| format!(" ({context})")).unwrap_or_default();
         let changed = self.changes.get(&action).is_some();
         let (edit_action, reset_action) = (action.clone(), action.clone());
@@ -177,13 +180,13 @@ impl Render for ShortcutEditor {
                   .child(
                     Button::new(SharedString::from(format!("change-{action}")))
                       .small()
-                      .label(tr("Change"))
+                      .label(tr("shortcutEditorChange"))
                       .on_click(cx.listener(move |this, _, window, cx| this.edit(edit_action.clone(), window, cx))),
                   )
                   .child(
                     Button::new(SharedString::from(format!("reset-{action}")))
                       .small()
-                      .label(tr("Reset"))
+                      .label(tr("commonReset"))
                       .disabled(!changed)
                       .on_click(cx.listener(move |this, _, _, cx| this.reset(&reset_action, cx))),
                   ),
