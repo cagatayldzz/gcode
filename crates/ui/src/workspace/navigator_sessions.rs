@@ -385,8 +385,9 @@ impl Workspace {
     let title: SharedString = readable_title(&title).into();
     // The mark at the start of the card: a spinner at work, a warning while a permission is asked, and else the status, with the same
     // icons as the Activity page and the conversation's header.
+    // The spinner has the color of the Working status, so that it reads as that status.
     let mark = match state {
-      SessionState::Working => Spinner::new().xsmall().into_any_element(),
+      SessionState::Working => Spinner::new().xsmall().color(cx.theme().warning).into_any_element(),
       SessionState::NeedsYou => Icon::empty().path("icons/circle-alert.svg").size_4().text_color(cx.theme().warning).into_any_element(),
       SessionState::Done | SessionState::Idle => {
         let (icon, tint) = status_look(status, conflicted, cx);

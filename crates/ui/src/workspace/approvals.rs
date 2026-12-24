@@ -167,7 +167,8 @@ impl Workspace {
     let muted = cx.theme().muted_foreground;
     let (icon, tint) = status_look(session.status, session.conflicted, cx);
     let lead = match session.status {
-      Status::Working => Spinner::new().xsmall().into_any_element(),
+      // The spinner keeps the color of the Working status.
+      Status::Working => Spinner::new().xsmall().color(tint).into_any_element(),
       _ => Icon::empty().path(icon).size_4().text_color(tint).into_any_element(),
     };
     h_flex()
