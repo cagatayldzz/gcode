@@ -101,7 +101,12 @@ pub fn start(path: &Path) -> io::Result<()> {
   if let Some(parent) = path.parent() {
     std::fs::create_dir_all(parent)?;
   }
-  let file = OpenOptions::new().create(true).append(true).open(path)?;
+  let mut options = OpenOptions::new();
+  options.create(true).append(true);
+  // The log names files, projects and commands, so a new one is for its owner alone.
+  #[cfg(unix)]
+  std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+  let file = options.open(path)?;
   *SINK.lock().map_err(|_| io::Error::other("the activity log is unavailable"))? = Some((file, path.to_path_buf()));
   ACTIVE.store(true, Ordering::Relaxed);
   write_line(Level::Info, "log", "recording started");

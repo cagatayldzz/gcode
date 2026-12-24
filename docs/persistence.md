@@ -45,6 +45,19 @@ The data directory is set to mode 0700 at every start (macOS and Linux), so no o
 mode of a single file or folder. Conversations, drafts, attachments, terminal history, logs, local history and recovery snapshots
 can hold sensitive text; secrets themselves are in the system keychain.
 
+### What the files hold
+
+| Content | Files | Protection |
+| --- | --- | --- |
+| Secrets and tokens | the system keychain; `secret-files/` | copies are mode 0600; no token is written to a JSON file |
+| What the user wrote or worked on | conversations, `drafts/`, `attachments/`, `editor-recovery/`, `local-history/`, `restore-points/` | written text is mode 0600; kept as written, since hiding text would change it |
+| Diagnostics | `activity.log`, `logs/crash-*.log` | mode 0600, and likely credentials are hidden before writing |
+| Trust decisions | `trust.json` | mode 0600 |
+| Names, paths and preferences | the other JSON files, `index/`, `thumbnails/` | the owner-only data directory |
+
+Credential hiding (`ws_activity::redact_text`) works on the shape of a value, so it is a safety net and not a guarantee. It covers
+the activity log and crash reports, not conversations.
+
 ## Crash reports
 
 `ws_app::run` calls `ws_storage::install_panic_hook` first. A panic anywhere (a click handler, a background task) writes a report to

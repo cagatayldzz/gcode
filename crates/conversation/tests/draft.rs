@@ -40,3 +40,15 @@ fn a_draft_is_named_by_its_first_line() {
   assert_eq!(named("\n  Fix the build\nplease"), "Fix the build");
   assert_eq!(named("  "), "New thread");
 }
+
+/// An unsent message can hold sensitive text, so only its owner may read the file.
+#[cfg(unix)]
+#[test]
+fn a_saved_draft_is_readable_by_its_owner_alone() {
+  use std::os::unix::fs::PermissionsExt as _;
+  let folder = tempfile::tempdir().unwrap();
+  let draft = ThreadDraft { text: "Fix the build".into(), ..ThreadDraft::new() };
+  save_draft(folder.path(), &draft).unwrap();
+  let file = folder.path().join(format!("{}.json", draft.id));
+  assert_eq!(std::fs::metadata(file).unwrap().permissions().mode() & 0o777, 0o600);
+}
