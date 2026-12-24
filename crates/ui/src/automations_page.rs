@@ -20,7 +20,7 @@ use gpui_kit::{
     label::Label,
     menu::PopupMenuItem,
     switch::Switch,
-    v_flex, ActiveTheme as _, Icon, IconName, Sizable as _, WindowExt as _,
+    v_flex, ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, WindowExt as _,
   },
   *,
 };
@@ -30,7 +30,7 @@ use std::{
   path::PathBuf,
   time::{SystemTime, UNIX_EPOCH},
 };
-use ws_storage::{Automation, Every};
+use ws_storage::{Automation, Every, RunOutcome};
 
 /// The ready-made automations, kept as data so that they change without code.
 const TEMPLATES: &str = include_str!("../assets/automations.json");
@@ -212,7 +212,8 @@ impl AutomationForm {
     automation.effort = self.effort.clone();
     automation.same_conversation = self.repeat && self.same_conversation;
     update_agents(&self.store, cx, |agents| match agents.automations.iter_mut().find(|other| other.id == automation.id) {
-      Some(other) => *other = automation,
+      // Runs may have started or ended while the form was open: the history is the saved one, and an edit calls off a waiting retry.
+      Some(other) => *other = Automation { runs: std::mem::take(&mut other.runs), retry_at: 0, ..automation },
       None => agents.automations.push(automation),
     });
     window.close_dialog(cx);
@@ -425,6 +426,30 @@ impl AutomationsPage {
     });
   }
 
+  /// Lists the latest runs, the newest first.
+  fn show_history(&mut self, automation: &Automation, window: &mut Window, cx: &mut Context<Self>) {
+    let title = format!("Runs of “{}”", automation.name);
+    let runs = automation.runs.clone();
+    window.open_dialog(cx, move |dialog, _, cx| {
+      let palette = colors(cx);
+      let rows = runs.iter().rev().map(|run| {
+        let when = local(run.started).map_or_else(String::new, |at| at.strftime("%Y-%m-%d %H:%M").to_string());
+        let (said, color) = match &run.outcome {
+          RunOutcome::Running => ("Running…".to_string(), palette.text_secondary),
+          RunOutcome::Succeeded => ("Succeeded".to_string(), palette.text_secondary),
+          RunOutcome::Failed(reason) => (format!("Failed: {reason}"), cx.theme().danger),
+        };
+        let attempt = (run.attempt > 1).then(|| format!(" (try {})", run.attempt)).unwrap_or_default();
+        h_flex()
+          .gap_3()
+          .items_start()
+          .child(div().w_32().flex_none().child(Label::new(when)))
+          .child(div().flex_1().min_w_0().child(Label::new(format!("{said}{attempt}")).text_color(color)))
+      });
+      dialog.centered_modal().title(title.clone()).child(v_flex().gap_2().text_size(FONT_SIZE).children(rows))
+    });
+  }
+
   /// Asks before an automation is deleted: it cannot be brought back.
   fn confirm_delete(&mut self, automation: &Automation, window: &mut Window, cx: &mut Context<Self>) {
     let (store, id, name) = (self.store.clone(), automation.id.clone(), automation.name.clone());
@@ -488,6 +513,7 @@ impl AutomationsPage {
     let project = projects.iter().find(|(path, _)| *path == automation.project).map_or("Project not listed", |(_, name)| name.as_str());
     let id = automation.id.clone();
     let (run, edited, removed) = (automation.clone(), automation.clone(), automation.clone());
+    let shown = automation.clone();
     let (store, switched) = (self.store.clone(), automation.id.clone());
     let quiet = |text: String| Label::new(text).text_size(FONT_SIZE_SM).text_color(palette.text_secondary);
     h_flex()
@@ -495,7 +521,28 @@ impl AutomationsPage {
       .px_4()
       .py_2()
       .items_center()
-      .child(v_flex().flex_1().min_w_0().child(Label::new(automation.name.clone()).font_weight(FontWeight::MEDIUM)).child(quiet(project.to_string())))
+      .child(
+        v_flex()
+          .flex_1()
+          .min_w_0()
+          .child(Label::new(automation.name.clone()).font_weight(FontWeight::MEDIUM))
+          .child(quiet(project.to_string()))
+          // A failure is shown until a later run succeeds, so that a run nobody watched is not missed.
+          .children(automation.runs.last().and_then(|run| {
+            match &run.outcome {
+              RunOutcome::Running => Some(quiet("Running…".to_string())),
+              RunOutcome::Failed(reason) => Some(
+                Label::new(format!("Last run failed: {reason}"))
+                  .text_size(FONT_SIZE_SM)
+                  .text_color(cx.theme().danger)
+                  .overflow_hidden()
+                  .whitespace_nowrap()
+                  .text_ellipsis(),
+              ),
+              RunOutcome::Succeeded => None,
+            }
+          })),
+      )
       .child(div().w_32().flex_none().child(quiet(next_run_label(&automation))))
       .child(div().w_24().flex_none().child(quiet(schedule_label(&automation).to_string())))
       .child(
@@ -505,6 +552,15 @@ impl AutomationsPage {
           .icon(Icon::empty().path("icons/play.svg"))
           .tooltip("Run now")
           .on_click(cx.listener(move |this, _, window, cx| this.run(run.clone(), window, cx))),
+      )
+      .child(
+        Button::new(SharedString::from(format!("automation-history-{id}")))
+          .ghost()
+          .small()
+          .icon(Icon::empty().path("icons/clock.svg"))
+          .tooltip("Run history")
+          .disabled(automation.runs.is_empty())
+          .on_click(cx.listener(move |this, _, window, cx| this.show_history(&shown, window, cx))),
       )
       .child(
         Button::new(SharedString::from(format!("automation-edit-{id}")))

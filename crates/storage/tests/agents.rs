@@ -1,6 +1,6 @@
 //! When an automation starts, and which added account is used.
 
-use ws_storage::{AgentAccount, AgentPreferences, Automation, Every};
+use ws_storage::{AgentAccount, AgentPreferences, Automation, Every, RunOutcome};
 
 /// An automation starts once its period has passed, and never while it is off.
 #[test]
@@ -80,4 +80,53 @@ fn skipping_a_missed_time_does_not_complete_a_single_run() {
   let mut automation = Automation { every: Every::Day, once: true, enabled: true, last_run: 100, ..Default::default() };
   automation.skip_missed(100 + 86_400 + 60);
   assert!(!automation.completed && automation.next_run() == 100 + 2 * 86_400);
+}
+
+/// An automation that repeats every hour, first due at 4600.
+fn hourly() -> Automation {
+  Automation { every: Every::Hour, enabled: true, last_run: 1_000, ..Default::default() }
+}
+
+/// A due time is taken once, and a run that is still going holds the next one back.
+#[test]
+fn a_due_time_is_run_once_and_runs_do_not_overlap() {
+  let mut automation = hourly();
+  assert!(automation.claim(4_600));
+  assert!(!automation.claim(4_600));
+  automation.begin_run(4_600, "a");
+  assert!(!automation.claim(4_600 + 3_600));
+  assert!(automation.finish_run(9_000, "a", None));
+  assert_eq!(automation.runs[0].outcome, RunOutcome::Succeeded);
+  assert!(automation.claim(9_000));
+}
+
+/// A failed run is tried again twice, later each time, and then given up until the next due time.
+#[test]
+fn a_failed_run_is_tried_a_bounded_number_of_times() {
+  let mut automation = Automation { once: true, ..hourly() };
+  assert!(automation.claim(4_600));
+  let mut now = 4_600;
+  for attempt in 1..=3 {
+    automation.begin_run(now, "a");
+    assert_eq!(automation.runs.last().unwrap().attempt, attempt);
+    assert!(automation.finish_run(now, "a", Some("offline".into())));
+    if attempt < 3 {
+      assert!(!automation.claim(now + 300 * u64::from(attempt) - 1));
+      now += 300 * u64::from(attempt);
+      assert!(automation.claim(now));
+    }
+  }
+  assert!(!automation.claim(u64::MAX));
+}
+
+/// What was still going when the app started is ended, and only a few runs are remembered.
+#[test]
+fn runs_left_over_are_ended_and_the_history_is_bounded() {
+  let mut automation = hourly();
+  for at in 0..20 {
+    automation.begin_run(at, "a");
+  }
+  assert_eq!(automation.runs.len(), 10);
+  assert!(automation.interrupt_runs(20));
+  assert!(!automation.running(100));
 }

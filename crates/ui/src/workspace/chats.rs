@@ -78,7 +78,10 @@ impl Workspace {
       }
       ChatEvent::TurnBegan => this.turn_began(chat, window, cx),
       ChatEvent::ToolFinished(reach) => this.tool_finished(chat, reach.clone(), window, cx),
-      ChatEvent::TurnEnded => this.turn_ended(chat, window, cx),
+      ChatEvent::TurnEnded => {
+        this.end_automation_run(chat, cx);
+        this.turn_ended(chat, window, cx)
+      }
       ChatEvent::Stalled(step) => this.tell_stalled(chat, step, window, cx),
       ChatEvent::Approve => this.approve(chat.clone(), window, cx),
       ChatEvent::UpdateBase(base) => {
