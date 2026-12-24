@@ -28,7 +28,7 @@ impl Workspace {
     }
     // With the status unread, "no changes" would be a guess, and the switch could carry or overwrite work nobody was asked about.
     if let Some(problem) = git.problem() {
-      window.push_notification(crate::failure(trf("branchesCannotSwitchBranchProblemRefreshAnd", &[&problem])), cx);
+      window.push_notification(crate::failure(trf("branchesSwitchBranchFailed", &[&problem])), cx);
       return;
     }
     let Some(root) = self.projects.active.clone() else { return };
@@ -89,13 +89,13 @@ impl Workspace {
           return;
         }
         if occupied {
-          let message = trf("branchesStayedOnAnotherConversationIsWorking", &[&summary.branch, &main]);
+          let message = trf("branchesStayedAnother", &[&summary.branch, &main]);
           window.push_notification(Notification::info(message), cx);
           return;
         }
         // An unread status must not be taken for a clean tree.
         if let Some(problem) = &summary.status_error {
-          window.push_notification(crate::failure(trf("branchesCannotSwitchToMainProblem", &[&main, &problem])), cx);
+          window.push_notification(crate::failure(trf("branchesSwitchMainFailed", &[&main, &problem])), cx);
           return;
         }
         this.switch_asking(root, summary.branch, summary.changes.is_empty(), main, window, cx);
@@ -107,7 +107,7 @@ impl Workspace {
   /// stashed on the branch being left. Carry the favorite choice through that confirmation.
   pub(super) fn create_branch_asking(&mut self, name: String, favorite: bool, window: &mut Window, cx: &mut Context<Self>) {
     let Some(root) = self.projects.active.clone() else {
-      window.push_notification(crate::failure(tr("commonOpenAProjectFirst")), cx);
+      window.push_notification(crate::failure(tr("commonOpenProjectFirst")), cx);
       return;
     };
     // Validate before asking about changes and use the trimmed name for Git and favorites.
@@ -118,7 +118,7 @@ impl Workspace {
     }
     // The same guard as switching: an unread status must not be taken for a clean tree.
     if let Some(problem) = self.git.as_ref().and_then(|git| git.problem()) {
-      window.push_notification(crate::failure(trf("branchesCannotCreateABranchProblemRefresh", &[&problem])), cx);
+      window.push_notification(crate::failure(trf("branchesCreateBranchFailed", &[&problem])), cx);
       return;
     }
     window.close_dialog(cx);
@@ -128,7 +128,7 @@ impl Workspace {
     } else {
       let target = name.clone();
       self.ask_changes(
-        tr("commonCreateABranch"),
+        tr("commonCreateBranch"),
         tr("commonCreateBranch"),
         current,
         name,
@@ -220,21 +220,11 @@ impl Workspace {
         .title(title)
         .p_5()
         .child(
-          v_flex().gap_3().child(div().text_size(FONT_SIZE).text_color(palette.text_secondary).child(tr("branchesChooseWhatToDoWithThe"))).child(
+          v_flex().gap_3().child(div().text_size(FONT_SIZE).text_color(palette.text_secondary).child(tr("branchesChoose"))).child(
             v_flex()
               .gap_2()
-              .child(option(
-                "switch-leave-option",
-                Changes::Leave,
-                trf("branchesLeaveMyChangesOnCurrent", &[&current]),
-                tr("branchesStashYourChangesOnTheCurrent"),
-              ))
-              .child(option(
-                "switch-bring-option",
-                Changes::Bring,
-                trf("branchesBringMyChangesToName", &[&name]),
-                tr("branchesKeepYourChangesInTheWorking"),
-              )),
+              .child(option("switch-leave-option", Changes::Leave, trf("branchesLeaveMyChanges", &[&current]), tr("branchesStashChanges")))
+              .child(option("switch-bring-option", Changes::Bring, trf("branchesBringMyChanges", &[&name]), tr("branchesKeepChanges"))),
           ),
         )
         .footer(h_flex().gap_2().justify_end().child(dialog_button("switch-cancel", tr("commonCancel"), false, |_, _| {})).child(dialog_button(
@@ -317,7 +307,7 @@ impl Workspace {
           return;
         }
         match result {
-          Ok(ids) if ids.is_empty() => window.push_notification(Notification::info(tr("branchesNoStashedChangesOnThisBranch")), cx),
+          Ok(ids) if ids.is_empty() => window.push_notification(Notification::info(tr("branchesNoStashed")), cx),
           Ok(ids) => this.ask_stashed_changes(root, branch, ids, window, cx),
           Err(message) => window.push_notification(crate::failure(message), cx),
         }
@@ -331,7 +321,7 @@ impl Workspace {
     use gpui_kit::component::scroll::ScrollableElement as _;
 
     let workspace = cx.entity().downgrade();
-    let description: SharedString = trf("branchesStashesOnBranchNewestFirst", &[&branch]).into();
+    let description: SharedString = trf("branchesStashesBranch", &[&branch]).into();
     window.open_alert_dialog(cx, move |dialog, _, _| {
       let rows = ids.iter().map(|id| {
         let button = |label, restore| {
@@ -369,7 +359,7 @@ impl Workspace {
       async move {
         if restore {
           if ws_git::summary(&root).is_none_or(|summary| summary.branch != branch) {
-            return Err(tr("branchesSwitchBackToTheStashsBranch").into());
+            return Err(tr("branchesSwitchBack").into());
           }
           ws_git::restore_stash_by_id(&root, &branch, &id)
         } else {
@@ -401,12 +391,12 @@ impl Workspace {
     self.ask_name(
       tr("branchesRenameBranch"),
       tr("branchesNewBranchName"),
-      tr("branchesPressEnterToRenameTheBranch"),
+      tr("branchesPressEnter"),
       &name.clone(),
       window,
       cx,
       move |this, new_name, window, cx| {
-        let root = this.projects.active.clone().ok_or(tr("commonOpenAProjectFirst"))?;
+        let root = this.projects.active.clone().ok_or(tr("commonOpenProjectFirst"))?;
         ws_git::rename_branch(&root, &name, new_name)?;
         this.refresh_after_change(cx);
         window.push_notification(Notification::info(trf("branchesRenamedNameTo", &[&name, &new_name.trim()])), cx);
@@ -422,7 +412,7 @@ impl Workspace {
     cx.notify();
     let Some(root) = self.projects.active.clone() else { return };
     if self.git.as_ref().is_some_and(|git| git.branch == name) {
-      window.push_notification(crate::failure(tr("commonTheBranchYouAreOnCannot")), cx);
+      window.push_notification(crate::failure(tr("commonBranchFailed")), cx);
       return;
     }
     let upstream = if remote.is_none() { ws_git::upstream_remote(&root, &name) } else { None };
@@ -433,9 +423,9 @@ impl Workspace {
       let (local_name, both_name, remote_name) = (name.clone(), name.clone(), name.clone());
       let (both_remote, only_remote_remote) = (upstream.clone().unwrap_or_default(), remote.clone().unwrap_or_default());
       let description = match (&remote, &upstream) {
-        (Some(remote), _) => trf("branchesDeleteTheBranchNameOnRemote", &[&name, &remote]),
-        (None, Some(remote)) => trf("branchesDeleteTheBranchNameItAlso", &[&name, &remote]),
-        (None, None) => trf("branchesDeleteTheBranchNameItsCommits", &[&name]),
+        (Some(remote), _) => trf("branchesDeleteBranch", &[&name, &remote]),
+        (None, Some(remote)) => trf("branchesDeleteBranchName", &[&name, &remote]),
+        (None, None) => trf("branchesDeleteBranchNameCommits", &[&name]),
       };
       let buttons = h_flex().gap_2().justify_end().child(dialog_button("branch-delete-cancel", tr("commonCancel"), false, |_, _| {}));
       let buttons = if remote.is_some() {
@@ -449,7 +439,7 @@ impl Workspace {
           local.update(cx, |this, cx| this.delete_branch(name, true, None, window, cx));
         }));
         if upstream.is_some() {
-          buttons.child(dialog_button("branch-delete-both", tr("branchesDeleteHereAndOnRemote"), true, move |window, cx| {
+          buttons.child(dialog_button("branch-delete-both", tr("branchesDeleteHere"), true, move |window, cx| {
             let (name, remote) = (both_name.clone(), both_remote.clone());
             both.update(cx, |this, cx| this.delete_branch(name, true, Some(remote), window, cx));
           }))
@@ -480,7 +470,7 @@ impl Workspace {
           let credentials = credentials_for_repository(&accounts, &root);
           ws_git::delete_remote_branch(&root, &remote, &name, credentials.as_ref(), |_| {}).map_err(|error| {
             if local {
-              trf("branchesDeletedNameHereButNotOn", &[&name, &error])
+              trf("branchesDeletedNameHere", &[&name, &error])
             } else {
               error
             }
@@ -515,7 +505,7 @@ impl Workspace {
       alert
         .centered_modal()
         .title(trf("branchesRevertShort", &[&short]))
-        .description(tr("branchesANewCommitIsAddedThat"))
+        .description(tr("branchesNewCommitAdded"))
         .confirm()
         .ok_text(tr("commonRevert"))
         .on_ok(move |_, window, cx| {
@@ -532,9 +522,7 @@ impl Workspace {
 
   /// Copies a commit onto another branch and leaves that branch checked out.
   pub(super) fn cherry_pick_commit(&mut self, id: String, branch: String, window: &mut Window, cx: &mut Context<Self>) {
-    self.run_commit_action(&trf("branchesCherryPickedOntoBranchAs", &[&branch]), id, window, cx, move |root, id| {
-      ws_git::cherry_pick(root, id, &branch)
-    });
+    self.run_commit_action(&trf("branchesCherryPicked", &[&branch]), id, window, cx, move |root, id| ws_git::cherry_pick(root, id, &branch));
   }
 
   /// Run a history action and route success or failure back to the owning project.
@@ -575,14 +563,14 @@ impl Workspace {
   pub(super) fn branch_from_commit(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
     let short: String = id.chars().take(7).collect();
     self.ask_name(
-      trf("branchesNewBranchAtShort", &[&short]),
+      trf("branchesNewBranchShort", &[&short]),
       tr("commonBranchName"),
-      tr("branchesPressEnterToCreateTheBranch"),
+      tr("branchesPressEnterCreate"),
       "",
       window,
       cx,
       move |this, name, _, cx| {
-        let root = this.projects.active.clone().ok_or(tr("commonOpenAProjectFirst"))?;
+        let root = this.projects.active.clone().ok_or(tr("commonOpenProjectFirst"))?;
         ws_git::branch_from_commit(&root, &id, name)?;
         this.refresh_after_change(cx);
         this.load_history(cx);
@@ -606,7 +594,7 @@ impl Workspace {
       let (root, files) = (root.clone(), files.clone());
       async move {
         if summary.trim().is_empty() {
-          (summary, description) = ws_git::head_message(&root).ok_or(tr("commonThereIsNoCommitToAmend"))?;
+          (summary, description) = ws_git::head_message(&root).ok_or(tr("commonNoCommitAmend"))?;
         }
         ws_git::amend_commit(&root, &files, &summary, &description)
       }
@@ -657,7 +645,7 @@ impl Workspace {
               [one] => one.clone(),
               many => trf("branchesRules", &[&many.len()]),
             };
-            window.push_notification(Notification::info(trf("branchesAddedWhatToGitignore", &[&what])), cx);
+            window.push_notification(Notification::info(trf("branchesAddedGitignore", &[&what])), cx);
           }
           Err(message) => window.push_notification(crate::failure(message), cx),
         }

@@ -44,7 +44,7 @@ impl ConnectAccount {
   pub fn new(keychain: KeychainStore, existing: Option<Account>, window: &mut Window, cx: &mut Context<Self>) -> Self {
     let host = cx.new(|cx| InputState::new(window, cx).placeholder(Provider::GitHub.default_host()));
     let organization = cx.new(|cx| InputState::new(window, cx).placeholder("your-organization"));
-    let token = cx.new(|cx| InputState::new(window, cx).masked(true).placeholder(tr("connectAccountPasteTheToken")));
+    let token = cx.new(|cx| InputState::new(window, cx).masked(true).placeholder(tr("connectPasteToken")));
     let provider = existing.as_ref().map_or(Provider::GitHub, |account| account.provider);
     if let Some(account) = &existing {
       host.update(cx, |input, cx| input.set_value(account.host.clone(), window, cx));
@@ -82,12 +82,12 @@ impl ConnectAccount {
     let organization = self.organization.read(cx).value().trim().to_string();
     let token = self.token.read(cx).value().trim().to_string();
     if token.is_empty() {
-      self.error = Some(tr("connectAccountPasteAPersonalAccessToken").into());
+      self.error = Some(tr("connectPastePersonal").into());
       cx.notify();
       return;
     }
     if provider == Provider::AzureDevOps && organization.is_empty() {
-      self.error = Some(tr("connectAccountEnterTheAzureDevopsOrganization").into());
+      self.error = Some(tr("connectEnterAzure").into());
       cx.notify();
       return;
     }
@@ -133,7 +133,7 @@ impl ConnectAccount {
       .rounded_md()
       .border_1()
       .border_color(theme.border)
-      .child(Label::new(tr("connectAccountCreateATokenWithThesePermissions")).font_weight(FontWeight::SEMIBOLD))
+      .child(Label::new(tr("connectCreateToken")).font_weight(FontWeight::SEMIBOLD))
       .child(Label::new(guide.place).text_size(FONT_SIZE_SM).text_color(theme.muted_foreground))
       .children(guide.permissions.iter().map(|(name, why)| {
         h_flex().gap_2().items_start().child(Icon::empty().path("icons/check.svg").size_4().flex_none().mt_0p5().text_color(theme.success)).child(
@@ -170,14 +170,10 @@ impl Render for ConnectAccount {
       .gap_4()
       .when(!self.reconnecting, |form| form.child(h_flex().gap_2().children(Provider::ALL.map(|provider| self.provider_button(provider, cx)))))
       .child(self.guide(cx))
-      .when(azure, |form| {
-        form.child(field(tr("connectAccountOrganization"), crate::components::soft_input(&self.organization, cx).into_any_element()))
-      })
-      .when(!azure, |form| {
-        form.child(field(tr("connectAccountHostLeaveEmptyForTheService"), crate::components::soft_input(&self.host, cx).into_any_element()))
-      })
-      .child(field(tr("connectAccountPersonalAccessToken"), crate::components::soft_input(&self.token, cx).mask_toggle().into_any_element()))
-      .child(Label::new(tr("connectAccountTheTokenIsCheckedWithThe")).text_size(FONT_SIZE_SM).text_color(muted))
+      .when(azure, |form| form.child(field(tr("connectOrganization"), crate::components::soft_input(&self.organization, cx).into_any_element())))
+      .when(!azure, |form| form.child(field(tr("connectHostLeaveEmpty"), crate::components::soft_input(&self.host, cx).into_any_element())))
+      .child(field(tr("connectPersonalAccess"), crate::components::soft_input(&self.token, cx).mask_toggle().into_any_element()))
+      .child(Label::new(tr("connectTokenChecked")).text_size(FONT_SIZE_SM).text_color(muted))
       .when_some(self.error.clone(), |form, error| form.child(Label::new(error).text_color(cx.theme().danger)))
       .child(
         h_flex()

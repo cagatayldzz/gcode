@@ -120,7 +120,7 @@ impl Workspace {
   pub(super) fn render_git_header(&self, git: &Summary, cx: &mut Context<Self>) -> impl IntoElement {
     let muted = cx.theme().muted_foreground;
     let switching = self.switching_branch.clone();
-    let branch = SharedString::from(switching.clone().map_or_else(|| git.branch.clone(), |target| trf("gitPanelSwitchingToTarget", &[&target])));
+    let branch = SharedString::from(switching.clone().map_or_else(|| git.branch.clone(), |target| trf("gitPanelSwitchingTarget", &[&target])));
     let slot = self.branch_trigger_bounds.clone();
     // The menu may be open from the title band's button, which leaves this one as it is.
     let open = self.branch_menu_open && !self.branch_menu_from_title;
@@ -179,7 +179,7 @@ impl Workspace {
         .small()
         // A running transfer keeps the button enabled: it is the way to stop it.
         .disabled(cancel.is_none() && (!sync.has_commits || !self.remote_sync_ready()))
-        .when(cancel.is_some(), |button| button.accessibility_label(tr("gitPanelCancelTheTransfer")))
+        .when(cancel.is_some(), |button| button.accessibility_label(tr("gitPanelCancelTransfer")))
         .tooltip(tooltip)
         .child(h_flex().gap_1().items_center().child(mark).when(count > 0, |row| row.child(Label::new(count.to_string()).text_size(FONT_SIZE_SM))))
         .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| match &cancel {
@@ -241,9 +241,9 @@ impl Workspace {
           }
         }
         if hosted {
-          menu = menu.item(item(tr("commonCreatePullRequest").into(), "icons/plus.svg", |this, window, cx| this.open_pull_request_form(window, cx)));
+          menu = menu.item(item(tr("commonCreatePull").into(), "icons/plus.svg", |this, window, cx| this.open_pull_request_form(window, cx)));
         }
-        let all = if all_changes { tr("gitPanelCloseAllChanges") } else { tr("gitPanelShowAllChanges") };
+        let all = if all_changes { tr("gitPanelCloseAll") } else { tr("gitPanelShowAllChanges") };
         menu = menu
           .separator()
           .item(
@@ -251,7 +251,7 @@ impl Workspace {
               .disabled(changed == 0 && !all_changes),
           )
           .item(
-            item(tr("gitPanelDiscardAllChanges").into(), "icons/trash.svg", |this, window, cx| {
+            item(tr("gitPanelDiscardAll").into(), "icons/trash.svg", |this, window, cx| {
               if let Some(git) = &this.git {
                 let files = git.changes.iter().map(|change| change.path.clone()).collect();
                 this.confirm_discard_changes(files, window, cx);
@@ -304,7 +304,7 @@ impl Workspace {
             )
         })
         .when(!operation.can_resume() && operation != ws_git::Operation::Merge, |row| {
-          row.child(Label::new(tr("gitPanelFinishInTheTerminal")).text_color(cx.theme().muted_foreground))
+          row.child(Label::new(tr("gitPanelFinishTerminal")).text_color(cx.theme().muted_foreground))
         })
         .into_any_element(),
     )
@@ -360,7 +360,7 @@ impl Workspace {
       NextStep::Publish => ("icons/upload.svg", tr("gitPanelPublishBranch").to_string()),
       NextStep::Pull(count) => ("icons/arrow-down.svg", trn(count, "gitPanelPullCommit", "gitPanelPullCommits")),
       NextStep::Push(count) => ("icons/arrow-up.svg", trn(count, "gitPanelPushCommit", "gitPanelPushCommits")),
-      NextStep::PullRequest => ("icons/git-pull-request.svg", tr("commonCreatePullRequest").to_string()),
+      NextStep::PullRequest => ("icons/git-pull-request.svg", tr("commonCreatePull").to_string()),
     };
     Some(
       Button::new("git-next-step")
@@ -401,7 +401,7 @@ impl Workspace {
     let ready = chosen > 0 && !busy && written;
     let (can_push, can_request) = (git.sync.is_some(), git.sync.is_some() && self.hosted_remote(cx).is_some());
     let files = trn(chosen, "commonFile2", "commonFiles");
-    let label = if can_push { trf("gitPanelCommitPushFiles", &[&files]) } else { trf("gitPanelCommitFiles", &[&files]) };
+    let label = if can_push { trf("gitPanelCommitPush", &[&files]) } else { trf("gitPanelCommitFiles", &[&files]) };
     // Filled only while it can act (or is acting): a washed-out fill reads worse than a plain button, and the arrow beside it follows.
     let filled = ready || self.committing;
     let commit = Button::new("commit")
@@ -410,7 +410,7 @@ impl Workspace {
       .cursor_pointer()
       .icon(IconName::Check)
       .label(label)
-      .tooltip(if written { trf("gitPanelCommitFilesTo", &[&files, &git.branch]) } else { tr("gitPanelWriteACommitMessageFirst").to_string() })
+      .tooltip(if written { trf("gitPanelCommitFilesTo", &[&files, &git.branch]) } else { tr("gitPanelWriteCommit").to_string() })
       .loading(self.committing)
       .disabled(!ready)
       .on_click(cx.listener(move |this, _, window, cx| this.commit_then(if can_push { AfterCommit::Push } else { AfterCommit::Stay }, window, cx)));
@@ -420,7 +420,7 @@ impl Workspace {
     let caret = Button::new("commit-split-more")
       .when(filled, |button| button.primary())
       .dropdown_caret(true)
-      .accessibility_label(tr("gitPanelOtherWaysToCommit"))
+      .accessibility_label(tr("gitPanelOtherWays"))
       .native_dropdown_menu_with_anchor(Anchor::TopRight, move |menu: crate::menu::Menu, window, cx| {
         let item = |label: String, icon: &'static str, run: fn(&mut Workspace, &mut Window, &mut Context<Workspace>)| {
           let workspace = workspace.clone();
@@ -433,30 +433,28 @@ impl Workspace {
         menu
           .item(item(tr("gitPanelCommitOnly").into(), "icons/check.svg", |this, window, cx| this.commit_changes(window, cx)).disabled(!ready))
           .item(
-            item(tr("gitPanelCommitPushAndCreatePullRequest").into(), "icons/git-pull-request.svg", |this, window, cx| {
+            item(tr("gitPanelCommitPushCreate").into(), "icons/git-pull-request.svg", |this, window, cx| {
               this.commit_then(AfterCommit::PullRequest, window, cx)
             })
             .disabled(!ready || !can_request),
           )
           .when(partial, |menu| {
             menu.item(
-              item(trf("gitPanelCommitStagedStaged", &[&staged]), "icons/check.svg", |_, window, cx| {
+              item(trf("gitPanelCommitStaged", &[&staged]), "icons/check.svg", |_, window, cx| {
                 window.dispatch_action(Box::new(crate::CommitStagedChanges), cx)
               })
               .disabled(busy || !written),
             )
           })
           .separator()
-          .item(
-            item(tr("gitPanelAmendLastCommit").into(), "icons/file-pen-line.svg", |this, window, cx| this.amend_commit(window, cx)).disabled(busy),
-          )
+          .item(item(tr("gitPanelAmendLast").into(), "icons/file-pen-line.svg", |this, window, cx| this.amend_commit(window, cx)).disabled(busy))
           .item(
             item(tr("gitPanelUndoLastCommit").into(), "icons/undo-2.svg", |this, window, cx| this.undo_last_commit(window, cx))
               .disabled(busy || !undoable),
           )
           .submenu(tr("gitPanelAddCoAuthor"), window, cx, move |submenu, _, _| {
             if authors.is_empty() {
-              return submenu.item(PopupMenuItem::new(tr("gitPanelNoOtherAuthorsInThisRepository")).disabled(true));
+              return submenu.item(PopupMenuItem::new(tr("gitPanelNoOtherAuthors")).disabled(true));
             }
             authors.clone().into_iter().fold(submenu, |submenu, (name, email)| {
               let (workspace, label) = (author_workspace.clone(), trf("commonNameEmail", &[&name, &email]));
@@ -488,7 +486,7 @@ impl Workspace {
     if git.changed() == 0 && self.switching_branch.is_none() {
       let (icon, text) = match &git.status_error {
         Some(error) => (IconName::TriangleAlert, SharedString::from(error.clone())),
-        None => (IconName::Check, SharedString::from(tr("gitPanelWorkingTreeClean"))),
+        None => (IconName::Check, SharedString::from(tr("gitPanelWorkingTree"))),
       };
       return v_flex()
         .flex_1()
@@ -503,7 +501,7 @@ impl Workspace {
     }
     let chosen = git.changes.iter().filter(|change| !self.excluded.contains(&change.path)).count();
     let title = match (git.changed(), git.status_error.is_some()) {
-      (count, true) => trf("gitPanelCountChangedFilesLastKnown", &[&count]),
+      (count, true) => trf("gitPanelCountChanged", &[&count]),
       (1, false) => tr("gitPanel1ChangedFile").to_string(),
       (count, false) => trf("gitPanelCountChangedFiles", &[&count]),
     };
@@ -634,7 +632,7 @@ impl Workspace {
     } else if let Some(view) = &self.compare {
       self.render_compare(view, cx)
     } else {
-      Label::new(tr("gitPanelChooseABranchToCompareWith")).px_3().py_2().text_color(cx.theme().muted_foreground).into_any_element()
+      Label::new(tr("gitPanelChooseBranch")).px_3().py_2().text_color(cx.theme().muted_foreground).into_any_element()
     };
     v_flex()
       .flex_1()

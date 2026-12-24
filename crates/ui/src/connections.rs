@@ -144,10 +144,10 @@ impl Render for AccountsList {
               .gap_2()
               .items_center()
               .child(Icon::empty().path("icons/triangle-alert.svg").size_4().text_color(theme.warning))
-              .child(Label::new(tr("connectionsThisAccountNeedsAttention")).font_weight(FontWeight::SEMIBOLD)),
+              .child(Label::new(tr("connectionsAccountNeeds")).font_weight(FontWeight::SEMIBOLD)),
           )
           .child(Label::new(issue).text_size(FONT_SIZE_SM))
-          .child(Label::new(trf("connectionsCreateANewTokenWithNeeded", &[&needed])).text_size(FONT_SIZE_SM).text_color(theme.muted_foreground))
+          .child(Label::new(trf("connectionsCreateNew", &[&needed])).text_size(FONT_SIZE_SM).text_color(theme.muted_foreground))
           .child(
             h_flex()
               .gap_2()
@@ -169,7 +169,7 @@ impl Render for AccountsList {
                   .small()
                   .outline()
                   .icon(Icon::empty().path("icons/external-link.svg"))
-                  .tooltip(tr("connectionsOpenTheTokenPageInThe"))
+                  .tooltip(tr("connectionsOpenToken"))
                   .on_click(move |_, _, cx| cx.open_url(&tokens_url)),
               ),
           )
@@ -178,8 +178,8 @@ impl Render for AccountsList {
       let permissions = open.then(|| {
         let guide = account.provider.token_guide();
         let status = match &account.issue {
-          Some(_) => ("icons/triangle-alert.svg", theme.warning, tr("connectionsAPermissionIsMissing")),
-          None => ("icons/check.svg", theme.success, tr("connectionsNoMissingPermissionFound")),
+          Some(_) => ("icons/triangle-alert.svg", theme.warning, tr("connectionsPermissionMissing")),
+          None => ("icons/check.svg", theme.success, tr("connectionsNoMissing")),
         };
         v_flex()
           .gap_1p5()
@@ -202,35 +202,28 @@ impl Render for AccountsList {
               .child(Label::new(*usage).text_size(FONT_SIZE_SM).text_color(theme.muted_foreground))
           }))
           .child(Label::new(guide.note).text_size(FONT_SIZE_SM).text_color(theme.muted_foreground))
-          .child(feature_line(account.provider, true, tr("connectionsWorksWithThisAccount")))
+          .child(feature_line(account.provider, true, tr("connectionsWorksAccount")))
           .children(
             Capability::ALL
               .iter()
               .any(|capability| !account.provider.supports(*capability))
-              .then(|| feature_line(account.provider, false, tr("connectionsNotAvailableForThisService"))),
+              .then(|| feature_line(account.provider, false, tr("connectionsNotAvailable"))),
           )
       });
       v_flex().gap_1().child(row).children(permissions).children(alert)
     });
     v_flex()
       .gap_2()
-      .child(
-        h_flex().child(
-          Button::new("connect-account")
-            .label(tr("connectionsConnectAnAccount"))
-            .icon(Icon::empty().path("icons/plus.svg"))
-            .small()
-            .outline()
-            .on_click({
-              let workspace = self.workspace.clone();
-              move |_, window, cx| workspace.update(cx, |workspace, cx| workspace.open_connect_account(None, window, cx))
-            }),
+      .child(h_flex().child(
+        Button::new("connect-account").label(tr("connectionsConnectAccount")).icon(Icon::empty().path("icons/plus.svg")).small().outline().on_click(
+          {
+            let workspace = self.workspace.clone();
+            move |_, window, cx| workspace.update(cx, |workspace, cx| workspace.open_connect_account(None, window, cx))
+          },
         ),
-      )
+      ))
       .children(rows)
-      .when(accounts.is_empty(), |list| {
-        list.child(Label::new(tr("connectionsNoAccountIsConnectedYet")).text_size(FONT_SIZE_SM).text_color(theme.muted_foreground))
-      })
+      .when(accounts.is_empty(), |list| list.child(Label::new(tr("connectionsNoAccount")).text_size(FONT_SIZE_SM).text_color(theme.muted_foreground)))
   }
 }
 

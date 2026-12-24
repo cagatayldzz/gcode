@@ -512,7 +512,7 @@ fn pushed_work_is_merged_once_the_remote_has_it(cx: &mut TestAppContext) {
   fs::write(data.path().join("projects.json"), serde_json::json!({ "projects": [{ "path": project }], "active": project }).to_string()).unwrap();
   let saved = serde_json::json!({
     "id": "8", "project": project, "folder": project, "title": "Say two", "assistant": "claude", "status": "done",
-    "branch": { "name": "pr-1", "base": "main" },
+    "branch": { "name": "pr-1", "base": "main" }, "touched": [project.join("a.txt")], "loose": [],
     "items": [{ "kind": "user", "text": "Say two", "at": 1 }, { "kind": "reply", "text": "Done", "at": 2 }],
   });
   fs::write(data.path().join("conversations/8.json"), saved.to_string()).unwrap();
@@ -1420,4 +1420,63 @@ fn picked_threads_are_merged_into_one(cx: &mut TestAppContext) {
   draw_until(cx, "the threads were not merged", |_| saved("8")["archived"] == true);
   assert_eq!(on_branch(&repository, "pr-1", "there.txt").as_deref(), Some("second\n"));
   assert!(repository.find_branch("pr-2", git2::BranchType::Local).is_err());
+}
+
+/// The card of a conversation counts its own files only, so one that changed nothing shows no lines in a folder others worked in.
+#[gpui_kit::test]
+fn card_of_an_untouched_conversation_counts_no_lines_of_others(cx: &mut TestAppContext) {
+  use gpui_kit::test::TestQueryExt as _;
+
+  let data = scratch_data_dir();
+  let project = data.path().join("project");
+  fs::create_dir_all(data.path().join("conversations")).unwrap();
+  fs::create_dir_all(&project).unwrap();
+  git2::Repository::init(&project).unwrap();
+  // Somebody else's work waits in the folder.
+  fs::write(project.join("other.txt"), "one\ntwo\n").unwrap();
+  fs::write(data.path().join("projects.json"), serde_json::json!({ "projects": [{ "path": project }], "active": project }).to_string()).unwrap();
+  let saved = serde_json::json!({
+    "id": "8", "project": project, "folder": project, "title": "Only talk", "assistant": "claude", "status": "done",
+    "items": [{ "kind": "user", "text": "Only talk", "at": 1 }, { "kind": "reply", "text": "Done", "at": 2 }],
+  });
+  fs::write(data.path().join("conversations/8.json"), saved.to_string()).unwrap();
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  draw_every_window(cx);
+  let handle = cx.windows()[0];
+  cx.update_window(handle, |_, window, cx| window.click("activity-toggle", cx)).unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    let row = window
+      .elements()
+      .into_iter()
+      .find(|element| format!("{:?}", element.path()).contains("nav-session-chat-"))
+      .expect("the conversation is listed")
+      .bounds()
+      .center();
+    use gpui_kit::test::TestEventExt as _;
+    window.pointer_move(row, None, cx);
+    window.pointer_down(row, gpui_kit::MouseButton::Left, cx);
+    window.pointer_up(row, gpui_kit::MouseButton::Left, cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("chat-card-button", cx);
+  })
+  .unwrap();
+  cx.executor().advance_clock(std::time::Duration::from_secs(4));
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("summary-branch").is_some(), "the card is open and its repository was read");
+    assert!(window.try_find("summary-changed-lines").is_none(), "the other work is not counted");
+  })
+  .unwrap();
 }

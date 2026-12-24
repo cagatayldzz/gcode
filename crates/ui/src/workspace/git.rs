@@ -65,9 +65,9 @@ impl Workspace {
       return;
     }
     let (title, description, button) = if step == ws_git::OperationStep::Abort {
-      (trf("gitAbort", &[&operation.label().to_lowercase()]), tr("gitGitWillTryToReturnTo"), tr("commonAbort"))
+      (trf("gitAbort", &[&operation.label().to_lowercase()]), tr("gitGitTryReturn"), tr("commonAbort"))
     } else {
-      (tr("gitSkipTheCurrentCommit").into(), tr("gitGitWillLeaveOutTheCurrent"), tr("commonSkip"))
+      (tr("gitSkipCurrentCommit").into(), tr("gitGitLeaveOutCurrent"), tr("commonSkip"))
     };
     let title: SharedString = title.into();
     let workspace = cx.entity().downgrade();
@@ -102,7 +102,7 @@ impl Workspace {
       return;
     }
     if self.has_pending_editor_changes(&root, cx) {
-      window.push_notification(crate::failure(tr("gitSaveTheAffectedEditorFilesBefore")), cx);
+      window.push_notification(crate::failure(tr("gitSaveAffectedEditor")), cx);
       return;
     }
     let work = cx.background_executor().spawn({
@@ -120,7 +120,7 @@ impl Workspace {
             window.push_notification(Notification::info(this.say_where(&root, trf(result, &[&tr(operation.label())]))), cx);
           }
           Ok(remaining) => {
-            window.push_notification(Notification::info(this.say_where(&root, trf("commonIsStillInProgress", &[&tr(remaining.label())]))), cx)
+            window.push_notification(Notification::info(this.say_where(&root, trf("commonStillProgress", &[&tr(remaining.label())]))), cx)
           }
           Err(message) => window.push_notification(crate::failure(this.say_where(&root, message)), cx),
         }
@@ -230,8 +230,7 @@ impl Workspace {
           } else if sync.ahead > 0 || !sync.upstream {
             let pushed = ws_git::push(&root, credentials.as_ref(), |line| report(0., 0.85, line))?;
             report(0.85, 0.15, tr("commonConnecting"));
-            ws_git::fetch(&root, credentials.as_ref(), |line| report(0.85, 0.15, line))
-              .map_err(|error| trf("gitPushSucceededButFetchingFailedError", &[&error]))?;
+            ws_git::fetch(&root, credentials.as_ref(), |line| report(0.85, 0.15, line)).map_err(|error| trf("gitPushSucceededFailed", &[&error]))?;
             Ok(pushed)
           } else {
             ws_git::fetch(&root, credentials.as_ref(), |line| report(0., 1., line))
@@ -321,11 +320,7 @@ impl Workspace {
     self.branch_tab = tab;
     // Make it clear that the PR filter searches only the rows already loaded.
     self.branch_filter.update(cx, |input, cx| {
-      input.set_placeholder(
-        if tab == BranchTab::PullRequests { tr("gitFilterLoadedPullRequests") } else { tr("commonFindOrCreateABranch") },
-        window,
-        cx,
-      );
+      input.set_placeholder(if tab == BranchTab::PullRequests { tr("gitFilterLoadedPull") } else { tr("commonFindOrCreate") }, window, cx);
       input.set_value("", window, cx);
     });
     if tab == BranchTab::PullRequests {
@@ -361,7 +356,7 @@ impl Workspace {
     self.pr_epoch += 1;
     let epoch = self.pr_epoch;
     let work = cx.background_executor().spawn(async move {
-      let (connection, repository) = accounts.for_remote(&url, &accounts.keychain()).ok_or(tr("commonTheTokenForThisAccountIs"))?;
+      let (connection, repository) = accounts.for_remote(&url, &accounts.keychain()).ok_or(tr("commonTokenAccount"))?;
       if fresh {
         connection.expire();
       }
@@ -412,7 +407,7 @@ impl Workspace {
         this.flag_account_issue(&url, IssueKind::PullRequests, cx);
       }
     }));
-    window.open_dialog(cx, move |dialog, _, _| dialog.centered_modal().title(tr("gitCreateAPullRequest")).p_5().child(form.clone()));
+    window.open_dialog(cx, move |dialog, _, _| dialog.centered_modal().title(tr("commonCreatePull")).p_5().child(form.clone()));
   }
 
   /// Opens or closes the branch menu; opening reads the local branches again and clears the filter.
@@ -424,7 +419,7 @@ impl Workspace {
       self.reload_branches(cx);
       // Reopening always returns to the branch tab and its search prompt.
       self.branch_filter.update(cx, |input, cx| {
-        input.set_placeholder(tr("commonFindOrCreateABranch"), window, cx);
+        input.set_placeholder(tr("commonFindOrCreate"), window, cx);
         input.set_value("", window, cx);
       });
       // The filter takes the keyboard, as the project menu's does; its field is made on the next frame.
@@ -440,11 +435,11 @@ impl Workspace {
     let Some(current) = self.git.as_ref().map(|git| git.branch.clone()) else { return };
     let default = self.branches.iter().find(|entry| entry.default && entry.remote.is_none()).map(|entry| entry.name.clone());
     let about_default = match default {
-      Some(default) if default == current => trf("gitDefaultIsTheDefaultBranchFor", &[&default]),
-      Some(default) => trf("gitTheDefaultBranchOfYourRepository", &[&default]),
+      Some(default) if default == current => trf("gitDefaultDefault", &[&default]),
+      Some(default) => trf("gitDefaultBranch", &[&default]),
       None => String::new(),
     };
-    let text = SharedString::from(trf("gitYourNewBranchWillBeBased", &[&current, &about_default]));
+    let text = SharedString::from(trf("gitNewBranchBased", &[&current, &about_default]));
     let input = cx.new(|cx| InputState::new(window, cx).default_value(initial));
     // Keep the checkbox state across dialog rebuilds and share it between Enter and the submit button.
     let favorite = Rc::new(Cell::new(false));
@@ -464,7 +459,7 @@ impl Workspace {
       let (toggle_favorite, submit_favorite) = (favorite.clone(), favorite.clone());
       dialog
         .centered_modal()
-        .title(tr("commonCreateABranch"))
+        .title(tr("commonCreateBranch"))
         .p_5()
         .child(
           v_flex()

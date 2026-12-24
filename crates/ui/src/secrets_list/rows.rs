@@ -44,7 +44,7 @@ impl SecretsList {
                 .ghost()
                 .xsmall()
                 .icon(Icon::empty().path("icons/chevron-down.svg"))
-                .tooltip(tr("rowsPickAnExistingCategory"))
+                .tooltip(tr("rowsPickExisting"))
                 .native_dropdown_menu(move |menu, _, _| {
                   let mut menu = menu;
                   for category in &categories {
@@ -220,9 +220,9 @@ impl SecretsList {
             let menu = menu
               .separator()
               .label(tr("rowsWhoMayReceiveIt"))
-              .item(access_item(&menu_list, &model, &n5, None, Some(ProcessKind::Shell), tr("rowsShellsInEveryTrustedProject"), cx))
-              .item(access_item(&menu_list, &model, &n5, None, Some(ProcessKind::Script), tr("rowsScriptsInEveryTrustedProject"), cx))
-              .item(access_item(&menu_list, &model, &n5, None, Some(ProcessKind::Agent), tr("rowsAgentsInEveryTrustedProject"), cx));
+              .item(access_item(&menu_list, &model, &n5, None, Some(ProcessKind::Shell), tr("rowsShellsEveryTrusted"), cx))
+              .item(access_item(&menu_list, &model, &n5, None, Some(ProcessKind::Script), tr("rowsScriptsEvery"), cx))
+              .item(access_item(&menu_list, &model, &n5, None, Some(ProcessKind::Agent), tr("rowsAgentsEveryTrusted"), cx));
             // A project grant is listed for each trusted project: an untrusted one gets nothing even if it is ticked.
             let menu = model.read(cx).trust.projects.clone().into_iter().fold(menu, |menu, project| {
               let folder = project.file_name().map_or_else(|| project.display().to_string(), |name| name.to_string_lossy().into_owned());
@@ -270,7 +270,7 @@ impl SecretsList {
       .py_2p5()
       .child(
         Checkbox::new(SharedString::from(format!("secret-group-pick-{category}")))
-          .accessibility_label(trf("rowsSelectAllInCategory", &[&category]))
+          .accessibility_label(trf("rowsSelectAllCategory", &[&category]))
           .checked(all)
           .on_click(cx.listener(move |this, checked: &bool, _, cx| {
             for name in &names {
@@ -321,15 +321,15 @@ impl SecretsList {
         let (env, bundle, sealed) = (list.clone(), list.clone(), list.clone());
         let (env_names, bundle_names, sealed_names) = (names.clone(), names.clone(), names.clone());
         menu
-          .item(PopupMenuItem::new(tr("rowsAsEncryptedBundleValuesAndFiles")).on_click(move |_, window, cx| {
+          .item(PopupMenuItem::new(tr("rowsEncryptedBundle")).on_click(move |_, window, cx| {
             sealed.update(cx, |this, cx| this.confirm_export(sealed_names.clone(), ExportFormat::Encrypted, window, cx))
           }))
           .item(
-            PopupMenuItem::new(tr("rowsAsEnvFileValuesOnly"))
+            PopupMenuItem::new(tr("rowsEnvFileValuesOnly"))
               .on_click(move |_, window, cx| env.update(cx, |this, cx| this.confirm_export(env_names.clone(), ExportFormat::Env, window, cx))),
           )
           .item(
-            PopupMenuItem::new(tr("rowsAsPlainBundleValuesAndFiles")).on_click(move |_, window, cx| {
+            PopupMenuItem::new(tr("rowsPlainBundleValues")).on_click(move |_, window, cx| {
               bundle.update(cx, |this, cx| this.confirm_export(bundle_names.clone(), ExportFormat::Bundle, window, cx))
             }),
           )
@@ -358,17 +358,14 @@ impl SecretsList {
       .child(Label::new(trf("rowsImport", &[&draft.source])).font_weight(FontWeight::SEMIBOLD))
       .child(Label::new(summary).text_size(FONT_SIZE_SM).text_color(theme.muted_foreground))
       .when(draft.conflicts > 0, |panel| {
-        panel.child(
-          Checkbox::new("secret-import-replace")
-            .label(trf("rowsReplaceTheThatAlreadyExistOtherwise", &[&draft.conflicts]))
-            .checked(draft.replace)
-            .on_click(cx.listener(|this, checked: &bool, _, cx| {
-              if let Some(draft) = this.import.as_mut() {
-                draft.replace = *checked;
-              }
-              cx.notify();
-            })),
-        )
+        panel.child(Checkbox::new("secret-import-replace").label(trf("rowsReplaceAlready", &[&draft.conflicts])).checked(draft.replace).on_click(
+          cx.listener(|this, checked: &bool, _, cx| {
+            if let Some(draft) = this.import.as_mut() {
+              draft.replace = *checked;
+            }
+            cx.notify();
+          }),
+        ))
       })
       .child(
         h_flex()
@@ -403,7 +400,7 @@ impl SecretsList {
       .when(confirm, |panel| {
         panel
           .child(soft_input(&self.password_again, cx).mask_toggle())
-          .child(Label::new(tr("rowsThePasswordCannotBeRecoveredWithout")).text_size(FONT_SIZE_SM).text_color(cx.theme().muted_foreground))
+          .child(Label::new(tr("rowsPasswordRecoveredFailed")).text_size(FONT_SIZE_SM).text_color(cx.theme().muted_foreground))
       })
       .child(
         h_flex()

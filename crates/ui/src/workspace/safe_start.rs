@@ -56,12 +56,8 @@ impl Workspace {
 
   /// Tells the user that this window opened without restoring anything, and how to get back to the project.
   pub(super) fn announce_safe_start(&mut self, outcome: ws_storage::LaunchOutcome, window: &mut Window, cx: &mut Context<Self>) {
-    let reason = if outcome.forced {
-      tr("safeStartSafeModeWasRequested").to_string()
-    } else {
-      trf("safeStartDidNotFinishStartingTheLast", &[&ws_product::NAME])
-    };
-    let message = trf("safeStartReasonSoNoProjectWasOpened", &[&reason]);
+    let reason = if outcome.forced { tr("safeStartSafeMode").to_string() } else { trf("safeStartNotFinish", &[&ws_product::NAME]) };
+    let message = trf("safeStartReasonNo", &[&reason]);
     self.when_window_ready(window, cx, move |_, window, cx| {
       window.push_notification(Notification::warning(message), cx);
     });
@@ -119,14 +115,8 @@ impl Workspace {
               .px_6()
               .text_center()
               .child(img(crate::assets::APP_ICON).size_40())
-              .child(div().mt_4().text_3xl().font_bold().child(tr("safeStartHiLetsSetUpYourWorkspace")))
-              .child(
-                div()
-                  .max_w_96()
-                  .text_base()
-                  .text_color(theme.muted_foreground)
-                  .child(trf("safeStartNameKeepsYourProjectsTerminalsAnd", &[&ws_product::NAME])),
-              )
+              .child(div().mt_4().text_3xl().font_bold().child(tr("safeStartHiLetsSetUp")))
+              .child(div().max_w_96().text_base().text_color(theme.muted_foreground).child(trf("safeStartNameKeeps", &[&ws_product::NAME])))
               .child(div().mt_2().child(Button::new("welcome-start").primary().large().rounded_md().label(tr("safeStartGetStarted")).on_click(
                 cx.listener(|this, _, _, cx| {
                   this.welcome_open = false;

@@ -162,8 +162,7 @@ impl ProjectModal {
         this.leave_for(window, cx, |workspace, window, cx| workspace.edit_instructions(project, name, window, cx));
       }))
     });
-    let servers =
-      [("tool-servers-project", tr("projectModalEditProjectServers"), false), ("tool-servers-profile", tr("projectModalEditProfileServers"), true)];
+    let servers = [("tool-servers-project", tr("projectModalEditProject"), false), ("tool-servers-profile", tr("projectModalEditProfile"), true)];
     let servers = servers.into_iter().map(|(id, label, profile)| {
       file(id, label.to_string()).on_click(cx.listener(move |this, _, window, cx| {
         let project = this.saved.path.clone();
@@ -177,10 +176,10 @@ impl ProjectModal {
       .p_2()
       .gap_2()
       .child(Label::new(tr("projectModalToolServers")))
-      .child(Label::new(tr("projectModalAServerRunsOnlyInThe")).text_size(FONT_SIZE_SM).text_color(muted))
+      .child(Label::new(tr("projectModalServerRuns")).text_size(FONT_SIZE_SM).text_color(muted))
       .children(rows)
       .child(h_flex().flex_wrap().gap_1().children(servers))
-      .child(Label::new(tr("projectModalInstructionsForAssistants")))
+      .child(Label::new(tr("projectModalInstructionsAssistants")))
       .child(h_flex().flex_wrap().gap_1().children(instructions))
   }
 
@@ -215,7 +214,7 @@ impl ProjectModal {
     let pinned = cx.entity();
     v_flex().gap_2().child(h_flex().gap_2().items_center().child(pick).child(div().flex_1().child(Input::new(&self.new_category).small()))).child(
       Switch::new("project-pinned")
-        .label(tr("projectModalKeepAtTheTopOfThe"))
+        .label(tr("projectModalKeepTop"))
         .checked(self.draft.pinned)
         .on_click(move |value, _, cx| Self::change(&pinned, cx, |project| project.pinned = *value)),
     )
@@ -262,7 +261,7 @@ impl ProjectModal {
         },
       );
     let ending_name = |ending| match ending {
-      LineEndings::Preserve => tr("projectModalKeepTheFiles"),
+      LineEndings::Preserve => tr("projectModalKeepFiles"),
       LineEndings::Lf => "LF",
       LineEndings::Crlf => "CRLF",
     };
@@ -287,13 +286,13 @@ impl ProjectModal {
       .child(h_flex().gap_2().child(tab_size).child(line_endings))
       .child(
         Switch::new("project-hard-tabs")
-          .label(tr("projectModalIndentWithTabs"))
+          .label(tr("projectModalIndentTabs"))
           .checked(settings.hard_tabs)
           .on_click(move |value, _, cx| Self::change(&hard, cx, |project| project.editor.hard_tabs = *value)),
       )
       .child(
         Switch::new("project-format-on-save")
-          .label(tr("projectModalFormatOnSave"))
+          .label(tr("projectModalFormatSave"))
           .checked(settings.format_on_save)
           .on_click(move |value, _, cx| Self::change(&format, cx, |project| project.editor.format_on_save = *value)),
       )
@@ -308,7 +307,7 @@ impl ProjectModal {
       .ghost()
       .xsmall()
       .icon(Icon::empty().path("icons/pencil.svg"))
-      .tooltip(tr("projectModalChooseAnIcon"))
+      .tooltip(tr("projectModalChooseIcon"))
       .native_dropdown_menu(move |mut menu, _, _| {
         for (icon, label) in std::iter::once((None, tr("projectModalFirstLetter"))).chain(PROJECT_ICONS.iter().map(|icon| (Some(*icon), *icon))) {
           let (modal, chosen) = (modal.clone(), icon.map(str::to_string));
@@ -396,7 +395,7 @@ impl Render for ProjectModal {
               .ghost()
               .small()
               .icon(Icon::empty().path("icons/undo-2.svg"))
-              .label(tr("projectModalResetToDefaults"))
+              .label(tr("projectModalResetDefaults"))
               .disabled(at_defaults)
               .on_click(cx.listener(|this, _, window, cx| this.reset(window, cx))),
           )
@@ -424,7 +423,7 @@ impl Render for ProjectModal {
               })),
           )
           .child(div().flex_1())
-          .child(note(tr("projectModalFilesStayOnDisk"))),
+          .child(note(tr("projectModalFilesStay"))),
       );
     v_flex()
       .child(

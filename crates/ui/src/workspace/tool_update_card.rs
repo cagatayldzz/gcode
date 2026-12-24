@@ -91,14 +91,12 @@ impl Workspace {
         workspace.update(cx, |this, cx| this.render_tool_update_list(entity, cx))
       });
     // Beside the popover's trigger, not inside it, so that closing the card does not also open the list.
-    let close = Button::new("tool-updates-dismiss")
-      .ghost()
-      .xsmall()
-      .icon(IconName::Close)
-      .accessibility_label(tr("toolUpdateCardHideTheAgentUpdates"))
-      .on_click(cx.listener(|this, _, _, cx| {
-        this.settings.update(cx, |settings, cx| settings.dismiss_tool_updates(cx));
-      }));
+    let close =
+      Button::new("tool-updates-dismiss").ghost().xsmall().icon(IconName::Close).accessibility_label(tr("toolUpdateCardHideAgent")).on_click(
+        cx.listener(|this, _, _, cx| {
+          this.settings.update(cx, |settings, cx| settings.dismiss_tool_updates(cx));
+        }),
+      );
     Some(
       div()
         .flex_none()
@@ -125,7 +123,7 @@ impl Workspace {
     });
     let skip = (idle && waiting).then(|| {
       let workspace = workspace.clone();
-      Button::new("tool-updates-skip").ghost().xsmall().label(tr("toolUpdateCardSkipTheseVersions")).on_click(move |_, _, cx| {
+      Button::new("tool-updates-skip").ghost().xsmall().label(tr("toolUpdateCardSkipVersions")).on_click(move |_, _, cx| {
         workspace.update(cx, |this, cx| this.settings.update(cx, |settings, cx| settings.skip_tool_versions(cx)));
       })
     });
@@ -190,7 +188,7 @@ impl Workspace {
           .justify_between()
           .border_t_1()
           .border_color(palette.border)
-          .child(div().flex_1().text_xs().text_color(muted).child(tr("toolUpdateCardEachRunsOnThisComputerWith")))
+          .child(div().flex_1().text_xs().text_color(muted).child(tr("toolUpdateCardEachRuns")))
           .children(skip),
       )
       .into_any_element()

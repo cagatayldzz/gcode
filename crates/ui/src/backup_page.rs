@@ -64,7 +64,7 @@ impl BackupPage {
         }
       })
     });
-    let password = cx.new(|cx| InputState::new(window, cx).masked(true).placeholder(tr("backupPagePasswordForTheSealedSecrets")));
+    let password = cx.new(|cx| InputState::new(window, cx).masked(true).placeholder(tr("backupPasswordSealed")));
     let mut page = Self {
       settings: BackupSettings::load(&data_dir()),
       state: BackupState::load(&data_dir()),
@@ -93,7 +93,7 @@ impl BackupPage {
   /// Saves the settings after a change and redraws.
   fn changed(&mut self, cx: &mut Context<Self>) {
     if let Err(error) = self.settings.save(&data_dir()) {
-      crate::failures::save_failed(tr("backupPageTheBackupSettings"), error, cx);
+      crate::failures::save_failed(tr("backupBackupSettings"), error, cx);
     }
     cx.notify();
   }
@@ -142,10 +142,10 @@ impl BackupPage {
     let job = cx.background_spawn(async move {
       let store = schedule_store();
       if keep {
-        remember_schedule_password(&store, &typed).map(|assessment| trf("backupPageKeptInTheSystemsCredentialStore", &[&assessment.hint]))
+        remember_schedule_password(&store, &typed).map(|assessment| trf("backupKeptSystems", &[&assessment.hint]))
       } else {
         forget_schedule_password(&store);
-        Ok(tr("backupPageForgottenScheduledBackupsLeaveTheSecrets").to_owned())
+        Ok(tr("backupForgottenScheduled").to_owned())
       }
     });
     self.password.update(cx, |field, cx| field.set_value("", window, cx));
@@ -167,7 +167,7 @@ impl BackupPage {
   /// A short sentence for when the next automatic backup runs.
   fn next_run(&self) -> String {
     if self.settings.destination.is_none() {
-      return tr("backupPageChooseADestinationFirst").to_owned();
+      return tr("backupChooseDestination").to_owned();
     }
     let mut ways = Vec::new();
     if let Some(interval) = self.settings.interval {
@@ -178,13 +178,13 @@ impl BackupPage {
       ways.push(trf("backupPageWhen", &[&(if interval == Interval::Daily { tr("commonDaily") } else { tr("commonWeeklyLower") }), &when]));
     }
     if self.settings.on_quit {
-      ways.push(tr("backupPageWhenTheAppQuits").to_owned());
+      ways.push(tr("backupWhenAppQuits").to_owned());
     }
     if self.settings.after_changes {
       ways.push(tr("backupPageAfterChanges").to_owned());
     }
     if ways.is_empty() {
-      tr("backupPageNeverOnItsOwn").to_owned()
+      tr("backupNeverOwn").to_owned()
     } else {
       ways.join(", ")
     }
@@ -192,12 +192,12 @@ impl BackupPage {
 
   /// What the last backup holds.
   fn contents(&self) -> String {
-    let mut parts = vec![tr("backupPageSettingsProjectsAccountsAndTrust").to_owned()];
-    parts.push(if self.state.secrets_password_set { tr("backupPageSealedSecrets").to_owned() } else { tr("backupPageNoSecrets").to_owned() });
+    let mut parts = vec![tr("backupSettingsProjects").to_owned()];
+    parts.push(if self.state.secrets_password_set { tr("backupSealedSecrets").to_owned() } else { tr("backupPageNoSecrets").to_owned() });
     for (on, name) in [
-      (self.settings.include_history, tr("backupPageSavedVersions")),
+      (self.settings.include_history, tr("backupSavedVersions")),
       (self.settings.include_recovery, tr("backupPageEditorDrafts")),
-      (self.settings.include_terminals, tr("backupPageTerminalLayouts")),
+      (self.settings.include_terminals, tr("backupTerminalLayouts")),
     ] {
       if on {
         parts.push(name.to_owned());
@@ -296,13 +296,12 @@ impl Render for BackupPage {
     let last = self.state.last_backup.map_or(tr("commonNever").to_owned(), |time| ws_storage::file_stamp(time).replace('-', " "));
     let place = self.state.last_destination.as_deref().map(|path| display_path(std::path::Path::new(path))).unwrap_or_else(|| "—".into());
     let warning = match health {
-      Some(Health::Failed(reason)) => Some(trf("backupPageTheLastBackupFailedReason", &[&reason])),
-      Some(Health::Missing) => Some(tr("backupPageYouStoreSecretsAndHaveNever").to_owned()),
-      Some(Health::Stale(days)) => Some(trf("commonTheLastBackupIsDaysDay", &[&days])),
+      Some(Health::Failed(reason)) => Some(trf("backupLastBackupFailed", &[&reason])),
+      Some(Health::Missing) => Some(tr("backupStoreSecrets").to_owned()),
+      Some(Health::Stale(days)) => Some(trf("commonLastBackupDays", &[&days])),
       _ => None,
     };
-    let headline =
-      if self.state.last_backup.is_some() { trf("backupPageLastBackupLast", &[&last]) } else { tr("backupPageNotBackedUpYet").to_owned() };
+    let headline = if self.state.last_backup.is_some() { trf("backupLastBackupLast", &[&last]) } else { tr("backupNotBackedUpYet").to_owned() };
     let facts = self.state.last_size.map(|size| format!("{} · {place}", size_label(size)));
     let link =
       |id: &'static str, label: &'static str, icon: &'static str| Button::new(id).small().outline().label(label).icon(Icon::empty().path(icon));
@@ -357,7 +356,7 @@ impl Render for BackupPage {
             }),
           )),
       );
-    let destination = self.settings.destination.as_deref().map_or(tr("backupPageNoFolderChosen").to_owned(), display_path);
+    let destination = self.settings.destination.as_deref().map_or(tr("backupNoFolderChosen").to_owned(), display_path);
     let choices = [None, Some(Interval::Daily), Some(Interval::Weekly)];
     let chosen = choices.iter().position(|choice| *choice == self.settings.interval).unwrap_or(0);
     let page = cx.entity();
@@ -388,7 +387,7 @@ impl Render for BackupPage {
             Button::new("backup-choose")
               .small()
               .outline()
-              .label(tr("backupPageChooseEllipsis"))
+              .label(tr("backupChooseEllipsis"))
               .on_click(cx.listener(|this, _, window, cx| this.choose_destination(window, cx))),
           )
           .child(Button::new("backup-clear").small().ghost().label(tr("commonClear")).disabled(self.settings.destination.is_none()).on_click(
@@ -403,21 +402,21 @@ impl Render for BackupPage {
     ];
     let mut options = vec![
       row(
-        tr("backupPageWhenTheAppQuits2"),
-        tr("backupPageMakeABackupAsTheApp"),
-        self.flag("backup-quit", tr("backupPageWhenTheAppQuits2"), self.settings.on_quit, |s, v| s.on_quit = v, cx),
+        tr("backupWhenAppQuits2"),
+        tr("backupMakeBackupApp"),
+        self.flag("backup-quit", tr("backupWhenAppQuits2"), self.settings.on_quit, |s, v| s.on_quit = v, cx),
         &palette,
       ),
       row(
-        tr("backupPageAfterChanges2"),
-        tr("backupPageAFewMinutesAfterSettingsProjects"),
-        self.flag("backup-changes", tr("backupPageAfterChanges2"), self.settings.after_changes, |s, v| s.after_changes = v, cx),
+        tr("backupAfterChanges2"),
+        tr("backupFewMinutesAfter"),
+        self.flag("backup-changes", tr("backupAfterChanges2"), self.settings.after_changes, |s, v| s.after_changes = v, cx),
         &palette,
       ),
       row(
-        tr("backupPageNotWhileSavingPower"),
-        tr("backupPageScheduledBackupsWaitWhileTheSystem"),
-        self.flag("backup-power", tr("backupPageNotWhileSavingPower"), self.settings.skip_on_battery_saver, |s, v| s.skip_on_battery_saver = v, cx),
+        tr("backupNotWhileSaving"),
+        tr("backupScheduledBackups"),
+        self.flag("backup-power", tr("backupNotWhileSaving"), self.settings.skip_on_battery_saver, |s, v| s.skip_on_battery_saver = v, cx),
         &palette,
       ),
     ];
@@ -433,14 +432,14 @@ impl Render for BackupPage {
     options.extend(retention);
     options.push(row(
       tr("backupPageRemindMe"),
-      trf("backupPageAQuietNoticeOnceEveryDays", &[&self.settings.stale_days]),
+      trf("backupQuietNoticeOnce", &[&self.settings.stale_days]),
       self.flag("backup-remind", tr("backupPageRemindMe"), self.settings.remind, |s, v| s.remind = v, cx),
       &palette,
     ));
     let size_of = |slot: usize| self.sizes.map_or("measuring…".to_owned(), |sizes| trf("backupPageAbout", &[&(size_label(sizes[slot]))]));
     let mut content = vec![row(
       tr("commonSecrets"),
-      tr("backupPageScheduledBackupsSealTheSecretsUnder"),
+      tr("backupScheduledBackupsSeal"),
       self.flag("backup-secrets", tr("commonSecrets"), self.settings.include_secrets, |s, v| s.include_secrets = v, cx),
       &palette,
     )];
@@ -474,9 +473,9 @@ impl Render for BackupPage {
           )
           .child(
             Label::new(self.password_note.clone().unwrap_or_else(|| match self.password_kept {
-              Some(true) => tr("backupPageAPasswordIsKeptItCannot").into(),
-              Some(false) => tr("backupPageNoPasswordIsKeptSoScheduled").into(),
-              None => tr("backupPageLookingForThePassword").into(),
+              Some(true) => tr("backupPasswordKeptFailed").into(),
+              Some(false) => tr("backupNoPasswordKept").into(),
+              None => tr("backupLookingPassword").into(),
             }))
             .text_size(FONT_SIZE_SM)
             .text_color(muted),
@@ -485,34 +484,34 @@ impl Render for BackupPage {
     }
     content.extend([
       row(
-        tr("backupPageSavedVersions2"),
-        trf("backupPageTheEarlierVersionsOfEditedFiles", &[&size_of(0)]),
-        self.flag("backup-history", tr("backupPageSavedVersions2"), self.settings.include_history, |s, v| s.include_history = v, cx),
+        tr("backupSavedVersions2"),
+        trf("backupEarlierVersions", &[&size_of(0)]),
+        self.flag("backup-history", tr("backupSavedVersions2"), self.settings.include_history, |s, v| s.include_history = v, cx),
         &palette,
       ),
       row(
-        tr("backupPageEditorDrafts2"),
-        trf("backupPageUnsavedTextOfOpenFiles", &[&size_of(1)]),
-        self.flag("backup-recovery", tr("backupPageEditorDrafts2"), self.settings.include_recovery, |s, v| s.include_recovery = v, cx),
+        tr("backupEditorDrafts2"),
+        trf("backupUnsavedTextOpen", &[&size_of(1)]),
+        self.flag("backup-recovery", tr("backupEditorDrafts2"), self.settings.include_recovery, |s, v| s.include_recovery = v, cx),
         &palette,
       ),
       row(
-        tr("backupPageTerminalLayouts2"),
-        trf("backupPageTheSavedTabsAndSplitsOf", &[&size_of(2)]),
-        self.flag("backup-terminals", tr("backupPageTerminalLayouts2"), self.settings.include_terminals, |s, v| s.include_terminals = v, cx),
+        tr("backupTerminalLayouts2"),
+        trf("backupSavedTabsSplits", &[&size_of(2)]),
+        self.flag("backup-terminals", tr("backupTerminalLayouts2"), self.settings.include_terminals, |s, v| s.include_terminals = v, cx),
         &palette,
       ),
     ]);
     // Each section shows only its own line until it is opened.
     let included =
       1 + [self.settings.include_history, self.settings.include_recovery, self.settings.include_terminals].into_iter().filter(|on| *on).count();
-    let extras = trf("backupPageSettingsAndProjectsPlusOf4", &[&(included - 1 + usize::from(self.settings.include_secrets))]);
+    let extras = trf("backupSettingsProjectsPlus", &[&(included - 1 + usize::from(self.settings.include_secrets))]);
     let kept = trf("backupPageKeepsNewest", &[&self.settings.keep_newest]);
     let mut advanced = vec![div().child(self.section("backup-options", tr("backupPageOptions"), kept, cx))];
     if self.open.contains("backup-options") {
       advanced.extend(options);
     }
-    let mut holds = vec![div().child(self.section("backup-included", tr("backupPageWhatIsIncluded"), extras, cx))];
+    let mut holds = vec![div().child(self.section("backup-included", tr("backupIncluded"), extras, cx))];
     if self.open.contains("backup-included") {
       holds.extend(content);
     }

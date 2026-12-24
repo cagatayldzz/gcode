@@ -33,7 +33,7 @@ pub(super) fn filter_row(
 
 /// The star of a project row: it stars the project or takes its star away without choosing the row.
 fn project_favorite_button(path: &Path, favorite: bool, cx: &Context<Workspace>) -> Button {
-  let label = if favorite { tr("commonRemoveFromFavorites") } else { tr("commonAddToFavorites") };
+  let label = if favorite { tr("commonRemoveFavorites") } else { tr("commonAddToFavorites") };
   let palette = colors(cx);
   let path = path.to_path_buf();
   Button::new(SharedString::from(format!("project-menu-star-{}", path.display())))
@@ -143,7 +143,7 @@ impl Workspace {
         .child(Label::new(project.name().to_owned()).flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis())
         // The open issues of the project's repository, when a connected account can tell.
         .children(self.issue_count(&project.path).filter(|_| !from_column).map(|count| {
-          let told = SharedString::from(trf("projectMenuCountOpenIssues", &[&count]));
+          let told = SharedString::from(trf("projectMenuCountOpen", &[&count]));
           h_flex()
             .id(SharedString::from(format!("project-menu-issues-{}", project.path.display())))
             .flex_none()
@@ -300,9 +300,7 @@ impl Workspace {
         div().id("project-menu-list").max_h(list_height).overflow_y_scrollbar().child(
           v_flex()
             .py_2()
-            .when(rows.is_empty(), |list| {
-              list.child(Label::new(tr("projectMenuNoMatchingProjects")).px_3().py_1().text_color(theme.muted_foreground))
-            })
+            .when(rows.is_empty(), |list| list.child(Label::new(tr("projectMenuNoMatching")).px_3().py_1().text_color(theme.muted_foreground)))
             .children(rows),
         ),
       );

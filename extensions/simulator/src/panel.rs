@@ -392,11 +392,9 @@ impl SimulatorPanel {
   fn page_row(id: &str, name: &str, detail: String, running: bool, stoppable: bool, deletable: bool, configure: Vec<Node>) -> Node {
     let mut buttons = Vec::new();
     if running && stoppable {
-      buttons.push(
-        Node::button(format!("{RESTART_PREFIX}{id}")).icon("icons/rotate-ccw.svg").tooltip("Restart the device").button_style(ButtonStyle::Ghost),
-      );
       buttons
-        .push(Node::button(format!("{STOP_PREFIX}{id}")).icon("icons/power.svg").tooltip("Turn the device off").button_style(ButtonStyle::Ghost));
+        .push(Node::button(format!("{RESTART_PREFIX}{id}")).icon("icons/rotate-ccw.svg").tooltip("Restart device").button_style(ButtonStyle::Ghost));
+      buttons.push(Node::button(format!("{STOP_PREFIX}{id}")).icon("icons/power.svg").tooltip("Power off device").button_style(ButtonStyle::Ghost));
     }
     buttons.push(
       Node::button(format!("{OPEN_PREFIX}{id}"))

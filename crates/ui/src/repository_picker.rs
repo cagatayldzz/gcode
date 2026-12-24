@@ -59,7 +59,7 @@ pub(crate) struct RepositoryPicker {
 impl RepositoryPicker {
   /// Initialize the clone source picker from the profile's connected accounts.
   pub fn new(accounts: Vec<Account>, keychain: KeychainStore, window: &mut Window, cx: &mut Context<Self>) -> Self {
-    let filter = cx.new(|cx| InputState::new(window, cx).placeholder(tr("repositoryPickerFilterLoadedRepositories")));
+    let filter = cx.new(|cx| InputState::new(window, cx).placeholder(tr("repositoryPickerFilterLoaded")));
     let subscription = cx.subscribe(&filter, |_, _, _: &InputEvent, cx| cx.notify());
     let mut this = Self {
       accounts,
@@ -102,7 +102,7 @@ impl RepositoryPicker {
     cx.notify();
     let keychain = self.keychain.clone();
     let work = cx.background_executor().spawn(async move {
-      let token = keychain.get(&account.key()).ok_or_else(|| tr("repositoryPickerTheTokenIsNotInThe").to_string())?;
+      let token = keychain.get(&account.key()).ok_or_else(|| tr("repositoryPickerTokenNot").to_string())?;
       ws_hosting::repository_page(&ws_hosting::Connection { account, token }, cursor.as_ref())
     });
     self.task = Some(cx.spawn(async move |this, cx| {
@@ -227,9 +227,9 @@ impl Render for RepositoryPicker {
           .collect();
         if rows.is_empty() {
           Label::new(if found.items.is_empty() && found.next.is_none() {
-            tr("repositoryPickerThisAccountHasNoRepositories")
+            tr("repositoryPickerAccountNo")
           } else {
-            tr("repositoryPickerNoRepositoryMatchesInLoadedResults")
+            tr("repositoryPickerNoRepository")
           })
           .text_color(theme.muted_foreground)
           .p_2()
@@ -245,13 +245,9 @@ impl Render for RepositoryPicker {
       .child(Input::new(&self.filter).border_color(palette.border))
       .when(matches!(self.listing, Listing::Loaded(ref found) if !found.items.is_empty()), |column| {
         column.child(
-          Label::new(if cfg!(target_os = "macos") {
-            tr("repositoryPickerClickToSelectMultipleRepositories")
-          } else {
-            tr("repositoryPickerCtrlClickToSelectMultipleRepositories")
-          })
-          .text_size(FONT_SIZE_SM)
-          .text_color(theme.muted_foreground),
+          Label::new(if cfg!(target_os = "macos") { tr("repositoryPickerClickSelect") } else { tr("repositoryPickerCtrlClick") })
+            .text_size(FONT_SIZE_SM)
+            .text_color(theme.muted_foreground),
         )
       })
       .child(v_flex().rounded_md().border_1().border_color(palette.border).min_h_16().child(body))

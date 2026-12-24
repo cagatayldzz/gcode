@@ -49,7 +49,7 @@ impl Workspace {
           .line_height(relative(1.))
           .child(initial),
       )
-      .tooltip(SharedString::from(trf("profilesProfileAndSettings", &[&self.profile.name])))
+      .tooltip(SharedString::from(trf("profilesProfileSettings", &[&self.profile.name])))
       .accessibility_label(SharedString::from(trf("profilesProfile", &[&self.profile.name])))
       .native_dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, _, cx| profile_menu(menu, &current, &focus, true, cx))
   }
@@ -57,7 +57,7 @@ impl Workspace {
   /// Leaves the current profile by closing its window after preserving unsaved edits.
   pub(super) fn log_out_profile(&mut self, _: &LogOutProfile, window: &mut Window, cx: &mut Context<Self>) {
     if let Err(error) = self.flush_editor_recovery(cx) {
-      window.push_notification(crate::failure(trf("profilesCouldNotPreserveUnsavedEditsErrorSaveYour", &[&error])), cx);
+      window.push_notification(crate::failure(trf("profilesPreserveUnsavedEditsFailed", &[&error])), cx);
       return;
     }
     window.remove_window();
@@ -70,23 +70,15 @@ impl Workspace {
 
   /// Profiles → Add Profile…: asks for a name, creates the profile and opens a window with it.
   pub(super) fn add_profile(&mut self, _: &AddProfile, window: &mut Window, cx: &mut Context<Self>) {
-    self.ask_name(
-      tr("profilesNewProfile"),
-      tr("profilesProfileName"),
-      tr("profilesAProfileKeepsItsOwnProjects"),
-      "",
-      window,
-      cx,
-      |this, name, window, cx| {
-        let profile = update_profiles(cx, |list| list.add(name)).ok_or(tr("profilesEnterANameForTheProfile"))?;
-        this.sync_menus(true, cx);
-        // Settings may be open under the dialog; the new window comes forward after this update.
-        window.close_all_dialogs(cx);
-        let id = profile.id;
-        cx.defer(move |cx| show_profile(id, cx));
-        Ok(())
-      },
-    );
+    self.ask_name(tr("profilesNewProfile"), tr("profilesProfileName"), tr("profilesProfileKeeps"), "", window, cx, |this, name, window, cx| {
+      let profile = update_profiles(cx, |list| list.add(name)).ok_or(tr("profilesEnterName"))?;
+      this.sync_menus(true, cx);
+      // Settings may be open under the dialog; the new window comes forward after this update.
+      window.close_all_dialogs(cx);
+      let id = profile.id;
+      cx.defer(move |cx| show_profile(id, cx));
+      Ok(())
+    });
   }
 
   /// Asks for a new name for a profile.
@@ -94,7 +86,7 @@ impl Workspace {
     let Some(profile) = profile_list(cx).get(&id).cloned() else { return };
     self.ask_name(tr("profilesRenameProfile"), tr("profilesProfileName"), "", &profile.name, window, cx, move |this, name, window, cx| {
       if name.trim().is_empty() {
-        return Err(tr("profilesEnterANameForTheProfile").to_string());
+        return Err(tr("profilesEnterName").to_string());
       }
       update_profiles(cx, |list| list.rename(&id, name));
       if this.profile.id == id {
@@ -115,7 +107,7 @@ impl Workspace {
       return;
     }
     if self.profile.id == id || other_open_profiles(cx).contains(&id) {
-      window.push_notification(crate::failure(trf("profilesCloseTheWindowsOfBeforeDeleting", &[&profile.name])), cx);
+      window.push_notification(crate::failure(trf("profilesCloseWindows", &[&profile.name])), cx);
       return;
     }
     let (title, workspace) = (SharedString::from(trf("commonDeleteQuestion", &[&profile.name])), cx.entity());
@@ -124,7 +116,7 @@ impl Workspace {
       alert
         .centered_modal()
         .title(title.clone())
-        .description(tr("profilesItsProjectListSettingsAndConnected"))
+        .description(tr("profilesProjectList"))
         .confirm()
         .ok_text(tr("commonDelete"))
         .ok_variant(ButtonVariant::Danger)
@@ -149,7 +141,7 @@ impl Workspace {
       for account in &accounts.items {
         keychain.delete(&account.key());
       }
-      delete_profile_files(&removed).map_err(|error| trf("profilesCouldNotDeleteTheFilesOf", &[&removed.name, &error]))
+      delete_profile_files(&removed).map_err(|error| trf("profilesDeleteFilesFailed", &[&removed.name, &error]))
     });
     cx.spawn_in(window, async move |this, cx| {
       if let Err(message) = work.await {

@@ -112,15 +112,15 @@ impl SecretsList {
   /// Reads the list and prepares the form. `model` ties the list to a profile's window and holds the grants of its secrets.
   pub fn new(model: Entity<SettingsModel>, window: &mut Window, cx: &mut Context<Self>) -> Self {
     let filter = cx.new(|cx| InputState::new(window, cx).placeholder(tr("secretsListFilterSecrets")));
-    let name = cx.new(|cx| InputState::new(window, cx).placeholder(tr("secretsListNameOfTheVariable")));
+    let name = cx.new(|cx| InputState::new(window, cx).placeholder(tr("secretsListNameVariable")));
     let value = cx.new(|cx| InputState::new(window, cx).masked(true).placeholder(tr("commonValue")));
     let category = cx.new(|cx| InputState::new(window, cx).placeholder(tr("secretsListCategoryOptional")));
-    let description = cx.new(|cx| InputState::new(window, cx).placeholder(tr("secretsListWhatIsItForOptional")));
+    let description = cx.new(|cx| InputState::new(window, cx).placeholder(tr("secretsListOptional")));
     let describe_input = cx.new(|cx| InputState::new(window, cx).placeholder(tr("secretsListWhatIsItFor")));
     let move_input = cx.new(|cx| InputState::new(window, cx).placeholder(tr("commonNewCategory")));
     let rename_input = cx.new(|cx| InputState::new(window, cx).placeholder(tr("secretsListNewName")));
     let password = cx.new(|cx| InputState::new(window, cx).masked(true).placeholder(tr("secretsListPassword")));
-    let password_again = cx.new(|cx| InputState::new(window, cx).masked(true).placeholder(tr("secretsListRepeatThePassword")));
+    let password_again = cx.new(|cx| InputState::new(window, cx).masked(true).placeholder(tr("secretsListRepeatPassword")));
     let secrets = Secrets::load(&secrets_path());
     // Typing in the filter redraws the list; Enter in the value field saves, like the account form.
     let on_filter = cx.subscribe_in(&filter, window, |_, _, event: &InputEvent, _, cx| {
@@ -243,7 +243,7 @@ impl SecretsList {
       // Reading stays off the interface thread; a bundle with files can be large.
       let read = cx
         .background_spawn(async move {
-          let text = std::fs::read_to_string(&path).map_err(|error| trf("commonCouldNotReadTheFileError", &[&error]))?;
+          let text = std::fs::read_to_string(&path).map_err(|error| trf("commonReadFileFailed", &[&error]))?;
           let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
           if secrets_vault::is_sealed(&text) {
             return Ok((name, Err(text)));
@@ -315,9 +315,9 @@ impl SecretsList {
   fn seal_export(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     let password = self.password.read(cx).value().to_string();
     if password.chars().count() < secrets_vault::MIN_PASSWORD_CHARS {
-      self.error = Some(trf("secretsListUseAPasswordOfAtLeast", &[&secrets_vault::MIN_PASSWORD_CHARS]).into());
+      self.error = Some(trf("secretsListUsePassword", &[&secrets_vault::MIN_PASSWORD_CHARS]).into());
     } else if password != self.password_again.read(cx).value().as_ref() {
-      self.error = Some(tr("secretsListTheTwoPasswordsAreNotThe").into());
+      self.error = Some(tr("secretsListTwoPasswords").into());
     } else if let Some(names) = self.sealing.take() {
       self.error = None;
       self.clear_passwords(window, cx);
@@ -343,7 +343,7 @@ impl SecretsList {
           this.secrets = secrets;
           this.working = false;
           this.error = (!report.skipped.is_empty()).then(|| trf("secretsListLeftOut", &[&(report.skipped.join("; "))]).into());
-          let mut message = trf("secretsListImportedSecretS", &[&(report.added + report.replaced)]);
+          let mut message = trf("secretsListImportedSecret", &[&(report.added + report.replaced)]);
           if report.replaced > 0 {
             message.push_str(&trf("secretsListReplaced", &[&report.replaced]));
           }
@@ -367,8 +367,8 @@ impl SecretsList {
     }
     let list = cx.entity();
     let description = match format {
-      ExportFormat::Env => tr("secretsListTheFileHoldsTheValuesAs"),
-      ExportFormat::Bundle => tr("secretsListTheFileHoldsEveryValueAnd"),
+      ExportFormat::Env => tr("secretsListFileHolds"),
+      ExportFormat::Bundle => tr("secretsListFileHoldsEvery"),
       // Never reached: an encrypted export returned above.
       ExportFormat::Encrypted => "",
     };
@@ -376,7 +376,7 @@ impl SecretsList {
       let (list, names) = (list.clone(), names.clone());
       alert
         .centered_modal()
-        .title(trf("secretsListExportSecretS", &[&names.len()]))
+        .title(trf("secretsListExportSecret", &[&names.len()]))
         .description(description)
         .confirm()
         .ok_text(tr("commonChooseWhere"))
@@ -416,7 +416,7 @@ impl SecretsList {
         .background_spawn(async move {
           let items = secrets.export(&names);
           if items.len() < names.len() {
-            return Err(trf("secretsListSecretSHaveNoContentIn", &[&(names.len() - items.len())]));
+            return Err(trf("secretsListSecretSNo", &[&(names.len() - items.len())]));
           }
           let (text, files) = match format {
             ExportFormat::Env => secrets_transfer::to_env(&items),
@@ -424,7 +424,7 @@ impl SecretsList {
             ExportFormat::Encrypted => (secrets_vault::seal(&secrets_transfer::to_bundle(&items), &password)?, 0),
           };
           // Atomic and readable by the user only, also when it replaces a file with looser permissions.
-          ws_storage::write_private(&destination, text.as_bytes()).map_err(|error| trf("commonCouldNotWriteTheFileError", &[&error]))?;
+          ws_storage::write_private(&destination, text.as_bytes()).map_err(|error| trf("commonWriteFileFailed", &[&error]))?;
           Ok((items.len() - files, files))
         })
         .await;
@@ -434,8 +434,8 @@ impl SecretsList {
           match written {
             Ok((count, files)) => {
               this.error = None;
-              let extra = if files > 0 { trf("secretsListFilesFileSWereLeftOut", &[&files]) } else { String::new() };
-              window.push_notification(Notification::info(trf("secretsListExportedCountSecretSExtra", &[&count, &extra])), cx);
+              let extra = if files > 0 { trf("secretsListFilesFileS", &[&files]) } else { String::new() };
+              window.push_notification(Notification::info(trf("secretsListExportedCount", &[&count, &extra])), cx);
             }
             Err(error) => window.push_notification(crate::failure(error), cx),
           }
@@ -560,7 +560,7 @@ impl SecretsList {
       alert
         .centered_modal()
         .title(title.clone())
-        .description(tr("secretsListTheValuesAreRemovedFromThe"))
+        .description(tr("secretsListValuesRemoved"))
         .confirm()
         .ok_text(tr("commonDelete"))
         .ok_variant(ButtonVariant::Danger)
@@ -612,7 +612,7 @@ impl SecretsList {
   fn change_trust(&mut self, change: impl FnOnce(&mut ws_storage::Trust), cx: &mut Context<Self>) {
     let result = self.model.update(cx, |model, cx| model.change_trust(change, cx));
     if let Err(error) = result {
-      self.error = Some(trf("secretsListCouldNotSaveTheCredentialAccess", &[&error]).into());
+      self.error = Some(trf("secretsListSaveCredentialFailed", &[&error]).into());
     }
   }
 
@@ -697,7 +697,7 @@ impl Render for SecretsList {
         page.child(self.password_panel(trf("secretsListOpenSource", &[&source]).into(), false, cx))
       })
       .when_some(self.sealing.as_ref().map(Vec::len), |page, count| {
-        page.child(self.password_panel(trf("secretsListEncryptCountSecretS", &[&count]).into(), true, cx))
+        page.child(self.password_panel(trf("secretsListEncryptCount", &[&count]).into(), true, cx))
       })
       .when(!self.selected.is_empty(), |page| page.child(self.selection_bar(cx)))
       .when(!self.adding && self.import.is_none(), |page| {
@@ -715,23 +715,21 @@ impl Render for SecretsList {
           .child(self.group_header(&category, names, cx))
           .when(!folded, |group| group.children(rows.iter().map(|item| div().border_t_1().border_color(palette.border).child(self.row(item, cx)))))
       }))
-      .when(total == 0, |list| {
-        list.child(Label::new(tr("secretsListNoSecretIsStoredYetAdd")).text_size(FONT_SIZE_SM).text_color(theme.muted_foreground))
-      })
+      .when(total == 0, |list| list.child(Label::new(tr("secretsListNoSecret")).text_size(FONT_SIZE_SM).text_color(theme.muted_foreground)))
       .when(total > 0 && searching && !self.secrets.items.iter().any(|item| matches_filter(item, &query)), |list| {
-        list.child(Label::new(tr("secretsListNoSecretMatchesTheFilter")).text_size(FONT_SIZE_SM).text_color(theme.muted_foreground))
+        list.child(Label::new(tr("secretsListNoSecretMatches")).text_size(FONT_SIZE_SM).text_color(theme.muted_foreground))
       })
       // Export all keeps the secrets alone; a full backup also holds the settings and projects and can run on a schedule.
       .child(
         h_flex()
           .gap_1()
           .items_center()
-          .child(Label::new(tr("secretsListSettingsProjectsAndSecretsTogetherOn")).text_size(FONT_SIZE_SM).text_color(theme.muted_foreground))
+          .child(Label::new(tr("secretsListSettingsProjects")).text_size(FONT_SIZE_SM).text_color(theme.muted_foreground))
           .child(Button::new("secret-full-backup").label(tr("secretsListFullBackup")).small().ghost().on_click(|_, window, cx| {
             window.dispatch_action(Box::new(crate::ShowBackupSettings), cx);
           })),
       )
-      .child(Label::new(tr("secretsListContentsStayInTheMacosKeychain")).text_size(FONT_SIZE_SM).text_color(theme.muted_foreground))
+      .child(Label::new(tr("secretsListContentsStay")).text_size(FONT_SIZE_SM).text_color(theme.muted_foreground))
   }
 }
 

@@ -47,7 +47,7 @@ impl Filter {
   fn label(self) -> &'static str {
     match self {
       Self::All => tr("commonAll"),
-      Self::Slow => tr("activityPanelSlowErrors"),
+      Self::Slow => tr("activitySlowErrors"),
       Self::Errors => tr("activityPanelErrors"),
     }
   }
@@ -155,10 +155,10 @@ impl ActivityLog {
       (Self::text_of(&self.entries, self.filter), trn(count, "activityPanelLogLine", "activityPanelLogLines"))
     } else {
       let count = selected.lines().count();
-      (selected, trn(count, "activityPanelSelectedLine", "activityPanelSelectedLines"))
+      (selected, trn(count, "activitySelectedLine", "activitySelectedLines"))
     };
     cx.write_to_clipboard(ClipboardItem::new_string(text));
-    window.push_notification(Notification::info(trf("activityPanelCopiedWhat", &[&what])), cx);
+    window.push_notification(Notification::info(trf("activityCopied", &[&what])), cx);
   }
 }
 
@@ -205,14 +205,12 @@ impl Render for ActivityLog {
               .child(chip(Filter::Slow, cx))
               .child(chip(Filter::Errors, cx))
               .child(
-                Label::new(trf("activityPanelLinesErrorsErrorsSlowSlowTimes", &[&self.entries.len(), &errors, &slow]))
+                Label::new(trf("activityLinesErrors", &[&self.entries.len(), &errors, &slow]))
                   .text_size(FONT_SIZE_SM)
                   .text_color(palette.text_secondary)
                   .ml_2(),
               )
-              .when(self.waiting, |bar| {
-                bar.child(Label::new(tr("activityPanelNewLinesWaitWhileTextIs")).text_size(FONT_SIZE_SM).text_color(palette.modified))
-              }),
+              .when(self.waiting, |bar| bar.child(Label::new(tr("activityNewLinesWait")).text_size(FONT_SIZE_SM).text_color(palette.modified))),
           )
           .child(
             h_flex()
@@ -221,7 +219,7 @@ impl Render for ActivityLog {
                 Button::new("activity-copy")
                   .small()
                   .label(tr("commonCopy"))
-                  .tooltip(tr("activityPanelCopyTheSelectionOrEveryLine"))
+                  .tooltip(tr("activityCopySelection"))
                   .on_click(cx.listener(|this, _, window, cx| this.copy(window, cx))),
               )
               .child(

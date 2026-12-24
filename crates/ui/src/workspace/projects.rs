@@ -9,12 +9,12 @@ impl Workspace {
   /// project is trusted already, they start at once.
   pub(super) fn confirm_enable_language_servers(&mut self, _: &EnableProjectLanguageServers, window: &mut Window, cx: &mut Context<Self>) {
     let Some(project) = self.projects.active.clone() else {
-      window.push_notification(crate::failure(tr("projectsOpenAProjectBeforeEnablingLanguage")), cx);
+      window.push_notification(crate::failure(tr("projectsOpenProject")), cx);
       return;
     };
     if self.project_trusted(&project, cx) {
       self.apply_language_approval(window, cx);
-      window.push_notification(Notification::info(tr("projectsLanguageServersEnabledForThisProject")), cx);
+      window.push_notification(Notification::info(tr("projectsLanguageServers")), cx);
       return;
     }
     let asked = project.clone();
@@ -27,7 +27,7 @@ impl Workspace {
         }
         // Replace the permission prompt with confirmation once trust is saved.
         window.remove_notification::<EnableProjectLanguageServers>(cx);
-        window.push_notification(Notification::info(tr("projectsLanguageServersEnabledForThisProject")), cx);
+        window.push_notification(Notification::info(tr("projectsLanguageServers")), cx);
         this.apply_language_approval(window, cx);
       },
       window,
@@ -50,14 +50,12 @@ impl Workspace {
   /// Says why ⌘-click found no definition: the project's language servers are not approved yet (with a button for it), or none was found.
   pub(super) fn explain_language_servers(&mut self, hint: &LanguageHint, window: &mut Window, cx: &mut Context<Self>) {
     let notification = match hint {
-      LanguageHint::NotApproved => {
-        Notification::info(tr("projectsGoToDefinitionNeedsTheProjects")).id::<EnableProjectLanguageServers>().action(|_, _, _| {
-          Button::new("enable-language-servers").primary().small().label(tr("commonEnable")).on_click(|_, window, cx| {
-            window.dispatch_action(Box::new(EnableProjectLanguageServers), cx);
-          })
+      LanguageHint::NotApproved => Notification::info(tr("projectsGoDefinition")).id::<EnableProjectLanguageServers>().action(|_, _, _| {
+        Button::new("enable-language-servers").primary().small().label(tr("commonEnable")).on_click(|_, window, cx| {
+          window.dispatch_action(Box::new(EnableProjectLanguageServers), cx);
         })
-      }
-      LanguageHint::NoServer => Notification::info(tr("projectsNoLanguageServerWasFoundFor")),
+      }),
+      LanguageHint::NoServer => Notification::info(tr("projectsNoLanguage")),
     };
     window.push_notification(notification, cx);
   }
@@ -68,10 +66,10 @@ impl Workspace {
     let found = ws_git::find_repositories(&folder);
     let added = self.projects.add_all(found.iter().cloned());
     let message = match (added, found.len()) {
-      (_, 0) => trf("projectsNoGitRepositoriesIn", &[&folder.display()]),
-      (0, _) => tr("projectsEveryProjectInThatFolderIs").to_string(),
+      (_, 0) => trf("projectsNoGit", &[&folder.display()]),
+      (0, _) => tr("projectsEveryProject").to_string(),
       (1, _) => tr("projectsAdded1Project").to_string(),
-      (count, _) => trf("projectsAddedCountProjects", &[&count]),
+      (count, _) => trf("projectsAddedCount", &[&count]),
     };
     if added > 0 {
       if let Err(error) = self.projects.save(&self.profile.projects_path()) {
@@ -166,7 +164,7 @@ impl Workspace {
   /// Accept one clone batch and give the first repository the existing progress view.
   fn start_clones(&mut self, urls: Vec<String>, parent: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
     if self.clone_work.is_some() {
-      window.push_notification(crate::failure(tr("projectsWaitForTheCurrentCloneTo")), cx);
+      window.push_notification(crate::failure(tr("projectsWaitCurrent")), cx);
       return;
     }
     window.close_all_dialogs(cx);
@@ -242,7 +240,7 @@ impl Workspace {
               this.projects.remove(&root);
               this.persist_projects(cx);
             }
-            window.push_notification(crate::failure(trf("projectsCouldNotCloneNameMessage", &[&name, &message])), cx);
+            window.push_notification(crate::failure(trf("projectsCloneNameFailed", &[&name, &message])), cx);
           }
         }
         cx.notify();
@@ -268,7 +266,7 @@ impl Workspace {
       alert
         .centered_modal()
         .title(title.clone())
-        .description(tr("projectsTheProjectLeavesTheListAnd"))
+        .description(tr("projectsProjectLeaves"))
         .confirm()
         .ok_text(tr("commonRemove"))
         .ok_variant(ButtonVariant::Danger)
@@ -334,7 +332,7 @@ impl Workspace {
     let mut environments = ws_storage::Environments::load(&environments_path);
     environments.forget(&Self::trust_key(path));
     if let Err(error) = environments.save(&environments_path) {
-      crate::failures::save_failed(tr("projectsTheEnvironments"), error, cx);
+      crate::failures::save_failed(tr("projectsEnvironments"), error, cx);
     }
     crate::recent::forget_project(&self.profile.id, path, cx);
     cx.notify();
@@ -350,7 +348,7 @@ impl Workspace {
       .max_by_key(|project| project.path.components().count())
       .map(|project| project.path.clone());
     let Some(project) = project else {
-      window.push_notification(crate::failure(trf("projectsIsNoLongerInThisProfile", &[&path.display()])), cx);
+      window.push_notification(crate::failure(trf("projectsNoLonger", &[&path.display()])), cx);
       crate::recent::forget_project(&self.profile.id, &path, cx);
       return;
     };

@@ -46,7 +46,7 @@ impl Android {
       .or_else(|| std::env::var_os("ANDROID_SDK_ROOT"))
       .map(PathBuf::from)
       .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join("Library/Android/sdk")))
-      .ok_or("The Android SDK was not found.")?;
+      .ok_or("Could not locate the Android SDK.")?;
     let android = Android::at(root.join("platform-tools/adb"), root.join("emulator/emulator"), avd_home());
     if android.adb.is_file() && android.emulator.is_file() {
       Ok(android)

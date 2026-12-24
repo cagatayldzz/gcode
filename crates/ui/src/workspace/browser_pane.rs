@@ -234,12 +234,12 @@ impl Workspace {
       if let Some(note) = note {
         self.composer_input.update(cx, |input, cx| {
           let text = crate::components::with_line(&input.value(), &note);
-          input.set_value(text, window, cx);
+          crate::message_box::write(input, text, window, cx);
         });
       }
     } else {
       // A page beside the editor has no message on screen to take the picture.
-      window.push_notification(Notification::info(tr("browserPaneOpenAConversationToAttachThe")), cx);
+      window.push_notification(Notification::info(tr("browserPaneOpenConversation")), cx);
     }
     cx.notify();
   }
@@ -247,16 +247,13 @@ impl Workspace {
   /// One page's tab, in the panel or the drawer.
   pub(super) fn browser_tab(&self, tab: &BrowserTab, active: bool, cx: &mut Context<Self>) -> AnyElement {
     let (id, place) = (tab.view.entity_id(), tab.place);
-    let close = Button::new("browser-tab-close")
-      .ghost()
-      .xsmall()
-      .cursor_pointer()
-      .icon(IconName::Close)
-      .accessibility_label(tr("browserPaneCloseTheTab"))
-      .on_click(cx.listener(move |this, _, _, cx| {
-        cx.stop_propagation();
-        this.close_browser(id, cx);
-      }));
+    let close =
+      Button::new("browser-tab-close").ghost().xsmall().cursor_pointer().icon(IconName::Close).accessibility_label(tr("terminalsCloseTab")).on_click(
+        cx.listener(move |this, _, _, cx| {
+          cx.stop_propagation();
+          this.close_browser(id, cx);
+        }),
+      );
     surface_tab(("browser-tab", id), "icons/globe.svg", tab.view.read(cx).title(), active, close, cx)
       .on_click(cx.listener(move |this, _, _, cx| this.select_browser(id, place, cx)))
       .into_any_element()

@@ -46,10 +46,7 @@ impl WorkflowRuns {
 
   // The connection and repository of the open project, or why there is none.
   fn target(&self) -> Result<(ws_hosting::Connection, ws_hosting::RepoRef), String> {
-    self
-      .accounts
-      .for_remote(&self.remote_url, &self.accounts.keychain())
-      .ok_or_else(|| tr("commonNoConnectedAccountServesThisRepository").to_string())
+    self.accounts.for_remote(&self.remote_url, &self.accounts.keychain()).ok_or_else(|| tr("commonNoConnected").to_string())
   }
 
   // Runs `work` in the background and gives its result to `done`, which also ends the busy state.
@@ -135,13 +132,10 @@ impl WorkflowRuns {
 
   /// Ask for confirmation, then rerun (`cancel` false) or cancel a run and read the list again.
   fn change(&mut self, run: WorkflowRun, cancel: bool, window: &mut Window, cx: &mut Context<Self>) {
-    let (verb, detail) = if cancel {
-      (tr("commonCancel"), tr("workflowRunsTheJobsThatAreRunningStop"))
-    } else {
-      (tr("workflowRunsRerun"), tr("workflowRunsANewAttemptOfEveryJob"))
-    };
+    let (verb, detail) =
+      if cancel { (tr("commonCancel"), tr("runsJobsRunningStop")) } else { (tr("workflowRunsRerun"), tr("runsNewAttemptEveryJob")) };
     // Whether a token may change runs cannot be asked without changing one, so what it needs is said before the request.
-    let detail = trf("workflowRunsDetailTheTokenNeedsActionsRead", &[&detail]);
+    let detail = trf("runsDetailTokenNeeds", &[&detail]);
     let answer = window.prompt(
       PromptLevel::Warning,
       &trf("workflowRunsVerbTheRun", &[&verb, &(if run.title.is_empty() { &run.name } else { &run.title })]),
@@ -170,7 +164,7 @@ impl WorkflowRuns {
             this.load(false, cx);
           },
         );
-        window.push_notification(Notification::info(trf("workflowRunsVerbRequestedTheListUpdatesWhen", &[&verb])), cx);
+        window.push_notification(Notification::info(trf("runsVerbRequestedList", &[&verb])), cx);
       });
     })
     .detach();
@@ -224,7 +218,7 @@ impl Render for WorkflowRuns {
       let log = detail.log.as_ref().map(|(name, log)| {
         let lines: Vec<&str> = log.text.lines().collect();
         let shown = lines[lines.len().saturating_sub(LOG_LINES)..].join("\n");
-        let note = if log.truncated { tr("workflowRunsTheStartOfThisLogWas") } else { "" };
+        let note = if log.truncated { tr("runsStartLog") } else { "" };
         v_flex()
           .gap_1()
           .child(Label::new(trf("workflowRunsLogOfName", &[&name])).font_weight(FontWeight::SEMIBOLD))
@@ -298,7 +292,7 @@ impl Render for WorkflowRuns {
       v_flex()
         .gap_2()
         .child(v_flex().id("workflow-runs").max_h_96().overflow_y_scroll().children(rows).when(self.runs.is_empty() && !self.busy, |list| {
-          list.child(crate::components::feedback(crate::components::Feedback::Empty, tr("workflowRunsNoWorkflowRuns"), cx))
+          list.child(crate::components::feedback(crate::components::Feedback::Empty, tr("runsNoWorkflowRuns"), cx))
         }))
         .child(
           h_flex()

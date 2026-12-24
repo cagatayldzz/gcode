@@ -151,7 +151,7 @@ impl AgentAccountsPage {
     let count = self.store.preferences(cx).agents.accounts.iter().filter(|account| account.agent == assistant.id).count();
     let account = AgentAccount { id, agent: assistant.id.clone(), name: trf("agentAccountsAccount", &[&(count + 2)]) };
     if let Err(error) = std::fs::create_dir_all(account.folder()) {
-      window.push_notification(crate::failure(trf("agentAccountsCouldNotMakeTheAccountsFolder", &[&error])), cx);
+      window.push_notification(crate::failure(trf("accountMakeAccountsFailed", &[&error])), cx);
       return;
     }
     update_agents(&self.store, cx, |agents| agents.accounts.push(account.clone()));
@@ -180,16 +180,12 @@ impl AgentAccountsPage {
     let page = cx.entity();
     window.open_alert_dialog(cx, move |alert, _, _| {
       let (page, account) = (page.clone(), account.clone());
-      alert
-        .centered_modal()
-        .title(tr("agentAccountsRemoveThisAccount"))
-        .description(tr("agentAccountsItsSignInAndTheSessions"))
-        .confirm()
-        .ok_text(tr("commonRemove"))
-        .on_ok(move |_, window, cx| {
+      alert.centered_modal().title(tr("accountRemoveAccount")).description(tr("accountSignSessions")).confirm().ok_text(tr("commonRemove")).on_ok(
+        move |_, window, cx| {
           page.update(cx, |this, cx| this.remove(&account, window, cx));
           true
-        })
+        },
+      )
     });
   }
 
@@ -197,7 +193,7 @@ impl AgentAccountsPage {
   fn remove(&mut self, account: &AgentAccount, window: &mut Window, cx: &mut Context<Self>) {
     if let Err(error) = std::fs::remove_dir_all(account.folder()) {
       if error.kind() != std::io::ErrorKind::NotFound {
-        window.push_notification(crate::failure(trf("agentAccountsCouldNotRemoveTheAccountError", &[&error])), cx);
+        window.push_notification(crate::failure(trf("accountRemoveAccountFailed", &[&error])), cx);
         return;
       }
     }
@@ -218,7 +214,7 @@ impl AgentAccountsPage {
       None => tr("commonChecking").to_string(),
       Some(status) if !status.email.is_empty() => status.email.clone(),
       Some(status) if status.signed_in => tr("agentAccountsSignedIn").to_string(),
-      Some(_) => tr("agentAccountsNotSignedIn").to_string(),
+      Some(_) => tr("accountNotSigned").to_string(),
     };
     let kind = account.as_ref().map_or_else(|| tr("commonBuiltIn").to_string(), |account| account.name.clone());
     let plan = status.map(|status| status.plan.clone()).filter(|plan| !plan.is_empty());
@@ -246,12 +242,8 @@ impl AgentAccountsPage {
     let menu_id = format!("account-menu-{}-{}", assistant.id, key.1.as_deref().unwrap_or("builtin"));
     let menu = {
       let (assistant, account) = (assistant.clone(), account.clone());
-      Button::new(SharedString::from(menu_id))
-        .tooltip(tr("agentAccountsAccountActions"))
-        .ghost()
-        .small()
-        .icon(IconName::Ellipsis)
-        .native_dropdown_menu(move |mut menu, _, _| {
+      Button::new(SharedString::from(menu_id)).tooltip(tr("accountAccountActions")).ghost().small().icon(IconName::Ellipsis).native_dropdown_menu(
+        move |mut menu, _, _| {
           let (page_sign, sign_assistant, sign_account) = (page.clone(), assistant.clone(), account.clone());
           menu = menu.item(PopupMenuItem::new(if signed_in { tr("agentAccountsSignOut") } else { tr("agentAccountsSignIn") }).on_click(
             move |_, window, cx| page_sign.update(cx, |this, cx| this.sign(&sign_assistant, sign_account.as_ref(), !signed_in, window, cx)),
@@ -264,7 +256,8 @@ impl AgentAccountsPage {
             );
           }
           menu
-        })
+        },
+      )
     };
     let initial: String = who.chars().next().into_iter().flat_map(char::to_uppercase).collect();
     let use_id = SharedString::from(format!("account-use-{}-{}", assistant.id, key.1.as_deref().unwrap_or("builtin")));
@@ -326,7 +319,7 @@ impl AgentAccountsPage {
       .bg(palette.surface)
       .child(head)
       .children((!meters.is_empty()).then(|| h_flex().gap_6().items_start().children(meters)))
-      .children(waiting.then(|| div().text_size(FONT_SIZE_SM).text_color(palette.text_secondary).child(tr("agentAccountsReadingUsage"))))
+      .children(waiting.then(|| div().text_size(FONT_SIZE_SM).text_color(palette.text_secondary).child(tr("accountReadingUsage"))))
   }
 }
 
@@ -354,7 +347,7 @@ impl Render for AgentAccountsPage {
       .gap_2()
       .justify_end()
       .child(Button::new("accounts-refresh").ghost().small().label(tr("commonRefresh")).on_click(cx.listener(|this, _, _, cx| this.check(cx))))
-      .child(Button::new("accounts-add").small().outline().label(tr("agentAccountsAddAccount")).dropdown_caret(true).native_dropdown_menu(
+      .child(Button::new("accounts-add").small().outline().label(tr("accountAddAccount")).dropdown_caret(true).native_dropdown_menu(
         move |mut menu, _, _| {
           for assistant in &addable {
             let (page, assistant) = (page.clone(), assistant.clone());
@@ -367,7 +360,7 @@ impl Render for AgentAccountsPage {
         },
       ));
     let list = if rows.is_empty() {
-      card(&palette, vec![row(tr("agentAccountsNoAccounts"), tr("agentAccountsTurnOnAnAgentWithAccounts"), div(), &palette)])
+      card(&palette, vec![row(tr("accountNoAccounts"), tr("accountTurnAgent"), div(), &palette)])
     } else {
       v_flex().gap_2().children(rows)
     };
@@ -375,6 +368,6 @@ impl Render for AgentAccountsPage {
       .gap_3()
       .child(toolbar)
       .child(list)
-      .child(Label::new(tr("agentAccountsNewConversationsStartOnTheAccount")).text_size(FONT_SIZE_SM).text_color(palette.text_secondary))
+      .child(Label::new(tr("accountNewConversations")).text_size(FONT_SIZE_SM).text_color(palette.text_secondary))
   }
 }

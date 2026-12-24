@@ -129,7 +129,7 @@ impl ExtensionsPanel {
   /// Switches an extension on or off for every window. One that needs a restart says so and waits for it.
   pub(crate) fn set_enabled(&mut self, id: &str, enabled: bool, window: &mut Window, cx: &mut Context<Self>) {
     let result = cx.update_global::<ExtensionState, _>(|state, _| {
-      let info = *state.registry.get(id).ok_or_else(|| ws_extensions::ExtensionError::new(tr("extensionsThatExtensionIsNotPartOf")))?.info();
+      let info = *state.registry.get(id).ok_or_else(|| ws_extensions::ExtensionError::new(tr("extensionsExtensionNot")))?.info();
       state.enablement().set(&info, enabled).map(|()| info)
     });
     match result {
@@ -273,16 +273,12 @@ impl Render for ExtensionsPanel {
                 .track_scroll(&self.list_scroll)
                 .child(self.heading(tr("commonEnabled"), enabled_rows.len(), cx))
                 .when(enabled_rows.is_empty(), |list| {
-                  list.child(nothing(if query.is_empty() { tr("extensionsNoExtensionsAreSwitchedOn") } else { tr("extensionsNoMatchingExtensions") }))
+                  list.child(nothing(if query.is_empty() { tr("extensionsNoExtensions") } else { tr("extensionsNoMatching") }))
                 })
                 .children(enabled_rows)
                 .child(self.heading(tr("commonAvailable"), available_rows.len(), cx))
                 .when(available_rows.is_empty(), |list| {
-                  list.child(nothing(if query.is_empty() {
-                    tr("extensionsEveryExtensionIsSwitchedOn")
-                  } else {
-                    tr("extensionsNoMatchingExtensions")
-                  }))
+                  list.child(nothing(if query.is_empty() { tr("extensionsEveryExtension") } else { tr("extensionsNoMatching") }))
                 })
                 .children(available_rows),
             ),
@@ -357,10 +353,7 @@ impl Render for ExtensionPage {
     let palette = colors(cx);
     let theme = cx.theme().clone();
     let Some(entry) = self.panel.read(cx).selected_entry(cx) else {
-      return Empty::new()
-        .size_full()
-        .child(EmptyHeader::new().title(EmptyTitle::new().child(tr("commonThisExtensionIsNotAvailable"))))
-        .into_any_element();
+      return Empty::new().size_full().child(EmptyHeader::new().title(EmptyTitle::new().child(tr("commonExtensionNot")))).into_any_element();
     };
     let info = entry.info;
     let button = |label: &'static str, primary: bool| {
@@ -390,9 +383,9 @@ impl Render for ExtensionPage {
         .into_any_element()
     };
     let status = match (info.planned, entry.enabled, entry.restart_due) {
-      (true, ..) => tr("extensionsInDevelopment"),
-      (_, true, true) => tr("extensionsOnAfterARestart"),
-      (_, false, true) => tr("extensionsOffAfterARestart"),
+      (true, ..) => tr("extensionsDevelopment"),
+      (_, true, true) => tr("extensionsAfterRestart"),
+      (_, false, true) => tr("extensionsOffAfter"),
       (_, true, false) => tr("extensionsOn"),
       (_, false, false) => tr("commonOff"),
     };
@@ -446,7 +439,7 @@ impl Render for ExtensionPage {
               .child(Self::detail("publisher-version", format!("{} · v{}", info.publisher, info.version)).text_color(palette.text_secondary))
               .child(Self::detail("summary", tr(info.description)))
               .when(entry.restart_due, |column| {
-                column.child(Self::detail("restart-note", trf("extensionsRestartToApplyThisChange", &[&ws_product::NAME])).text_color(theme.warning))
+                column.child(Self::detail("restart-note", trf("extensionsRestartApply", &[&ws_product::NAME])).text_color(theme.warning))
               })
               // Keep the buttons at their natural width, like the other action groups.
               .child(h_flex().items_center().pt_1().child(actions)),

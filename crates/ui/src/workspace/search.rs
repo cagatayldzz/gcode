@@ -228,7 +228,7 @@ impl Workspace {
         let edits = match result {
           Ok(edits) if !edits.is_empty() => Arc::new(edits),
           Ok(_) => {
-            window.push_notification(Notification::info(tr("searchTheReplacementWouldLeaveTheFiles")), cx);
+            window.push_notification(Notification::info(tr("searchReplacementLeave")), cx);
             return;
           }
           Err(message) => {
@@ -236,20 +236,16 @@ impl Workspace {
             return;
           }
         };
-        let title: SharedString = trf("searchReplaceMatchesInFileS", &[&edits.len(), &(if edits.len() == 1 { "" } else { "s" })]).into();
+        let title: SharedString = trf("searchReplaceMatches", &[&edits.len(), &(if edits.len() == 1 { "" } else { "s" })]).into();
         let workspace = cx.entity().downgrade();
         window.open_alert_dialog(cx, move |alert, _, _| {
           let (workspace, root, edits) = (workspace.clone(), root.clone(), edits.clone());
-          alert
-            .centered_modal()
-            .title(title.clone())
-            .description(tr("searchThisWritesTheReplacementToThe"))
-            .confirm()
-            .ok_text(tr("searchReplaceAll"))
-            .on_ok(move |_, window, cx| {
+          alert.centered_modal().title(title.clone()).description(tr("searchWritesReplacement")).confirm().ok_text(tr("searchReplaceAll")).on_ok(
+            move |_, window, cx| {
               let _ = workspace.update(cx, |this, cx| this.apply_search_replacement(root.clone(), edits.clone(), window, cx));
               true
-            })
+            },
+          )
         });
       });
     }));
@@ -269,7 +265,7 @@ impl Workspace {
     }
     if edits.iter().any(|(_, edit)| self.editor_for_path(&edit.path, cx).read(cx).is_dirty(&edit.path) || self.editor_saves.contains_key(&edit.path))
     {
-      window.push_notification(crate::failure(tr("searchSaveTheAffectedEditorTabsAnd")), cx);
+      window.push_notification(crate::failure(tr("searchSaveAffected")), cx);
       return;
     }
     for panel in self.editor_panels() {
@@ -302,9 +298,9 @@ impl Workspace {
           }
         }
         if let Some(error) = first_error {
-          window.push_notification(crate::failure(trf("searchUpdatedWrittenOfFilesError", &[&written, &edits.len(), &error])), cx);
+          window.push_notification(crate::failure(trf("searchUpdatedWritten", &[&written, &edits.len(), &error])), cx);
         } else {
-          window.push_notification(Notification::info(trf("searchUpdatedWrittenFileS", &[&written, &(if written == 1 { "" } else { "s" })])), cx);
+          window.push_notification(Notification::info(trf("searchUpdatedWrittenFile", &[&written, &(if written == 1 { "" } else { "s" })])), cx);
         }
         if this.projects.active.as_ref() == Some(&root) && this.search_open {
           this.run_project_search(window, cx);
@@ -347,7 +343,7 @@ impl Workspace {
     let count = self.search_occurrences;
     let files = self.search_files;
     if self.projects.active.is_none() {
-      tr("searchOpenAProjectToSearchIts").into()
+      tr("searchOpenProject").into()
     } else if self.search_cancellation.is_some() {
       tr("commonSearching").into()
     } else if self.search_options.query.is_empty() {
@@ -356,7 +352,7 @@ impl Workspace {
       tr("searchNoMatchesFound").into()
     } else {
       let limit = if self.search_results.len() < count { trf("searchShowing", &[&self.search_results.len()]) } else { String::new() };
-      trf("searchResultsInFilesLimit", &[&trn(count, "searchResult", "searchResults"), &trn(files, "commonFile2", "commonFiles"), &limit])
+      trf("searchResultsFiles", &[&trn(count, "searchResult", "searchResults"), &trn(files, "commonFile2", "commonFiles"), &limit])
     }
   }
 
@@ -378,7 +374,7 @@ impl Workspace {
         this.search_options.whole_word = !this.search_options.whole_word;
         this.run_project_search(window, cx);
       })))
-      .child(option(".*", tr("searchUseRegularExpression"), self.search_options.regex).on_click(cx.listener(|this, _, window, cx| {
+      .child(option(".*", tr("searchUseRegular"), self.search_options.regex).on_click(cx.listener(|this, _, window, cx| {
         this.search_options.regex = !this.search_options.regex;
         this.run_project_search(window, cx);
       })))
@@ -453,7 +449,7 @@ impl Workspace {
         })))
         .when(!self.search_results.is_empty(), |row| {
           let icon = if folded { "icons/chevrons-up-down.svg" } else { "icons/chevrons-down-up.svg" };
-          row.child(action("search-collapse", icon, tr("searchCollapseOrExpandResults")).on_click(cx.listener(|this, _, _, cx| {
+          row.child(action("search-collapse", icon, tr("searchCollapseOrExpand")).on_click(cx.listener(|this, _, _, cx| {
             if this.search_collapsed.is_empty() {
               this.search_collapsed.extend(this.search_results.iter().map(|found| found.path.clone()));
             } else {

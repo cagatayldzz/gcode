@@ -23,16 +23,16 @@ struct PolicyForm {
 impl PolicyForm {
   /// Ask the service how the branch is protected, off the interface thread.
   fn load_protection(&mut self, accounts: ws_hosting::Accounts, url: String, branch: String, cx: &mut Context<Self>) {
-    self.protection = Some(trf("gitToolsAskingAboutBranch", &[&branch]).into());
+    self.protection = Some(trf("gitToolsAskingAbout", &[&branch]).into());
     let work = cx.background_executor().spawn(async move {
       let Some((connection, repository)) = accounts.for_remote(&url, &accounts.keychain()) else {
-        return trf("gitToolsNoConnectedAccountCanSayHow", &[&branch]);
+        return trf("gitToolsNoConnected", &[&branch]);
       };
       match ws_hosting::branch_protection(&connection, &repository, &branch) {
-        Ok(Some(found)) if found.protected && found.rules.is_empty() => trf("gitToolsBranchIsProtected", &[&branch]),
-        Ok(Some(found)) if found.protected => trf("gitToolsBranchIsProtected2", &[&branch, &(found.rules.join(" "))]),
-        Ok(Some(_)) => trf("gitToolsBranchIsNotProtected", &[&branch]),
-        Ok(None) => trf("gitToolsTheServiceDoesNotSayHow", &[&branch]),
+        Ok(Some(found)) if found.protected && found.rules.is_empty() => trf("gitToolsBranchProtected", &[&branch]),
+        Ok(Some(found)) if found.protected => trf("gitToolsBranchProtected2", &[&branch, &(found.rules.join(" "))]),
+        Ok(Some(_)) => trf("gitToolsBranchNot", &[&branch]),
+        Ok(None) => trf("gitToolsServiceNotSay", &[&branch]),
         Err(error) => error.user_message(),
       }
     });
@@ -90,7 +90,7 @@ impl Render for PolicyForm {
       .hooks
       .iter()
       .map(|hook| {
-        let note = if hook.executable { "" } else { tr("gitToolsNotExecutableSoGitSkipsIt") };
+        let note = if hook.executable { "" } else { tr("gitToolsNotExecutable") };
         let name = hook.name.clone();
         h_flex()
           .gap_2()
@@ -128,7 +128,7 @@ impl Render for PolicyForm {
       .child(Label::new(tr("gitToolsAKeyIdForGpgOr")).text_size(FONT_SIZE_SM).text_color(muted))
       .child(Label::new(tr("gitToolsHooks")).font_weight(FontWeight::SEMIBOLD))
       .children(hooks)
-      .when(self.hooks.is_empty(), |column| column.child(Label::new(tr("gitToolsThisRepositoryHasNoHooks")).text_color(muted)))
+      .when(self.hooks.is_empty(), |column| column.child(Label::new(tr("gitToolsRepositoryNo")).text_color(muted)))
       .children(self.protection.clone().map(|text| {
         v_flex().gap_1().child(Label::new(tr("gitToolsBranchProtection")).font_weight(FontWeight::SEMIBOLD)).child(Label::new(text).text_color(muted))
       }))
@@ -152,7 +152,7 @@ impl Workspace {
   /// Read the reflog away from the interface thread and show it.
   pub(super) fn show_reflog(&mut self, _: &crate::ShowReflog, window: &mut Window, cx: &mut Context<Self>) {
     let Some(root) = self.projects.active.clone() else {
-      window.push_notification(crate::failure(tr("gitToolsOpenAGitProjectToSee")), cx);
+      window.push_notification(crate::failure(tr("gitToolsOpenGitProject")), cx);
       return;
     };
     let work = cx.background_executor().spawn({
@@ -186,8 +186,8 @@ impl Workspace {
         let when = time_ago(std::time::UNIX_EPOCH + std::time::Duration::from_secs(entry.time.max(0) as u64));
         let lost = match entry.lost {
           0 => String::new(),
-          1 => tr("gitTools1CommitNotOnThisBranch").to_string(),
-          count => trf("gitToolsCountCommitsNotOnThisBranch", &[&count]),
+          1 => tr("gitTools1CommitNot").to_string(),
+          count => trf("gitToolsCountCommits", &[&count]),
         };
         let (workspace, root, id) = (workspace.clone(), root.clone(), entry.id.clone());
         h_flex()
@@ -222,7 +222,7 @@ impl Workspace {
           .max_h_96()
           .overflow_y_scroll()
           .children(rows)
-          .when(entries.is_empty(), |list| list.child(Label::new(tr("gitToolsHeadHasNotMovedYet")).text_color(muted))),
+          .when(entries.is_empty(), |list| list.child(Label::new(tr("gitToolsHeadNotMoved")).text_color(muted))),
       )
     });
   }
@@ -256,7 +256,7 @@ impl Workspace {
           .child(Label::new(format!("{} · {}", commit.short, commit.author)).text_size(FONT_SIZE_SM).text_color(muted))
       });
       let (workspace, root, id) = (workspace.clone(), root.clone(), id.clone());
-      dialog.centered_modal().title(tr("gitToolsABranchHereBringsBack")).p_5().child(
+      dialog.centered_modal().title(tr("gitToolsBranchHere")).p_5().child(
         v_flex().gap_3().child(v_flex().id("recovery-preview").max_h_80().overflow_y_scroll().children(rows)).child(
           Button::new("recovery-branch").primary().small().label(tr("gitToolsCreateBranch")).on_click(move |_, window, cx| {
             window.close_dialog(cx);
@@ -272,9 +272,9 @@ impl Workspace {
   fn branch_from_reflog(&mut self, root: PathBuf, id: String, window: &mut Window, cx: &mut Context<Self>) {
     let short: String = id.chars().take(7).collect();
     self.ask_name(
-      trf("gitToolsCreateABranchAtShort", &[&short]),
+      trf("gitToolsCreateBranchShort", &[&short]),
       tr("commonBranchName"),
-      tr("gitToolsPressEnterToCreateTheBranch"),
+      tr("gitToolsPressEnter"),
       "",
       window,
       cx,
@@ -282,7 +282,7 @@ impl Workspace {
         ws_git::branch_from_commit(&root, &id, name)?;
         this.load_history(cx);
         this.refresh_after_change(cx);
-        window.push_notification(Notification::info(trf("gitToolsSwitchedToAtShort", &[&name.trim(), &short])), cx);
+        window.push_notification(Notification::info(trf("gitToolsSwitchedShort", &[&name.trim(), &short])), cx);
         Ok(())
       },
     );
@@ -294,21 +294,20 @@ impl Workspace {
       .projects
       .active
       .clone()
-      .ok_or_else(|| tr("commonOpenAGitProjectFirst").to_string())
+      .ok_or_else(|| tr("commonOpenGitProject").to_string())
       .and_then(|root| Ok((ws_git::signing(&root)?, ws_git::hooks(&root)?, root)));
     let (signing, hooks, root) = match loaded {
       Ok(loaded) => loaded,
       Err(error) => return window.push_notification(crate::failure(error), cx),
     };
-    let key =
-      cx.new(|cx| InputState::new(window, cx).placeholder(tr("gitToolsSigningKeyOptional")).default_value(signing.key.clone().unwrap_or_default()));
+    let key = cx.new(|cx| InputState::new(window, cx).placeholder(tr("gitToolsSigningKey")).default_value(signing.key.clone().unwrap_or_default()));
     let form = cx.new(|_| PolicyForm { root, signing, key, hooks, protection: None, findings: Vec::new(), _protection: None, _health: None });
     // The branch's protection is the service's to say, when the repository is on a connected account.
     if let (Some((url, _)), Some(branch)) = (self.hosted_remote(cx), self.git.as_ref().map(|git| git.branch.clone())) {
       let accounts = self.settings.read(cx).accounts.clone();
       form.update(cx, |form, cx| form.load_protection(accounts, url, branch.to_string(), cx));
     }
-    window.open_dialog(cx, move |dialog, _, _| dialog.centered_modal().title(tr("gitToolsSigningHooksAndHealth")).p_5().child(form.clone()));
+    window.open_dialog(cx, move |dialog, _, _| dialog.centered_modal().title(tr("gitToolsSigningHooks")).p_5().child(form.clone()));
   }
 
   /// List the failures that were shown. Each can be dismissed, and all of them cleared; the list outlives restarts.
@@ -321,7 +320,7 @@ impl Workspace {
   /// Open the workflow runs of the repository, when a connected account serves it.
   pub(super) fn show_workflow_runs(&mut self, _: &crate::ShowWorkflowRuns, window: &mut Window, cx: &mut Context<Self>) {
     let Some((url, _)) = self.hosted_remote(cx) else {
-      window.push_notification(crate::failure(tr("commonThisProjectHasNoRepositoryOn")), cx);
+      window.push_notification(crate::failure(tr("commonProjectNo")), cx);
       return;
     };
     let accounts = self.settings.read(cx).accounts.clone();
@@ -341,7 +340,7 @@ impl Workspace {
   /// Open the editor in which a command's keys are searched, changed and checked for conflicts.
   pub(super) fn edit_shortcuts(&mut self, _: &crate::EditShortcuts, window: &mut Window, cx: &mut Context<Self>) {
     let view = cx.new(|cx| crate::shortcut_editor::ShortcutEditor::new(window, cx));
-    window.open_dialog(cx, move |dialog, _, _| dialog.centered_modal().title(tr("gitToolsEditKeyboardShortcuts")).p_5().child(view.clone()));
+    window.open_dialog(cx, move |dialog, _, _| dialog.centered_modal().title(tr("gitToolsEditKeyboard")).p_5().child(view.clone()));
   }
 
   /// Lists the packages of the open project, found by reading manifests off the interface thread, and shows the chosen one in the
@@ -354,7 +353,7 @@ impl Workspace {
       let packages = task.await;
       let _ = this.update_in(cx, |_, window, cx| {
         if packages.is_empty() {
-          window.push_notification(Notification::info(tr("gitToolsNoPackageManifestsCargoTomlPackage")), cx);
+          window.push_notification(Notification::info(tr("gitToolsNoPackage")), cx);
           return;
         }
         let workspace = cx.entity().downgrade();
@@ -403,34 +402,21 @@ impl Workspace {
   /// Asks for a pull request number, then opens its review: reviewers, checks and the three verdicts.
   pub(super) fn review_pull_request(&mut self, _: &crate::ReviewPullRequest, window: &mut Window, cx: &mut Context<Self>) {
     let Some((url, _)) = self.hosted_remote(cx) else {
-      window.push_notification(crate::failure(tr("commonThisProjectHasNoRepositoryOn")), cx);
+      window.push_notification(crate::failure(tr("commonProjectNo")), cx);
       return;
     };
     let accounts = self.settings.read(cx).accounts.clone();
-    self.ask_name(
-      tr("gitToolsReviewPullRequest"),
-      tr("gitToolsPullRequestNumber"),
-      tr("gitToolsEnterTheNumberForExample42"),
-      "",
-      window,
-      cx,
-      move |_, text, window, cx| {
-        let number: u64 = text.trim().trim_start_matches('#').parse().map_err(|_| tr("gitToolsEnterThePullRequestNumberFor").to_string())?;
-        let view = cx.new(|cx| crate::pull_request_review::PullRequestReview::new(accounts.clone(), url.clone(), number, window, cx));
-        // The number dialog closes after this returns; the review opens on the next turn so it is not closed with it.
-        window.defer(cx, move |window, cx| {
-          window.open_dialog(cx, move |dialog, _, _| {
-            dialog
-              .centered_modal()
-              .title(trf("gitToolsPullRequestNumber2", &[&number]))
-              .width(crate::components::MODAL_WIDE)
-              .p_5()
-              .child(view.clone())
-          });
+    self.ask_name(tr("gitToolsReviewPull"), tr("gitToolsPullRequest"), tr("gitToolsEnterNumber"), "", window, cx, move |_, text, window, cx| {
+      let number: u64 = text.trim().trim_start_matches('#').parse().map_err(|_| tr("gitToolsEnterPull").to_string())?;
+      let view = cx.new(|cx| crate::pull_request_review::PullRequestReview::new(accounts.clone(), url.clone(), number, window, cx));
+      // The number dialog closes after this returns; the review opens on the next turn so it is not closed with it.
+      window.defer(cx, move |window, cx| {
+        window.open_dialog(cx, move |dialog, _, _| {
+          dialog.centered_modal().title(trf("gitToolsPullRequestNumber2", &[&number])).width(crate::components::MODAL_WIDE).p_5().child(view.clone())
         });
-        Ok(())
-      },
-    );
+      });
+      Ok(())
+    });
   }
 
   /// Writes the project list to a file chosen by the user. Home paths become `~/…` and clone addresses lose any credentials, so the
@@ -444,8 +430,8 @@ impl Workspace {
       let Ok(Ok(Some(destination))) = selected.await else { return };
       let written = cx.background_spawn(async move { std::fs::write(destination, text) }).await;
       let _ = cx.update(|window, cx| match written {
-        Ok(()) => window.push_notification(Notification::success(tr("gitToolsTheWorkspaceWasExported")), cx),
-        Err(error) => window.push_notification(crate::failure(trf("gitToolsCouldNotWriteTheWorkspaceFile", &[&error])), cx),
+        Ok(()) => window.push_notification(Notification::success(tr("gitToolsWorkspaceExported")), cx),
+        Err(error) => window.push_notification(crate::failure(trf("gitToolsWriteWorkspaceFailed", &[&error])), cx),
       });
     })
     .detach();
@@ -463,7 +449,7 @@ impl Workspace {
         .background_spawn(async move {
           // A workspace file is small; anything large is not one.
           if std::fs::metadata(&file).map_err(|error| error.to_string())?.len() > 4 << 20 {
-            return Err(tr("gitToolsThisFileIsTooLargeTo").to_string());
+            return Err(tr("gitToolsFileTooLarge").to_string());
           }
           let text = std::fs::read_to_string(&file).map_err(|error| error.to_string())?;
           ws_storage::import_workspace(&text, &home)
@@ -484,8 +470,8 @@ impl Workspace {
           }
           this.persist_projects(cx);
           let added = this.projects.projects.len() - before;
-          let note = if imported.missing.is_empty() { String::new() } else { trf("gitToolsOfTheFoldersAreNotOn", &[&imported.missing.len()]) };
-          window.push_notification(Notification::success(trf("gitToolsAddedAddedProjectSNote", &[&added, &note])), cx);
+          let note = if imported.missing.is_empty() { String::new() } else { trf("gitToolsFoldersNot", &[&imported.missing.len()]) };
+          window.push_notification(Notification::success(trf("gitToolsAddedAdded", &[&added, &note])), cx);
           cx.notify();
         }
         Err(message) => window.push_notification(crate::failure(message), cx),
@@ -499,40 +485,32 @@ impl Workspace {
   pub(super) fn rename_symbol(&mut self, _: &crate::RenameSymbol, window: &mut Window, cx: &mut Context<Self>) {
     let editor = self.focused_editor(window, cx);
     if editor.read(cx).active_file().is_none() {
-      window.push_notification(Notification::info(tr("gitToolsOpenASourceFileAndPut")), cx);
+      window.push_notification(Notification::info(tr("gitToolsOpenSourceFile")), cx);
       return;
     }
-    self.ask_name(
-      tr("gitToolsRenameSymbol"),
-      tr("gitToolsNewName"),
-      tr("gitToolsTheLanguageServerRenamesEveryUse"),
-      "",
-      window,
-      cx,
-      move |this, name, window, cx| {
-        let name = name.trim().to_owned();
-        if name.is_empty() || name.chars().any(char::is_whitespace) {
-          return Err(tr("gitToolsANameHasNoSpacesAnd").into());
-        }
-        let request = editor.read(cx).request_rename(&name, cx)?;
-        let editor = editor.clone();
-        let project = this.projects.active.clone();
-        this.references_task = Some(cx.spawn_in(window, async move |this, cx| {
-          let result = request.await;
-          let _ = this.update_in(cx, |this, window, cx| {
-            if this.projects.active != project {
-              return;
-            }
-            match result {
-              Ok(plan) if plan.previews.is_empty() => window.push_notification(Notification::info(tr("gitToolsNothingNeedsToChange")), cx),
-              Ok(plan) => this.preview_rename(editor, plan, window, cx),
-              Err(message) => window.push_notification(crate::failure(message), cx),
-            }
-          });
-        }));
-        Ok(())
-      },
-    );
+    self.ask_name(tr("gitToolsRenameSymbol"), tr("gitToolsNewName"), tr("gitToolsLanguageServer"), "", window, cx, move |this, name, window, cx| {
+      let name = name.trim().to_owned();
+      if name.is_empty() || name.chars().any(char::is_whitespace) {
+        return Err(tr("gitToolsNameNoSpaces").into());
+      }
+      let request = editor.read(cx).request_rename(&name, cx)?;
+      let editor = editor.clone();
+      let project = this.projects.active.clone();
+      this.references_task = Some(cx.spawn_in(window, async move |this, cx| {
+        let result = request.await;
+        let _ = this.update_in(cx, |this, window, cx| {
+          if this.projects.active != project {
+            return;
+          }
+          match result {
+            Ok(plan) if plan.previews.is_empty() => window.push_notification(Notification::info(tr("gitToolsNothingNeeds")), cx),
+            Ok(plan) => this.preview_rename(editor, plan, window, cx),
+            Err(message) => window.push_notification(crate::failure(message), cx),
+          }
+        });
+      }));
+      Ok(())
+    });
   }
 
   /// Lists the files a rename changes with how many edits each gets, and applies them on confirmation.
@@ -553,14 +531,14 @@ impl Workspace {
       let (editor, plan) = (editor.clone(), shown.clone());
       dialog
         .centered_modal()
-        .title(trf("gitToolsRenameTotalEditSInFile", &[&total, &shown.previews.len()]))
+        .title(trf("gitToolsRenameTotal", &[&total, &shown.previews.len()]))
         .p_5()
         .child(v_flex().gap_2().id("rename-files").max_h_96().overflow_y_scroll().children(rows))
         .child(Button::new("apply-rename").label(tr("commonApply")).on_click(move |_, window, cx| {
           let applied = editor.update(cx, |editor, cx| editor.apply_rename(&plan, window, cx));
           window.close_dialog(cx);
           match applied {
-            Ok(()) => window.push_notification(Notification::success(tr("gitToolsTheSymbolWasRenamedReviewThe")), cx),
+            Ok(()) => window.push_notification(Notification::success(tr("gitToolsSymbolRenamed")), cx),
             Err(message) => window.push_notification(crate::failure(message), cx),
           }
         }))
@@ -573,9 +551,9 @@ impl Workspace {
     let Some(root) = self.projects.active.clone().map(|root| Self::trust_key(&root)) else { return };
     let (_, active) = ws_storage::Environments::load(&ws_storage::Environments::default_path()).profile_names(&root);
     self.ask_name(
-      trf("gitToolsSetAVariableInActive", &[&active]),
+      trf("gitToolsSetVariable", &[&active]),
       tr("gitToolsNameValue"),
-      tr("gitToolsNewShellsAndScriptsOfThis"),
+      tr("gitToolsNewShells"),
       "",
       window,
       cx,
@@ -583,14 +561,14 @@ impl Workspace {
         let (name, value) = text.split_once('=').ok_or(tr("gitToolsWriteNameValue"))?;
         let name = name.trim();
         if ws_terminal::is_credential_name(name) {
-          return Err(trf("gitToolsNameLooksLikeACredentialAdd", &[&name]));
+          return Err(trf("gitToolsNameLooksLike", &[&name]));
         }
         let path = ws_storage::Environments::default_path();
         let mut environments = ws_storage::Environments::load(&path);
         let (_, active) = environments.profile_names(&root);
         environments.set(&root, &active, name, value)?;
-        environments.save(&path).map_err(|error| trf("gitToolsCouldNotSaveTheEnvironmentError", &[&error]))?;
-        window.push_notification(Notification::success(trf("gitToolsNameIsSetInActiveOpen", &[&name, &active])), cx);
+        environments.save(&path).map_err(|error| trf("gitToolsSaveEnvironmentFailed", &[&error]))?;
+        window.push_notification(Notification::success(trf("gitToolsNameSetActive", &[&name, &active])), cx);
         Ok(())
       },
     );
@@ -601,12 +579,12 @@ impl Workspace {
     let Some(root) = self.projects.active.clone().map(|root| Self::trust_key(&root)) else { return };
     let (names, active) = ws_storage::Environments::load(&ws_storage::Environments::default_path()).profile_names(&root);
     let known =
-      if names.is_empty() { tr("gitToolsNoProfilesYet").to_string() } else { trf("gitToolsProfilesActiveActive", &[&(names.join(", ")), &active]) };
+      if names.is_empty() { tr("gitToolsNoProfilesYet").to_string() } else { trf("gitToolsProfilesActive", &[&(names.join(", ")), &active]) };
     let muted = cx.theme().muted_foreground;
     self.ask_name_with(
-      tr("gitToolsSwitchEnvironmentProfile"),
+      tr("gitToolsSwitchEnvironment"),
       tr("gitToolsDevelopmentStaging"),
-      tr("gitToolsANameThatDoesNotExist"),
+      tr("gitToolsNameNotExist"),
       &active,
       move |_, _| Some(Label::new(known.clone()).text_size(crate::theme::FONT_SIZE_SM).text_color(muted).into_any_element()),
       window,
@@ -616,8 +594,8 @@ impl Workspace {
         let path = ws_storage::Environments::default_path();
         let mut environments = ws_storage::Environments::load(&path);
         environments.activate(&root, profile)?;
-        environments.save(&path).map_err(|error| trf("gitToolsCouldNotSaveTheEnvironmentError", &[&error]))?;
-        window.push_notification(Notification::success(trf("gitToolsTheEnvironmentProfileIsActiveFor", &[&profile])), cx);
+        environments.save(&path).map_err(|error| trf("gitToolsSaveEnvironmentFailed", &[&error]))?;
+        window.push_notification(Notification::success(trf("gitToolsEnvironmentProfile", &[&profile])), cx);
         Ok(())
       },
     );
@@ -636,17 +614,17 @@ impl Workspace {
   /// Asks what to look for, searches away from the interface thread and shows the commits found.
   fn ask_commit_search(&mut self, kind: ws_git::SearchKind, window: &mut Window, cx: &mut Context<Self>) {
     let Some(root) = self.projects.active.clone() else {
-      window.push_notification(crate::failure(tr("gitToolsOpenAGitProjectToSearch")), cx);
+      window.push_notification(crate::failure(tr("gitToolsOpenGitProjectSearch")), cx);
       return;
     };
     let (title, hint) = match kind {
-      ws_git::SearchKind::Message => (tr("gitToolsSearchCommitMessages"), tr("gitToolsTextInAMessage")),
-      ws_git::SearchKind::Content => (tr("gitToolsSearchCommitChanges"), tr("gitToolsTextThatWasAddedOrRemoved")),
+      ws_git::SearchKind::Message => (tr("gitToolsSearchCommit"), tr("gitToolsTextInAMessage")),
+      ws_git::SearchKind::Content => (tr("gitToolsSearchCommitChanges"), tr("gitToolsTextAddedOr")),
     };
-    self.ask_name(title, hint, tr("gitToolsTheTextIsMatchedAsWritten"), "", window, cx, move |_, text, window, cx| {
+    self.ask_name(title, hint, tr("gitToolsTextMatched"), "", window, cx, move |_, text, window, cx| {
       let (root, query) = (root.clone(), text.trim().to_owned());
       if query.is_empty() {
-        return Err(tr("commonWriteWhatToLookFor").into());
+        return Err(tr("commonWriteLook").into());
       }
       let work = cx.background_executor().spawn({
         let (root, query) = (root.clone(), query.clone());
@@ -709,7 +687,7 @@ impl Workspace {
       dialog
         .text_size(crate::theme::FONT_SIZE)
         .centered_modal()
-        .title(trf("gitToolsCommitsForQuery", &[&query]))
+        .title(trf("gitToolsCommitsQuery", &[&query]))
         .width(crate::components::MODAL_WIDE)
         .p_5()
         .child(
@@ -718,7 +696,7 @@ impl Workspace {
             .max_h_96()
             .overflow_y_scroll()
             .children(rows)
-            .when(found.is_empty(), |list| list.child(Label::new(tr("gitToolsNoCommitMatches")).text_color(muted))),
+            .when(found.is_empty(), |list| list.child(Label::new(tr("gitToolsNoCommit")).text_color(muted))),
         )
     });
   }
@@ -726,7 +704,7 @@ impl Workspace {
   /// Lists the submodules and where each stands, with a button that brings them to the recorded commits.
   pub(super) fn show_submodules(&mut self, _: &crate::ShowSubmodules, window: &mut Window, cx: &mut Context<Self>) {
     let Some(root) = self.projects.active.clone() else {
-      window.push_notification(crate::failure(tr("gitToolsOpenAGitProjectToSeeItsSubmodules")), cx);
+      window.push_notification(crate::failure(tr("gitToolsOpenGitProjectSee")), cx);
       return;
     };
     let listed = match ws_git::submodules(&root) {
@@ -739,9 +717,9 @@ impl Workspace {
       let rows = listed.iter().map(|module| {
         let state = match module.state {
           ws_git::SubmoduleState::Missing => tr("gitToolsNotClonedYet"),
-          ws_git::SubmoduleState::Clean => tr("gitToolsAtTheRecordedCommit"),
-          ws_git::SubmoduleState::Moved => tr("gitToolsAtAnotherCommitThanRecorded"),
-          ws_git::SubmoduleState::Dirty => tr("gitToolsHasUncommittedChanges"),
+          ws_git::SubmoduleState::Clean => tr("gitToolsRecordedCommit"),
+          ws_git::SubmoduleState::Moved => tr("gitToolsAnotherCommit"),
+          ws_git::SubmoduleState::Dirty => tr("gitToolsUncommittedChanges"),
         };
         v_flex()
           .py_1()
@@ -753,7 +731,7 @@ impl Workspace {
         v_flex()
           .gap_2()
           .children(rows)
-          .when(listed.is_empty(), |list| list.child(Label::new(tr("gitToolsThisRepositoryHasNoSubmodules")).text_color(muted)))
+          .when(listed.is_empty(), |list| list.child(Label::new(tr("gitToolsRepositoryNoSubmodules")).text_color(muted)))
           .when(!listed.is_empty(), |list| {
             list.child(h_flex().justify_end().child(Button::new("update-submodules").primary().label(tr("commonUpdate")).on_click(
               move |_, window, cx| {
@@ -768,7 +746,7 @@ impl Workspace {
                     let result = work.await;
                     let _ = workspace.update_in(cx, |this, window, cx| {
                       match result {
-                        Ok(()) => window.push_notification(Notification::success(tr("gitToolsSubmodulesAreAtTheirRecordedCommits")), cx),
+                        Ok(()) => window.push_notification(Notification::success(tr("gitToolsSubmodulesRecorded")), cx),
                         Err(error) => window.push_notification(crate::failure(error), cx),
                       }
                       this.refresh_after_change(cx);
@@ -786,9 +764,9 @@ impl Workspace {
   pub(super) fn go_to_symbol_in_project(&mut self, _: &crate::GoToSymbolInProject, window: &mut Window, cx: &mut Context<Self>) {
     let editor = self.focused_editor(window, cx);
     self.ask_name(
-      tr("gitToolsGoToSymbolInProject"),
+      tr("gitToolsGoSymbol"),
       tr("gitToolsPartOfAName"),
-      tr("gitToolsTheLanguageServerLooksThroughThe"),
+      tr("gitToolsLanguageServerLooks"),
       "",
       window,
       cx,
@@ -802,7 +780,7 @@ impl Workspace {
               return;
             }
             match result {
-              Ok(found) if found.is_empty() => window.push_notification(Notification::info(tr("gitToolsNoSymbolMatches")), cx),
+              Ok(found) if found.is_empty() => window.push_notification(Notification::info(tr("gitToolsNoSymbol")), cx),
               Ok(found) => {
                 let targets = found
                   .into_iter()
@@ -901,7 +879,7 @@ pub(super) fn notifications_body(cx: &App) -> impl IntoElement {
           .gap_2()
           .items_center()
           .child(Icon::empty().path("icons/inbox.svg").size_6().text_color(muted))
-          .child(Label::new(tr("gitToolsYouAreAllCaughtUp")).text_color(muted)),
+          .child(Label::new(tr("gitToolsAllCaughtUp")).text_color(muted)),
       )
     })
 }

@@ -65,20 +65,20 @@ impl Workspace {
           let found = lookup.await;
           let _ = cx.update(|window, cx| match found {
             Some(path) => cx.reveal_path(&path),
-            None => window.push_notification(crate::failure(tr("changesNoContainingFolderIsAvailable")), cx),
+            None => window.push_notification(crate::failure(tr("changesNoContaining")), cx),
           });
         })
         .detach();
       return;
     }
     let work = cx.background_executor().spawn(async move {
-      let path = ws_git::workdir_file(&root, &file).ok_or(tr("changesTheRepositorysWorkingFolderIsUnavailable"))?;
+      let path = ws_git::workdir_file(&root, &file).ok_or(tr("changesRepositorysWorking"))?;
       let mut command = std::process::Command::new("/usr/bin/open");
       if path.exists() {
         command.arg("-R").arg(path);
       } else {
         let folder = path.parent().and_then(|parent| parent.ancestors().find(|folder| folder.is_dir()));
-        command.arg(folder.ok_or(tr("changesNoContainingFolderIsAvailable"))?);
+        command.arg(folder.ok_or(tr("changesNoContaining"))?);
       }
       let result = command.output().map_err(|error| error.to_string())?;
       if result.status.success() {
@@ -90,7 +90,7 @@ impl Workspace {
     window
       .spawn(cx, async move |cx| {
         if let Err(error) = work.await {
-          let _ = cx.update(|window, cx| window.push_notification(crate::failure(trf("changesCouldNotShowTheFileIn", &[&error])), cx));
+          let _ = cx.update(|window, cx| window.push_notification(crate::failure(trf("changesShowFileFailed", &[&error])), cx));
         }
       })
       .detach();
@@ -108,13 +108,13 @@ impl Workspace {
     }
     let count = files.len();
     let (title, description) = if let [file] = files.as_slice() {
-      (trf("changesDiscardChangesTo", &[&file.display()]), tr("changesStagedAndUnstagedChangesWillBe").to_owned())
+      (trf("changesDiscardChanges", &[&file.display()]), tr("changesStagedUnstaged").to_owned())
     } else {
       let mut names = files.iter().take(5).map(|file| file.display().to_string()).collect::<Vec<_>>().join("\n");
       if count > 5 {
         names.push_str(&trf("changesAndMore", &[&(count - 5)]));
       }
-      (trf("changesDiscardChangesToCountFiles", &[&count]), trf("changesStagedAndUnstagedChangesWillBeLostNew", &[&names]))
+      (trf("changesDiscardChangesCount", &[&count]), trf("changesStagedUnstagedChanges", &[&names]))
     };
     let workspace = cx.entity();
     let (title, description) = (SharedString::from(title), SharedString::from(description));
@@ -142,11 +142,11 @@ impl Workspace {
     let is_merge = operation == ws_git::Operation::Merge;
     let title = SharedString::from(trf("commonInProgress", &[&operation.label()]));
     let description = SharedString::from(if is_merge {
-      tr("changesChangesCannotBeDiscardedWhileA")
+      tr("changesChangesDiscardedFailed")
     } else if operation.can_resume() {
-      tr("changesChangesCannotBeDiscardedWhileThis")
+      tr("changesChangesDiscardedWhileFailed")
     } else {
-      tr("changesChangesCannotBeDiscardedWhileThisOperationIs")
+      tr("changesChangesDiscardedWhileOperationFailed")
     });
     let can_act = is_merge || operation.can_resume();
     let workspace = cx.entity().downgrade();
@@ -223,13 +223,9 @@ impl Workspace {
         this.refresh_job_status(&root, cx);
         let count = discarded.len();
         if let Some((file, error)) = failures.first() {
-          window.push_notification(
-            crate::failure(trf("changesDiscardedCountOfFilesError", &[&count, &(count + failures.len()), &file.display(), &error])),
-            cx,
-          );
+          window.push_notification(crate::failure(trf("changesDiscardedCount", &[&count, &(count + failures.len()), &file.display(), &error])), cx);
         } else {
-          let message =
-            if count == 1 { tr("changesDiscardedChangesTo1File").to_owned() } else { trf("changesDiscardedChangesToCountFiles", &[&count]) };
+          let message = if count == 1 { tr("changesDiscardedChanges").to_owned() } else { trf("changesDiscardedChangesCount", &[&count]) };
           window.push_notification(Notification::info(message), cx);
         }
         cx.notify();
@@ -251,7 +247,8 @@ impl Workspace {
 
   /// Apply the selected staging or unstaging request and refresh the Git view.
   pub(super) fn stage_change(&mut self, request: &crate::change_view::StageRequest, window: &mut Window, cx: &mut Context<Self>) {
-    if self.projects.active.as_ref() != Some(&request.root)
+    // The panel at the right may show the project of the conversation on screen rather than the open one.
+    if (self.projects.active.as_ref() != Some(&request.root) && self.surface_project(cx).as_ref() != Some(&request.root))
       || self.stage_task.is_some()
       || self.committing
       || self.discarding
@@ -274,6 +271,7 @@ impl Workspace {
         if this.settle_job(&root, cx) {
           this.change_view.update(cx, |view, cx| view.reload(cx));
         }
+        this.reload_side_diff(cx);
         if let Err(message) = result {
           window.push_notification(crate::failure(this.say_where(&root, message)), cx);
         }
@@ -311,7 +309,7 @@ impl Workspace {
     let (summary, description) = self.commit_parts(cx);
     // Nothing is committed without a message of the user's own; the key reaches this also while the button is disabled.
     if summary.is_empty() {
-      window.push_notification(crate::failure(tr("changesWriteACommitMessageFirst")), cx);
+      window.push_notification(crate::failure(tr("changesWriteCommit")), cx);
       return;
     }
     // The rule is the user's own, so it is checked before anything is staged or any hook runs.
@@ -369,7 +367,7 @@ impl Workspace {
                 if let Some(kind) = refusal_kind(&message) {
                   this.flag_account_issue(&remote_url, kind, cx);
                 }
-                this.push_remote_failure(trf("changesCommittedButThePushFailedMessage", &[&commit.id, &message]), &remote_url, window, cx)
+                this.push_remote_failure(trf("changesCommittedButFailed", &[&commit.id, &message]), &remote_url, window, cx)
               }
             }
           }

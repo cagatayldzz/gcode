@@ -191,7 +191,7 @@ fn plan_branch(
   others: &[PathBuf],
 ) -> Result<BranchPlan, String> {
   let BranchNames { open, kept, named, code, taken } = names;
-  let current = ws_git::checked_out_branch(folder).ok_or(tr("commonOpenAGitRepositoryWithA"))?;
+  let current = ws_git::checked_out_branch(folder).ok_or(tr("commonOpenGit"))?;
   // Further work goes on top of the branch that still waits, unless somebody removed it.
   let open = open.filter(|open| ws_git::has_branch(folder, &open.name));
   // The branch made for a chosen name is this conversation's own while it has no commit; it starts from where the work does.
@@ -206,9 +206,9 @@ fn plan_branch(
     // The kept name was used up by a merged branch, or somebody made a branch of that name meanwhile.
     (None, None) => (ws_git::next_work_branch(folder, &code, &taken)?, current.clone()),
   };
-  let summary = ws_git::summary(folder).ok_or(tr("workBranchesTheChangesOfTheProjectCould"))?;
+  let summary = ws_git::summary(folder).ok_or(tr("branchesChangesProject"))?;
   if !summary.is_known() {
-    return Err(tr("workBranchesTheChangesOfTheProjectCouldNotBe").into());
+    return Err(tr("branchesChangesProjectFailed").into());
   }
   let exists = ws_git::has_branch(folder, &branch);
   let commits = if exists { ws_git::review_branch(folder, &branch, &base)?.commits } else { 0 };
@@ -244,9 +244,9 @@ fn plan_branch(
     exact.into_iter().map(|path| Offer { notes: secret(&path).into_iter().collect(), path, from: None, whole: false, chosen: true }).collect();
   offers.extend(whole.into_iter().map(|change| {
     let shared = if tangled.contains(&change.path) {
-      Some(tr("workBranchesBuildsOnUnmergedWorkOfOthers"))
+      Some(tr("branchesBuildsUnmerged"))
     } else {
-      others.contains(&settled(&root.join(&change.path))).then_some(tr("workBranchesHoldsChangesOfAnotherConversationWhich"))
+      others.contains(&settled(&root.join(&change.path))).then_some(tr("branchesHoldsChanges"))
     };
     Offer { notes: [shared, secret(&change.path)].into_iter().flatten().collect(), path: change.path, from: change.from, whole: true, chosen: true }
   }));
@@ -256,8 +256,8 @@ fn plan_branch(
 /// The connected account that serves the repository's `origin`, with the repository there. Reads the Keychain, so call it off the
 /// interface thread.
 pub(super) fn repository_of(accounts: &ws_hosting::Accounts, folder: &Path) -> Result<(ws_hosting::Connection, ws_hosting::RepoRef), String> {
-  let url = ws_git::remote_url(folder).ok_or(tr("workBranchesTheRepositoryHasNoOriginRemote"))?;
-  accounts.for_remote(&url, &accounts.keychain()).ok_or_else(|| tr("workBranchesNoConnectedAccountServesThisRepository").into())
+  let url = ws_git::remote_url(folder).ok_or(tr("branchesRepositoryNo"))?;
+  accounts.for_remote(&url, &accounts.keychain()).ok_or_else(|| tr("branchesNoConnected").into())
 }
 
 /// How often coming back to the window asks the remote about pushed branches.
@@ -372,7 +372,7 @@ impl Workspace {
       return;
     }
     let initial = chat.read(cx).conversation.own_branch().unwrap_or_default().to_owned();
-    self.ask_name(tr("workBranchesEditBranch"), tr("commonBranchName"), tr("workBranchesPressEnterToUseThisBranch"), &initial, window, cx, {
+    self.ask_name(tr("workBranchesEditBranch"), tr("commonBranchName"), tr("branchesPressEnterUse"), &initial, window, cx, {
       move |this, name, window, cx| this.apply_branch_name(&chat, name.trim(), window, cx)
     });
   }
@@ -386,7 +386,7 @@ impl Workspace {
     }
     // A turn may have begun while the dialog was open.
     if conversation.working || self.branch_jobs.contains_key(&conversation.id) {
-      return Err(tr("workBranchesWaitUntilTheWorkOnThis").into());
+      return Err(tr("branchesWaitUntilWork").into());
     }
     let (folder, project) = (conversation.folder.clone(), conversation.project.clone());
     let open = conversation.open_branch().map(|branch| branch.name.clone());
@@ -400,7 +400,7 @@ impl Workspace {
     }
     // Renaming would rename a branch that was there before this thread.
     if adopted {
-      return Err(tr("workBranchesThisThreadWorksOnABranch").into());
+      return Err(tr("branchesThreadWorks").into());
     }
     self.check_branch_name(&folder, name, cx)?;
     match open.or(reserved).filter(|old| ws_git::has_branch(&folder, old)) {
@@ -411,7 +411,7 @@ impl Workspace {
     }
     chat.update(cx, |chat, cx| chat.name_branch(name, cx));
     self.refresh_job_status(&project, cx);
-    window.push_notification(Notification::success(trf("workBranchesThisThreadsWorkGoesToName", &[&name])), cx);
+    window.push_notification(Notification::success(trf("branchesThreadsWork", &[&name])), cx);
     Ok(())
   }
 
@@ -420,7 +420,7 @@ impl Workspace {
     // Work of two conversations, or of somebody else, must not land on one branch.
     let entries = ws_git::branch_entries(folder)?;
     if self.taken_branches(cx).iter().any(|taken| taken == name) || entries.iter().any(|entry| entry.name == name) {
-      return Err(trf("commonABranchNamedNameAlreadyExists", &[&name]));
+      return Err(trf("commonBranchNamedName", &[&name]));
     }
     ws_git::check_new_branch(folder, name).map(drop)
   }
@@ -429,9 +429,9 @@ impl Workspace {
   pub(super) fn can_change_branch(&self, chat: &Entity<Chat>, window: &mut Window, cx: &mut Context<Self>) -> bool {
     let conversation = &chat.read(cx).conversation;
     let problem = if self.branch_jobs.contains_key(&conversation.id) {
-      tr("workBranchesTheBranchOfThisConversationIs")
+      tr("branchesBranchConversation")
     } else if conversation.working || !conversation.waiting.is_empty() {
-      tr("workBranchesWaitUntilTheAssistantHasFinished")
+      tr("branchesWaitUntil")
     } else {
       return true;
     };
@@ -481,7 +481,7 @@ impl Workspace {
       chat,
       |this, chat, plan, window, cx| {
         if plan.offers.is_empty() {
-          window.push_notification(Notification::info(trf("workBranchesHasAllOfThisWorkAlready", &[&plan.branch])), cx);
+          window.push_notification(Notification::info(trf("branchesAllWorkAlready", &[&plan.branch])), cx);
         } else {
           this.confirm_branch(chat, plan, After::Wait, window, cx);
         }
@@ -557,14 +557,14 @@ impl Workspace {
   /// take the keys from whatever the user is typing.
   fn offer_turn_review(&self, chat: Entity<Chat>, branch: &str, window: &mut Window, cx: &mut Context<Self>) {
     let title = chat.read(cx).conversation.title.clone();
-    let said = trf("workBranchesTitleWasNotCommittedToBranch", &[&title, &branch]);
+    let said = trf("branchesTitleNot", &[&title, &branch]);
     let (workspace, chat) = (cx.entity().downgrade(), chat.downgrade());
     // As content the button sits under the message instead of squeezing it.
     let notification = Notification::warning(said).autohide(false).content(move |_, _, cx| {
       let (workspace, chat) = (workspace.clone(), chat.clone());
       h_flex()
         .pt_2()
-        .child(Button::new("review-turn-files").label(tr("workBranchesReviewFiles")).small().primary().on_click(cx.listener(
+        .child(Button::new("review-turn-files").label(tr("branchesReviewFiles")).small().primary().on_click(cx.listener(
           move |this, _, window, cx| {
             this.dismiss(window, cx);
             // The conversation may have been deleted while the notification stood there.
@@ -617,27 +617,18 @@ impl Workspace {
   /// The dialog before work is committed to a branch, and with `After::Push` also pushed.
   fn confirm_branch(&mut self, chat: Entity<Chat>, plan: BranchPlan, after: After, window: &mut Window, cx: &mut Context<Self>) {
     let BranchPlan { branch, base, offers, commits, files: asked, parts, root } = plan;
-    let sent = if self.settings.read(cx).commitgen.needs_api_key() {
-      tr("workBranchesWithAMessageThatNamesThe")
-    } else {
-      tr("workBranchesWithAGeneratedMessageTheirChanges")
-    };
+    let sent = if self.settings.read(cx).commitgen.needs_api_key() { tr("branchesMessageNames") } else { tr("branchesGeneratedMessage") };
     let (title, description, action) = match after {
-      After::Wait | After::Stay | After::Merge => (
-        trf("workBranchesCommitThisWorkToBranch", &[&branch]),
-        trf("workBranchesTheTickedFilesAreCommittedTo", &[&branch, &sent, &base]),
-        tr("workBranchesCommitToBranch"),
-      ),
+      After::Wait | After::Stay | After::Merge => {
+        (trf("branchesCommitWork", &[&branch]), trf("branchesTickedFiles", &[&branch, &sent, &base]), tr("branchesCommitBranch"))
+      }
       After::Push => {
         // Commits that are there already go along, whoever made them.
-        let along = if commits > 0 {
-          trf("workBranchesAlreadyOnBranchWillBePushed", &[&(trn(commits, "commonCommit", "commonCommits")), &branch])
-        } else {
-          String::new()
-        };
+        let along =
+          if commits > 0 { trf("branchesAlreadyBranch", &[&(trn(commits, "commonCommit", "commonCommits")), &branch]) } else { String::new() };
         (
-          trf("workBranchesCommitAndPushThisWorkTo", &[&branch]),
-          trf("workBranchesTheTickedFilesAreCommittedToBranchSent", &[&branch, &sent, &branch, &along, &base]),
+          trf("branchesCommitPushWork", &[&branch]),
+          trf("branchesTickedFilesCommitted", &[&branch, &sent, &branch, &along, &base]),
           tr("commonCommitPush"),
         )
       }
@@ -661,7 +652,7 @@ impl Workspace {
           }
           // The dialog stays open until there is something to commit.
           if nothing {
-            window.push_notification(crate::failure(tr("commonChooseAtLeastOneFileTo")), cx);
+            window.push_notification(crate::failure(tr("commonChooseLeastOne")), cx);
             return false;
           }
           workspace.update(cx, |this, cx| this.commit_to_branch(chat.clone(), target, chosen, after, window, cx));
@@ -702,7 +693,7 @@ impl Workspace {
           return Ok(outcome.warning);
         }
         // The files are read first, so that edits made while the message is written are not committed under it.
-        let commit = ws_git::prepare_work_commit(&folder, &branch, &parts, &whole)?.commit.ok_or(tr("workBranchesTheChangesAreOnTheBranch"))?;
+        let commit = ws_git::prepare_work_commit(&folder, &branch, &parts, &whole)?.commit.ok_or(tr("branchesChangesBranch"))?;
         let (summary, description) = writer.write(&store, &commit.diff);
         commit.publish(&folder, &summary, &description)?;
         Ok(None)
@@ -751,7 +742,7 @@ impl Workspace {
     }
     let conversation = &chat.read(cx).conversation;
     if !conversation.approvable() {
-      window.push_notification(Notification::info(tr("workBranchesThisConversationHasNoWorkTo")), cx);
+      window.push_notification(Notification::info(tr("branchesConversationNo")), cx);
       return;
     }
     // Without a repository there is nothing to push, and the user's approval is all it takes.
@@ -777,7 +768,7 @@ impl Workspace {
             cx,
           );
         } else {
-          window.push_notification(Notification::info(trf("workBranchesHasAllOfThisWorkAlready", &[&plan.base])), cx);
+          window.push_notification(Notification::info(trf("branchesAllWorkAlready", &[&plan.base])), cx);
           chat.update(cx, |chat, cx| chat.settle(cx));
         }
       },
@@ -848,7 +839,7 @@ impl Workspace {
         let new = ws_hosting::NewPullRequest { title, description, source, target: base, draft: false };
         ws_hosting::create_pull_request(&connection, &repository, &new)
           .map(|request| request.number)
-          .map_err(|error| trf("workBranchesTheBranchIsPushedButNo", &[&error]))
+          .map_err(|error| trf("branchesBranchPushed", &[&error]))
       },
       move |this, number, window, cx| {
         chat.update(cx, |chat, cx| chat.set_pull_request(number, cx));
@@ -873,13 +864,13 @@ impl Workspace {
       id,
       move || {
         let (connection, repository) = repository_of(&accounts, &folder)?;
-        let head = ws_git::branch_tip(&folder, &branch).ok_or_else(|| trf("workBranchesThereIsNoLocalBranchNamed", &[&branch]))?;
+        let head = ws_git::branch_tip(&folder, &branch).ok_or_else(|| trf("branchesNoLocalBranch", &[&branch]))?;
         // A service that does not require its checks would merge over failed ones, so they are looked at first. Only GitHub
         // reports them; elsewhere, and when they cannot be read, the service decides.
         if let Ok(status) = ws_hosting::review_status(&connection, &repository, number) {
           let failed = ws_hosting::failed_checks(&status.checks);
           if !failed.is_empty() {
-            return Err(trf("workBranchesPullRequestNumberWasNotMerged", &[&number, &(failed.join(", "))]));
+            return Err(trf("branchesPullRequest", &[&number, &(failed.join(", "))]));
           }
         }
         let refused = ws_hosting::merge_pull_request(&connection, &repository, number, &head).err();
@@ -905,7 +896,7 @@ impl Workspace {
             chat.update(cx, |chat, _| chat.fixes += 1);
             this.fix_conflicts(chat, window, cx);
           } else {
-            let said = trf("workBranchesPullRequestNumberHasMergeConflicts", &[&number, &target.base]);
+            let said = trf("branchesPullRequestNumber", &[&number, &target.base]);
             this.offer_fix(chat, said, window, cx);
           }
           return;

@@ -67,7 +67,7 @@ impl CommitGraph {
               .ghost()
               .xsmall()
               .label(if bookmarked { "★" } else { "☆" })
-              .tooltip(if bookmarked { tr("commitGraphRemoveBookmark") } else { tr("commitGraphBookmarkThisCommit") })
+              .tooltip(if bookmarked { tr("graphRemoveBookmark") } else { tr("graphBookmarkCommit") })
               .on_click(cx.listener(move |this, _, _, cx| {
                 cx.stop_propagation();
                 let (root, id) = (this.root.clone(), mark.clone());
@@ -177,8 +177,8 @@ impl Render for CommitGraph {
     v_flex()
       .gap_2()
       .h(px(480.))
-      .child(h_flex().gap_2().child(Label::new(tr("commitGraphBookmarkedOnly"))).child(
-        Switch::new("graph-bookmarks-only").accessibility_label(tr("commitGraphBookmarkedOnly")).checked(self.bookmarks_only).on_click(cx.listener(
+      .child(h_flex().gap_2().child(Label::new(tr("graphBookmarkedOnly"))).child(
+        Switch::new("graph-bookmarks-only").accessibility_label(tr("graphBookmarkedOnly")).checked(self.bookmarks_only).on_click(cx.listener(
           |this, value: &bool, _, cx| {
             this.bookmarks_only = *value;
             cx.notify();
@@ -186,9 +186,7 @@ impl Render for CommitGraph {
         )),
       ))
       .child(if count == 0 {
-        Label::new(if self.bookmarks_only { tr("commitGraphNoBookmarkedCommits") } else { tr("commitGraphNoCommitsYet") })
-          .text_color(muted)
-          .into_any_element()
+        Label::new(if self.bookmarks_only { tr("graphNoBookmarked") } else { tr("graphNoCommitsYet") }).text_color(muted).into_any_element()
       } else {
         div().flex_1().min_h_0().child(list).into_any_element()
       })
@@ -199,7 +197,7 @@ impl Workspace {
   /// Read the graph away from the interface thread and show it.
   pub(super) fn show_commit_graph(&mut self, _: &crate::ShowCommitGraph, window: &mut Window, cx: &mut Context<Self>) {
     let Some(root) = self.projects.active.clone() else {
-      window.push_notification(crate::failure(tr("commitGraphOpenAGitProjectToSee")), cx);
+      window.push_notification(crate::failure(tr("graphOpenGitProjectSee")), cx);
       return;
     };
     let work = cx.background_executor().spawn({

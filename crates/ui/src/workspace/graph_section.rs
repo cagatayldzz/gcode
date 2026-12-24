@@ -79,7 +79,7 @@ impl Workspace {
           }
           Err(error) => {
             this.commit_files.remove(&id);
-            let failure = crate::failure(trf("graphSectionCouldNotReadTheCommitError", &[&error]));
+            let failure = crate::failure(trf("graphReadCommitFailed", &[&error]));
             cx.defer(move |cx| {
               if let Some(window) = cx.active_window() {
                 let _ = window.update(cx, |_, window, cx| window.push_notification(failure, cx));
@@ -177,7 +177,7 @@ impl Workspace {
       }
     };
     let all = choice("history-all", tr("commonAll").into(), false, cx);
-    let local = choice("history-unpushed", trf("graphSectionNotPushedUnpushed", &[&unpushed]), true, cx);
+    let local = choice("history-unpushed", trf("graphNotPushedUnpushed", &[&unpushed]), true, cx);
     Some(h_flex().flex_none().px_3().pb_2().gap_1().child(all).child(local))
   }
 
@@ -185,7 +185,7 @@ impl Workspace {
   fn commit_rows(&self, cx: &mut Context<Self>) -> AnyElement {
     let muted = cx.theme().muted_foreground;
     if self.history.is_empty() {
-      return Label::new(tr("graphSectionNoCommitsYet")).px_3().py_2().text_color(muted).into_any_element();
+      return Label::new(tr("graphNoCommitsYet2")).px_3().py_2().text_color(muted).into_any_element();
     }
     let history = &self.history_list;
     let rows = list(history.list.clone(), cx.processor(|this, ix: usize, _, cx| this.history_item(ix, cx))).size_full();
@@ -202,8 +202,7 @@ impl Workspace {
       .child(rows);
     // The Kit's scrollbar stays over the list's right edge, so the long history can be seen and dragged.
     let scrollbar = crate::components::ListScrollbar(history.list.clone());
-    let unmatched =
-      (history.rows.is_empty() && history.narrowed).then(|| Label::new(tr("graphSectionNoCommitsMatch")).px_3().py_2().text_color(muted));
+    let unmatched = (history.rows.is_empty() && history.narrowed).then(|| Label::new(tr("graphNoCommitsMatch")).px_3().py_2().text_color(muted));
     v_flex()
       .flex_1()
       .min_h_0()
@@ -224,7 +223,7 @@ impl Workspace {
             .outline()
             .small()
             .w_full()
-            .label(trf("graphSectionLoadHistoryPageMore", &[&HISTORY_PAGE]))
+            .label(trf("graphLoadHistoryPage", &[&HISTORY_PAGE]))
             .on_click(cx.listener(|this, _, _, cx| this.load_more_history(cx))),
         )
         .into_any_element();
@@ -241,7 +240,7 @@ impl Workspace {
     // What still has to be pushed comes under a heading of its own; the rest under the stretch of time it falls in.
     let heading = heading.map(|heading| {
       let (text, color) = if commit.unpushed {
-        (trf("graphSectionNotPushedUnpushed2", &[&tr(NOT_PUSHED), &unpushed]), palette.modified)
+        (trf("graphNotPushedUnpushed2", &[&tr(NOT_PUSHED), &unpushed]), palette.modified)
       } else {
         (heading.to_string(), muted)
       };
@@ -258,7 +257,7 @@ impl Workspace {
       commit.short,
       commit.author,
       ago_long(commit.time),
-      if commit.unpushed { tr("graphSectionNotPushedYet") } else { "" }
+      if commit.unpushed { tr("graphNotPushedYet") } else { "" }
     ));
     let tip_summary = summary.clone();
     // One commit as two lines: the message with the short hash, then who made it, when, and the marks it carries (the checked-out

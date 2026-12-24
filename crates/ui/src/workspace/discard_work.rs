@@ -106,41 +106,41 @@ impl Render for DiscardChoice {
     let plan = &self.plan;
     let mut notes = Vec::new();
     if self.merged {
-      notes.push(tr("discardWorkWorkThatWasMergedStaysIn").to_string());
+      notes.push(tr("discardWorkWorkMerged").to_string());
     }
     notes.extend(plan.staying.clone());
     if let Some(branch) = &self.pushed {
-      notes.push(trf("discardWorkBranchWasPushedToOriginIts", &[&branch]));
+      notes.push(trf("discardWorkBranchPushed", &[&branch]));
     }
     if !self.has_effect() {
-      notes.push(tr("discardWorkThereIsNothingThatCanBe").to_string());
+      notes.push(tr("discardWorkNothingCan").to_string());
     }
     let delete_remote = self.pushed.clone().map(|branch| {
-      Checkbox::new("discard-delete-remote").label(trf("discardWorkAlsoDeleteBranchOnOrigin", &[&branch])).checked(self.delete_remote).on_click(
-        cx.listener(|this, checked: &bool, _, cx| {
+      Checkbox::new("discard-delete-remote").label(trf("discardWorkAlsoDelete", &[&branch])).checked(self.delete_remote).on_click(cx.listener(
+        |this, checked: &bool, _, cx| {
           this.delete_remote = *checked;
           cx.notify();
-        }),
-      )
+        },
+      ))
     });
     let close_request = self.request.map(|number| {
-      Checkbox::new("discard-close-request").label(trf("discardWorkAlsoClosePullRequestNumber", &[&number])).checked(self.close_request).on_click(
-        cx.listener(|this, checked: &bool, _, cx| {
+      Checkbox::new("discard-close-request").label(trf("discardWorkAlsoClose", &[&number])).checked(self.close_request).on_click(cx.listener(
+        |this, checked: &bool, _, cx| {
           this.close_request = *checked;
           cx.notify();
-        }),
-      )
+        },
+      ))
     });
     v_flex()
       .id("discard-plan")
       .max_h_80()
       .overflow_y_scrollbar()
       .gap_2()
-      .children(section(tr("discardWorkChangesThatAreRemoved").into(), &shown(&plan.files)))
-      .children(section(tr("discardWorkLeftAsTheyAreSinceOther").into(), &shown(&plan.kept)))
+      .children(section(tr("discardWorkChangesRemoved").into(), &shown(&plan.files)))
+      .children(section(tr("discardWorkLeftSince").into(), &shown(&plan.kept)))
       .children(section(trf("discardWorkDeleted", &[&(trn(plan.commits.len(), "commonCommit", "commonCommits"))]), &plan.commits))
-      .children(plan.deleted_branch.as_ref().map(|branch| div().child(trf("discardWorkTheBranchBranchIsDeleted", &[&branch]))))
-      .children(plan.rewound_branch.as_ref().map(|branch| div().child(trf("discardWorkTheBranchBranchGoesBackTo", &[&branch]))))
+      .children(plan.deleted_branch.as_ref().map(|branch| div().child(trf("discardWorkBranchBranch", &[&branch]))))
+      .children(plan.rewound_branch.as_ref().map(|branch| div().child(trf("discardWorkBranchBranchGoes", &[&branch]))))
       .children(notes.into_iter().map(|note| div().text_color(warning).child(note)))
       .children(delete_remote)
       .children(close_request)
@@ -150,20 +150,20 @@ impl Render for DiscardChoice {
 /// What the transcript and the notification say after a discard.
 fn report(discarded: &Discarded) -> String {
   let done = &discarded.done;
-  let mut text = trf("discardWorkTheWorkOfThisThreadWas", &[&(trn(done.files.len(), "commonFile2", "commonFiles"))]);
+  let mut text = trf("discardWorkWorkThread", &[&(trn(done.files.len(), "commonFile2", "commonFiles"))]);
   if let Some(branch) = &done.deleted_branch {
-    text.push_str(&trf("discardWorkTheBranchBranchDeleted", &[&branch]));
+    text.push_str(&trf("discardWorkBranchBranchDeleted", &[&branch]));
   }
   if let Some(branch) = &done.rewound_branch {
-    text.push_str(&trf("discardWorkTheBranchBranchTakenBackTo", &[&branch]));
+    text.push_str(&trf("discardWorkBranchBranchTaken", &[&branch]));
   }
   text.push('.');
   if !done.kept.is_empty() {
-    text.push_str(&trf("discardWorkLeftAsTheyAre", &[&(done.kept.iter().map(|file| file.display().to_string()).collect::<Vec<_>>().join(", "))]));
+    text.push_str(&trf("discardWorkLeft", &[&(done.kept.iter().map(|file| file.display().to_string()).collect::<Vec<_>>().join(", "))]));
   }
   text.extend(done.staying.iter().map(|staying| trf("discardWorkStaying", &[&staying])));
   if let Some(restore) = &discarded.restore {
-    text.push_str(&trf("discardWorkToRestoreWhatWasRemovedRun", &[&restore]));
+    text.push_str(&trf("discardWorkRestoreRemoved", &[&restore]));
   }
   text
 }
@@ -242,7 +242,7 @@ impl Workspace {
       dialog
         .text_size(crate::theme::FONT_SIZE)
         .centered_modal()
-        .title(tr("discardWorkDiscardTheWorkOfThisThread"))
+        .title(tr("discardWorkDiscardWorkThread"))
         .p_5()
         .child(choice.clone())
         .footer(DialogFooter::new().child(cancel.on_click(|_, window, cx| window.close_dialog(cx))).children(discard))
@@ -296,7 +296,7 @@ impl Workspace {
     let said = report(&discarded);
     if let Some(failure) = &discarded.failure {
       // The thread keeps its work, so that the discard can be tried again.
-      window.push_notification(crate::failure(trf("discardWorkNotEverythingWasDiscardedFailure", &[&failure])).autohide(false), cx);
+      window.push_notification(crate::failure(trf("discardWorkNotEverything", &[&failure])).autohide(false), cx);
       let root = ws_git::repository_root(&chat.read(cx).conversation.folder).unwrap_or_default();
       let gone: Vec<PathBuf> = discarded.done.files.iter().map(|file| root.join(file)).collect();
       let parts: Vec<ws_git::Part> =
@@ -309,7 +309,7 @@ impl Workspace {
     chat.update(cx, |chat, cx| chat.discard(said, deleted, cx));
     // The thread gets a name for its next branch.
     self.keep_branch_names(cx);
-    window.push_notification(Notification::success(tr("discardWorkTheWorkOfThisThreadWasDiscardedThe")), cx);
+    window.push_notification(Notification::success(tr("discardWorkWorkThreadDiscarded")), cx);
   }
 
   /// Closes the pull request and deletes the branch on `origin`, as the user chose.
@@ -329,17 +329,16 @@ impl Workspace {
         // The request is closed first: deleting the branch closes it on some services, which then refuse to close it again.
         if let Some(number) = request {
           let (connection, repository) = repository_of(&accounts, &folder)?;
-          ws_hosting::close_pull_request(&connection, &repository, number)
-            .map_err(|error| trf("discardWorkPullRequestNumberIsStillOpen", &[&number, &error]))?;
+          ws_hosting::close_pull_request(&connection, &repository, number).map_err(|error| trf("discardWorkPullRequest", &[&number, &error]))?;
         }
         if let Some(branch) = branch {
           let credentials = credentials_for_repository(&accounts, &folder);
           ws_git::delete_remote_branch(&folder, "origin", &branch, credentials.as_ref(), |_| {})
-            .map_err(|error| trf("discardWorkBranchIsStillOnOriginError", &[&branch, &error]))?;
+            .map_err(|error| trf("discardWorkBranchStill", &[&branch, &error]))?;
         }
         Ok(())
       },
-      |_, (), window, cx| window.push_notification(Notification::success(tr("discardWorkTheRemoteWasUpdated")), cx),
+      |_, (), window, cx| window.push_notification(Notification::success(tr("discardWorkRemoteUpdated")), cx),
       window,
       cx,
     );
