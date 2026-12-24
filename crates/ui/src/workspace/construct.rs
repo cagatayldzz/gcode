@@ -162,6 +162,7 @@ impl Workspace {
       composer_input: composer_input.clone(),
       composer_branch: composer_branch.clone(),
       composer_attachments: Vec::new(),
+      composer_marked: Vec::new(),
       composer_hovered_mark: None,
       composer_pasted: Vec::new(),
       thread_drafts: Vec::new(),
@@ -347,7 +348,12 @@ impl Workspace {
         }),
         cx.observe(&composer_branch, |this, _, cx| this.keep_draft(cx)),
         // Every change of the message, typed or put in by the app, is kept in its draft. Observing covers both kinds.
-        cx.observe(&composer_input, |this, input, cx| {
+        cx.observe_in(&composer_input, window, |this, input, window, cx| {
+          let count = this.composer_attachments.len();
+          crate::attachment_view::drop_deleted(&input, &mut this.composer_attachments, &mut this.composer_marked, window, cx);
+          if this.composer_attachments.len() != count {
+            cx.notify();
+          }
           crate::attachment_view::sync_tokens(&input, &this.composer_attachments, cx);
           this.keep_draft(cx);
         }),
@@ -411,6 +417,8 @@ impl Workspace {
             this.sync_menus(true, cx);
             crate::recent::refresh_dock_menu(cx);
           }
+          // Turning automatic archiving on takes effect at once.
+          this.archive_finished_chats(cx);
           // A changed choice of language servers applies to the open files at once.
           for editor in this.editor_panels() {
             editor.update(cx, |editor, cx| editor.refresh_language_servers(window, cx));
@@ -516,6 +524,8 @@ impl Workspace {
           cx.background_executor().timer(REFRESH_INTERVAL).await;
           round = round.wrapping_add(1);
           let refreshed = this.update_in(cx, |this, window, cx| {
+            // Conversations grow old while nothing else happens, also in a window that is not in front.
+            this.archive_finished_chats(cx);
             if this.window_active || round.is_multiple_of(BACKGROUND_REFRESH_EVERY) {
               if !this.watched || round.is_multiple_of(WATCHED_REFRESH_EVERY) || std::env::var_os("WS_PERF_PERIODIC").is_some() {
                 this.refresh_in_background(cx);

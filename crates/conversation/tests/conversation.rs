@@ -466,3 +466,27 @@ fn a_task_reports_its_answer_and_its_changes() {
   let told = ws_conversation::task_report(&task, Some(std::path::Path::new("/copy")));
   assert!(told.contains("separate copy of the repository, at /copy") && told.contains("parser.rs"));
 }
+
+/// Only finished work that was left alone for an hour is archived by itself, and bringing it back starts the hour anew.
+#[test]
+fn a_finished_conversation_is_due_for_the_archive_after_an_hour() {
+  let mut conversation = Conversation::new("/project".into(), "/project".into(), "helper");
+  conversation.said("fix it");
+  (conversation.working, conversation.coded) = (false, true);
+  let later = conversation.updated + 60 * 60;
+  assert!(!conversation.archive_due(later - 1));
+  assert!(conversation.archive_due(later));
+
+  conversation.pinned = true;
+  assert!(!conversation.archive_due(later));
+  conversation.pinned = false;
+  conversation.changed = true;
+  assert!(!conversation.archive_due(later));
+  conversation.changed = false;
+
+  conversation.updated -= 2 * 60 * 60;
+  conversation.set_archived(true);
+  assert!(!conversation.archive_due(later));
+  conversation.set_archived(false);
+  assert!(!conversation.archive_due(conversation.restored + 60));
+}

@@ -129,9 +129,7 @@ impl Chat {
 
   /// Sets the conversation aside, or brings it back to the active list.
   pub fn set_archived(&mut self, archived: bool, cx: &mut Context<Self>) {
-    self.conversation.archived = archived;
-    // What is set aside no longer stands at the top.
-    self.conversation.pinned &= !archived;
+    self.conversation.set_archived(archived);
     self.changed(cx);
   }
 }

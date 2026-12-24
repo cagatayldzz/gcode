@@ -45,7 +45,22 @@ impl SettingsWindow {
         cx,
       )],
     );
-    v_flex().gap_8().child(section(tr("Language"), language)).child(section(tr("Notifications"), notifications))
+    let conversations = card(
+      &palette,
+      vec![self.switch_row(
+        "archive-done-chats",
+        tr("Archive finished conversations"),
+        tr("Archive a conversation whose status is Done after an hour without activity. Pinned conversations and the one on screen stay."),
+        preferences.archive_done_chats,
+        |preferences, value| preferences.archive_done_chats = value,
+        cx,
+      )],
+    );
+    v_flex()
+      .gap_8()
+      .child(section(tr("Language"), language))
+      .child(section(tr("Notifications"), notifications))
+      .child(section(tr("Conversations"), conversations))
   }
 
   /// Build the settings of new terminals: what their shell records and how much they keep.

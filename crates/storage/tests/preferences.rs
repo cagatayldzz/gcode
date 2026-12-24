@@ -48,6 +48,7 @@ fn preferences_survive_a_save_and_load() {
     offered_language_servers: vec!["rust".into(), "go".into()],
     shell_integration: false,
     command_finished_notice: false,
+    archive_done_chats: true,
     persistent_terminals: false,
     favorite_commands: vec!["Settings".into()],
     sidebar_hidden: true,

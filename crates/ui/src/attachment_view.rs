@@ -1,7 +1,7 @@
 //! How attachments are shown: the tiles above a message box and under a sent message, the underlined marks in the text, and the
 //! small preview over a mark. A conversation and the window of a new one share all of it.
 
-use crate::attachment_marks::{find, insertion, Kind};
+use crate::attachment_marks::{drop_unmarked, find, insertion, Kind};
 use crate::strings::tr;
 use crate::theme::colors;
 // Two globs below export the derive of `IntoElement`, so it is named here.
@@ -383,6 +383,31 @@ pub(crate) fn mark_token(context: &InlineTokenContext, _: &mut Window, cx: &mut 
     .text_color(cx.theme().link)
     .underline()
     .child(context.token().label().clone())
+}
+
+/// Takes away the attachments whose mark was deleted from the box and renumbers the other marks, leaving the cursor where it is.
+/// Called after every change of the box, before the tokens are made.
+pub(crate) fn drop_deleted(
+  input: &Entity<TextareaState>,
+  attachments: &mut Vec<PathBuf>,
+  marked: &mut Vec<PathBuf>,
+  window: &mut Window,
+  cx: &mut App,
+) {
+  input.update(cx, |input, cx| {
+    let Some(text) = drop_unmarked(&input.value(), attachments, marked) else { return };
+    // Writing the same text again would only move the cursor and forget what can be undone.
+    if text != input.value().as_ref() {
+      // Renumbering never makes a mark longer, so the old place is still inside the text or at its end.
+      let mut cursor = input.cursor().min(text.len());
+      while !text.is_char_boundary(cursor) {
+        cursor -= 1;
+      }
+      input.set_value(text, window, cx);
+      input.set_selected_range(cursor..cursor, cx);
+    }
+    cx.notify();
+  });
 }
 
 /// Turns the marks of the text that name an attachment into tokens of the box. Called after every change of the box, as the tokens

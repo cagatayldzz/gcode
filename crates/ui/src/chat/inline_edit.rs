@@ -10,8 +10,12 @@ pub(super) struct Editing {
   input: Entity<TextareaState>,
   /// What was attached to the message and is still to go with it, in the order of its marks.
   attachments: Vec<PathBuf>,
+  /// Which attachments had their mark in the field at its last change; one that loses its mark is taken away.
+  marked: Vec<PathBuf>,
   /// Sends on Enter.
   _input: Subscription,
+  /// Takes attachments away with their marks.
+  _marks: Subscription,
 }
 
 impl Chat {
@@ -33,10 +37,21 @@ impl Chat {
         this.send_edit(window, cx);
       }
     });
+    let marks = cx.observe_in(&input, window, |this, input, window, cx| {
+      let Some(editing) = &mut this.editing else { return };
+      let count = editing.attachments.len();
+      crate::attachment_view::drop_deleted(&input, &mut editing.attachments, &mut editing.marked, window, cx);
+      if editing.attachments.len() != count {
+        cx.notify();
+      }
+      crate::attachment_view::sync_tokens(&input, &editing.attachments, cx);
+    });
+    let marked = crate::attachment_marks::marked_among(&input.read(cx).value(), &attachments);
+    crate::attachment_view::sync_tokens(&input, &attachments, cx);
     input.read(cx).focus_handle(cx).focus(window, cx);
     // The box is taller than the message, which must not push it out of sight.
     self.list.pause_following_tail();
-    self.editing = Some(Editing { at, input, attachments, _input: subscription });
+    self.editing = Some(Editing { at, input, attachments, marked, _input: subscription, _marks: marks });
     cx.notify();
   }
 

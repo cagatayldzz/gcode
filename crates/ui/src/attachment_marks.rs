@@ -98,6 +98,30 @@ pub fn removed(text: &str, number: usize) -> String {
   })
 }
 
+/// Takes away the attachments whose mark was in the text at the last look and is not any more, which is how deleting a mark removes
+/// its file. `marked` keeps what had a mark, so that an attachment that never had one stays. Returns the text with the remaining
+/// marks renumbered when something was taken away.
+pub fn drop_unmarked(text: &str, attachments: &mut Vec<PathBuf>, marked: &mut Vec<PathBuf>) -> Option<String> {
+  let numbers: Vec<usize> = find(text).into_iter().map(|mark| mark.number).collect();
+  let mut rewritten = None;
+  // From the last one down, so that taking one away leaves the numbers still to be looked at as they are.
+  for index in (0..attachments.len()).rev() {
+    if marked.contains(&attachments[index]) && !numbers.contains(&(index + 1)) {
+      attachments.remove(index);
+      rewritten = Some(removed(rewritten.as_deref().unwrap_or(text), index + 1));
+    }
+  }
+  *marked = marked_among(rewritten.as_deref().unwrap_or(text), attachments);
+  rewritten
+}
+
+/// The attachments that have their mark in the text.
+pub fn marked_among(text: &str, attachments: &[PathBuf]) -> Vec<PathBuf> {
+  let marks = find(text);
+  let has_mark = |index: usize| marks.iter().any(|mark| mark.number == index + 1);
+  attachments.iter().enumerate().filter(|(index, _)| has_mark(*index)).map(|(_, path)| path.clone()).collect()
+}
+
 /// The text with every mark moved up by `by`, for when other attachments are put in front of its own.
 pub fn shifted(text: &str, by: usize) -> String {
   renumbered(text, |found| Some(found + by))

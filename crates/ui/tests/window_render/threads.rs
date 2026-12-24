@@ -934,7 +934,7 @@ fn the_rail_opens_the_automations_page(cx: &mut TestAppContext) {
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
     assert!(window.try_find("automations-view").is_some());
-    window.click("template-schedule-issues", cx);
+    window.click("automation-new-empty", cx);
   })
   .unwrap();
   draw_every_window(cx);

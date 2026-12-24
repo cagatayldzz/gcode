@@ -13,6 +13,9 @@ pub(crate) fn now() -> u64 {
   SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |time| time.as_secs())
 }
 
+/// How long a finished conversation is left alone before it can be archived by itself, in seconds.
+const ARCHIVE_AFTER: u64 = 60 * 60;
+
 /// Where a conversation stands on its way from a first draft to merged work. It follows from what happened; nobody sets it by hand.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Status {
@@ -256,6 +259,8 @@ pub struct Conversation {
   pub handoff: Vec<String>,
   /// Set aside by the user: hidden from the active list and the board, and listed under Archived.
   pub archived: bool,
+  /// When it was last brought back from the archive, in seconds since the epoch.
+  pub restored: u64,
   /// Kept at the top of the sessions list.
   pub pinned: bool,
   /// The user discarded its work. It is marked so until the next message, which tells the assistant.
@@ -485,6 +490,24 @@ impl Conversation {
         }
         _ => false,
       })
+  }
+
+  /// Sets the conversation aside, or brings it back to the active list.
+  pub fn set_archived(&mut self, archived: bool) {
+    // Bringing it back starts the wait anew, or automatic archiving would take it away again at once.
+    if self.archived && !archived {
+      self.restored = now();
+    }
+    self.archived = archived;
+    // What is set aside no longer stands at the top.
+    self.pinned &= !archived;
+  }
+
+  /// Whether it is due to be archived by itself at `time` (seconds since the epoch): its work is done and nothing happened to it
+  /// for an hour. A pinned one was asked to stay.
+  pub fn archive_due(&self, time: u64) -> bool {
+    // The age is asked first, since the status may have to look through the transcript.
+    !self.archived && !self.pinned && time.saturating_sub(self.updated.max(self.restored)) >= ARCHIVE_AFTER && self.board_status() == Status::Done
   }
 
   /// Whether the user has to act: to approve changed code or its pull request, or to answer a question for permission.
