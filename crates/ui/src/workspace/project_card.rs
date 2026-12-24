@@ -1,6 +1,5 @@
 //! What the card beside a conversation lists about its project, and what its rows do.
 
-use super::activity::Target;
 use super::git_panel::{LINE_COUNTS_INTERVAL, LINE_COUNTS_LIMIT};
 use super::*;
 use crate::{chat::Chat, components::CardRequest};
