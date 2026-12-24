@@ -512,6 +512,8 @@ pub struct Workspace {
   /// The picture shown large over the window, wherever it was opened from.
   image_preview: Option<image_preview::ImagePreview>,
   composer_input: Entity<TextareaState>,
+  /// The optional name of the branch a new conversation's work goes to.
+  composer_branch: Entity<InputState>,
   /// What is attached to the message of a new conversation, in the order of its marks.
   composer_attachments: Vec<PathBuf>,
   /// The mark under the pointer in that box, whose preview shows.
@@ -879,6 +881,7 @@ impl Workspace {
       let (fewest, most) = crate::message_box::MESSAGE_LINES;
       TextareaState::new(window, cx).auto_grow(fewest, most).placeholder("Ask anything. @ files, $ skills, / commands")
     });
+    let composer_branch = cx.new(|cx| InputState::new(window, cx).placeholder("Branch name (optional)"));
     let activity_search = cx.new(|cx| InputState::new(window, cx).placeholder("Search conversations"));
     let navigator_search = cx.new(|cx| InputState::new(window, cx).placeholder("Search sessions"));
     let project_filter = cx.new(|cx| InputState::new(window, cx).placeholder("Find a project"));
@@ -957,6 +960,7 @@ impl Workspace {
       choice_anchor: None,
       composer: None,
       composer_input: composer_input.clone(),
+      composer_branch: composer_branch.clone(),
       composer_attachments: Vec::new(),
       composer_hovered_mark: None,
       composer_pasted: Vec::new(),
@@ -1145,6 +1149,7 @@ impl Workspace {
             cx.notify();
           }
         }),
+        cx.observe(&composer_branch, |this, _, cx| this.keep_draft(cx)),
         // Every change of the message, typed or put in by the app, is kept in its draft. Observing covers both kinds.
         cx.observe(&composer_input, |this, input, cx| {
           crate::attachment_view::sync_tokens(&input, &this.composer_attachments, cx);

@@ -21,6 +21,8 @@ pub struct ThreadDraft {
   pub attachments: Vec<PathBuf>,
   /// The long pastes behind the `[Pasted text #N …]` marks of the text, in the order of their numbers.
   pub pasted: Vec<String>,
+  /// The branch name entered for its work; empty leaves the name to the app.
+  pub branch: String,
   pub assistant: String,
   /// The names of the chosen model, mode and effort; `None` leaves them to the assistant.
   pub model: Option<String>,

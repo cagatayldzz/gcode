@@ -48,6 +48,7 @@ impl Workspace {
       text: self.composer_input.read(cx).value().to_string(),
       attachments: self.composer_attachments.clone(),
       pasted: self.composer_pasted.clone(),
+      branch: self.composer_branch.read(cx).value().to_string(),
       assistant: composer.assistant.clone(),
       account: composer.account.clone().map(Option::unwrap_or_default),
       ..ThreadDraft::default()
@@ -144,6 +145,7 @@ impl Workspace {
     self.composer_attachments.clear();
     self.composer_pasted.clear();
     self.composer_input.update(cx, |input, cx| input.set_value("", window, cx));
+    self.composer_branch.update(cx, |input, cx| input.set_value("", window, cx));
   }
 
   /// Leaves the message being written in the list as a draft and empties the box for another one.
@@ -176,6 +178,7 @@ impl Workspace {
     self.composer_attachments = draft.attachments;
     // Before the text, which holds their marks: changing it saves the draft again.
     self.composer_pasted = draft.pasted;
+    self.composer_branch.update(cx, |input, cx| input.set_value(draft.branch, window, cx));
     self.composer_input.update(cx, |input, cx| input.set_value(draft.text, window, cx));
     cx.notify();
   }
