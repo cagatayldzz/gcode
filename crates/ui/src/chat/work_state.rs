@@ -1,0 +1,137 @@
+//! What the workspace tells a conversation about its work: files, branch, pull request and place in the list.
+
+use super::*;
+
+impl Chat {
+  /// Shows that the approved work is on its way to the remote, or that this ended.
+  pub fn set_pushing(&mut self, pushing: bool, cx: &mut Context<Self>) {
+    if self.conversation.pushing != pushing {
+      self.conversation.pushing = pushing;
+      cx.notify();
+    }
+  }
+
+  /// Takes in how the folder and the pull request stand against `origin`.
+  pub fn set_base_state(&mut self, behind: Option<ws_git::BehindBase>, conflicted: bool, cx: &mut Context<Self>) {
+    if (&self.behind, self.conflicted) == (&behind, conflicted) {
+      return;
+    }
+    (self.behind, self.conflicted) = (behind, conflicted);
+    cx.emit(ChatEvent::Changed);
+    cx.notify();
+  }
+
+  /// Takes in what one of its tools changed in the repository at `root`.
+  pub fn claim(&mut self, root: &Path, parts: Vec<ws_git::Part>, cx: &mut Context<Self>) {
+    self.conversation.touch(parts.iter().map(|part| root.join(&part.file)).collect());
+    self.turn_parts.add(parts);
+    self.changed(cx);
+  }
+
+  /// These changes and files are committed or need no commit. Files that changed again meanwhile still wait.
+  pub fn place(&mut self, files: &[PathBuf], parts: &[ws_git::Part], cx: &mut Context<Self>) {
+    self.turn_parts.committed(parts);
+    let mut loose = self.conversation.loose_files();
+    loose.retain(|file| !files.contains(file) || self.turn_parts.holds(file));
+    self.unclear.retain(|file| loose.contains(file));
+    self.conversation.loose = Some(loose);
+    self.changed(cx);
+  }
+
+  /// The branch of the work is on the remote.
+  pub fn mark_pushed(&mut self, cx: &mut Context<Self>) {
+    self.conversation.pushed();
+    self.changed(cx);
+  }
+
+  /// Remembers the pull request that was opened for its branch.
+  pub fn set_pull_request(&mut self, number: u64, cx: &mut Context<Self>) {
+    if let Some(branch) = &mut self.conversation.branch {
+      branch.pull_request = Some(number);
+      self.changed(cx);
+    }
+  }
+
+  /// The work is merged, or there was none: nothing waits any longer.
+  pub fn settle(&mut self, cx: &mut Context<Self>) {
+    self.conversation.settle();
+    if !self.conversation.working {
+      self.turn_parts = Default::default();
+      self.unclear.clear();
+    }
+    self.changed(cx);
+  }
+
+  /// Takes in that its work was discarded; see [`Conversation::discard`].
+  pub fn discard(&mut self, notice: String, branch_deleted: bool, cx: &mut Context<Self>) {
+    self.conversation.discard(notice, branch_deleted);
+    self.turn_parts = Default::default();
+    self.unclear.clear();
+    self.resolving = None;
+    self.fixes = 0;
+    self.stick_to_end();
+    self.changed(cx);
+  }
+
+  /// Remembers whether the work of the open branch is out of the folder.
+  pub fn set_aside(&mut self, aside: bool, cx: &mut Context<Self>) {
+    if let Some(branch) = self.conversation.branch.as_mut().filter(|branch| branch.aside != aside) {
+      branch.aside = aside;
+      self.changed(cx);
+    }
+  }
+
+  /// Lets go of the files under `folder`, which were only there for a while.
+  pub fn forget_files(&mut self, folder: &Path, cx: &mut Context<Self>) {
+    self.conversation.forget_files(folder);
+    self.unclear.retain(|file| !file.starts_with(folder));
+    self.changed(cx);
+  }
+
+  /// Shows or hides that a move of its work waits for conflicts to be resolved.
+  pub fn set_move_waits(&mut self, waits: bool, cx: &mut Context<Self>) {
+    if self.move_waits != waits {
+      self.move_waits = waits;
+      cx.notify();
+    }
+  }
+
+  /// Remembers the branch the work was committed to.
+  pub fn set_branch(&mut self, branch: ws_conversation::WorkBranch, cx: &mut Context<Self>) {
+    // Work that goes to another branch leaves the one that was there before behind.
+    if self.conversation.branch_name.as_deref() != Some(branch.name.as_str()) {
+      self.conversation.adopted_at = None;
+    }
+    self.conversation.branch = Some(branch);
+    self.changed(cx);
+  }
+
+  /// Keeps a name for the branch of the work. The lists that show the conversation have nothing new to read.
+  pub fn keep_branch_name(&mut self, name: String, cx: &mut Context<Self>) {
+    self.conversation.branch_name = Some(name);
+    if let Err(error) = self.save_now() {
+      crate::failures::save_failed(tr("the conversation"), error, cx);
+    }
+    cx.notify();
+  }
+
+  /// Names the branch of its work as the user asked.
+  pub fn name_branch(&mut self, name: &str, cx: &mut Context<Self>) {
+    self.conversation.name_branch(name);
+    self.changed(cx);
+  }
+
+  /// Keeps the conversation at the top of the sessions list, or lets it go back to its place by time.
+  pub fn set_pinned(&mut self, pinned: bool, cx: &mut Context<Self>) {
+    self.conversation.pinned = pinned;
+    self.changed(cx);
+  }
+
+  /// Sets the conversation aside, or brings it back to the active list.
+  pub fn set_archived(&mut self, archived: bool, cx: &mut Context<Self>) {
+    self.conversation.archived = archived;
+    // What is set aside no longer stands at the top.
+    self.conversation.pinned &= !archived;
+    self.changed(cx);
+  }
+}

@@ -1,0 +1,136 @@
+//! Building the view of a conversation and wiring what it listens to.
+
+use super::*;
+
+/// How far above and below the view turns are built, so that scrolling does not show them appearing.
+const OVERDRAW: Pixels = px(800.);
+
+/// The height a turn is taken to have before it has been built.
+const TURN_HEIGHT_GUESS: Pixels = px(240.);
+
+impl Chat {
+  /// Shows `conversation`, saved under `store`.
+  pub fn new(conversation: Conversation, store: PathBuf, settings: Entity<SettingsModel>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    // Enter sends the message and Shift+Enter starts a new line, as in other chats.
+    let input = cx.new(|cx| {
+      let (fewest, most) = crate::message_box::MESSAGE_LINES;
+      TextareaState::new(window, cx).auto_grow(fewest, most).placeholder(tr("Ask anything. @ files, $ skills, / commands")).submit_on_enter(true)
+    });
+    let subscription = cx.subscribe_in(&input, window, |this, _, event: &InputEvent, window, cx| {
+      // Shift+Enter only adds a line break, so it must not send. While the completion list is open, Enter takes a row instead.
+      if matches!(event, InputEvent::PressEnter { shift: false, .. }) && this.completion.is_none() {
+        this.submit(window, cx);
+      } else if matches!(event, InputEvent::Change) {
+        // Typing a marker opens the list; anything else closes it.
+        this.refresh_completion(cx);
+      }
+    });
+    // The marks of the box follow from its text, typed or put in by the app; observing covers both.
+    let token_subscription = cx.observe(&input, |this, input, cx| crate::attachment_view::sync_tokens(&input, &this.attachments, cx));
+    let model_search = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Search models…")));
+    let search_subscription = cx.subscribe(&model_search, |_, _, event: &InputEvent, cx| {
+      if matches!(event, InputEvent::Change) {
+        cx.notify();
+      }
+    });
+    let comment = cx.new(|cx| TextareaState::new(window, cx).placeholder(tr("Add an optional comment…")).submit_on_enter(true));
+    // Enter keeps the quote for later, ⌘Enter sends it at once.
+    let comment_subscription = cx.subscribe_in(&comment, window, |this, _, event: &InputEvent, window, cx| match event {
+      InputEvent::PressEnter { shift: false, secondary: true } => this.send_comment(window, cx),
+      InputEvent::PressEnter { shift: false, .. } => this.save_comment(window, cx),
+      _ => {}
+    });
+    // Follows its end until the user scrolls away from it. The height is a guess for turns not measured yet, which the scrollbar
+    // is sized by until they are.
+    let list = ListState::new(0, ListAlignment::Top, OVERDRAW).with_uniform_item_height(TURN_HEIGHT_GUESS);
+    list.set_follow_mode(FollowMode::Tail);
+    let chat = cx.entity().downgrade();
+    list.set_scroll_handler(move |_, _, cx| {
+      let _ = chat.update(cx, |chat, cx| {
+        // The user's own scrolling wins over the glide to the end, and a bar left at the pointer would no longer be beside its text.
+        chat.glide = None;
+        chat.selected = None;
+        cx.notify();
+      });
+    });
+    let unclear = conversation.loose_files();
+    // Beside the folder of the conversations, so that every window and app of this data takes turns in one line.
+    let edits = EditLocks::new(store.with_file_name("edits"), conversation.id.clone());
+    Self {
+      edits,
+      blocked: Vec::new(),
+      conversation,
+      tasks: Vec::new(),
+      task_parent: None,
+      store,
+      settings,
+      process: None,
+      relay: None,
+      position: 0,
+      saved: Instant::now(),
+      queued: Vec::new(),
+      ready: false,
+      turn: None,
+      checkpoint: None,
+      input,
+      pasted: Vec::new(),
+      list,
+      saves: Default::default(),
+      glide: None,
+      open_turns: HashSet::new(),
+      open_thoughts: HashSet::new(),
+      heard: Instant::now(),
+      stall_told: false,
+      _stopping: None,
+      _idle: None,
+      _ticking: None,
+      project: None,
+      commands: Vec::new(),
+      later: Vec::new(),
+      stop: Stop::No,
+      picks: HashSet::new(),
+      box_height: std::rc::Rc::default(),
+      card_room: Default::default(),
+      program_version: 0,
+      options_open: false,
+      card: CardView::default(),
+      model_search,
+      editing: None,
+      replying: None,
+      selected: None,
+      commenting: None,
+      comment,
+      _comment: comment_subscription,
+      _tokens: token_subscription,
+      cites: Vec::new(),
+      changed_lines: None,
+      actions: Vec::new(),
+      saved_actions: 0,
+      servers: Vec::new(),
+      copied: None,
+      copied_reset: None,
+      attachments: Vec::new(),
+      hovered_mark: None,
+      completion: None,
+      files: Vec::new(),
+      skills: None,
+      _scan: None,
+      _skills_load: None,
+      completion_scroll: ScrollHandle::new(),
+      behind: None,
+      checked_out: None,
+      conflicted: false,
+      resolving: None,
+      move_waits: false,
+      fixes: 0,
+      outputs_open: false,
+      sources_all: false,
+      generation: 0,
+      turn_parts: Default::default(),
+      unclear,
+      _reading: None,
+      _input: subscription,
+      _model_search: search_subscription,
+    }
+  }
+}
