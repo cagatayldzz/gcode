@@ -5,12 +5,17 @@ use std::{
   fmt,
   path::PathBuf,
   process::{Command, Stdio},
+  sync::{Arc, Mutex, PoisonError},
   thread,
   time::{Duration, Instant},
 };
 
 /// How often a running program is checked for its end, a stop request and the time limit.
 const POLL: Duration = Duration::from_millis(20);
+
+/// How long the output is still read after the program ended. What it wrote is already in the pipes by then; only a helper it left
+/// behind keeps them open longer.
+const PIPE_GRACE: Duration = Duration::from_millis(500);
 
 /// How much of each output channel is kept when the invocation does not say.
 const DEFAULT_LIMIT: usize = 4 * 1024 * 1024;
@@ -173,22 +178,35 @@ pub fn own_group(command: &mut Command) {
   let _ = command;
 }
 
-/// Reads a channel to its end on its own thread, keeping the first `limit` bytes.
-fn drain(channel: impl std::io::Read + Send + 'static, limit: usize) -> thread::JoinHandle<(Vec<u8>, bool)> {
-  thread::spawn(move || {
-    let (mut kept, mut truncated, mut buffer, mut channel) = (Vec::new(), false, [0u8; 8192], channel);
+/// What was read from a channel so far, and whether it was longer than the limit.
+type Collected = Arc<Mutex<(Vec<u8>, bool)>>;
+
+/// A channel being read on its own thread.
+struct Reader {
+  collected: Collected,
+  thread: thread::JoinHandle<()>,
+}
+
+/// Reads a channel to its end on its own thread, keeping the first `limit` bytes. The bytes are shared as they arrive, so they can be
+/// taken while the channel is still open.
+fn drain(channel: impl std::io::Read + Send + 'static, limit: usize) -> Reader {
+  let collected = Collected::default();
+  let shared = collected.clone();
+  let thread = thread::spawn(move || {
+    let (mut buffer, mut channel) = ([0u8; 8192], channel);
     loop {
       match channel.read(&mut buffer) {
         Ok(0) | Err(_) => break,
         Ok(read) => {
-          let room = limit.saturating_sub(kept.len());
-          kept.extend_from_slice(&buffer[..read.min(room)]);
-          truncated |= read > room;
+          let mut guard = shared.lock().unwrap_or_else(PoisonError::into_inner);
+          let room = limit.saturating_sub(guard.0.len());
+          guard.0.extend_from_slice(&buffer[..read.min(room)]);
+          guard.1 |= read > room;
         }
       }
     }
-    (kept, truncated)
-  })
+  });
+  Reader { collected, thread }
 }
 
 /// How long a routine run takes before it is worth a line in the log.
@@ -269,7 +287,20 @@ fn run_untimed(invocation: &Invocation, cancel: Option<&CancelToken>) -> Result<
     }
     thread::sleep(POLL);
   };
-  let collect = |reader: Option<thread::JoinHandle<(Vec<u8>, bool)>>| reader.and_then(|reader| reader.join().ok()).unwrap_or_default();
+  // A helper the program left behind (an SSH master, a credential cache) may hold the pipes open for as long as it lives, so the wait
+  // for them ends after a moment, at the time limit or on a stop request. A reader left waiting ends with the helper.
+  let ended = Instant::now();
+  let open = |reader: &Option<Reader>| reader.as_ref().is_some_and(|reader| !reader.thread.is_finished());
+  while (open(&readers.0) || open(&readers.1))
+    && ended.elapsed() < PIPE_GRACE
+    && invocation.timeout.is_none_or(|limit| started.elapsed() < limit)
+    && !cancel.is_some_and(CancelToken::is_cancelled)
+  {
+    thread::sleep(POLL);
+  }
+  let collect = |reader: Option<Reader>| {
+    reader.map(|reader| std::mem::take(&mut *reader.collected.lock().unwrap_or_else(PoisonError::into_inner))).unwrap_or_default()
+  };
   let ((stdout, cut_out), (stderr, cut_err)) = (collect(readers.0), collect(readers.1));
   // A program that ended on its own in spite of the request succeeded or failed by itself; only a stopped one is reported as stopped.
   if let Some(failure) = stopped.filter(|_| status.is_some_and(|status| !status.success())) {
