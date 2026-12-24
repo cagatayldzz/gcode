@@ -169,3 +169,28 @@ fn a_turn_in_the_list_unfolds(cx: &mut TestAppContext) {
   })
   .unwrap();
 }
+
+/// Prints how long a key press takes until the frame with it is drawn. Run it as the frame measurement above, also without
+/// `--release` to see what a development build does.
+#[gpui_kit::test]
+#[ignore = "a measurement, not a check"]
+fn measure_the_time_of_a_key_press(cx: &mut TestAppContext) {
+  let turns = std::env::var("CHAT_TURNS").ok().and_then(|turns| turns.parse().ok()).unwrap_or(500);
+  let (handle, _data, _turn) = open_conversation(turns, cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("message-box", cx);
+  })
+  .unwrap();
+  draw(cx);
+  let mut times: Vec<std::time::Duration> = (0..60)
+    .map(|at| {
+      let started = std::time::Instant::now();
+      cx.simulate_input(handle, if at % 6 == 5 { " " } else { "a" });
+      draw(cx);
+      started.elapsed()
+    })
+    .collect();
+  times.sort();
+  println!("{turns} turns: a key press median {:.2?}, slowest {:.2?}", times[times.len() / 2], times[times.len() - 1]);
+}
