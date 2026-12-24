@@ -1,5 +1,5 @@
-//! The General page (language, worktrees and terminals) and the Editor page (saving, what is shown beside the text, commits), each as
-//! titled cards of rows.
+//! The General page (language and notifications), the Editor page (saving and what is shown beside the text), the Terminal page and
+//! the Commits page, each as titled cards of rows.
 
 use super::{card, row, section, SettingsWindow};
 use crate::theme::colors;
@@ -33,32 +33,40 @@ impl SettingsWindow {
         &palette,
       )],
     );
-    let terminal = card(
+    let notifications = card(
       &palette,
-      vec![
-        self.switch_row(
-          "shell-integration",
-          "Shell integration",
-          "Record where commands start and how they end in new zsh and bash terminals.",
-          preferences.shell_integration,
-          |preferences, value| preferences.shell_integration = value,
-          cx,
-        ),
-        self.switch_row(
-          "command-finished-notice",
-          "Command finished notice",
-          "Show a notification when a command that ran for more than 10 seconds finishes while you are looking elsewhere.",
-          preferences.command_finished_notice,
-          |preferences, value| preferences.command_finished_notice = value,
-          cx,
-        ),
-        row("Terminal history", "Lines each new terminal keeps to scroll back to.", self.scrollback_control(cx), &palette),
-      ],
+      vec![self.switch_row(
+        "command-finished-notice",
+        "Command finished notice",
+        "Show a notification when a command that ran for more than 10 seconds finishes while you are looking elsewhere.",
+        preferences.command_finished_notice,
+        |preferences, value| preferences.command_finished_notice = value,
+        cx,
+      )],
     );
-    v_flex().gap_8().child(section("Language", language)).child(section("Terminal", terminal))
+    v_flex().gap_8().child(section("Language", language)).child(section("Notifications", notifications))
   }
 
-  /// Build the saving, minimap and committing settings of the editor.
+  /// Build the settings of new terminals: what their shell records and how much they keep.
+  pub(super) fn terminal(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    let palette = colors(cx);
+    let preferences = self.store.preferences(cx);
+    let shell = card(
+      &palette,
+      vec![self.switch_row(
+        "shell-integration",
+        "Shell integration",
+        "Record where commands start and how they end in new zsh and bash terminals.",
+        preferences.shell_integration,
+        |preferences, value| preferences.shell_integration = value,
+        cx,
+      )],
+    );
+    let history = card(&palette, vec![row("Terminal history", "Lines each new terminal keeps to scroll back to.", self.scrollback_control(cx), &palette)]);
+    v_flex().gap_8().child(section("Shell", shell)).child(section("History", history))
+  }
+
+  /// Build the saving and minimap settings of the editor.
   pub(super) fn editor(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let palette = colors(cx);
     let preferences = self.store.preferences(cx);
@@ -84,7 +92,14 @@ impl SettingsWindow {
         cx,
       )],
     );
-    let commits = card(
+    v_flex().gap_8().child(section("Files", files)).child(section("Display", display))
+  }
+
+  /// Build the committing settings: the check of a message and what follows an assistant's turn.
+  pub(super) fn commits(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    let palette = colors(cx);
+    let preferences = self.store.preferences(cx);
+    let messages = card(
       &palette,
       vec![self.switch_row(
         "conventional-commits",
@@ -93,8 +108,11 @@ impl SettingsWindow {
         preferences.conventional_commits,
         |preferences, value| preferences.conventional_commits = value,
         cx,
-      ),
-      self.switch_row(
+      )],
+    );
+    let turns = card(
+      &palette,
+      vec![self.switch_row(
         "branch-after-turn",
         "Commit each turn to its branch",
         "When an assistant finishes a turn, commit the files it changed to the conversation's own branch. From a file that other conversations change too, only its own lines are taken. With an API key the changes are sent to your commit message service; without one the message names the changed files. Changes that may hold a secret or cannot be told apart wait for your review. Nothing is merged or pushed unless the next switch is on.",
@@ -111,6 +129,6 @@ impl SettingsWindow {
         cx,
       )],
     );
-    v_flex().gap_8().child(section("Files", files)).child(section("Display", display)).child(section("Commits", commits))
+    v_flex().gap_8().child(section("Messages", messages)).child(section("After each turn", turns))
   }
 }

@@ -180,6 +180,12 @@ pub struct MergeFile { path: String, conflicts: usize, ours: bool, theirs: bool,
 
 `compare` also **predicts** conflicts before the working tree is touched (`merge_commits` in memory), so the interface can show a count.
 
+### Branches removed on the remote
+
+`fetch` and `pull` run with `--prune`, so a branch removed on the remote leaves the list. Its local branch of the same name is deleted as
+well when all of its commits were on the remote branch. It is kept when it has commits of its own, is the default branch, or is checked out
+(here or in a worktree). A conversation waiting on such a pushed branch counts as finished (`branch_is_gone`).
+
 ### Network commands and credentials
 
 `fetch`, `pull` and `push` go through `with_login`: run with the connected account's token; if the output looks like a refusal (403/401,
