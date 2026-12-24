@@ -147,10 +147,11 @@ impl Workspace {
     let message = crate::pasted::expanded(self.composer_input.read(cx).value().trim_end(), &self.composer_pasted);
     let message = crate::chat::with_attachments(message, &self.composer_attachments, &project);
     // A terminal gets the chosen account as a variable in front of the program.
-    let prefix = account
-      .as_ref()
-      .zip(assistant.account.as_ref())
-      .map(|(account, commands)| format!("{}={} ", commands.variable, quoted(&account.folder().to_string_lossy())));
+    // The agent's own sign-in, picked while another account is in use, has to set that one aside.
+    let prefix = assistant.account.as_ref().map(|commands| match &account {
+      Some(account) => format!("{}={} ", commands.variable, quoted(&account.folder().to_string_lossy())),
+      None => crate::agent_settings::own_sign_in_prefix(&agents, &assistant.id, &commands.variable),
+    });
     let line = || {
       let mut command = assistant.clone();
       command.program = format!("{}{}", prefix.as_deref().unwrap_or_default(), assistant.program);

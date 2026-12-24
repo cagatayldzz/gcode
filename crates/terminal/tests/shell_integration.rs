@@ -85,6 +85,56 @@ fn bash_reports_commands_and_their_status() {
   check("/bin/bash", &["--noprofile", "--norc", "-i"]);
 }
 
+/// Change the account file under an open shell and check what each following command sees.
+fn check_accounts(program: &str, arguments: &[&str]) {
+  if !Path::new(program).exists() {
+    return;
+  }
+  let home = tempfile::tempdir().unwrap();
+  let file = home.path().join("accounts");
+  let root = home.path().join("agent accounts");
+  let scripts = home.path().join("integration");
+  install_shell_integration(&scripts).unwrap();
+  let options = SessionOptions {
+    program: Some((program.into(), arguments.iter().map(|argument| argument.to_string()).collect())),
+    working_directory: Some(home.path().to_path_buf()),
+    environment: vec![
+      ("HOME".into(), home.path().display().to_string()),
+      ("ZDOTDIR".into(), home.path().display().to_string()),
+      ("SHELL_INTEGRATION_ACCOUNTS".into(), file.display().to_string()),
+      ("SHELL_INTEGRATION_ACCOUNT_ROOT".into(), root.display().to_string()),
+      ("OWN_HOME".into(), "/own".into()),
+    ],
+    integration: Some(scripts),
+    ..Default::default()
+  };
+  let session = Session::spawn(options, 200, 30, |_| {}).unwrap();
+  std::thread::sleep(Duration::from_millis(500));
+  // Each step writes the file, runs one command and waits for it to end. What the command saw goes to a file, since the exported
+  // text of the terminal hides the values the shell was started with.
+  let seen = home.path().join("seen");
+  let run = |number: usize, accounts: String| {
+    std::fs::write(&file, accounts).unwrap();
+    session.write(&b"sh -c 'echo ${AGENT_HOME-none},$OWN_HOME' >> seen\r"[..]);
+    wait_for(&session, |commands| commands.len() == number && commands[number - 1].status.is_some());
+  };
+  let account = root.join("7").display().to_string();
+  run(1, format!("AGENT_HOME={account}\nOWN_HOME=\n"));
+  run(2, "AGENT_HOME=\nOWN_HOME=\n".into());
+  // A value of the user's own, outside the app's folders, stays.
+  assert_eq!(std::fs::read_to_string(seen).unwrap(), format!("{account},/own\nnone,/own\n"), "{program}");
+}
+
+#[test]
+fn zsh_follows_the_account_in_use() {
+  check_accounts("/bin/zsh", &["-i"]);
+}
+
+#[test]
+fn bash_follows_the_account_in_use() {
+  check_accounts("/bin/bash", &["--noprofile", "--norc", "-i"]);
+}
+
 #[test]
 fn tokens_keys_and_passwords_are_removed_from_text() {
   let text = "export API_TOKEN=abc123\ncurl -H 'Authorization: Bearer abc.def' https://user:hunter2@host/x\n\

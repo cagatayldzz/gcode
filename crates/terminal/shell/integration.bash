@@ -22,11 +22,27 @@ if [[ -n $SHELL_INTEGRATION_NONCE && -z $(trap -p DEBUG) ]]; then
   __si_arm() {
     __si_ready=1
   }
+  # The app keeps the accounts in use in a file, one VARIABLE=folder per line. It is read before every command, so that a
+  # terminal that was already open follows a change. An empty folder stands for the agent's own sign-in: the variable is then
+  # removed, but only while it points into the app's folders, never a value of the user's own.
+  __si_accounts() {
+    [[ -n $SHELL_INTEGRATION_ACCOUNT_ROOT && -r $SHELL_INTEGRATION_ACCOUNTS ]] || return 0
+    local name folder pattern='^[A-Za-z_][A-Za-z0-9_]*$'
+    while IFS='=' read -r name folder; do
+      [[ $name =~ $pattern ]] || continue
+      if [[ -n $folder ]]; then
+        export "$name=$folder"
+      elif [[ ${!name} == "$SHELL_INTEGRATION_ACCOUNT_ROOT"/* ]]; then
+        unset "$name"
+      fi
+    done < "$SHELL_INTEGRATION_ACCOUNTS"
+  }
   __si_preexec() {
     [[ -n $__si_ready && -z $COMP_LINE ]] || return 0
     case $BASH_COMMAND in __si_*) return 0 ;; esac
     __si_ready=
     __si_ran=1
+    __si_accounts
     local text
     text=$(HISTTIMEFORMAT= builtin history 1)
     text=${text#*[0-9][ *] }

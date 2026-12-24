@@ -82,6 +82,13 @@ Ctrl+C; the tab then closes. Nothing is stopped without a click.
 **Terminal Layout: One per Tab / Two Columns / Two Rows / Grid** (command palette) rearranges the panes of the shown tab and starts
 the shells it lacks. No running shell is closed: panes beyond the preset move to tabs of their own (`Arrangement::arrange`).
 
+## Account in use
+
+A terminal signs agents in as the account marked **In use** under **Settings → Accounts**. A new shell gets the account's folder in
+the agent's variable (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`). The choice is also written to `shell-integration/accounts` in the data
+directory, which zsh and bash read before every command, so open terminals follow a change. With shell integration off, and in other
+shells, only terminals opened after the change follow it. A program that is already running keeps its account.
+
 ## Shell integration
 
 New zsh and bash shells load a small script (`crates/terminal/shell`, written to `shell-integration/` in the data directory) that

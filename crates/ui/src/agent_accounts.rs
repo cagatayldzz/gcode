@@ -169,10 +169,11 @@ impl AgentAccountsPage {
   fn sign(&mut self, assistant: &Assistant, account: Option<&AgentAccount>, sign_in: bool, window: &mut Window, cx: &mut Context<Self>) {
     let Some(commands) = assistant.account.clone() else { return };
     let arguments = if sign_in { &commands.login } else { &commands.logout };
-    let mut line = String::new();
-    if let Some(account) = account {
-      line = format!("{}={} ", commands.variable, crate::assistants::quoted(&account.folder().to_string_lossy()));
-    }
+    // The terminal carries the account in use, so the built-in sign-in has to set it aside.
+    let mut line = match account {
+      Some(account) => format!("{}={} ", commands.variable, crate::assistants::quoted(&account.folder().to_string_lossy())),
+      None => crate::agent_settings::own_sign_in_prefix(&self.store.preferences(cx).agents, &assistant.id, &commands.variable),
+    };
     line.push_str(&assistant.program);
     for word in arguments {
       line.push(' ');

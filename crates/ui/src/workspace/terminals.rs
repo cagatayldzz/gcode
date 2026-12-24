@@ -125,6 +125,14 @@ impl Workspace {
       }
       (_, program) => program,
     };
+    // What the user runs in a terminal signs in as the account in use. A conversation stays on its own account instead.
+    if launch.kind != ProcessKind::Agent {
+      let chosen = crate::agent_settings::chosen_accounts(&self.settings.read(cx).preferences.agents);
+      let file = crate::agent_settings::accounts_file();
+      let taken: Vec<String> = environment.iter().map(|(name, _)| name.clone()).collect();
+      let root = ws_storage::data_dir().join("agent-accounts");
+      environment.extend(crate::terminal_accounts::environment(&file, &root, &chosen, &taken));
+    }
     (program, environment)
   }
 
@@ -140,6 +148,11 @@ impl Workspace {
     cx: &mut Context<Self>,
   ) -> Option<Entity<Terminal>> {
     let (program, environment) = self.launch_parts(program, &launch, cx);
+    // The shell reads this file before each command, so it has to be current when the shell starts.
+    let chosen = crate::agent_settings::chosen_accounts(&self.settings.read(cx).preferences.agents);
+    if let Err(error) = crate::terminal_accounts::write(&crate::agent_settings::accounts_file(), &chosen) {
+      window.push_notification(crate::failure(format!("Could not pass the account in use to the terminals: {error}")), cx);
+    }
     let preferences = &self.settings.read(cx).preferences;
     let scrollback = preferences.terminal_scrollback as usize;
     // Command marks are for shells the user types in; scripts and agents run as they are.

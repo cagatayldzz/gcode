@@ -75,9 +75,39 @@ pub(crate) struct AgentSettings {
   _lookup: Option<Task<()>>,
 }
 
+/// The file the shells read the accounts in use from.
+pub(crate) fn accounts_file() -> std::path::PathBuf {
+  ws_storage::data_dir().join("shell-integration").join("accounts")
+}
+
+/// The variable and chosen folder of every agent that can move its sign-in.
+pub(crate) fn chosen_accounts(preferences: &AgentPreferences) -> Vec<(String, Option<String>)> {
+  let assistants = crate::assistants::configured(preferences);
+  let variables = assistants.iter().filter_map(|assistant| Some((assistant.id.as_str(), assistant.account.as_ref()?.variable.as_str())));
+  crate::terminal_accounts::chosen(preferences, variables)
+}
+
+/// What goes in front of a typed command so that it runs on the agent's own sign-in although the terminal carries an added
+/// account: the value the app itself was started with, or no variable at all. Empty while no added account is in use.
+pub(crate) fn own_sign_in_prefix(preferences: &AgentPreferences, agent: &str, variable: &str) -> String {
+  if preferences.selected_account(agent).is_none() {
+    return String::new();
+  }
+  match std::env::var(variable) {
+    Ok(folder) => format!("{variable}={} ", crate::assistants::quoted(&folder)),
+    Err(_) => format!("env -u {variable} "),
+  }
+}
+
 /// Change the choices about agents and tell the windows.
 pub(crate) fn update_agents(store: &Store, cx: &mut App, change: impl FnOnce(&mut AgentPreferences)) {
   store.update(cx, |preferences| change(&mut preferences.agents));
+  // Open shells read the account in use from this file before their next command. A failure leaves them on the earlier account,
+  // and the next terminal that starts writes the file again and says so.
+  let chosen = chosen_accounts(&store.preferences(cx).agents);
+  if let Err(error) = crate::terminal_accounts::write(&accounts_file(), &chosen) {
+    eprintln!("Could not pass the account in use to the terminals: {error}");
+  }
 }
 
 impl AgentSettings {

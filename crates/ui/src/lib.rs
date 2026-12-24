@@ -111,6 +111,7 @@ mod settings_window;
 mod syntax;
 mod task_dialog;
 mod terminal;
+mod terminal_accounts;
 mod terminal_layout;
 mod theme;
 mod theme_editor;
