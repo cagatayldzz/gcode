@@ -2,7 +2,8 @@
 
 use super::*;
 use crate::attachment_marks::Kind;
-use crate::menu::MenuOnRightClick as _;
+use crate::menu::{MenuButton as _, MenuOnRightClick as _};
+use gpui_kit::component::shimmer::ShimmerText;
 
 /// One round of the dots that say the assistant is busy.
 pub(super) const DOTS_CYCLE: Duration = Duration::from_millis(900);
@@ -56,20 +57,6 @@ pub(super) fn said(id: String, at: u64, cx: &App) -> Stateful<Div> {
     .child(Icon::empty().path("icons/clock.svg").size_3().flex_none())
     .child(text)
     .when(!full.is_empty(), |row| row.tooltip(move |window, cx| Tooltip::new(full.clone()).build(window, cx)))
-}
-
-/// How long the assistant worked, as a timer and the seconds.
-pub(super) fn took_for(id: String, seconds: u64, cx: &App) -> Stateful<Div> {
-  let muted = cx.theme().muted_foreground;
-  h_flex()
-    .id(SharedString::from(id))
-    .gap_1()
-    .items_center()
-    .text_xs()
-    .text_color(muted)
-    .child(Icon::empty().path("icons/timer.svg").size_3().flex_none())
-    .child(format!("{seconds}s"))
-    .tooltip(move |window, cx| Tooltip::new(format!("Worked for {seconds} seconds")).build(window, cx))
 }
 
 /// One part of the work of a turn, told apart by the room it needs around it.
@@ -181,6 +168,8 @@ impl Chat {
     // Tools used one after the other are one group, named by the index of the first.
     let mut tools: Vec<&Item> = Vec::new();
     let mut tools_at = start;
+    // The tool that runs now has a line of its own at the end of the work, so it is not counted with those that are done.
+    let running = working.then(|| items.iter().rposition(|item| matches!(item, Item::Tool { output: None, .. }))).flatten();
     for (offset, item) in items.iter().enumerate() {
       let at = start + offset;
       // Anything else ends a run of tools.
@@ -191,7 +180,6 @@ impl Chat {
         Item::User { text, at: when } => {
           asked = Some(text.clone());
           asked_at = *when;
-          let edited = text.clone();
           // What is attached to the message shows above its text instead of as `@path` words.
           let (attached, words) = split_attachments(text, &self.conversation.folder);
           let numbered = !crate::attachment_marks::find(&words).is_empty();
@@ -228,10 +216,17 @@ impl Chat {
             .xsmall()
             .icon(Icon::empty().path("icons/pencil.svg"))
             .tooltip("Edit and send again")
-            .on_click(cx.listener(move |this, _, window, cx| this.rewrite(edited.clone(), window, cx)));
+            .on_click(cx.listener(move |this, _, window, cx| this.start_edit(at, window, cx)));
+          // While the message is being changed, the box for that stands in its place.
+          if let Some(editor) = self.render_edit(at, cx) {
+            shown.push(editor);
+            continue;
+          }
+          let group = SharedString::from(format!("chat-message-{at}"));
           shown.push(
             v_flex()
-              .id(SharedString::from(format!("chat-message-{at}")))
+              .id(group.clone())
+              .group(group.clone())
               .items_end()
               .gap_1()
               // Pictures and videos are a block of their own above the text bubble, so that many of them sit side by side.
@@ -257,14 +252,14 @@ impl Chat {
                   })),
                 ))
               })
-              // Always in sight, but faint until pointed at, so that they do not compete with the message.
+              // Out of sight until the message is pointed at. They keep their room, so that nothing moves when they show.
               .child(
                 h_flex()
                   .gap_0p5()
                   .items_center()
                   .text_color(muted)
-                  .opacity(0.6)
-                  .hover(|row| row.opacity(1.))
+                  .opacity(0.)
+                  .group_hover(group, |row| row.opacity(1.))
                   .child(div().pr_1().child(said(format!("chat-said-{at}"), *when, cx)))
                   .child(self.copy_button(format!("chat-copy-{at}"), text.clone(), cx))
                   .child(edit)
@@ -287,6 +282,7 @@ impl Chat {
           }
         }
         Item::Notice { text } => answer.push(div().text_color(cx.theme().danger).child(text.clone()).into_any_element()),
+        Item::Tool { .. } if running == Some(offset) => {}
         Item::Tool { .. } => {
           if tools.is_empty() {
             tools_at = at;
@@ -304,25 +300,16 @@ impl Chat {
     }
     if working && !self.conversation.writing.is_empty() {
       work.push(Step::Text(Self::markdown(format!("chat-writing-{start}"), self.conversation.writing.clone(), cx).into_any_element()));
-    } else if working && self.conversation.pondering.is_empty() {
-      work.push(Step::Line(self.render_thinking(cx)));
+    }
+    // What runs now is said last; with nothing running and nothing arriving, the assistant is thinking.
+    if let Some(Item::Tool { id, name, summary, .. }) = running.map(|offset| &items[offset]) {
+      work.push(Step::Line(self.render_running(id, name, summary, cx)));
+    } else if working && self.conversation.writing.is_empty() && self.conversation.pondering.is_empty() {
+      work.push(Step::Line(self.render_thinking()));
     }
     if !working && !replies.is_empty() {
-      let retry = asked.map(|message| {
-        Button::new(SharedString::from(format!("chat-retry-{answered}")))
-          .ghost()
-          .xsmall()
-          .icon(Icon::empty().path("icons/rotate-cw.svg"))
-          .tooltip("Ask again")
-          .disabled(self.conversation.working)
-          .on_click(cx.listener(move |this, _, _, cx| {
-            // Asking again is sending, so the list goes to where the new turn is.
-            this.stick_to_end();
-            this.send(message.clone(), cx)
-          }))
-      });
       let reply = self.reply_button(format!("chat-reply-to-{answered}"), replies.trim_end().to_string(), "Reply to this response", cx);
-      // Every answer keeps its actions in sight, as faint as those of a message.
+      // Every answer keeps its actions in sight, but faint; what is used less is behind the last button.
       answer.push(
         h_flex()
           .gap_0p5()
@@ -331,10 +318,8 @@ impl Chat {
           .opacity(0.6)
           .hover(|row| row.opacity(1.))
           .child(self.copy_button(format!("chat-copy-{answered}"), replies.trim_end().to_string(), cx))
-          .children(retry)
           .child(reply)
-          .children(took.map(|seconds| div().pl_1().child(took_for(format!("chat-took-{answered}"), seconds, cx))))
-          .child(div().pl_1().child(said(format!("chat-said-{answered}"), replied, cx)))
+          .child(self.answer_menu(answered, replied, asked, last, cx))
           .into_any_element(),
       );
     }
@@ -411,17 +396,66 @@ impl Chat {
   }
 
   /// The line at the end of running work, while nothing is being written.
-  pub(super) fn render_thinking(&self, cx: &mut Context<Self>) -> AnyElement {
+  fn render_thinking(&self) -> AnyElement {
+    h_flex().min_h_6().items_center().text_size(FONT_SIZE_SM).child(ShimmerText::new("Thinking")).into_any_element()
+  }
+
+  /// The tool that runs now: what it is for where the assistant said so, and else what it was asked to do.
+  fn render_running(&self, id: &str, name: &str, summary: &str, cx: &App) -> AnyElement {
+    let what = match &self.conversation.about {
+      Some((tool, about)) if tool == id => about.clone(),
+      _ if name == "Bash" => "Running a command".to_string(),
+      _ => format!("{name} {}", summary.split_whitespace().collect::<Vec<_>>().join(" ")),
+    };
     h_flex()
+      .id("chat-running")
+      .test_support()
       .min_h_6()
       .gap_2()
       .items_center()
       .text_size(FONT_SIZE_SM)
       .text_color(cx.theme().muted_foreground)
-      .child(Icon::empty().path("icons/brain.svg").size_3p5().flex_none())
-      .child("Thinking")
-      .child(thinking_dots("chat-thinking", cx.theme().primary))
+      .child(Icon::empty().path("icons/terminal.svg").size_3p5().flex_none())
+      .child(div().min_w_0().truncate().child(ShimmerText::new(what)))
       .into_any_element()
+  }
+
+  /// The button after the actions of an answer: when it was given, asking again and, for the last one, going on in a new thread.
+  fn answer_menu(&self, answered: usize, replied: u64, asked: Option<String>, last: bool, cx: &mut Context<Self>) -> impl IntoElement {
+    let chat = cx.entity().downgrade();
+    let working = self.conversation.working;
+    // The time starts the menu as its heading, so its first letter is a capital.
+    let mut when = said_at(replied).0;
+    if let Some(first) = when.get_mut(..1) {
+      first.make_ascii_uppercase();
+    }
+    Button::new(SharedString::from(format!("chat-more-{answered}")))
+      .ghost()
+      .xsmall()
+      .icon(Icon::empty().path("icons/ellipsis.svg"))
+      .tooltip("More")
+      .native_dropdown_menu(move |menu, _, _| {
+        let retry = asked.clone().map(|message| {
+          let chat = chat.clone();
+          PopupMenuItem::new("Retry").icon(Icon::empty().path("icons/rotate-cw.svg")).disabled(working).on_click(move |_, _, cx| {
+            let _ = chat.update(cx, |chat, cx| {
+              // Asking again is sending, so the list goes to where the new turn is.
+              chat.stick_to_end();
+              chat.send(message.clone(), cx)
+            });
+          })
+        });
+        // A new thread is given the whole of this one, so only its last answer is a place to branch from.
+        let branch = last.then(|| {
+          let chat = chat.clone();
+          PopupMenuItem::new("Branch in new thread").icon(Icon::empty().path("icons/git-fork.svg")).on_click(move |_, _, cx| {
+            let _ = chat.update(cx, |_, cx| cx.emit(ChatEvent::Branch));
+          })
+        });
+        let menu = menu.label(when.clone());
+        let menu = retry.into_iter().fold(menu, |menu, row| menu.item(row));
+        branch.into_iter().fold(menu, |menu, row| menu.item(row))
+      })
   }
 
   /// Tools used one after the other: one line saying how many, unfolding to what each was asked to do.
@@ -580,17 +614,6 @@ impl Chat {
     Some(
       v_flex().gap_px().rounded_md().overflow_hidden().border_1().border_color(palette.border).bg(palette.border).children(rows).into_any_element(),
     )
-  }
-
-  /// Puts an earlier message back into the box, to be changed and sent as a new one.
-  pub(super) fn rewrite(&mut self, message: String, window: &mut Window, cx: &mut Context<Self>) {
-    // The message brings its own attachments, so that its marks name them again.
-    let (attachments, words) = split_attachments(&message, &self.conversation.folder);
-    self.attachments = attachments;
-    let words = crate::pasted::folded(&words, &mut self.pasted);
-    self.input.update(cx, |input, cx| input.set_value(words, window, cx));
-    self.focus(window, cx);
-    cx.notify();
   }
 
   /// The files a turn wrote, under its answer: each opens, and the changes of the folder can be reviewed.

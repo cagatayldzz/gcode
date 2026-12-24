@@ -71,6 +71,8 @@ mod shortcut_editor;
 mod sticky_scroll;
 pub mod strings;
 mod structured_view;
+// The wording of tool steps in a conversation, public for its tests.
+pub mod tool_steps;
 pub use command_catalog::{shipped_keys, summaries, Key, ShippedKey, Summary};
 pub use keymap_view::{command_label, publish_keymap};
 pub mod markdown_safety;

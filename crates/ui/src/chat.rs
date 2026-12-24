@@ -5,6 +5,7 @@ mod completion;
 mod composer;
 mod edit_queue;
 mod header;
+mod inline_edit;
 mod process;
 mod requests;
 mod saving;
@@ -29,7 +30,7 @@ use gpui_kit::{
   component::{
     button::{Button, ButtonVariants as _},
     h_flex,
-    input::{Copy, Cut, Enter, Escape, InputEvent, InputState, MoveDown, MoveUp, Paste, SelectAll, TextareaState},
+    input::{Copy, Cut, Enter, Escape, InputEvent, InputState, MoveDown, MoveUp, Paste, SelectAll, Textarea, TextareaState},
     label::Label,
     menu::PopupMenuItem,
     progress::Progress,
@@ -62,6 +63,8 @@ pub(crate) enum ChatEvent {
   Connect,
   /// A message cannot be sent before the user agreed to something; it was not added to the conversation.
   Held(String, crate::trust_gate::Permission),
+  /// The user asked to go on from this conversation in a new one.
+  Branch,
   /// The user asked to change the name of the conversation's branch.
   RenameBranch,
   /// The user asked to see the changes of the folder the conversation works in.
@@ -171,6 +174,8 @@ pub(crate) struct Chat {
   card: CardView,
   /// The field that filters the models in the card of the model button.
   model_search: Entity<InputState>,
+  /// The sent message that is being changed where it stands.
+  editing: Option<inline_edit::Editing>,
   /// The text of the answer the next message replies to.
   replying: Option<String>,
   /// Text just selected in an answer and where the pointer let it go; the bar with *Cite* shows there.
@@ -377,6 +382,7 @@ impl Chat {
       options_open: false,
       card: CardView::default(),
       model_search,
+      editing: None,
       replying: None,
       selected: None,
       commenting: None,
@@ -471,6 +477,11 @@ impl Chat {
     };
     // The user's own message is the one thing that brings a reader back to the end.
     self.stick_to_end();
+    self.deliver(message, cx);
+  }
+
+  /// Sends a message the user wrote, or queues it while the assistant is at work.
+  fn deliver(&mut self, message: String, cx: &mut Context<Self>) {
     if self.conversation.working {
       self.later.push(message);
       cx.notify();

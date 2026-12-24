@@ -58,7 +58,7 @@ fn a_turn_with_a_permission_is_followed_to_its_end() {
   assert_eq!(conversation.items[3], Item::Worked { milliseconds: 1200 });
 }
 
-/// What a command is for is reported beside the command, and kept under the id of its call.
+/// What a command is for is reported beside the command, and kept only while the app runs.
 #[test]
 fn a_command_reports_what_it_is_for() {
   let line = r#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"ls","description":"Look around"}}]}}"#;
@@ -67,7 +67,7 @@ fn a_command_reports_what_it_is_for() {
     conversation.apply(event);
   }
   assert_eq!(conversation.running_tool(), Some(("Bash", "ls")));
-  assert_eq!(conversation.about.get("t1").map(String::as_str), Some("Look around"));
+  assert_eq!(conversation.about, Some(("t1".to_string(), "Look around".to_string())));
 }
 
 /// A conversation comes back from its file as it was, without what only lasts while it runs, and can be deleted.
