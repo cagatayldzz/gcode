@@ -91,7 +91,7 @@ impl Workspace {
           recent.sort_by_key(|entry| std::cmp::Reverse(entry.time));
           others.sort_by_key(|entry| std::cmp::Reverse(entry.time));
           let make_row = |entry: &ws_git::BranchEntry| -> AnyElement {
-            let ws_git::BranchEntry { name, remote, time, default, .. } = entry.clone();
+            let ws_git::BranchEntry { name, remote, time, default, gone } = entry.clone();
             let favorite = starred.contains(&name);
             let selected = name == current.as_ref() && remote.is_none();
             let workspace = workspace.clone();
@@ -131,6 +131,22 @@ impl Workspace {
               // When work last landed on the branch: its latest commit.
               .when_some(time, |row, time| {
                 row.child(Label::new(ago_short(time)).text_size(FONT_SIZE_SM).text_color(theme.muted_foreground).flex_none())
+              })
+              // A branch kept after its remote one was removed may hold the only copy of its work: say so and offer to delete it.
+              .when(gone, |row| {
+                let (workspace, name) = (menu_workspace.clone(), menu_name.clone());
+                row.child(Label::new("Remote gone").text_size(FONT_SIZE_SM).text_color(theme.warning).flex_none()).child(
+                  Button::new(SharedString::from(format!("branch-gone-delete-{name}")))
+                    .ghost()
+                    .xsmall()
+                    .icon(Icon::empty().path("icons/trash.svg"))
+                    .tooltip("Delete Branch…")
+                    .on_click(move |_, window, cx| {
+                      // The row's own click would switch to the branch.
+                      cx.stop_propagation();
+                      workspace.update(cx, |this, cx| this.confirm_delete_branch(name.clone(), None, window, cx))
+                    }),
+                )
               })
               .on_click(move |_, window, cx| workspace.update(cx, |this, cx| this.switch_branch(name.clone(), window, cx)))
               .native_context_menu(

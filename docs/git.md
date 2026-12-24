@@ -183,8 +183,10 @@ pub struct MergeFile { path: String, conflicts: usize, ours: bool, theirs: bool,
 ### Branches removed on the remote
 
 `fetch` and `pull` run with `--prune`, so a branch removed on the remote leaves the list. Its local branch of the same name is deleted as
-well when all of its commits were on the remote branch. It is kept when it has commits of its own, is the default branch, or is checked out
-(here or in a worktree). A conversation waiting on such a pushed branch counts as finished (`branch_is_gone`).
+well only when all of its commits were pushed and the default branch has its work, by a merge, a squash or a rebase (compared by content).
+Otherwise it may be the only copy and is kept: the branch menu marks it **Remote gone** and offers to delete it. The default branch and a
+branch checked out here or in a worktree are kept too. A conversation waiting on a deleted pushed branch counts as finished
+(`branch_is_gone`).
 
 ### Network commands and credentials
 

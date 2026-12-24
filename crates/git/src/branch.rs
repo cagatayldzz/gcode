@@ -26,6 +26,8 @@ pub struct BranchEntry {
   pub time: Option<i64>,
   /// The repository's default branch: the one the remote's `HEAD` points at (else `main`, `master` or `develop`, whichever exists).
   pub default: bool,
+  /// A local branch whose branch of the same name on the remote was removed, as last fetched.
+  pub gone: bool,
 }
 
 /// What to do with uncommitted changes when switching to another branch.
@@ -85,11 +87,17 @@ pub fn branch_entries(path: &Path) -> Result<Vec<BranchEntry>, String> {
     }
   }
   let mut seen: HashSet<String> = locals.iter().map(|(name, _)| name.clone()).collect();
-  let mut entries: Vec<BranchEntry> = locals.into_iter().map(|(name, time)| BranchEntry { name, remote: None, time, default: false }).collect();
+  let mut entries: Vec<BranchEntry> = locals
+    .into_iter()
+    .map(|(name, time)| {
+      let gone = upstream_is_gone(&repository, &name);
+      BranchEntry { name, remote: None, time, default: false, gone }
+    })
+    .collect();
   remotes.sort_by_key(|(remote, _, _)| (remote != "origin", remote.clone()));
   for (remote, short, time) in remotes {
     if seen.insert(short.clone()) {
-      entries.push(BranchEntry { name: short, remote: Some(remote), time, default: false });
+      entries.push(BranchEntry { name: short, remote: Some(remote), time, default: false, gone: false });
     }
   }
   entries.sort_by_key(|entry| entry.name.to_lowercase());
@@ -99,6 +107,14 @@ pub fn branch_entries(path: &Path) -> Result<Vec<BranchEntry>, String> {
     }
   }
   Ok(entries)
+}
+
+/// Whether `name` is configured to follow a remote branch of its own name that is no longer known here.
+fn upstream_is_gone(repository: &Repository, name: &str) -> bool {
+  // The configured upstream is named even after its reference was pruned.
+  let Ok(upstream) = repository.branch_upstream_name(&format!("refs/heads/{name}")) else { return false };
+  let Ok(upstream) = upstream.as_str() else { return false };
+  upstream.starts_with("refs/remotes/") && upstream.ends_with(&format!("/{name}")) && repository.find_reference(upstream).is_err()
 }
 
 /// The name of the default branch: where `origin/HEAD` points, else the first of `main`, `master`, `develop` the list has.

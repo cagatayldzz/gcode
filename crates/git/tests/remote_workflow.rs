@@ -504,12 +504,12 @@ fn a_failing_plain_hook_keeps_its_lines() {
   assert!(message.contains("lint: 2 problems\nsrc/a.rs:1 unused import\n"), "{message}");
 }
 
-/// Branches removed on the remote leave with a fetch or a pull, unless something exists only here.
+/// A branch removed on the remote leaves with a fetch or a pull only when the default branch has its work.
 #[test]
-fn fetching_and_pulling_remove_the_branches_deleted_on_the_remote() {
+fn fetching_and_pulling_remove_only_merged_branches_deleted_on_the_remote() {
   for pull in [false, true] {
     let remote = Remote::new(if pull { "prune-pull" } else { "prune-fetch" });
-    for branch in ["done", "unpushed", "open"] {
+    for branch in ["merged", "squashed", "abandoned", "unpushed", "open"] {
       git(&remote.mine, &["checkout", "-b", branch, "main"]);
       commit_file(&remote.mine, &format!("{branch}.txt"), branch, branch);
       git(&remote.mine, &["push", "-u", "origin", branch]);
@@ -517,7 +517,13 @@ fn fetching_and_pulling_remove_the_branches_deleted_on_the_remote() {
     git(&remote.mine, &["checkout", "unpushed"]);
     commit_file(&remote.mine, "later.txt", "later", "later");
     git(&remote.mine, &["checkout", "main"]);
-    git(&remote.other, &["push", "origin", "--delete", "done", "unpushed"]);
+    // The teammate merges one branch, squashes another and deletes both, along with two that were never merged.
+    git(&remote.other, &["fetch"]);
+    git(&remote.other, &["merge", "--no-ff", "--no-edit", "origin/merged"]);
+    git(&remote.other, &["merge", "--squash", "origin/squashed"]);
+    git(&remote.other, &["commit", "-m", "squash"]);
+    git(&remote.other, &["push", "origin", "main"]);
+    git(&remote.other, &["push", "origin", "--delete", "merged", "squashed", "abandoned", "unpushed"]);
 
     if pull {
       ws_git::pull(&remote.mine, None, |_| {}).unwrap();
@@ -525,9 +531,12 @@ fn fetching_and_pulling_remove_the_branches_deleted_on_the_remote() {
       ws_git::fetch(&remote.mine, None, |_| {}).unwrap();
     }
 
-    assert_eq!(git(&remote.mine, &["branch", "--format=%(refname:short)"]), "main\nopen\nunpushed");
+    assert_eq!(git(&remote.mine, &["branch", "--format=%(refname:short)"]), "abandoned\nmain\nopen\nunpushed");
     assert_eq!(git(&remote.mine, &["branch", "-r", "--format=%(refname:lstrip=3)"]), "HEAD\nmain\nopen");
-    assert!(ws_git::branch_is_gone(&remote.mine, "done"));
-    assert!(!ws_git::branch_is_gone(&remote.mine, "unpushed"));
+    assert!(ws_git::branch_is_gone(&remote.mine, "merged"));
+    assert!(!ws_git::branch_is_gone(&remote.mine, "abandoned"));
+    // The kept branches say that their remote one is gone.
+    let gone: Vec<String> = ws_git::branch_entries(&remote.mine).unwrap().into_iter().filter(|entry| entry.gone).map(|entry| entry.name).collect();
+    assert_eq!(gone, ["abandoned", "unpushed"]);
   }
 }
