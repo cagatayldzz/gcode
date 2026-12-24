@@ -53,6 +53,7 @@ mod extensions;
 mod file_icons;
 mod find_bar;
 mod hosting_listing;
+mod image_menu;
 mod inline_blame;
 mod job_scope;
 mod labels;

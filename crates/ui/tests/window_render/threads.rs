@@ -270,7 +270,7 @@ fn the_session_column_filters_by_project_and_starts_a_thread(cx: &mut TestAppCon
     window.render_frame(cx);
     assert!(window.try_find("navigator-projects-filter").is_some(), "the project filter is in the header");
     assert!(window.try_find("navigator-status-filter").is_some(), "the status filter is beside it");
-    assert!(window.try_find("usage-open").is_some(), "the usage button is in the header");
+    assert!(window.try_find("usage-open").is_some(), "the usage card is in the header");
     assert!(window.try_find("threads-empty-new").is_some(), "an empty column offers to start a thread");
     window.click("threads-add", cx);
   })
@@ -293,9 +293,9 @@ fn the_session_column_filters_by_project_and_starts_a_thread(cx: &mut TestAppCon
   assert!(!data.path().join("threads").exists());
 }
 
-/// The thread column tells about the default agent's 5-hour limit from half of it on, and more strongly from three quarters on.
+/// The thread column shows how much of the default agent's 5-hour limit is used, as it changes.
 #[gpui_kit::test]
-fn the_session_column_alerts_about_the_five_hour_limit(cx: &mut TestAppContext) {
+fn the_session_column_shows_the_five_hour_limit(cx: &mut TestAppContext) {
   let data = scratch_data_dir();
   // The stand-in reads the share from the file beside it, so it is copied to where the test can write.
   let program = data.path().join("claude_usage.sh");
@@ -316,15 +316,15 @@ fn the_session_column_alerts_about_the_five_hour_limit(cx: &mut TestAppContext) 
   draw_every_window(cx);
   let handle = cx.windows()[0];
   cx.update_window(handle, |_, window, cx| window.click("activity-toggle", cx)).unwrap();
-  for (used, notice, warning) in [("49", false, false), ("50", true, false), ("75", false, true)] {
+  for used in ["49", "75"] {
     fs::write(data.path().join("used"), used).unwrap();
     // Longer than the time between two questions, so the agent is asked again.
     cx.executor().advance_clock(std::time::Duration::from_secs(301));
     draw_every_window(cx);
     cx.update_window(handle, |_, window, cx| {
       window.render_frame(cx);
-      assert_eq!(window.try_find("limit-notice").is_some(), notice, "the quiet note at {used}%");
-      assert_eq!(window.try_find("limit-warning").is_some(), warning, "the warning at {used}%");
+      let said = window.find("usage-open").value().map(ToString::to_string).unwrap_or_default();
+      assert!(said.contains(&format!("5h {used}%")), "the card says {used}%: {said}");
     })
     .unwrap();
   }
