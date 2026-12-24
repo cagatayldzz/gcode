@@ -503,3 +503,31 @@ fn a_failing_plain_hook_keeps_its_lines() {
   assert!(message.starts_with("A Git hook stopped this. It printed:\n"), "{message}");
   assert!(message.contains("lint: 2 problems\nsrc/a.rs:1 unused import\n"), "{message}");
 }
+
+/// Branches removed on the remote leave with a fetch or a pull, unless something exists only here.
+#[test]
+fn fetching_and_pulling_remove_the_branches_deleted_on_the_remote() {
+  for pull in [false, true] {
+    let remote = Remote::new(if pull { "prune-pull" } else { "prune-fetch" });
+    for branch in ["done", "unpushed", "open"] {
+      git(&remote.mine, &["checkout", "-b", branch, "main"]);
+      commit_file(&remote.mine, &format!("{branch}.txt"), branch, branch);
+      git(&remote.mine, &["push", "-u", "origin", branch]);
+    }
+    git(&remote.mine, &["checkout", "unpushed"]);
+    commit_file(&remote.mine, "later.txt", "later", "later");
+    git(&remote.mine, &["checkout", "main"]);
+    git(&remote.other, &["push", "origin", "--delete", "done", "unpushed"]);
+
+    if pull {
+      ws_git::pull(&remote.mine, None, |_| {}).unwrap();
+    } else {
+      ws_git::fetch(&remote.mine, None, |_| {}).unwrap();
+    }
+
+    assert_eq!(git(&remote.mine, &["branch", "--format=%(refname:short)"]), "main\nopen\nunpushed");
+    assert_eq!(git(&remote.mine, &["branch", "-r", "--format=%(refname:lstrip=3)"]), "HEAD\nmain\nopen");
+    assert!(ws_git::branch_is_gone(&remote.mine, "done"));
+    assert!(!ws_git::branch_is_gone(&remote.mine, "unpushed"));
+  }
+}

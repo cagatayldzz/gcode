@@ -199,7 +199,7 @@ impl SettingsWindow {
       .child(theme_card_for("theme-github", "GitHub".into(), PaletteChoice::GitHub))
       .child(theme_card_for("theme-carbon", "Carbon".into(), PaletteChoice::Carbon));
 
-    // The interface: how much of the desktop shows through the window.
+    // The window: how much of the desktop shows through the window.
     let interface = card(
       &palette,
       vec![row("Window opacity", "Lower lets more of the desktop show through the glass. Dark appearance only.", self.opacity_control(cx), &palette)],
@@ -242,7 +242,7 @@ impl SettingsWindow {
       .gap_8()
       .child(v_flex().gap_3().child(heading("Color scheme", None)).child(scheme))
       .child(v_flex().gap_3().child(heading("Themes", Some(customize.into_any_element()))).child(themes))
-      .child(v_flex().gap_3().child(heading("Interface", None)).child(interface))
+      .child(v_flex().gap_3().child(heading("Window", None)).child(interface))
       .child(v_flex().gap_3().child(heading("Typography", None)).child(fonts))
   }
 }

@@ -48,29 +48,33 @@ mod shortcuts;
 pub(crate) enum Page {
   General,
   Appearance,
-  Editor,
   Shortcuts,
+  Editor,
+  Terminal,
   LanguageServers,
+  Commits,
+  Accounts,
   Agents,
   AgentAccounts,
   ProjectsFolder,
-  Profiles,
-  Accounts,
   Secrets,
   Trust,
+  Profiles,
   Backup,
   Experimental,
   About,
 }
 
 /// The headings of the list on the left and the pages under each.
+/// Pages are grouped by what they act on: the app itself, working in code, Git, the coding agents, the projects, and what is kept
+/// or run for the whole installation.
 const SECTIONS: [(&str, &[Page]); 6] = [
-  ("Application", &[Page::General, Page::Appearance, Page::Editor, Page::Shortcuts, Page::LanguageServers]),
+  ("Application", &[Page::General, Page::Appearance, Page::Shortcuts]),
+  ("Code", &[Page::Editor, Page::Terminal, Page::LanguageServers]),
+  ("Git", &[Page::Commits, Page::Accounts]),
   ("Agents", &[Page::Agents, Page::AgentAccounts]),
-  ("Workspace", &[Page::ProjectsFolder, Page::Profiles]),
-  ("Connections", &[Page::Accounts, Page::Secrets, Page::Trust, Page::Backup]),
-  ("Labs", &[Page::Experimental]),
-  ("Product", &[Page::About]),
+  ("Projects", &[Page::ProjectsFolder, Page::Secrets, Page::Trust]),
+  ("System", &[Page::Profiles, Page::Backup, Page::Experimental, Page::About]),
 ];
 
 impl Page {
@@ -85,13 +89,15 @@ impl Page {
       Self::General => "General",
       Self::Appearance => "Appearance",
       Self::Editor => "Editor",
+      Self::Terminal => "Terminal",
+      Self::Commits => "Commits",
       Self::Shortcuts => "Keyboard shortcuts",
       Self::LanguageServers => "Language servers",
       Self::ProjectsFolder => "Projects folder",
       Self::Profiles => "Profiles",
       Self::Accounts => "Git accounts",
       Self::Agents => "Agents",
-      Self::AgentAccounts => "Accounts",
+      Self::AgentAccounts => "Agent accounts",
       Self::Secrets => "Secrets",
       Self::Trust => "Trust",
       Self::Backup => "Backup",
@@ -106,6 +112,8 @@ impl Page {
       Self::General => "icons/sliders-horizontal.svg",
       Self::Appearance => "icons/palette.svg",
       Self::Editor => "icons/code.svg",
+      Self::Terminal => "icons/square-terminal.svg",
+      Self::Commits => "icons/git-commit-horizontal.svg",
       Self::Shortcuts => "icons/keyboard.svg",
       Self::LanguageServers => "icons/server.svg",
       Self::ProjectsFolder => "icons/folder-cog.svg",
@@ -124,10 +132,12 @@ impl Page {
   /// Build the descriptive text used to match a settings search.
   fn description(self) -> String {
     match self {
-      Self::General => "Language and terminals.".into(),
+      Self::General => "Language and notifications.".into(),
       Self::Shortcuts => "Every command with a key, as the keymap has it now.".into(),
       Self::Appearance => "Theme, colors and fonts of the app.".into(),
-      Self::Editor => "How files are saved and shown, and how commits are written.".into(),
+      Self::Editor => "How files are saved and shown.".into(),
+      Self::Terminal => "What new terminals record and how far back they scroll.".into(),
+      Self::Commits => "How commit messages are checked, and what happens to an assistant's work after each turn.".into(),
       Self::LanguageServers => "The programs that find errors, complete and navigate code. Each is off until you turn it on, here or from the notice that offers it when you first open a file of that language. A server runs code of its project, so it starts only in a trusted project. Nothing is installed for you.".into(),
       Self::ProjectsFolder => "Where new and cloned projects are created, and where the Add project dialog starts. Add every Git repository in that folder to the project menu. See what the projects take on disk and clean the build output.".into(),
       Self::Profiles => "Each profile keeps its own projects, settings and connected accounts, like a browser profile. Choose one from the Profiles menu to open its window.".into(),
@@ -148,10 +158,12 @@ impl Page {
   /// Words that find the page in the search besides its name.
   fn keywords(self) -> &'static str {
     match self {
-      Self::General => "language shell integration terminal history command notice",
+      Self::General => "language notification command finished notice",
       Self::Shortcuts => "keyboard shortcuts keys keymap bindings commands",
       Self::Appearance => "appearance theme opacity transparency glass carbon github light dark system color mode font size text code explorer preview",
-      Self::Editor => "auto save minimap conventional commits branch turn conversation automatic",
+      Self::Editor => "auto save minimap files",
+      Self::Terminal => "terminal shell integration history scrollback zsh bash command",
+      Self::Commits => "git commit conventional message branch merge pull request turn conversation automatic",
       Self::LanguageServers => "lsp language server rust analyzer typescript python pyright go gopls swift sourcekit clangd c++ install restart",
       Self::ProjectsFolder => "folder directory location path clone new create add all repositories change reset disk space size storage clean cleanup target node_modules build cache free",
       Self::Profiles => "profile window accounts separate",
@@ -716,9 +728,7 @@ impl SettingsWindow {
       Page::General => |preferences| {
         let defaults = Preferences::default();
         preferences.locale = defaults.locale;
-        preferences.shell_integration = defaults.shell_integration;
         preferences.command_finished_notice = defaults.command_finished_notice;
-        preferences.terminal_scrollback = defaults.terminal_scrollback;
       },
       Page::Appearance => |preferences| {
         let defaults = Preferences::default();
@@ -734,6 +744,14 @@ impl SettingsWindow {
         let defaults = Preferences::default();
         preferences.auto_save = defaults.auto_save;
         preferences.hide_minimap = defaults.hide_minimap;
+      },
+      Page::Terminal => |preferences| {
+        let defaults = Preferences::default();
+        preferences.shell_integration = defaults.shell_integration;
+        preferences.terminal_scrollback = defaults.terminal_scrollback;
+      },
+      Page::Commits => |preferences| {
+        let defaults = Preferences::default();
         preferences.conventional_commits = defaults.conventional_commits;
         preferences.branch_after_turn = defaults.branch_after_turn;
         preferences.merge_after_turn = defaults.merge_after_turn;
@@ -765,6 +783,8 @@ impl SettingsWindow {
       Page::General => self.general(cx).into_any_element(),
       Page::Appearance => self.appearance(cx).into_any_element(),
       Page::Editor => self.editor(cx).into_any_element(),
+      Page::Terminal => self.terminal(cx).into_any_element(),
+      Page::Commits => self.commits(cx).into_any_element(),
       Page::LanguageServers => self.language_servers.clone().into_any_element(),
       Page::ProjectsFolder => v_flex().gap_6().child(self.projects_folder_page(cx)).child(self.disk.clone()).into_any_element(),
       Page::Profiles => self.profiles.clone().into_any_element(),
