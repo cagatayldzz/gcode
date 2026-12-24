@@ -1426,6 +1426,7 @@
   "usageWindowWhenStarts": "When it starts again is not known",
   "usageWindowAheadEven": "Ahead of an even pace",
   "usageWindowWithinEven": "Within an even pace",
+  "usageWindowSeeCosts": "See costs",
   "runsJobsRunningStop": "The jobs that are running stop; the ones that finished stay as they are.",
   "workflowRunsRerun": "Rerun",
   "runsNewAttemptEveryJob": "A new attempt of every job starts and uses the repository's runners.",

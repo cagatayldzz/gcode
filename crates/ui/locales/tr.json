@@ -1426,6 +1426,7 @@
   "usageWindowWhenStarts": "Ne zaman yeniden başlayacağı bilinmiyor",
   "usageWindowAheadEven": "Dengeli temponun ilerisinde",
   "usageWindowWithinEven": "Dengeli tempo içinde",
+  "usageWindowSeeCosts": "Maliyetleri gör",
   "runsJobsRunningStop": "Çalışan işler durur; bitenler olduğu gibi kalır.",
   "workflowRunsRerun": "Yeniden çalıştır",
   "runsNewAttemptEveryJob": "Her işin yeni bir denemesi başlar ve deponun çalıştırıcılarını kullanır.",
