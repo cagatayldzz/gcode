@@ -1,5 +1,5 @@
 //! The column beside the rail: a search field with the new thread button, and the sessions of every project below it, one row each:
-//! the unfinished ones first, then the done ones by day, the latest begun on top. The project and status filters are buttons under the tabs.
+//! the unfinished ones first, then the done ones by day, the latest begun on top. The project and status filters are buttons under the search field.
 
 use super::activity::{Session, Target};
 use super::*;
@@ -13,7 +13,6 @@ use gpui_kit::component::{
   menu::PopupMenuItem,
   popover::Popover,
   separator::Separator,
-  tab::{Tab, TabBar},
 };
 use ws_conversation::Status;
 
@@ -37,7 +36,6 @@ impl Workspace {
       .gap_2()
       .bg(rail)
       .child(self.render_navigator_header(cx))
-      .child(self.render_threads_heading(cx))
       .child(self.render_threads_toolbar(cx))
       // The shared row fills itself with the content color; this column has the color of the rail.
       .child(crate::components::scrolling_row(list, &self.navigator_scroll, "navigator-scrollbar", cx).bg(rail))
@@ -83,31 +81,7 @@ impl Workspace {
       .into_any_element()
   }
 
-  /// The heading of the list of threads: the segmented tabs.
-  fn render_threads_heading(&self, cx: &mut Context<Self>) -> impl IntoElement {
-    v_flex()
-      .flex_none()
-      .gap_1()
-      .px_3()
-      // The same segmented control as the Git panel's: the active conversations or the archived ones.
-      .child(
-        h_flex().items_center().child(
-          TabBar::new("threads-archive-switch")
-            .segmented()
-            .small()
-            .flex_none()
-            .bg(crate::theme::raised(colors(cx).surface_alt, cx))
-            .selected_index(usize::from(self.navigator_archived))
-            .on_click(cx.listener(|this, index: &usize, _, cx| {
-              this.navigator_archived = *index == 1;
-              cx.notify();
-            }))
-            .children([Tab::new().cursor_pointer().label(tr("Threads")), Tab::new().cursor_pointer().label(tr("Archived"))]),
-        ),
-      )
-  }
-
-  /// The row under the tabs: the project and status filters at the left, the alert about the 5-hour limit in the middle, the usage and new-thread buttons at the right.
+  /// The row under the search field: the project and status filters at the left, the alert about the 5-hour limit in the middle, the usage and new-thread buttons at the right.
   fn render_threads_toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let muted = cx.theme().muted_foreground;
     let new_thread = Button::new("threads-add")
@@ -126,15 +100,21 @@ impl Workspace {
   }
 
   /// The button beside the project filter: a panel of boxes, one per status, each with how many threads of the list stand in it. Any
-  /// number can be ticked, and the panel stays open until a click outside it or Escape. It is tinted while a choice limits the list.
+  /// number can be ticked, and the panel stays open until a click outside it or Escape. A last box shows the archived conversations
+  /// instead of the active ones. The button is tinted while a choice limits the list.
   fn render_status_filter(&self, cx: &mut Context<Self>) -> impl IntoElement {
-    // Counted over what the tab, the search and the projects leave, so a number says what choosing that status lists.
+    // Counted over what the archive box, the search and the projects leave, so a number says what choosing that status lists.
     let listed = self.navigator_sessions(cx);
     let counts = Status::ALL.map(|status| (status, listed.iter().filter(|session| session.status == status).count()));
     let chosen = self.navigator_statuses.clone();
-    let tint = if chosen.is_empty() { cx.theme().muted_foreground } else { cx.theme().primary };
+    let archived = self.navigator_archived;
+    let tint = if chosen.is_empty() && !archived { cx.theme().muted_foreground } else { cx.theme().primary };
     // The names in the order a conversation goes through them, so that the tooltip reads the same however they were chosen.
-    let names: Vec<&str> = Status::ALL.into_iter().filter(|status| chosen.contains(status)).map(Status::title).collect();
+    let mut names: Vec<&str> = Status::ALL.into_iter().filter(|status| chosen.contains(status)).map(Status::title).collect();
+    // The archive is named too, so that the tint is explained while no status is chosen.
+    if archived {
+      names.push(tr("Archived"));
+    }
     let tooltip: SharedString = if names.is_empty() { tr("Status").into() } else { trf("Status: {}", &[&(names.join(", "))]).into() };
     let workspace = cx.entity();
     let trigger = Button::new("navigator-status-filter")
@@ -170,7 +150,24 @@ impl Workspace {
             })
           })
       });
-      v_flex().w_56().py_2().child(all_row).child(Separator::horizontal().my_1()).children(rows)
+      // Apart from the statuses: it changes which conversations they are counted over and chosen from.
+      let workspace = workspace.clone();
+      let archived_row = super::project_menu::filter_row("status-filter-archived", archived, tr("Archived"), &palette)
+        .child(Label::new(tr("Archived")).flex_1().min_w_0())
+        .on_click(move |_, _, cx| {
+          workspace.update(cx, |this, cx| {
+            this.navigator_archived = !this.navigator_archived;
+            cx.notify();
+          })
+        });
+      v_flex()
+        .w_56()
+        .py_2()
+        .child(all_row)
+        .child(Separator::horizontal().my_1())
+        .children(rows)
+        .child(Separator::horizontal().my_1())
+        .child(archived_row)
     })
   }
 
@@ -314,13 +311,13 @@ impl Workspace {
     })
   }
 
-  /// The sessions of every project that the search, the project filter and the tab leave, in no particular order.
+  /// The sessions of every project that the search, the project filter and the archive box leave, in no particular order.
   fn navigator_sessions(&self, cx: &App) -> Vec<Session> {
     let wanted = self.navigator_query(cx);
     let mut sessions = self.sessions(cx);
     sessions.retain(|session| {
       let in_project = self.navigator_project_filter.is_empty() || self.navigator_project_filter.iter().any(|project| &session.root == project);
-      // The tab chosen above the list: archived or active conversations.
+      // The archive box of the status filter: archived or active conversations.
       in_project
         && session.archived == self.navigator_archived
         && (wanted.is_empty() || session.title.to_lowercase().contains(&wanted) || session.project.to_lowercase().contains(&wanted))
