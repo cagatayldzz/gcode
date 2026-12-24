@@ -160,6 +160,8 @@ pub struct Conversation {
   pub branch_named: bool,
   /// Set aside by the user: hidden from the active list and the board, and listed under Archived.
   pub archived: bool,
+  /// Kept at the top of the sessions list.
+  pub pinned: bool,
   /// A message was taken back after the assistant may have heard it: the next one says so.
   pub withdrawn: bool,
   /// The user named its branch: the next message tells the assistant, which may have heard of another name.

@@ -586,9 +586,17 @@ impl Chat {
     self.changed(cx);
   }
 
+  /// Keeps the conversation at the top of the sessions list, or lets it go back to its place by time.
+  pub fn set_pinned(&mut self, pinned: bool, cx: &mut Context<Self>) {
+    self.conversation.pinned = pinned;
+    self.changed(cx);
+  }
+
   /// Sets the conversation aside, or brings it back to the active list.
   pub fn set_archived(&mut self, archived: bool, cx: &mut Context<Self>) {
     self.conversation.archived = archived;
+    // What is set aside no longer stands at the top.
+    self.conversation.pinned &= !archived;
     self.changed(cx);
   }
 
