@@ -457,6 +457,8 @@ impl Workspace {
       split_browser: None,
       side_shells: Vec::new(),
       side_shell: None,
+      // Only Unix has a session host to bring terminals back from.
+      #[cfg(unix)]
       adopted_terminals: Default::default(),
       side_views: Default::default(),
       _terminal_subscriptions: Vec::new(),
