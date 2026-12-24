@@ -646,6 +646,8 @@ pub struct Workspace {
   history_loading: bool,
   /// The History view lists only the commits the remote does not have.
   history_unpushed_only: bool,
+  /// The History list as drawn, rebuilt when `history` or the search changes.
+  history_list: graph_section::HistoryList,
   /// Why the last read of the commits failed; the list shown is the one before it.
   history_error: Option<SharedString>,
   /// The branch being switched to, while the switch runs: the branch button, the changes and the commits show a loader until it is done.
@@ -1046,6 +1048,7 @@ impl Workspace {
       history_loaded: None,
       history_loading: false,
       history_unpushed_only: false,
+      history_list: Default::default(),
       history_error: None,
       switching_branch: None,
       main_branch_task: None,
@@ -1139,7 +1142,7 @@ impl Workspace {
           this.stage_change(request, window, cx);
         }),
         // Refresh commit readiness when the summary changes, including programmatic edits that do not emit InputEvent.
-        cx.observe(&history_filter, |_, _, cx| cx.notify()),
+        cx.observe(&history_filter, |this, _, cx| this.rebuild_history(cx)),
         cx.observe(&commit_message, |_, _, cx| cx.notify()),
         cx.observe(&activity_search, |_, _, cx| cx.notify()),
         cx.observe(&navigator_search, |_, _, cx| cx.notify()),

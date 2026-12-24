@@ -370,9 +370,10 @@ impl Workspace {
         }
         let known = this.selected_commit.as_ref().is_some_and(|id| found.iter().any(|commit| &commit.id == id));
         let first = found.first().map(|commit| commit.id.clone());
-        if this.history != found {
+        // The page button depends on the limit too, so a further page that adds nothing still rebuilds the list.
+        if this.history != found || this.history_list_stale() {
           this.history = found;
-          cx.notify();
+          this.rebuild_history(cx);
         }
         // While a comparison is shown, the commit chosen in it stays.
         if !known && this.compare.is_none() {

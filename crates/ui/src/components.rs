@@ -465,6 +465,44 @@ pub(crate) const STRIP_WIDTH: Pixels = px(13.);
 const STRIP_THUMB_WIDTH: Pixels = px(6.);
 const STRIP_THUMB_INSET: Pixels = px(3.);
 
+/// Adapts the scroll state of a virtualized list (diff rows, commits) to the Kit scrollbar.
+#[derive(Clone)]
+pub(crate) struct ListScrollbar(pub(crate) ListState);
+
+impl ScrollbarHandle for ListScrollbar {
+  fn viewport_bounds(&self) -> Bounds<Pixels> {
+    self.0.viewport_bounds()
+  }
+
+  fn offset(&self) -> Point<Pixels> {
+    self.0.scroll_px_offset_for_scrollbar()
+  }
+
+  fn set_offset(&self, offset: Point<Pixels>) {
+    let end = self.0.max_offset_for_scrollbar().y;
+    // During a drag the range is frozen. At its end, anchor to the last row so newly measured rows cannot move the thumb back up.
+    if end > Pixels::ZERO && -offset.y >= end {
+      self.0.scroll_to_end();
+    } else {
+      self.0.set_offset_from_scrollbar(offset);
+    }
+  }
+
+  fn content_size(&self) -> Size<Pixels> {
+    self.0.content_size()
+  }
+
+  /// Tell the underlying scroll handle that thumb dragging has started.
+  fn start_drag(&self) {
+    self.0.scrollbar_drag_started();
+  }
+
+  /// Finish the scrollbar gesture on the underlying scroll handle.
+  fn end_drag(&self) {
+    self.0.scrollbar_drag_ended();
+  }
+}
+
 /// The kinds of status text a view shows in place of content, so loading, failing, being empty and succeeding look the same everywhere.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Feedback {

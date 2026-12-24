@@ -19,7 +19,7 @@ use gpui_kit::{
     h_flex,
     highlighter::HighlightTheme,
     menu::PopupMenuItem,
-    scroll::{ScrollableMask, Scrollbar, ScrollbarAxis, ScrollbarHandle, ScrollbarMode},
+    scroll::{ScrollableMask, Scrollbar, ScrollbarAxis, ScrollbarMode},
     tooltip::Tooltip,
     ActiveTheme as _, Icon, IconName, Sizable as _, Theme,
   },
@@ -653,44 +653,6 @@ enum Numbers {
   New = 2,
 }
 
-/// Adapts the virtualized diff table's scroll state to the Kit scrollbar.
-#[derive(Clone)]
-struct DiffScrollbar(ListState);
-
-impl ScrollbarHandle for DiffScrollbar {
-  fn viewport_bounds(&self) -> Bounds<Pixels> {
-    self.0.viewport_bounds()
-  }
-
-  fn offset(&self) -> Point<Pixels> {
-    self.0.scroll_px_offset_for_scrollbar()
-  }
-
-  fn set_offset(&self, offset: Point<Pixels>) {
-    let end = self.0.max_offset_for_scrollbar().y;
-    // During a drag the range is frozen. At its end, anchor to the last row so newly measured rows cannot move the thumb back up.
-    if end > Pixels::ZERO && -offset.y >= end {
-      self.0.scroll_to_end();
-    } else {
-      self.0.set_offset_from_scrollbar(offset);
-    }
-  }
-
-  fn content_size(&self) -> Size<Pixels> {
-    self.0.content_size()
-  }
-
-  /// Tell the underlying scroll handle that thumb dragging has started.
-  fn start_drag(&self) {
-    self.0.scrollbar_drag_started();
-  }
-
-  /// Finish the scrollbar gesture on the underlying scroll handle.
-  fn end_drag(&self) {
-    self.0.scrollbar_drag_ended();
-  }
-}
-
 impl Render for DiffTable {
   /// Render only the visible patch rows and attach selection and scrolling behavior.
   fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -740,7 +702,7 @@ impl Render for DiffTable {
             // no strip of their own.
             .child(
               div().absolute().inset_0().child(
-                Scrollbar::new(&DiffScrollbar(self.list.clone()))
+                Scrollbar::new(&crate::components::ListScrollbar(self.list.clone()))
                   .id("diff-scrollbar")
                   .axis(ScrollbarAxis::Vertical)
                   .mode(ScrollbarMode::Scrolling)

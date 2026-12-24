@@ -3,20 +3,45 @@
 
 use super::commit_graph::{lane_drawing, lane_lines, ROW_HEIGHT};
 use super::*;
+use crate::history_rows::{history_rows, HistoryRow, NOT_PUSHED};
 use crate::menu::MenuOnRightClick as _;
 use gpui_kit::component::collapsible::Collapsible;
+use gpui_kit::{list, ListAlignment, ListState};
 
 /// The height of a commit's row: its message over who made it and when.
 const COMMIT_ROW_HEIGHT: Pixels = px(52.);
 
-/// The stretch of time a commit of this age in seconds is listed under.
-fn period_of(age: i64) -> &'static str {
-  const DAY: i64 = 24 * 60 * 60;
-  match age {
-    ..DAY => "Last 24 hours",
-    age if age < 7 * DAY => "This week",
-    age if age < 30 * DAY => "This month",
-    _ => "Older",
+/// How far beyond the view rows are built, so that scrolling does not show gaps.
+const HISTORY_OVERDRAW: Pixels = px(200.);
+
+/// The History list as it is drawn: computed when the history or the search changes, never while drawing.
+pub(super) struct HistoryList {
+  rows: Vec<HistoryRow>,
+  /// The lane and edges of every commit of the history.
+  placed: Vec<(usize, Vec<ws_git::Edge>)>,
+  lanes: usize,
+  /// A search or a filter narrows the rows, which then have no lanes.
+  narrowed: bool,
+  /// How many commits are not pushed.
+  unpushed: usize,
+  /// The newest commit the remote has.
+  published: Option<usize>,
+  /// Builds and measures only the rows in view.
+  list: ListState,
+}
+
+impl Default for HistoryList {
+  /// An empty list, filled by `rebuild_history`.
+  fn default() -> Self {
+    Self {
+      rows: Vec::new(),
+      placed: Vec::new(),
+      lanes: 1,
+      narrowed: false,
+      unpushed: 0,
+      published: None,
+      list: ListState::new(0, ListAlignment::Top, HISTORY_OVERDRAW).with_uniform_item_height(COMMIT_ROW_HEIGHT),
+    }
   }
 }
 
@@ -77,6 +102,44 @@ impl Workspace {
     cx.notify();
   }
 
+  /// Brings the History list up to the commits and the search: called whenever either changes.
+  pub(super) fn rebuild_history(&mut self, cx: &mut Context<Self>) {
+    let links: Vec<(&str, Vec<&str>)> =
+      self.history.iter().map(|commit| (commit.id.as_str(), commit.parents.iter().map(String::as_str).collect())).collect();
+    let placed = ws_git::lay_out(&links);
+    let query = self.history_filter.read(cx).value().trim().to_lowercase();
+    let unpushed = self.history.iter().filter(|commit| commit.unpushed).count();
+    // Pushing the last local commit leaves nothing to narrow to, so the filter lets go by itself.
+    let only_local = self.history_unpushed_only && unpushed > 0;
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_secs() as i64);
+    let rows = history_rows(&self.history, &query, only_local, now);
+    let more = self.history.len() >= self.history_limit;
+    let list = &mut self.history_list;
+    list.lanes = placed.iter().map(|(lane, _)| lane + 1).max().unwrap_or(1);
+    list.placed = placed;
+    list.narrowed = only_local || !query.is_empty();
+    list.unpushed = unpushed;
+    list.published = self.history.iter().position(|commit| !commit.unpushed);
+    list.rows = rows;
+    // The button that reads the next page is the last item. Where the list was scrolled to stays.
+    let top = list.list.logical_scroll_top();
+    list.list.reset(list.rows.len() + usize::from(more));
+    list.list.scroll_to(top);
+    cx.notify();
+  }
+
+  /// Whether the list no longer says what `history` and the page size do about a further page.
+  pub(super) fn history_list_stale(&self) -> bool {
+    self.history_list.list.item_count() != self.history_list.rows.len() + usize::from(self.history.len() >= self.history_limit)
+  }
+
+  /// Scrolls the History list so that the commit at `index` of the history is in view.
+  pub(super) fn reveal_history_commit(&self, index: usize) {
+    if let Some(row) = self.history_list.rows.iter().position(|row| row.index == index) {
+      self.history_list.list.scroll_to_reveal_item(row);
+    }
+  }
+
   /// The search field and the two filters over the commits of the branch, and the commits.
   pub(super) fn graph_list(&self, cx: &mut Context<Self>) -> AnyElement {
     v_flex()
@@ -104,7 +167,7 @@ impl Workspace {
       let chosen = self.history_unpushed_only == only;
       let button = Button::new(id).xsmall().cursor_pointer().label(label).on_click(cx.listener(move |this, _, _, cx| {
         this.history_unpushed_only = only;
-        cx.notify();
+        this.rebuild_history(cx);
       }));
       if chosen {
         button.outline().selected(true)
@@ -117,212 +180,203 @@ impl Workspace {
     Some(h_flex().flex_none().px_3().pb_2().gap_1().child(all).child(local))
   }
 
-  /// The commits of the branch, newest first. The next page is loaded by the button under the last commit.
+  /// The commits of the branch, newest first. Only the rows in view are built, so scrolling costs the same however many are loaded.
   fn commit_rows(&self, cx: &mut Context<Self>) -> AnyElement {
-    let palette = colors(cx);
-    if self.history.is_empty() {
-      return Label::new("No commits yet").px_3().py_2().text_color(cx.theme().muted_foreground).into_any_element();
-    }
-    let links: Vec<(&str, Vec<&str>)> =
-      self.history.iter().map(|commit| (commit.id.as_str(), commit.parents.iter().map(String::as_str).collect())).collect();
-    let placed = ws_git::lay_out(&links);
-    let lanes = placed.iter().map(|(lane, _)| lane + 1).max().unwrap_or(1);
-    // Where the remote's branch stands: the newest commit it has.
-    let published = self.git.as_ref().and_then(|git| git.sync.as_ref()).filter(|sync| sync.upstream);
-    let published = published.and_then(|_| self.history.iter().position(|commit| !commit.unpushed));
-    // A search lists what matches by message, author or id; the lines between commits that are apart would say nothing.
-    let query = self.history_filter.read(cx).value().trim().to_lowercase();
     let muted = cx.theme().muted_foreground;
-    // Pushing the last local commit leaves nothing to narrow to, so the filter lets go by itself.
-    let only_local = self.history_unpushed_only && self.history.iter().any(|commit| commit.unpushed);
-    let narrowed = only_local || !query.is_empty();
-    let listed = self.history.iter().zip(placed).enumerate().filter(|(_, (commit, _))| {
-      (!only_local || commit.unpushed)
-        && (query.is_empty() || [&commit.summary, &commit.author, &commit.id].iter().any(|text| text.to_lowercase().contains(&query)))
-    });
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_secs() as i64);
-    let mut period = "";
-    let unpushed = self.history.iter().filter(|commit| commit.unpushed).count();
-    let rows = listed.map(|(index, (commit, (lane, edges)))| {
-      let (lane, edges, lanes) = if narrowed { (0, Vec::new(), 1) } else { (lane, edges, lanes) };
-      // What still has to be pushed comes under a heading of its own; the rest under the stretch of time it falls in.
-      let age = if commit.unpushed { "Not pushed" } else { period_of(now - commit.time) };
-      let heading = (age != period).then(|| {
-        period = age;
-        let (text, color) = if commit.unpushed { (format!("Not pushed · {unpushed}"), palette.modified) } else { (age.to_string(), muted) };
-        div().w_full().px_3().pt_2().pb_1().text_xs().font_weight(FontWeight::SEMIBOLD).text_color(color).child(text)
-      });
-      // The lines that leave this row downwards go on past its files.
-      let below: Vec<usize> = edges.iter().filter(|edge| !edge.upper).map(|edge| edge.to).collect();
-      let head = index == 0;
-      let selected = self.selected_commit.as_deref() == Some(commit.id.as_str());
-      let id = commit.id.clone();
-      let summary = SharedString::from(commit.summary.clone());
-      let detail = SharedString::from(format!(
-        "{} · {} · {}{}",
-        commit.short,
-        commit.author,
-        ago_long(commit.time),
-        if commit.unpushed { " · not pushed yet" } else { "" }
-      ));
-      let tip_summary = summary.clone();
-      // One commit as two lines: the message with the short hash, then who made it, when, and the marks it carries (the checked-out
-      // branch, a tag, the place the remote has reached). One that is not pushed is tinted and has an arrow before its hash.
-      let waiting = commit.unpushed;
-      let row = h_flex()
-        .id(SharedString::from(format!("commit-{}", commit.id)))
-        .test_support()
-        .h(COMMIT_ROW_HEIGHT)
-        .w_full()
-        .min_w_0()
-        .group("commit-row")
-        .pl_2()
-        .pr_4()
-        .gap_2()
-        .items_center()
-        .cursor_pointer()
-        .when(waiting, |row| row.bg(palette.modified.opacity(0.08)))
-        .when(selected, |row| row.bg(palette.selected))
-        .hover(|row| row.bg(if selected { palette.selected_hover } else { palette.hover }))
-        .child(lane_drawing(lane, edges, lanes, head, COMMIT_ROW_HEIGHT, palette))
-        .child(
-          v_flex()
-            .flex_1()
-            .min_w_0()
-            .gap_0p5()
-            .child(
-              h_flex()
-                .min_w_0()
-                .gap_2()
-                .items_center()
-                .child(
-                  div()
-                    .flex_1()
-                    .min_w_0()
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .text_ellipsis()
-                    .font_weight(if head { FontWeight::SEMIBOLD } else { FontWeight::MEDIUM })
-                    .child(summary),
-                )
-                .when(waiting, |line| line.child(Icon::empty().path("icons/arrow-up.svg").size_3p5().flex_none().text_color(palette.modified)))
-                .child(
-                  div()
-                    .flex_none()
-                    .font_family(cx.theme().mono_font_family.clone())
-                    .text_xs()
-                    .text_color(muted)
-                    .group_hover("commit-row", |hash| hash.text_color(cx.theme().foreground))
-                    .child(commit.short.clone()),
-                ),
-            )
-            .child(
-              h_flex()
-                .min_w_0()
-                .gap_1p5()
-                .items_center()
-                .text_xs()
-                .text_color(muted)
-                .child(
-                  gpui_kit::component::avatar::Avatar::new()
-                    .name(commit.author.trim().chars().take(1).flat_map(char::to_uppercase).collect::<String>())
-                    .xsmall(),
-                )
-                .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(format!(
-                  "{} · {}",
-                  commit.author,
-                  ago_long(commit.time)
-                )))
-                .child(div().flex_1())
-                .children(commit.tags.iter().take(1).map(|tag| {
-                  div()
-                    .flex_none()
-                    .max_w_24()
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .text_ellipsis()
-                    .px_1p5()
-                    .rounded_md()
-                    .bg(palette.hover)
-                    .child(tag.clone())
-                }))
-                .children(self.git.as_ref().filter(|_| head).map(|git| {
-                  h_flex()
-                    .flex_none()
-                    .max_w_32()
-                    .px_1p5()
-                    .gap_1()
-                    .items_center()
-                    .rounded_md()
-                    .bg(palette.accent)
-                    .text_color(palette.on_accent)
-                    .child(Icon::empty().path("icons/git-branch.svg").size_3().flex_none())
-                    .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(git.branch.clone()))
-                }))
-                .when(published == Some(index), |row| {
-                  row.child(Icon::empty().path("icons/cloud.svg").size_3p5().flex_none().text_color(palette.modified))
-                }),
-            ),
-        )
-        .tooltip(move |window, cx| {
-          let (summary, detail) = (tip_summary.clone(), detail.clone());
-          Tooltip::element(move |_, cx| {
-            v_flex().max_w_80().gap_1().child(summary.clone()).child(div().text_xs().text_color(cx.theme().muted_foreground).child(detail.clone()))
-          })
-          .build(window, cx)
-        })
-        .on_click(cx.listener(move |this, _, _, cx| this.toggle_commit_files(id.clone(), cx)))
-        .native_context_menu(self.commit_menu(commit, cx), cx);
-      let entry = self.commit_files.get(&commit.id);
-      let files = entry.and_then(|entry| entry.files.clone()).map(|files| {
-        let whole = self.commit_files_heading(&commit.id, files.len(), cx);
-        std::iter::once(whole).chain(self.commit_file_rows(&commit.id, &files, lanes, &below, cx)).collect::<Vec<_>>()
-      });
-      // An unfolded commit and its files are one block: tinted, with a line under it, so that the files are not taken for commits.
-      let unfolded = entry.is_some_and(|entry| entry.open);
-      v_flex()
-        .flex_none()
-        .w_full()
-        .min_w_0()
-        .border_b_1()
-        // A faint line between commits; an unfolded one gets the full line.
-        .border_color(palette.border.opacity(0.4))
-        .when(unfolded, |block| block.bg(crate::theme::raised(palette.surface_alt, cx)).border_color(palette.border))
-        .children(heading)
-        .child(row)
-        .child(
-          Collapsible::new()
-            .w_full()
-            .motion_id(SharedString::from(format!("commit-fold-{}", commit.id)))
-            .open(entry.is_some_and(|entry| entry.open))
-            .content(v_flex().w_full().min_w_0().children(files.into_iter().flatten())),
-        )
-    });
-    let rows: Vec<Div> = rows.collect();
-    let unmatched = (rows.is_empty() && narrowed).then(|| Label::new("No commits match").px_3().py_2().text_color(muted));
-    let more = (self.history.len() >= self.history_limit).then(|| {
-      // A button of its own under the last commit: the next page is read only when it is pressed.
-      div().flex_none().w_full().p_3().child(
-        Button::new("history-more")
-          .outline()
-          .small()
-          .w_full()
-          .label(format!("Load {HISTORY_PAGE} more"))
-          .on_click(cx.listener(|this, _, _, cx| this.load_more_history(cx))),
-      )
-    });
+    if self.history.is_empty() {
+      return Label::new("No commits yet").px_3().py_2().text_color(muted).into_any_element();
+    }
+    let history = &self.history_list;
+    let rows = list(history.list.clone(), cx.processor(|this, ix: usize, _, cx| this.history_item(ix, cx))).size_full();
+    let body = div().id("history-list").relative().size_full().key_context("HistoryList").track_focus(&self.history_focus).child(rows);
     // The Kit's scrollbar stays over the list's right edge, so the long history can be seen and dragged.
-    let list = div().relative().size_full().key_context("HistoryList").track_focus(&self.history_focus).child(
-      v_flex()
-        .id("history-list")
-        .size_full()
-        .overflow_y_scroll()
-        .track_scroll(&self.history_scroll)
-        .children(rows)
-        .children(unmatched)
-        .children(more),
-    );
-    crate::components::scrolling_row_in_mode(list, &self.history_scroll, "history-scrollbar", ScrollbarMode::Always, cx).into_any_element()
+    let scrollbar = crate::components::ListScrollbar(history.list.clone());
+    let unmatched = (history.rows.is_empty() && history.narrowed).then(|| Label::new("No commits match").px_3().py_2().text_color(muted));
+    v_flex()
+      .flex_1()
+      .min_h_0()
+      .children(unmatched)
+      .child(crate::components::scrolling_row_in_mode(body, &scrollbar, "history-scrollbar", ScrollbarMode::Always, cx))
+      .into_any_element()
+  }
+
+  /// One item of the History list: a commit with its heading and files or, after the last commit, the button for the next page.
+  fn history_item(&mut self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
+    let Some(&HistoryRow { index, heading }) = self.history_list.rows.get(ix) else {
+      // A button of its own under the last commit: the next page is read only when it is pressed.
+      return div()
+        .w_full()
+        .p_3()
+        .child(
+          Button::new("history-more")
+            .outline()
+            .small()
+            .w_full()
+            .label(format!("Load {HISTORY_PAGE} more"))
+            .on_click(cx.listener(|this, _, _, cx| this.load_more_history(cx))),
+        )
+        .into_any_element();
+    };
+    let Some(commit) = self.history.get(index) else { return div().into_any_element() };
+    let history = &self.history_list;
+    let (narrowed, unpushed, lanes) = (history.narrowed, history.unpushed, history.lanes);
+    let (lane, edges) = history.placed.get(index).cloned().unwrap_or_default();
+    // Where the remote's branch stands, which only a branch with an upstream has.
+    let published = history.published.filter(|_| self.git.as_ref().and_then(|git| git.sync.as_ref()).is_some_and(|sync| sync.upstream));
+    let palette = colors(cx);
+    let muted = cx.theme().muted_foreground;
+    let (lane, edges, lanes) = if narrowed { (0, Vec::new(), 1) } else { (lane, edges, lanes) };
+    // What still has to be pushed comes under a heading of its own; the rest under the stretch of time it falls in.
+    let heading = heading.map(|heading| {
+      let (text, color) = if commit.unpushed { (format!("{NOT_PUSHED} · {unpushed}"), palette.modified) } else { (heading.to_string(), muted) };
+      div().w_full().px_3().pt_2().pb_1().text_xs().font_weight(FontWeight::SEMIBOLD).text_color(color).child(text)
+    });
+    // The lines that leave this row downwards go on past its files.
+    let below: Vec<usize> = edges.iter().filter(|edge| !edge.upper).map(|edge| edge.to).collect();
+    let head = index == 0;
+    let selected = self.selected_commit.as_deref() == Some(commit.id.as_str());
+    let id = commit.id.clone();
+    let summary = SharedString::from(commit.summary.clone());
+    let detail = SharedString::from(format!(
+      "{} · {} · {}{}",
+      commit.short,
+      commit.author,
+      ago_long(commit.time),
+      if commit.unpushed { " · not pushed yet" } else { "" }
+    ));
+    let tip_summary = summary.clone();
+    // One commit as two lines: the message with the short hash, then who made it, when, and the marks it carries (the checked-out
+    // branch, a tag, the place the remote has reached). One that is not pushed is tinted and has an arrow before its hash.
+    let waiting = commit.unpushed;
+    let row = h_flex()
+      .id(SharedString::from(format!("commit-{}", commit.id)))
+      .test_support()
+      .h(COMMIT_ROW_HEIGHT)
+      .w_full()
+      .min_w_0()
+      .group("commit-row")
+      .pl_2()
+      .pr_4()
+      .gap_2()
+      .items_center()
+      .cursor_pointer()
+      .when(waiting, |row| row.bg(palette.modified.opacity(0.08)))
+      .when(selected, |row| row.bg(palette.selected))
+      .hover(|row| row.bg(if selected { palette.selected_hover } else { palette.hover }))
+      .child(lane_drawing(lane, edges, lanes, head, COMMIT_ROW_HEIGHT, palette))
+      .child(
+        v_flex()
+          .flex_1()
+          .min_w_0()
+          .gap_0p5()
+          .child(
+            h_flex()
+              .min_w_0()
+              .gap_2()
+              .items_center()
+              .child(
+                div()
+                  .flex_1()
+                  .min_w_0()
+                  .overflow_hidden()
+                  .whitespace_nowrap()
+                  .text_ellipsis()
+                  .font_weight(if head { FontWeight::SEMIBOLD } else { FontWeight::MEDIUM })
+                  .child(summary),
+              )
+              .when(waiting, |line| line.child(Icon::empty().path("icons/arrow-up.svg").size_3p5().flex_none().text_color(palette.modified)))
+              .child(
+                div()
+                  .flex_none()
+                  .font_family(cx.theme().mono_font_family.clone())
+                  .text_xs()
+                  .text_color(muted)
+                  .group_hover("commit-row", |hash| hash.text_color(cx.theme().foreground))
+                  .child(commit.short.clone()),
+              ),
+          )
+          .child(
+            h_flex()
+              .min_w_0()
+              .gap_1p5()
+              .items_center()
+              .text_xs()
+              .text_color(muted)
+              .child(
+                gpui_kit::component::avatar::Avatar::new()
+                  .name(commit.author.trim().chars().take(1).flat_map(char::to_uppercase).collect::<String>())
+                  .xsmall(),
+              )
+              .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(format!(
+                "{} · {}",
+                commit.author,
+                ago_long(commit.time)
+              )))
+              .child(div().flex_1())
+              .children(commit.tags.iter().take(1).map(|tag| {
+                div()
+                  .flex_none()
+                  .max_w_24()
+                  .overflow_hidden()
+                  .whitespace_nowrap()
+                  .text_ellipsis()
+                  .px_1p5()
+                  .rounded_md()
+                  .bg(palette.hover)
+                  .child(tag.clone())
+              }))
+              .children(self.git.as_ref().filter(|_| head).map(|git| {
+                h_flex()
+                  .flex_none()
+                  .max_w_32()
+                  .px_1p5()
+                  .gap_1()
+                  .items_center()
+                  .rounded_md()
+                  .bg(palette.accent)
+                  .text_color(palette.on_accent)
+                  .child(Icon::empty().path("icons/git-branch.svg").size_3().flex_none())
+                  .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(git.branch.clone()))
+              }))
+              .when(published == Some(index), |row| {
+                row.child(Icon::empty().path("icons/cloud.svg").size_3p5().flex_none().text_color(palette.modified))
+              }),
+          ),
+      )
+      .tooltip(move |window, cx| {
+        let (summary, detail) = (tip_summary.clone(), detail.clone());
+        Tooltip::element(move |_, cx| {
+          v_flex().max_w_80().gap_1().child(summary.clone()).child(div().text_xs().text_color(cx.theme().muted_foreground).child(detail.clone()))
+        })
+        .build(window, cx)
+      })
+      .on_click(cx.listener(move |this, _, _, cx| this.toggle_commit_files(id.clone(), cx)))
+      .native_context_menu(self.commit_menu(commit, cx), cx);
+    let entry = self.commit_files.get(&commit.id);
+    let files = entry.and_then(|entry| entry.files.clone()).map(|files| {
+      let whole = self.commit_files_heading(&commit.id, files.len(), cx);
+      std::iter::once(whole).chain(self.commit_file_rows(&commit.id, &files, lanes, &below, cx)).collect::<Vec<_>>()
+    });
+    // An unfolded commit and its files are one block: tinted, with a line under it, so that the files are not taken for commits.
+    let unfolded = entry.is_some_and(|entry| entry.open);
+    v_flex()
+      .flex_none()
+      .w_full()
+      .min_w_0()
+      .border_b_1()
+      // A faint line between commits; an unfolded one gets the full line.
+      .border_color(palette.border.opacity(0.4))
+      .when(unfolded, |block| block.bg(crate::theme::raised(palette.surface_alt, cx)).border_color(palette.border))
+      .children(heading)
+      .child(row)
+      .child(
+        Collapsible::new()
+          .w_full()
+          .motion_id(SharedString::from(format!("commit-fold-{}", commit.id)))
+          .open(entry.is_some_and(|entry| entry.open))
+          .content(v_flex().w_full().min_w_0().children(files.into_iter().flatten())),
+      )
+      .into_any_element()
   }
 
   /// Whether a commit is unfolded and, once its files were read, the heading and the rows under it.

@@ -89,7 +89,7 @@ impl Workspace {
         let current = self.selected_commit.as_ref().and_then(|selected| self.history.iter().position(|commit| commit.id == *selected));
         let Some(index) = next(current, self.history.len()) else { return };
         self.select_commit(self.history[index].id.clone(), cx);
-        self.history_scroll.scroll_to_item(index);
+        self.reveal_history_commit(index);
       }
       GitView::History => {}
     }

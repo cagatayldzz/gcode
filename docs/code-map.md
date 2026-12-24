@@ -115,6 +115,7 @@ compiles every package of the workspace with its tests and benchmarks on each pl
 | `workspace/git_panel.rs` | the Git tab: branch header and actions, commit box, changed files, graph |
 | `workspace/render_git.rs` | a row of the changes list, its menus and keyboard selection |
 | `workspace/render_history.rs` | the commit history list and the compare views |
+| `history_rows.rs` | which commits History lists and under which headings, computed when the history or the search changes |
 | `workspace/render_projects.rs` | the project rail |
 | `editor/preview_types.rs`, `editor/line_highlighter.rs` | the kinds of preview file and the line-based highlighter, split out of `editor.rs` |
 | `workspace/render_menus.rs` | the branch menu |

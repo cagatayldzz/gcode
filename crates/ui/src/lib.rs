@@ -62,6 +62,7 @@ mod touch_setup;
 mod trust_gate;
 // The limits of the Markdown preview, public for their tests.
 pub mod editor_budget;
+pub mod history_rows;
 pub mod job_board;
 pub mod job_report;
 mod keymap_view;
