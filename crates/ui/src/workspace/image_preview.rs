@@ -1,11 +1,12 @@
 //! The picture shown large over the window. Every place that opens a picture comes here, so they all look and close the same way.
 
-use crate::strings::tr;
+use crate::image_menu::{with_image_menu, ImageCommand, RunImageCommand};
+use crate::strings::{tr, trf};
 use crate::CloseImagePreview;
 use gpui_kit::{
   component::{
     button::{Button, ButtonVariants as _},
-    Icon, IconName,
+    h_flex, Icon, IconName, WindowExt as _,
   },
   *,
 };
@@ -48,10 +49,100 @@ impl Workspace {
     cx.notify();
   }
 
+  /// Carries out what was chosen for the picture at `path`, from the large view or from a place that shows it small.
+  pub(super) fn run_image_command(&mut self, command: ImageCommand, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+    // The file may have been removed since it was drawn.
+    if !path.is_file() {
+      window.push_notification(crate::failure(trf("{} is not there any more.", &[&path.display()])), cx);
+      return;
+    }
+    match command {
+      ImageCommand::Copy => Self::copy_image(path, window, cx),
+      ImageCommand::Download => Self::download_image(path, window, cx),
+      ImageCommand::OpenTab => {
+        // The large view would cover the tab that is asked for.
+        self.close_image_preview(&CloseImagePreview, window, cx);
+        match self.shown_chat.clone() {
+          Some(chat) => {
+            let project = chat.read(cx).conversation.project.clone();
+            self.enter_chat_project(project, window, cx);
+          }
+          None => self.show_code(window, cx),
+        }
+        self.open_file(path, window, cx);
+      }
+      ImageCommand::AddToChat => {
+        // The message box must be seen to take the picture.
+        self.close_image_preview(&CloseImagePreview, window, cx);
+        self.attach_to_message(path, None, window, cx);
+      }
+    }
+  }
+
+  /// Puts the picture on the clipboard. The file is read in the background, so that a big one does not stop the window.
+  fn copy_image(path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+    let format = path.extension().and_then(|extension| match extension.to_string_lossy().to_ascii_lowercase().as_str() {
+      "png" => Some(ImageFormat::Png),
+      "jpg" | "jpeg" => Some(ImageFormat::Jpeg),
+      "gif" => Some(ImageFormat::Gif),
+      "webp" => Some(ImageFormat::Webp),
+      "bmp" => Some(ImageFormat::Bmp),
+      "tif" | "tiff" => Some(ImageFormat::Tiff),
+      "svg" => Some(ImageFormat::Svg),
+      "ico" => Some(ImageFormat::Ico),
+      _ => None,
+    });
+    let Some(format) = format else {
+      window.push_notification(crate::failure(tr("This kind of picture cannot be copied.")), cx);
+      return;
+    };
+    let read = cx.background_executor().spawn(async move { std::fs::read(path) });
+    cx.spawn_in(window, async move |this, cx| {
+      let read = read.await;
+      let _ = this.update_in(cx, |_, window, cx| match read {
+        Ok(bytes) => cx.write_to_clipboard(ClipboardItem::new_image(&Image::from_bytes(format, bytes))),
+        Err(error) => window.push_notification(crate::failure(trf("Could not copy the picture: {}", &[&error])), cx),
+      });
+    })
+    .detach();
+  }
+
+  /// Asks where to save a copy of the picture, starting in the downloads folder, and writes it there.
+  fn download_image(path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+    let folder = std::env::var_os("HOME").map(|home| PathBuf::from(home).join("Downloads")).unwrap_or_else(std::env::temp_dir);
+    let chosen = cx.prompt_for_new_path(&folder, Some(&crate::attachment_view::display_name(&path)));
+    cx.spawn_in(window, async move |this, cx| {
+      // A dismissed dialog asks for nothing.
+      let Ok(Ok(Some(target))) = chosen.await else { return };
+      // Copying a file onto itself would empty it.
+      if target == path {
+        return;
+      }
+      let copied = cx.background_executor().spawn(async move { std::fs::copy(path, target) }).await;
+      if let Err(error) = copied {
+        let _ = this.update_in(cx, |_, window, cx| {
+          window.push_notification(crate::failure(trf("Could not save the picture: {}", &[&error])), cx);
+        });
+      }
+    })
+    .detach();
+  }
+
   /// The picture in the middle of the dimmed window; Escape, a click anywhere or the cross puts it away.
   pub(super) fn render_image_preview(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
     let shown = self.image_preview.as_ref()?;
     let close = cx.listener(|this, _: &ClickEvent, window, cx| this.close_image_preview(&CloseImagePreview, window, cx));
+    let path = shown.path.clone();
+    let workspace = cx.weak_entity();
+    let run: RunImageCommand = std::rc::Rc::new(move |command, window, cx| {
+      let _ = workspace.update(cx, |this, cx| this.run_image_command(command, path.clone(), window, cx));
+    });
+    let picture = div()
+      .id("image-preview-box")
+      .relative()
+      .w(relative(PICTURE_SHARE))
+      .h(relative(PICTURE_SHARE))
+      .child(img(shown.path.clone()).absolute().inset_0().size_full().object_fit(ObjectFit::Contain).id("image-preview-picture").test_support());
     Some(
       deferred(
         div()
@@ -69,23 +160,39 @@ impl Workspace {
           .cursor_pointer()
           // The box has the same share of every window; the picture fits inside it without being cut.
           // The picture is taken out of the flow: in it, `img` sizes its height from its own proportions and runs past the window.
-          .child(div().relative().w(relative(PICTURE_SHARE)).h(relative(PICTURE_SHARE)).child(
-            img(shown.path.clone()).absolute().inset_0().size_full().object_fit(ObjectFit::Contain).id("image-preview-picture").test_support(),
-          ))
+          .child(with_image_menu(picture, true, run.clone(), cx))
           .child(
-            div().absolute().top_4().right_4().child(
-              Button::new("image-preview-close")
-                .ghost()
-                .rounded_md()
-                .size_9()
-                .icon(Icon::new(IconName::Close).text_color(gpui_kit::white()))
-                .tooltip(tr("Close (Esc)"))
-                .on_click(cx.listener(|this, _, window, cx| {
-                  // The click must not also reach the backdrop, which closes too.
-                  cx.stop_propagation();
-                  this.close_image_preview(&CloseImagePreview, window, cx);
-                })),
-            ),
+            h_flex()
+              .absolute()
+              .top_4()
+              .right_4()
+              .gap_2()
+              .child(
+                Button::new("image-preview-download")
+                  .ghost()
+                  .rounded_md()
+                  .size_9()
+                  .icon(Icon::empty().path("icons/download.svg").text_color(gpui_kit::white()))
+                  .tooltip(tr("Download a Copy"))
+                  .on_click(move |_, window, cx| {
+                    // The click must not also reach the backdrop, which closes.
+                    cx.stop_propagation();
+                    run(ImageCommand::Download, window, cx);
+                  }),
+              )
+              .child(
+                Button::new("image-preview-close")
+                  .ghost()
+                  .rounded_md()
+                  .size_9()
+                  .icon(Icon::new(IconName::Close).text_color(gpui_kit::white()))
+                  .tooltip(tr("Close (Esc)"))
+                  .on_click(cx.listener(|this, _, window, cx| {
+                    // The click must not also reach the backdrop, which closes too.
+                    cx.stop_propagation();
+                    this.close_image_preview(&CloseImagePreview, window, cx);
+                  })),
+              ),
           )
           .on_click(close),
       )

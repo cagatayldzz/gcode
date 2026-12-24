@@ -163,6 +163,7 @@ impl Workspace {
       }
       ChatEvent::Aside(message) => this.bring_back(chat.clone(), message.clone(), window, cx),
       ChatEvent::ShowImage(path) => this.show_image(path.clone(), window, cx),
+      ChatEvent::Image(command, path) => this.run_image_command(*command, path.clone(), window, cx),
       ChatEvent::Open(path) => {
         let (project, path) = (chat.read(cx).conversation.project.clone(), path.clone());
         if !path.is_file() {
@@ -193,7 +194,7 @@ impl Workspace {
   }
 
   /// Leaves the conversation for the files of its project.
-  fn enter_chat_project(&mut self, project: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+  pub(super) fn enter_chat_project(&mut self, project: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
     if self.projects.active.as_ref() != Some(&project) && project != super::navigator::threads_dir() && project.is_dir() {
       self.focus_handle.focus(window, cx);
       self.switch_project(window, cx, move |projects| projects.add(project));

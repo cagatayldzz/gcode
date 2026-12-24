@@ -221,7 +221,7 @@ impl Workspace {
   }
 
   /// Puts a picture above the message being written, and the words about it into the message.
-  fn attach_to_message(&mut self, path: PathBuf, note: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+  pub(super) fn attach_to_message(&mut self, path: PathBuf, note: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
     if let Some(chat) = self.shown_chat.clone() {
       chat.update(cx, |chat, cx| {
         chat.attach(path, window, cx);
@@ -239,7 +239,7 @@ impl Workspace {
       }
     } else {
       // A page beside the editor has no message on screen to take the picture.
-      window.push_notification(Notification::info(tr("Open a conversation to attach the screenshot.")), cx);
+      window.push_notification(Notification::info(tr("Open a conversation to attach the picture.")), cx);
     }
     cx.notify();
   }
