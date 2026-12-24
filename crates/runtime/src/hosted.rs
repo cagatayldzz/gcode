@@ -36,6 +36,10 @@ const MAX_HISTORY: usize = 100_000;
 /// What to start.
 pub(crate) struct Start {
   pub program: String,
+  /// Start the user's login shell and ignore `program` and `args`.
+  pub login: bool,
+  /// Text of the client's own, handed back unread.
+  pub note: String,
   pub args: Vec<String>,
   pub directory: Option<PathBuf>,
   pub environment: HashMap<String, String>,
@@ -101,12 +105,15 @@ struct State {
   followers: Vec<Arc<Connection>>,
   /// The connection whose keys and size count.
   owner: Option<u64>,
+  /// The process group in the foreground, as followers were last told.
+  foreground: Option<u32>,
 }
 
 /// A terminal the host owns.
 pub(crate) struct Hosted {
   pub id: u64,
   pub program: String,
+  note: String,
   state: Mutex<State>,
   title: Arc<Mutex<String>>,
   input: mpsc::SyncSender<Vec<u8>>,
@@ -120,7 +127,8 @@ impl Hosted {
   pub(crate) fn start(id: u64, start: Start) -> io::Result<Arc<Self>> {
     let (columns, lines) = (start.columns.max(2), start.lines.max(1));
     let options = Options {
-      shell: Some(Shell::new(start.program.clone(), start.args)),
+      // No shell named is the login shell, started the way the system starts it for a terminal.
+      shell: (!start.login).then(|| Shell::new(start.program.clone(), start.args)),
       working_directory: start.directory,
       env: start.environment,
       drain_on_exit: true,
@@ -134,8 +142,9 @@ impl Hosted {
     let listener = Listener { input: input.clone(), title: title.clone() };
     let config = Config { scrolling_history: start.history.min(MAX_HISTORY), ..Config::default() };
     let term = Term::new(config, &Size(columns as usize, lines as usize), listener);
-    let state = State { term, parser: Processor::new(), pending: Vec::new(), sequence: 0, exit: None, followers: Vec::new(), owner: None };
-    let hosted = Arc::new(Self { id, program: start.program, state: Mutex::new(state), title, input, master, child });
+    let state =
+      State { term, parser: Processor::new(), pending: Vec::new(), sequence: 0, exit: None, followers: Vec::new(), owner: None, foreground: None };
+    let hosted = Arc::new(Self { id, program: start.program, note: start.note, state: Mutex::new(state), title, input, master, child });
     std::thread::spawn(move || write_input(writer, queued));
     let reader = hosted.clone();
     std::thread::spawn(move || reader.read_output(pty));
@@ -177,6 +186,7 @@ impl Hosted {
       if let Some(code) = exited {
         break code;
       }
+      self.watch_foreground();
       if closed {
         // Nothing has the terminal open any more; only the exit status is still to come.
         std::thread::sleep(Duration::from_millis(10));
@@ -188,6 +198,22 @@ impl Hosted {
     let mut state = lock(&self.state);
     state.exit = Some(code);
     let frame = Frame::new(json!({ "event": "exited", "id": self.id, "code": code }));
+    state.followers.iter().for_each(|follower| follower.send(frame.clone()));
+  }
+
+  /// The process group in the foreground of the terminal.
+  fn foreground_group(&self) -> Option<u32> {
+    rustix::termios::tcgetpgrp(&self.master).ok().map(|group| group.as_raw_pid() as u32)
+  }
+
+  /// Tells followers when another program takes the terminal: only the host holds the handle that knows.
+  fn watch_foreground(&self) {
+    let Some(group) = self.foreground_group() else { return };
+    let mut state = lock(&self.state);
+    if state.foreground.replace(group) == Some(group) {
+      return;
+    }
+    let frame = Frame::new(json!({ "event": "foreground", "id": self.id, "group": group }));
     state.followers.iter().for_each(|follower| follower.send(frame.clone()));
   }
 
@@ -225,6 +251,7 @@ impl Hosted {
     let header = json!({
       "reply": request, "ok": true, "columns": state.term.columns(), "lines": state.term.screen_lines(), "sequence": state.sequence,
       "title": *lock(&self.title), "exit": state.exit, "control": state.owner == Some(connection.id),
+      "pid": self.child, "foreground": self.foreground_group(), "note": self.note,
     });
     connection.send(Frame { header, body });
   }
@@ -287,7 +314,8 @@ impl Hosted {
   /// What a list of terminals says about this one.
   pub(crate) fn describe(&self) -> serde_json::Value {
     let state = lock(&self.state);
-    json!({ "id": self.id, "program": self.program, "title": *lock(&self.title), "exit": state.exit, "owned": state.owner.is_some() })
+    let title = lock(&self.title).clone();
+    json!({ "id": self.id, "program": self.program, "title": title, "exit": state.exit, "owned": state.owner.is_some(), "note": self.note })
   }
 }
 

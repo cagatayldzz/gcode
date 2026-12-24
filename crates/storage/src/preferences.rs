@@ -280,6 +280,8 @@ pub struct Preferences {
   pub shell_integration: bool,
   /// Announce a long terminal command that finished while the user was elsewhere.
   pub command_finished_notice: bool,
+  /// Keep the commands of terminals running while the app is closed, where the session host is available.
+  pub persistent_terminals: bool,
   /// The palette commands the user starred, by their English title.
   pub favorite_commands: Vec<String>,
   /// Colors changed on top of the built-in appearances.
@@ -326,6 +328,7 @@ impl Default for Preferences {
       language_server_programs: BTreeMap::new(),
       shell_integration: true,
       command_finished_notice: true,
+      persistent_terminals: true,
       favorite_commands: Vec::new(),
       theme_colors: Default::default(),
       sidebar_hidden: false,
@@ -412,6 +415,7 @@ impl Preferences {
       agent_environment: strings(root.get("agent_environment")),
       shell_integration: root.get("shell_integration").and_then(Value::as_bool).unwrap_or(true),
       command_finished_notice: root.get("command_finished_notice").and_then(Value::as_bool).unwrap_or(true),
+      persistent_terminals: root.get("persistent_terminals").and_then(Value::as_bool).unwrap_or(true),
       theme_colors: crate::theme_colors::valid_colors(root.get("theme_colors")),
       sidebar_hidden: root.get("sidebar_hidden").and_then(Value::as_bool).unwrap_or(false),
       terminal_dock: root.get("terminal_dock").and_then(Value::as_str).map(TerminalDock::from_name).unwrap_or_default(),
@@ -459,6 +463,7 @@ impl Preferences {
       "agent_environment": self.agent_environment,
       "shell_integration": self.shell_integration,
       "command_finished_notice": self.command_finished_notice,
+      "persistent_terminals": self.persistent_terminals,
       "favorite_commands": self.favorite_commands,
       "theme_colors": self.theme_colors,
       "sidebar_hidden": self.sidebar_hidden,

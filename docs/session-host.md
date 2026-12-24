@@ -3,8 +3,30 @@
 Terminals that survive the interface: a process of the user's own that owns them, and the protocol to reach it. It lives in
 `crates/runtime` (`ws-runtime`: host, protocol and client) and `apps/session-host` (`ws-session-host`, the executable).
 
-**Status.** The host, the protocol and the client library are built and tested. The app does not use them yet: its terminals are
-still its own (`ws_terminal::Session`) and end when it quits. What is missing is listed at the end.
+**Status.** On macOS the app's login shells run in the host, so their commands go on while the app is closed, restarted or
+updated. Scripts, SSH connections, debuggers and assistant sessions started by the app are still its own and end with it. What is
+missing is listed at the end.
+
+## In the app
+
+`ws_terminal::Session` has two backends. `spawn_hosted` and `reattach` (`crates/terminal/src/hosted.rs`) build the same emulator a
+local session has and feed it the snapshot and then the output; keys and sizes are sent from a thread of their own, so typing never
+waits for the host. `crates/ui/src/session_host.rs` decides which backend a new terminal gets.
+
+| Moment | What happens |
+| --- | --- |
+| New shell, host available | It is created in the host, which is started first if none answers (at most two seconds) |
+| Host cannot take it | The shell runs in the app, and a notification says it will end with the app |
+| A pane, tab or window is closed | The program is ended |
+| The app quits or restarts | Shells with a program in the foreground stay; idle shells end; a host left with nothing running is stopped |
+| A project's terminals are next needed | Each kept shell of the project comes back in a tab of its own; one that ended meanwhile is forgotten |
+| Safe mode | Nothing is brought back |
+| The host is gone | The pane says so. Nothing is started again |
+
+The host is available when its executable lies next to the app's (the macOS bundle) and **Keep commands running** is on in the
+terminal settings. A terminal is stored with its project folder and the key of its shell integration marks; the values that an
+export redacts are read again from the project's grants. After reattaching, commands run before are no longer marked as blocks,
+and splits are not restored.
 
 ## Ownership
 
@@ -53,8 +75,8 @@ wants to reach an older host.
 
 | Request | Effect |
 | --- | --- |
-| `list` | The terminals with program, title, exit status and whether someone controls them |
-| `create` | Start a program with arguments, folder, variables, size and history length |
+| `list` | The terminals with program, title, exit status, the creator's note and whether someone controls them |
+| `create` | Start a program or the login shell, with folder, variables, size, history length and a note of the client's own |
 | `attach` | The screen as it is (body), its size and output number; then `output` events. Optionally take control if free |
 | `detach` | Stop receiving; the program goes on |
 | `control` | Take control from whoever has it |
@@ -62,7 +84,8 @@ wants to reach an older host.
 | `close` | End the program and forget the terminal |
 | `shutdown` | Stop the host; refused while programs run unless forced |
 
-Events: `output` (numbered per terminal), `exited`, `control` (taken by someone else).
+Events: `output` (numbered per terminal), `exited`, `foreground` (another process group took the terminal), `control` (taken by
+someone else).
 
 ### Attach and ordering
 
@@ -94,8 +117,7 @@ would from any terminal. It does not survive a restart of the computer and does 
 
 ## Not built yet
 
-- The app's terminals do not use the host: `ws_terminal::Session` needs a remote backend (emulator fed by the client), pane layouts
-  need to store terminal numbers, and features that read the local process (working directory, foreground job, shell integration)
-  need to be asked of the host.
-- The executable is not part of the app bundle, so it is neither signed nor updated with it (see `updates.md`).
-- Windows has no implementation. Linux builds the same code and has not been run.
+- Splits and the order of tabs are not restored; background jobs of a shell whose prompt is idle end at quit, as before.
+- Scripts, SSH connections, debuggers and assistant sessions do not use the host.
+- Only macOS uses it. The Linux build compiles the same code and has not been run, and its updater replaces only the app's
+  executable. Windows has no implementation. Both keep shells inside the app.

@@ -53,6 +53,9 @@ impl Workspace {
     // list stays as it is, so the project is one pick away.
     let safe_start = ws_storage::take_safe_start();
     if safe_start.is_some() {
+      crate::session_host::leave_kept_terminals();
+    }
+    if safe_start.is_some() {
       projects.active = None;
     }
     editor_panel.update(cx, |editor, cx| {
@@ -307,6 +310,8 @@ impl Workspace {
       _backup_events: Self::listen_to_backups(window, cx),
       _placement_on_quit: cx.on_app_quit(|this, cx| {
         this.save_placement_now();
+        // Runs before the windows are dropped, so their terminals know the app is ending.
+        this.release_terminals(cx);
         // The last words typed may still wait for the pause that saves them.
         this.flush_drafts(cx);
         // Searches and other board jobs stop with the app.
@@ -445,6 +450,7 @@ impl Workspace {
       split_browser: None,
       side_shells: Vec::new(),
       side_shell: None,
+      adopted_terminals: Default::default(),
       side_views: Default::default(),
       activity_status: None,
       _terminal_subscriptions: Vec::new(),

@@ -83,6 +83,10 @@ impl Workspace {
   /// Starts a shell if terminals are on screen and have none. Opening a project starts none otherwise: the drawer under a
   /// conversation offers what to open instead.
   pub(super) fn ensure_shown_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    // Terminals kept from the last run come back with their project, shown or not, so their work is visible in the window.
+    if let Some(root) = self.projects.active.clone() {
+      self.adopt_kept_terminals(&root, window, cx);
+    }
     if self.terminal_visible() {
       self.ensure_terminal(window, cx);
     }
@@ -95,10 +99,67 @@ impl Workspace {
     if !root.is_dir() {
       return;
     }
+    self.adopt_kept_terminals(&root, window, cx);
     if self.terminal_tabs.get(&root).is_none_or(Arrangement::is_empty) {
       if let Some(terminal) = self.start_terminal(root.clone(), window, cx) {
         self.terminal_tabs.entry(root).or_insert_with(Arrangement::new).add_tab(terminal);
       }
+    }
+  }
+
+  /// Shows the terminals the session host kept for `root`, each in a tab, once per window. Nothing is started again: a shell
+  /// that ended while the app was closed is forgotten, and one another window shows stays there.
+  fn adopt_kept_terminals(&mut self, root: &Path, window: &mut Window, cx: &mut Context<Self>) {
+    #[cfg(unix)]
+    {
+      let Some(host) = crate::session_host::host_to_adopt_from() else { return };
+      if !self.adopted_terminals.insert(root.to_path_buf()) {
+        return;
+      }
+      for kept in host.kept().into_iter().filter(|kept| kept.owner == root && !kept.in_use) {
+        if kept.ended {
+          host.discard(kept.id);
+          continue;
+        }
+        // What does not fit stays in the host and comes back at the next start.
+        if self.tab_room(root).is_err() {
+          break;
+        }
+        let launch = Launch { project: root.to_path_buf(), kind: ProcessKind::Shell };
+        // The variables are not given to the running shell; they name what an export of its output must leave out.
+        let (_, environment) = self.launch_parts(None, &launch, cx);
+        let scrollback = self.settings.read(cx).preferences.terminal_scrollback as usize;
+        let owner = crate::session_host::Owner::Kept { host: host.clone(), id: kept.id };
+        match Terminal::start(root.to_path_buf(), None, environment, scrollback, None, owner, cx) {
+          Ok(started) => {
+            let terminal = self.wire_terminal(started, root.to_path_buf(), window, cx);
+            terminal.read(cx).refresh_directory();
+            self.terminal_tabs.entry(root.to_path_buf()).or_insert_with(Arrangement::new).add_tab(terminal);
+          }
+          Err(error) => window.push_notification(crate::failure(format!("Could not reattach a terminal: {error}")), cx),
+        }
+      }
+    }
+    #[cfg(not(unix))]
+    {
+      let _ = (root, window, cx);
+    }
+  }
+
+  /// Called while the app quits: running commands stay with the session host, idle shells end as they always did.
+  pub(super) fn release_terminals(&mut self, cx: &mut Context<Self>) {
+    #[cfg(unix)]
+    {
+      ws_terminal::keep_hosted_sessions();
+      let tabbed = self.terminal_tabs.values().flat_map(|tabs| tabs.panes());
+      tabbed.chain(self.side_shells.iter().map(|(_, terminal)| terminal)).for_each(|terminal| terminal.read(cx).end_if_idle());
+      if let Some(host) = crate::session_host::host() {
+        host.shut_down_if_unused();
+      }
+    }
+    #[cfg(not(unix))]
+    {
+      let _ = cx;
     }
   }
 
@@ -160,13 +221,30 @@ impl Workspace {
     let integration = (preferences.shell_integration && launch.kind == ProcessKind::Shell && program.is_none())
       .then(|| ws_storage::data_dir().join("shell-integration"))
       .filter(|folder| ws_terminal::install_shell_integration(folder).is_ok());
-    let started = match Terminal::start(root.clone(), program, environment, scrollback, integration, cx) {
+    // Only the shells a person works in are handed to the host: scripts, SSH connections and assistants are followed by the
+    // window that started them and end with it.
+    let owner = match crate::session_host::host_for_new_shells()
+      .filter(|_| launch.kind == ProcessKind::Shell && program.is_none() && preferences.persistent_terminals)
+    {
+      Some(host) => crate::session_host::Owner::Host { host, project: self.terminal_root().unwrap_or_else(|| launch.project.clone()) },
+      None => crate::session_host::Owner::App,
+    };
+    let started = match Terminal::start(root.clone(), program, environment, scrollback, integration, owner, cx) {
       Ok(started) => started,
       Err(error) => {
         window.push_notification(crate::failure(format!("Could not start {what}: {error}")), cx);
         return None;
       }
     };
+    if let Some(error) = started.not_kept() {
+      let message = format!("This terminal ends when the app is closed, because the session host could not take it: {error}");
+      window.push_notification(Notification::warning(message), cx);
+    }
+    Some(self.wire_terminal(started, root, window, cx))
+  }
+
+  /// Makes the view of a started shell and follows what it reports.
+  fn wire_terminal(&mut self, started: crate::terminal::Started, root: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Entity<Terminal> {
     let terminal = cx.new(|cx| Terminal::new(started, cx));
     self._terminal_subscriptions.push(cx.subscribe_in(&terminal, window, |this, terminal, notice: &SshNotice, window, cx| match notice {
       SshNotice::Reconnect => this.restart_pane(terminal.clone(), window, cx),
@@ -209,7 +287,7 @@ impl Workspace {
         window.push_notification(Notification::info(message), cx);
       }
     }));
-    Some(terminal)
+    terminal
   }
 
   /// Whether the user is looking at this pane.
@@ -359,6 +437,7 @@ impl Workspace {
       window.push_notification(crate::failure("Could not find your home folder."), cx);
       return;
     };
+    self.adopt_kept_terminals(&root, window, cx);
     if self.terminal_tabs.get(&root).is_none_or(Arrangement::is_empty) {
       if let Some(terminal) = self.start_terminal(root.clone(), window, cx) {
         self.terminal_tabs.entry(root).or_insert_with(Arrangement::new).add_tab(terminal);
@@ -462,6 +541,7 @@ impl Workspace {
     }
     self.drawer_browser = None;
     let Some(root) = self.terminal_root() else { return };
+    self.adopt_kept_terminals(&root, window, cx);
     if let Err(reason) = self.tab_room(&root) {
       window.push_notification(crate::failure(reason), cx);
       return;
@@ -663,6 +743,25 @@ impl Workspace {
           }))),
       )
     });
+  }
+
+  /// Follows a device's log in a terminal tab of the open project, where it can be searched and copied from.
+  pub(super) fn open_device_log(&mut self, command: (String, Vec<String>), title: SharedString, window: &mut Window, cx: &mut Context<Self>) {
+    let Some(root) = self.terminal_root() else {
+      window.push_notification(Notification::info("Open a project to show the device log."), cx);
+      return;
+    };
+    if let Err(reason) = self.tab_room(&root) {
+      window.push_notification(crate::failure(reason), cx);
+      return;
+    }
+    let launch = Launch { project: root.clone(), kind: ProcessKind::Shell };
+    let Some(terminal) = self.start_program(root.clone(), Some(command), launch, "the device log", window, cx) else { return };
+    terminal.update(cx, |terminal, cx| terminal.set_title(title, cx));
+    self.terminal_tabs.entry(root).or_insert_with(Arrangement::new).add_tab(terminal.clone());
+    self.reveal_new_shell();
+    self.focus_pane(&terminal, window, cx);
+    cx.notify();
   }
 
   /// Shows another tab of the terminals.

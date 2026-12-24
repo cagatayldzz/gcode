@@ -71,6 +71,9 @@ Run **Keyboard Shortcuts** from the command palette to open the shortcuts in a d
 
 ## Restarting the app
 
-Terminal tabs and panes come back after a restart with **new** shells: programs that were running in them are ended when the app quits.
-**Restart to Update** asks first when a command is still running. Keeping terminals alive without the app is designed and partly built
-(a separate session host), but the app does not use it yet.
+On macOS a command that is running in a shell goes on when you quit, restart or update the app, and its terminal comes back in a tab
+of its project. Splits are not restored, idle shells end, and closing a pane still ends its program. Turn **Keep commands running**
+off in the terminal settings to end everything with the app.
+
+Scripts, SSH connections and debuggers started by the app end with it, as does every terminal on Linux and Windows;
+**Restart to Update** asks first when something would be lost.

@@ -22,6 +22,7 @@ doctest = false
 ws-product.workspace = true
 ws-activity.workspace = true
 ws-process.workspace = true
+ws-runtime.workspace = true
 alacritty_terminal.workspace = true
 serde_json.workspace = true
 regex = "1.13.2"

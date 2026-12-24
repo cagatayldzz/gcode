@@ -851,6 +851,8 @@ pub struct Workspace {
   /// The shells of the panel at the right, each with its project, and the one on screen there.
   side_shells: Vec<(PathBuf, Entity<Terminal>)>,
   side_shell: Option<EntityId>,
+  /// Folders whose terminals kept by the session host were already brought back.
+  adopted_terminals: std::collections::HashSet<PathBuf>,
   /// The changes and the code shown inside the panel at the right.
   side_views: side_views::SideViews,
   /// The status chosen in the list of the Activity page; `None` shows every one.

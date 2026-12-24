@@ -83,6 +83,8 @@ pub(crate) struct Started {
   rang: Arc<AtomicBool>,
   directory: PathBuf,
   is_shell: bool,
+  /// Why a shell meant for the session host was started in the app instead.
+  not_kept: Option<std::io::Error>,
 }
 
 /// The most events other than redraws, titles and the exit that wait for the interface at once.
@@ -137,6 +139,13 @@ pub(crate) struct Terminal {
 impl EventEmitter<TerminalExited> for Terminal {}
 
 impl EventEmitter<TerminalActivityChanged> for Terminal {}
+
+impl Started {
+  /// Why the shell could not be handed to the session host, if it was meant to be.
+  pub(crate) fn not_kept(&self) -> Option<&std::io::Error> {
+    self.not_kept.as_ref()
+  }
+}
 
 impl Terminal {
   /// Extend the selection to the pointer in the current viewport while keeping its history anchor.
@@ -194,6 +203,7 @@ impl Terminal {
     environment: Vec<(String, String)>,
     scrollback: usize,
     integration: Option<PathBuf>,
+    owner: crate::session_host::Owner,
     cx: &App,
   ) -> std::io::Result<Started> {
     let (sender, receiver) = futures::channel::mpsc::unbounded::<SessionEvent>();
@@ -216,7 +226,7 @@ impl Terminal {
       scrollback: Some(scrollback),
       integration,
     };
-    let session = Session::spawn(options, 80, 24, move |event| {
+    let notify = move |event: SessionEvent| {
       // Redraws are coalesced: one queued wakeup covers any number that follow.
       if event == SessionEvent::Wakeup && notify_pending.swap(true, Ordering::AcqRel) {
         return;
@@ -240,13 +250,19 @@ impl Terminal {
         return;
       }
       let _ = sender.unbounded_send(event);
-    })?;
-    Ok(Started { session, receiver, pending, queued, title, rang, directory, is_shell })
+    };
+    let (session, not_kept) = crate::session_host::open(owner, options, notify)?;
+    Ok(Started { session, receiver, pending, queued, title, rang, directory, is_shell, not_kept })
+  }
+
+  /// Ask for the shell's folder now, for a reattached shell that moved since it was opened.
+  pub(crate) fn refresh_directory(&self) {
+    self.session.refresh_directory();
   }
 
   /// Attach a terminal view to an already-started session and subscribe to its events.
   pub fn new(started: Started, cx: &mut Context<Self>) -> Self {
-    let Started { session, mut receiver, pending, queued, title: newest_title, rang, directory, is_shell } = started;
+    let Started { session, mut receiver, pending, queued, title: newest_title, rang, directory, is_shell, not_kept: _ } = started;
     let title = std::env::var("SHELL").ok().and_then(|path| path.rsplit('/').next().map(|name| name.to_string())).unwrap_or_else(|| "shell".into());
     let events_task = cx.spawn(async move |this, cx| {
       let mut redrawn: Option<std::time::Instant> = None;
@@ -379,10 +395,16 @@ impl Terminal {
     self.session.terminate()
   }
 
+  /// Called while the app quits: a kept shell with nothing running is ended instead of being left behind.
+  pub(crate) fn end_if_idle(&self) {
+    crate::session_host::end_if_idle(&self.session);
+  }
+
   /// What would be lost if the app ended now: the program of a terminal that runs one, or the command running in a shell.
   /// An idle shell and an ended program give `None`.
   pub(crate) fn unfinished_work(&self) -> Option<SharedString> {
-    if self.exited {
+    // What the session host owns goes on without the app, so there is nothing to ask about.
+    if self.exited || crate::session_host::persistent(&self.session) {
       return None;
     }
     match self.is_shell {

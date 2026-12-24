@@ -116,6 +116,7 @@ mod repository_picker;
 mod running_commands;
 mod secrets_list;
 mod selection;
+mod session_host;
 mod settings;
 mod settings_window;
 mod syntax;

@@ -4,6 +4,8 @@
 
 mod blocks;
 mod environment;
+#[cfg(unix)]
+mod hosted;
 mod keys;
 mod mouse;
 mod palette;
@@ -17,6 +19,8 @@ mod ssh;
 
 pub use blocks::CommandBlock;
 pub use environment::{is_credential_name, without_credentials};
+#[cfg(unix)]
+pub use hosted::{keep_hosted_sessions, KeptTerminal, SessionHost};
 pub use keys::{dropped_paths, dropped_paths_for, encode_key, paste_bytes, Modifiers};
 pub use mouse::{encode_mouse, MouseAction, MouseButton, MouseEvent};
 pub use palette::{Palette, Rgb};

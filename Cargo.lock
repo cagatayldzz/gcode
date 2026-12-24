@@ -10662,6 +10662,7 @@ dependencies = [
  "ws-activity",
  "ws-process",
  "ws-product",
+ "ws-runtime",
 ]
 
 [[package]]

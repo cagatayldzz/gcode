@@ -91,7 +91,7 @@ impl View {
           self.parser.advance(&mut self.term, &bytes);
         }
         Event::Exited { .. } => return,
-        Event::ControlLost { .. } => {}
+        Event::ControlLost { .. } | Event::Foreground { .. } => {}
         Event::Disconnected => panic!("disconnected"),
       }
     }
@@ -165,7 +165,7 @@ fn one_client_at_a_time_types_and_sizes() {
   loop {
     match first.events().recv_timeout(Duration::from_secs(5)).expect("told about the loss of control") {
       Event::ControlLost { .. } => break,
-      Event::Output { .. } => {}
+      Event::Output { .. } | Event::Foreground { .. } => {}
       event => panic!("{event:?}"),
     }
   }
@@ -263,4 +263,17 @@ fn a_client_that_stops_reading_is_cut_off_and_holds_nobody_up() {
   let mut rest = Vec::new();
   let ended = stuck.read_to_end(&mut rest);
   assert!(ended.is_ok() && rest.len() < 90_000_000, "{ended:?} {}", rest.len());
+}
+
+#[test]
+fn a_login_shell_keeps_the_note_and_tells_its_process() {
+  let host = host();
+  let mut client = Client::connect(&host.folder).unwrap();
+  let spawn = Spawn { login: true, note: "kept".into(), columns: 80, lines: 24, history: 100, ..Default::default() };
+  let id = client.create(&spawn).unwrap();
+  assert_eq!(client.list().unwrap()[0].note, "kept");
+  let attached = client.attach(id, true).unwrap();
+  assert_eq!(attached.note, "kept");
+  assert!(attached.pid > 0);
+  client.close(id).unwrap();
 }

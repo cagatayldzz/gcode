@@ -755,6 +755,7 @@ impl SettingsWindow {
       Page::Terminal => |preferences| {
         let defaults = Preferences::default();
         preferences.shell_integration = defaults.shell_integration;
+        preferences.persistent_terminals = defaults.persistent_terminals;
         preferences.terminal_scrollback = defaults.terminal_scrollback;
       },
       Page::Commits => |preferences| {

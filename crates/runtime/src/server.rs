@@ -259,7 +259,8 @@ fn handle(shared: &Shared, connection: &Arc<Connection>, frame: Frame) {
 /// Starts the program a client asked for, with exactly the variables it sent.
 fn create(shared: &Shared, frame: &Frame) -> Result<u64, String> {
   let program = frame.text("program").to_owned();
-  if program.is_empty() {
+  let login = frame.flag("login");
+  if program.is_empty() && !login {
     return Err("No program was named.".to_owned());
   }
   let directory = frame.header.get("directory").and_then(Value::as_str).map(PathBuf::from);
@@ -280,6 +281,8 @@ fn create(shared: &Shared, frame: &Frame) -> Result<u64, String> {
   let number = |key: &str| frame.number(key).unwrap_or(0);
   let start = Start {
     program,
+    login,
+    note: frame.text("note").to_owned(),
     args: strings("args"),
     directory,
     environment,

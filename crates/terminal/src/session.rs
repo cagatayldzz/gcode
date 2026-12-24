@@ -92,31 +92,79 @@ impl Modes {
 
 type Notify = Arc<dyn Fn(SessionEvent) + Send + Sync>;
 
+/// Where input and size go: the event loop of a program this process owns, or the thread that talks to the session host.
+#[derive(Clone)]
+pub(crate) enum Link {
+  Local(EventLoopSender),
+  #[cfg(unix)]
+  Hosted(std::sync::mpsc::Sender<crate::hosted::Request>),
+}
+
+impl Link {
+  /// Queue bytes for the program.
+  pub(crate) fn input(&self, bytes: std::borrow::Cow<'static, [u8]>) {
+    match self {
+      Self::Local(sender) => {
+        let _ = sender.send(Msg::Input(bytes));
+      }
+      #[cfg(unix)]
+      Self::Hosted(sender) => {
+        let _ = sender.send(crate::hosted::Request::Input(bytes.into_owned()));
+      }
+    }
+  }
+
+  /// Give the program a new size.
+  fn resize(&self, columns: usize, lines: usize) {
+    match self {
+      Self::Local(sender) => {
+        let _ = sender.send(Msg::Resize(window_size(columns, lines)));
+      }
+      #[cfg(unix)]
+      Self::Hosted(sender) => {
+        let _ = sender.send(crate::hosted::Request::Resize(columns as u16, lines as u16));
+      }
+    }
+  }
+}
+
 /// Bridges emulator events, child status, and notifications to the session owner.
 #[derive(Clone)]
-struct Proxy {
+pub(crate) struct Proxy {
   /// Marks of the shell integration arrive as titles and end here.
-  commands: Arc<Mutex<CommandLog>>,
-  notify: Notify,
-  exit_code: Arc<Mutex<Option<i32>>>,
-  sender: Arc<OnceLock<EventLoopSender>>,
-  palette: Arc<Mutex<Palette>>,
+  pub(crate) commands: Arc<Mutex<CommandLog>>,
+  pub(crate) notify: Notify,
+  pub(crate) exit_code: Arc<Mutex<Option<i32>>>,
+  pub(crate) sender: Arc<OnceLock<Link>>,
+  pub(crate) palette: Arc<Mutex<Palette>>,
   #[cfg(unix)]
-  foreground: Option<Arc<ForegroundActivity>>,
+  pub(crate) foreground: Option<Arc<ForegroundActivity>>,
 }
 
 /// Tracks the foreground process group and title signals used to identify active work.
 #[cfg(unix)]
-struct ForegroundActivity {
-  tty: std::fs::File,
-  title_activity: Mutex<Option<(u32, bool)>>,
+pub(crate) struct ForegroundActivity {
+  pub(crate) source: ForegroundSource,
+  pub(crate) title_activity: Mutex<Option<(u32, bool)>>,
+}
+
+/// Where the foreground process group is read from.
+#[cfg(unix)]
+pub(crate) enum ForegroundSource {
+  /// The pseudo-terminal of a program this process owns.
+  Tty(std::fs::File),
+  /// What the session host reported last; zero while unknown.
+  Reported(Arc<std::sync::atomic::AtomicU32>),
 }
 
 #[cfg(unix)]
 impl ForegroundActivity {
   /// Read the PTY's foreground process group without querying the terminal view.
   fn group_id(&self) -> Option<u32> {
-    rustix::termios::tcgetpgrp(&self.tty).ok().map(|group| group.as_raw_pid() as u32)
+    match &self.source {
+      ForegroundSource::Tty(tty) => rustix::termios::tcgetpgrp(tty).ok().map(|group| group.as_raw_pid() as u32),
+      ForegroundSource::Reported(group) => Some(group.load(std::sync::atomic::Ordering::Acquire)).filter(|group| *group != 0),
+    }
   }
 
   /// Update the activity observation when the shell or foreground program changes its title.
@@ -176,8 +224,9 @@ impl EventListener for Proxy {
       }
       // Replies the program asked for, such as cursor position reports.
       Event::PtyWrite(text) => {
-        if let Some(sender) = self.sender.get() {
-          let _ = sender.send(Msg::Input(text.into_bytes().into()));
+        // The session host answers these itself for its terminals; a second answer would reach the program as typed text.
+        if let Some(link @ Link::Local(_)) = self.sender.get() {
+          link.input(text.into_bytes().into());
         }
       }
       Event::ColorRequest(index, format) => {
@@ -187,8 +236,8 @@ impl EventListener for Proxy {
           index if index == NamedColor::Background as usize => palette.background,
           _ => palette.foreground,
         };
-        if let Some(sender) = self.sender.get() {
-          let _ = sender.send(Msg::Input(format(alacritty_terminal::vte::ansi::Rgb { r: color.r, g: color.g, b: color.b }).into_bytes().into()));
+        if let Some(link) = self.sender.get() {
+          link.input(format(alacritty_terminal::vte::ansi::Rgb { r: color.r, g: color.g, b: color.b }).into_bytes().into());
         }
       }
       _ => {}
@@ -211,9 +260,9 @@ impl Proxy {
 }
 
 /// Supplies the grid dimensions used when creating the terminal emulator.
-struct Size {
-  columns: usize,
-  lines: usize,
+pub(crate) struct Size {
+  pub(crate) columns: usize,
+  pub(crate) lines: usize,
 }
 
 impl Dimensions for Size {
@@ -233,31 +282,31 @@ impl Dimensions for Size {
 /// A running shell attached to a pseudo-terminal.
 pub struct Session {
   #[cfg(unix)]
-  exit_code: Arc<Mutex<Option<i32>>>,
-  term: Arc<FairMutex<Term<Proxy>>>,
-  sender: EventLoopSender,
-  palette: Arc<Mutex<Palette>>,
+  pub(crate) exit_code: Arc<Mutex<Option<i32>>>,
+  pub(crate) term: Arc<FairMutex<Term<Proxy>>>,
+  pub(crate) sender: Link,
+  pub(crate) palette: Arc<Mutex<Palette>>,
   /// What the shell integration reported.
-  commands: Arc<Mutex<CommandLog>>,
+  pub(crate) commands: Arc<Mutex<CommandLog>>,
   /// The values given to the shell, removed from exported output.
-  secrets: Vec<String>,
+  pub(crate) secrets: Vec<String>,
   #[cfg(unix)]
-  child_id: u32,
+  pub(crate) child_id: u32,
   #[cfg(unix)]
-  foreground: Option<Arc<ForegroundActivity>>,
+  pub(crate) foreground: Option<Arc<ForegroundActivity>>,
   #[cfg(target_os = "macos")]
-  starts_through_login: bool,
+  pub(crate) starts_through_login: bool,
   // Only read by the directory tracking, which exists where the shell's directory can be asked for.
   #[cfg(unix)]
-  notify: Notify,
+  pub(crate) notify: Notify,
   #[cfg(unix)]
-  directory_refresh: Arc<Mutex<DirectoryRefresh>>,
+  pub(crate) directory_refresh: Arc<Mutex<DirectoryRefresh>>,
 }
 
 /// Keeps the state needed to update the shell's working directory.
 #[cfg(unix)]
 #[derive(Default)]
-struct DirectoryRefresh {
+pub(crate) struct DirectoryRefresh {
   running: bool,
   pending: bool,
   closed: bool,
@@ -282,17 +331,8 @@ impl Session {
     // The caller's variables come first so the terminal's own (`TERM` and friends) cannot be overridden by them.
     let mut environment: HashMap<String, String> = options.environment.into_iter().collect();
     environment.extend(child_environment());
-    let commands = match &options.integration {
-      Some(folder) => {
-        let shell = options.program.as_ref().map(|(program, _)| program.clone()).or_else(|| std::env::var("SHELL").ok()).unwrap_or_default();
-        let key = nonce();
-        let variables = integration_environment(&shell, folder, &key, &environment);
-        environment.extend(variables);
-        CommandLog::new(key)
-      }
-      None => CommandLog::default(),
-    };
-    let commands = Arc::new(Mutex::new(commands));
+    let program = options.program.as_ref().map(|(program, _)| program.as_str());
+    let commands = Arc::new(Mutex::new(command_log(program, options.integration.as_deref(), &mut environment)));
     let pty_options = Options {
       shell: options.program.map(|(program, args)| Shell::new(program, args)),
       working_directory: options.working_directory,
@@ -303,7 +343,8 @@ impl Session {
     #[cfg(unix)]
     let child_id = pty.child().id();
     #[cfg(unix)]
-    let foreground = pty.file().try_clone().ok().map(|tty| Arc::new(ForegroundActivity { tty, title_activity: Mutex::new(None) }));
+    let foreground =
+      pty.file().try_clone().ok().map(|tty| Arc::new(ForegroundActivity { source: ForegroundSource::Tty(tty), title_activity: Mutex::new(None) }));
     let proxy = Proxy {
       exit_code: Arc::default(),
       notify: Arc::new(notify),
@@ -322,6 +363,7 @@ impl Session {
     // last lines can still be lost (a known limit, see the platform guide).
     let event_loop = EventLoop::new(term.clone(), proxy.clone(), pty, true, false)?;
     let sender = event_loop.channel();
+    let sender = Link::Local(sender);
     let _ = proxy.sender.set(sender.clone());
     event_loop.spawn();
     Ok(Self {
@@ -412,6 +454,11 @@ impl Session {
   pub fn terminate(&self) -> std::io::Result<()> {
     use rustix::process::{kill_process_group, Pid, Signal};
 
+    // The host ends a program it owns and reports the exit back.
+    if let Link::Hosted(sender) = &self.sender {
+      return sender.send(crate::hosted::Request::Close(None)).map_err(|_| std::io::Error::other("The terminal is already closed."));
+    }
+
     let exit = self.exit_code.lock().unwrap_or_else(|error| error.into_inner());
     if exit.is_some() {
       return Ok(());
@@ -426,19 +473,20 @@ impl Session {
   /// Stops the shell: shutting the event loop down closes the pseudo-console, which ends the shell and the programs it started.
   #[cfg(windows)]
   pub fn terminate(&self) -> std::io::Result<()> {
-    self.sender.send(Msg::Shutdown).map_err(|_| std::io::Error::other("The terminal is already closed."))
+    let Link::Local(sender) = &self.sender;
+    sender.send(Msg::Shutdown).map_err(|_| std::io::Error::other("The terminal is already closed."))
   }
 
   /// Queue input bytes for the terminal's PTY writer.
   pub fn write(&self, bytes: impl Into<std::borrow::Cow<'static, [u8]>>) {
-    let _ = self.sender.send(Msg::Input(bytes.into()));
+    self.sender.input(bytes.into());
     // Typing returns the view to the live output.
     self.term.lock().scroll_display(Scroll::Bottom);
   }
 
   /// Sends a report the program asked for, such as a mouse event, without leaving the history view.
   pub fn report(&self, bytes: impl Into<std::borrow::Cow<'static, [u8]>>) {
-    let _ = self.sender.send(Msg::Input(bytes.into()));
+    self.sender.input(bytes.into());
   }
 
   /// Scrolls the history view by one screen; returns whether the viewport changed.
@@ -599,7 +647,7 @@ impl Session {
     }
     term.resize(Size { columns, lines });
     drop(term);
-    let _ = self.sender.send(Msg::Resize(window_size(columns, lines)));
+    self.sender.resize(columns, lines);
     true
   }
 
@@ -809,8 +857,44 @@ impl Drop for Session {
     {
       self.directory_refresh.lock().unwrap_or_else(|error| error.into_inner()).closed = true;
     }
-    let _ = self.sender.send(Msg::Shutdown);
+    match &self.sender {
+      Link::Local(sender) => {
+        let _ = sender.send(Msg::Shutdown);
+      }
+      // Releasing a hosted terminal ends its program like any other, except while the app quits: then it is what survives.
+      #[cfg(unix)]
+      Link::Hosted(sender) => {
+        if !crate::hosted::keeping() {
+          let _ = sender.send(crate::hosted::Request::Close(None));
+        }
+        // Always last: the emulator itself holds a sender, so the thread that carries requests has to be told to stop.
+        let _ = sender.send(crate::hosted::Request::Detach);
+      }
+    }
   }
+}
+
+/// Sets up the marks of the shell integration in `environment` when a script folder is given, and returns the log reading them.
+fn command_log(program: Option<&str>, folder: Option<&std::path::Path>, environment: &mut HashMap<String, String>) -> CommandLog {
+  let Some(folder) = folder else { return CommandLog::default() };
+  let shell = program.map(str::to_owned).or_else(|| std::env::var("SHELL").ok()).unwrap_or_default();
+  let key = nonce();
+  let variables = integration_environment(&shell, folder, &key, environment);
+  environment.extend(variables);
+  CommandLog::new(key)
+}
+
+/// Everything a login shell started by another process needs: this process's variables, the caller's and the terminal's own,
+/// with the shell integration when asked for.
+#[cfg(unix)]
+pub(crate) fn hosted_environment(options: &SessionOptions) -> (HashMap<String, String>, CommandLog) {
+  tty::setup_env();
+  let mut environment: HashMap<String, String> =
+    std::env::vars_os().filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?))).collect();
+  environment.extend(options.environment.iter().cloned());
+  environment.extend(child_environment());
+  let commands = command_log(None, options.integration.as_deref(), &mut environment);
+  (environment, commands)
 }
 
 /// The environment every shell starts with.

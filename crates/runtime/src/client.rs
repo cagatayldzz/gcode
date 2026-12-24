@@ -21,6 +21,10 @@ const ANSWER_LIMIT: Duration = Duration::from_secs(10);
 #[derive(Clone, Debug, Default)]
 pub struct Spawn {
   pub program: String,
+  /// Start the user's login shell instead of `program`, the way a terminal of the app does.
+  pub login: bool,
+  /// Text of the client's own, kept with the terminal and handed back unread, so a later client can tell what it is.
+  pub note: String,
   pub args: Vec<String>,
   pub directory: Option<PathBuf>,
   /// Every variable the program gets. The host adds none of its own, so the caller decides which credentials it receives.
@@ -41,6 +45,8 @@ pub struct TerminalInfo {
   pub exit: Option<i32>,
   /// Whether a client has control of it.
   pub owned: bool,
+  /// What the creator stored with it.
+  pub note: String,
 }
 
 /// A terminal as it is at the moment of attaching.
@@ -56,6 +62,12 @@ pub struct Attached {
   pub control: bool,
   /// Feed this to a new emulator of the given size.
   pub screen: Vec<u8>,
+  /// The process the host started on the terminal.
+  pub pid: u32,
+  /// The process group in the foreground, when the system tells.
+  pub foreground: Option<u32>,
+  /// What the creator stored with the terminal.
+  pub note: String,
 }
 
 /// What the host says on its own.
@@ -69,6 +81,11 @@ pub enum Event {
   Exited {
     id: u64,
     code: i32,
+  },
+  /// Another process group took the foreground of a terminal.
+  Foreground {
+    id: u64,
+    group: u32,
   },
   /// Another client took control.
   ControlLost {
@@ -118,6 +135,7 @@ impl Client {
           "output" => event.send(Event::Output { id, sequence: frame.number("sequence").unwrap_or(0), bytes: frame.body }).is_ok(),
           "exited" => event.send(Event::Exited { id, code: frame.header.get("code").and_then(Value::as_i64).unwrap_or(-1) as i32 }).is_ok(),
           "control" => event.send(Event::ControlLost { id }).is_ok(),
+          "foreground" => event.send(Event::Foreground { id, group: frame.number("group").unwrap_or(0) as u32 }).is_ok(),
           _ => answer.send(frame).is_ok(),
         };
         if !sent {
@@ -132,6 +150,12 @@ impl Client {
   /// Connects, starting `host` for `folder` first when none answers. The host gets an empty environment, so nothing of the
   /// app's own (a token, a key) stays in a process that outlives it.
   pub fn connect_or_launch(folder: &Path, host: &Path) -> io::Result<Self> {
+    Self::connect_or_launch_within(folder, host, ANSWER_LIMIT)
+  }
+
+  /// [`Client::connect_or_launch`] that gives a new host only `limit` to start answering, for a caller that has a fallback and a
+  /// person waiting.
+  pub fn connect_or_launch_within(folder: &Path, host: &Path, limit: Duration) -> io::Result<Self> {
     if let Ok(client) = Self::connect(folder) {
       return Ok(client);
     }
@@ -139,7 +163,7 @@ impl Client {
       Command::new(host).arg(folder).env_clear().process_group(0).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()?;
     // The host is not waited for while it runs; this only collects it should it end while the app is open.
     std::thread::spawn(move || child.wait());
-    let deadline = Instant::now() + ANSWER_LIMIT;
+    let deadline = Instant::now() + limit;
     loop {
       match Self::connect(folder) {
         Ok(client) => return Ok(client),
@@ -152,6 +176,11 @@ impl Client {
   /// The events that arrived and those still to come.
   pub fn events(&self) -> &mpsc::Receiver<Event> {
     &self.events
+  }
+
+  /// Hands the events to a thread of the caller's, which can then wait for them while this client sends requests.
+  pub fn take_events(&mut self) -> mpsc::Receiver<Event> {
+    std::mem::replace(&mut self.events, mpsc::channel().1)
   }
 
   /// Sends one request and waits for its answer.
@@ -182,6 +211,7 @@ impl Client {
           title: item["title"].as_str().unwrap_or_default().to_owned(),
           exit: item["exit"].as_i64().map(|code| code as i32),
           owned: item["owned"].as_bool().unwrap_or(false),
+          note: item["note"].as_str().unwrap_or_default().to_owned(),
         })
         .collect(),
     )
@@ -192,7 +222,7 @@ impl Client {
     let environment: Map<String, Value> = spawn.environment.iter().map(|(name, value)| (name.clone(), value.clone().into())).collect();
     let header = json!({
       "request": "create", "program": spawn.program, "args": spawn.args, "directory": spawn.directory, "environment": environment,
-      "columns": spawn.columns, "lines": spawn.lines, "history": spawn.history,
+      "columns": spawn.columns, "lines": spawn.lines, "history": spawn.history, "login": spawn.login, "note": spawn.note,
     });
     self.request(header, Vec::new())?.number("id").ok_or_else(|| refused("The session host named no terminal."))
   }
@@ -207,6 +237,9 @@ impl Client {
       title: answer.text("title").to_owned(),
       exit: answer.header.get("exit").and_then(Value::as_i64).map(|code| code as i32),
       control: answer.flag("control"),
+      pid: answer.number("pid").unwrap_or(0) as u32,
+      foreground: answer.number("foreground").map(|group| group as u32),
+      note: answer.text("note").to_owned(),
       screen: answer.body,
     })
   }

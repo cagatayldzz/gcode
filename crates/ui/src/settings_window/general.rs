@@ -53,14 +53,24 @@ impl SettingsWindow {
     let preferences = self.store.preferences(cx);
     let shell = card(
       &palette,
-      vec![self.switch_row(
-        "shell-integration",
-        "Shell integration",
-        "Record where commands start and how they end in new zsh and bash terminals.",
-        preferences.shell_integration,
-        |preferences, value| preferences.shell_integration = value,
-        cx,
-      )],
+      vec![
+        self.switch_row(
+          "shell-integration",
+          "Shell integration",
+          "Record where commands start and how they end in new zsh and bash terminals.",
+          preferences.shell_integration,
+          |preferences, value| preferences.shell_integration = value,
+          cx,
+        ),
+        self.switch_row(
+          "persistent-terminals",
+          "Keep commands running",
+          "Commands in new terminals go on while the app is closed or restarts, and are shown again when you return. macOS only.",
+          preferences.persistent_terminals,
+          |preferences, value| preferences.persistent_terminals = value,
+          cx,
+        ),
+      ],
     );
     let history =
       card(&palette, vec![row("Terminal history", "Lines each new terminal keeps to scroll back to.", self.scrollback_control(cx), &palette)]);
