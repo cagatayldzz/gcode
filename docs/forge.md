@@ -8,7 +8,7 @@ with `cargo` and LLVM.
 
 | Question | Answer |
 | --- | --- |
-| Has Forge compiled this application? | **Not yet.** Nothing was downloaded or run on a developer machine; the workflows below have not been started. |
+| Has Forge compiled this application? | **Yes, on CI** (2026-12-24): macOS arm64, Linux x86_64 and Linux aarch64. Nothing was downloaded or run on a developer machine. |
 | Is any target validated for releases? | **No.** |
 | Does anything in the release path use Forge? | No. |
 
@@ -59,6 +59,12 @@ not built by a stock stable compiler.
 | `strip = "debuginfo"`, `panic = "unwind"` | Expected to work | |
 | Link-time optimization | Forge replaces LLVM's: a release profile without `lto` gets Forge's own whole-program mode, `lto = false` turns it off, `"thin"` and `"fat"` both turn it on | a comparison with the same `Cargo.toml` is not the same optimization |
 
+## Experimental build result
+
+Run on 2026-12-24 at commit `3f26b039`. **Forge build** compiled the release executable on Linux x86_64 and aarch64; its macOS
+job got no runner, but the standard and Forge builds of **Forge validate** succeeded on all three targets. No `forge: warning:`
+fallback line appeared in the validation log that was read (Linux aarch64).
+
 ## Unsupported features
 
 Upstream lists these as not implemented, with a warning from the backend: `-C control-flow-guard`, `-Z cf-protection`,
@@ -95,7 +101,19 @@ Each is repeated (3 times by default) with the tool order alternating. The job s
 peak memory of the largest process and executable size, every LLVM fallback, and the result of the core tests in the release
 profile with each tool. The raw rows are kept as an artifact. `scripts/ci/forge/benchmark.sh` does the measuring.
 
-**Results: none yet.** The workflow has not been run.
+### Results
+
+Linux aarch64, commit `923d3227`, 2026-12-24, medians of 3 runs. Core tests passed with both tools.
+
+| Tool | Cache | Wall (s) | CPU (s) | Peak memory, one process (MiB) | Executable (bytes) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| cargo | cold | 589 | 2244 | 2765 | 204,003,408 |
+| forge | cold | 288 | 998 | 3363 | 161,318,632 |
+| cargo | warm | 125 | 393 | 2744 | 204,003,408 |
+| forge | warm | 91 | 245 | 3179 | 161,318,632 |
+
+Forge / Cargo: warm time 0.73, cold time 0.49, peak memory 1.22, size 0.79, all within the limits below. This is one run of the
+two that the thresholds ask for. **No result yet** for Linux x86_64 and macOS arm64 (the macOS job got no runner).
 
 ## Adoption thresholds
 
@@ -134,7 +152,15 @@ interface tests (the release does not run them either) and Windows.
 
 The archives are uploaded as `experimental-forge-*` workflow artifacts, kept for 7 days, and are never attached to a release.
 
-**Results: none yet.** The workflow has not been run.
+### Results
+
+Commit `3f26b039`, 2026-12-24. **No target passed.**
+
+| Target | Passed | Failed | Not reached |
+| --- | --- | --- | --- |
+| Linux x86_64 | builds, libraries and archive, startup, tests | runtime benchmarks: `highlight/dotenv_draw_one_screenful` 1.38 times the standard build (limit 1.10) | signing does not apply |
+| Linux aarch64 | builds | linked libraries: the Forge executable does not link `libfreetype.so.6`, the standard one does | startup, tests, benchmarks |
+| macOS arm64 | builds, libraries and archive, signing, startup | tests: a dependency check that also failed without Forge (fixed since) | runtime benchmarks |
 
 ## Shared build cache
 
@@ -162,7 +188,16 @@ store shares the repository's 10 GB cache limit with the release and CI caches a
 A limit that remains: GitHub scopes caches by branch, but any workflow running on the default branch could write an entry with
 this prefix. That is acceptable only because no release restores it.
 
-**Results: none yet.** The workflow has not been run, so no hit rate or time is known.
+### Results
+
+Second run on 2026-12-24, restoring the store of the first:
+
+| Target | Store hits | Build time | Damaged file |
+| --- | --- | --- | --- |
+| Linux x86_64 | 435 of 856 compiler calls | 2 min 56 s | reported and quarantined |
+| Linux aarch64 | 432 of 848 compiler calls | 1 min 21 s | reported and quarantined |
+
+macOS arm64 saved a store in the first run; its second job got no runner. No untrusted run can write an entry, as described above.
 
 ## Opt-in build backend
 
