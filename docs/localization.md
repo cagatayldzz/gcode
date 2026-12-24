@@ -4,30 +4,35 @@ The interface is shown in English or Turkish (Settings → General → Language)
 
 ## How a text is translated
 
-The English sentence in the code is the key. A language is one data file, `crates/ui/locales/<tag>.json`, mapping English to its
-translation. A text the file does not have is shown in English, so English needs no file.
+A language is one data file, `crates/ui/locales/<tag>.json`, mapping a key to a text. The code names the key. A key is the place
+that shows the text followed by its first words (`findBarNoResults`), or `common…` when several places show it. A text a language
+does not have is shown in English (`en.json`).
+
+```json
+{ "findBarNoResults": "No results" }
+```
 
 | Call | For |
 | --- | --- |
-| `tr("Close")` | a fixed text |
-| `trf("Delete {name}?", &[&name])` | a text with values; a translation may reorder named places or leave one out |
-| `trn(count, "{} file", "{} files")` | a count; both forms are keys |
+| `tr("commonClose")` | a fixed text |
+| `trf("key", &[&name])` | a text with values; a translation may reorder named places or leave one out |
+| `trn(count, "oneKey", "manyKey")` | a count; both forms are keys |
 | `uppercase(text)` | capitals by the rules of the language |
 
 Text that is data (command titles, menu labels, assistant modes, automation templates, experiments and the fixed words of extension
-panels) is looked up with `tr` where it is shown. The stored name or id stays English, so never translate a value the code compares,
-saves or sends.
+panels) stays an English sentence and is passed to `tr` where it is shown, which finds the key by that sentence. So every text in
+`en.json` has exactly one key. The stored name or id stays English, so never translate a value the code compares, saves or sends.
 
 Extensions depend only on `ws-extensions`, whose contract carries no language. The interface translates their fixed words by
 matching the English sentence; a sentence an extension builds from values stays English.
 
 ## Adding a language
 
-1. Add `crates/ui/locales/<tag>.json`.
+1. Add `crates/ui/locales/<tag>.json` with the keys of `en.json`.
 2. Add a variant to `Locale` in `strings.rs`, with its tag, its name and its catalog.
 
-No screen code changes. `crates/ui/tests/strings.rs` then requires every text the screens ask for to be in the file, and rejects keys
-nothing shows.
+No screen code changes. `crates/ui/tests/strings.rs` then requires every key the screens ask for to be in the file, and rejects keys
+`en.json` does not have.
 
 ## What stays English
 

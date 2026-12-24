@@ -25,21 +25,13 @@ impl SettingsWindow {
   pub(super) fn general(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let palette = colors(cx);
     let preferences = self.store.preferences(cx);
-    let language = card(
-      &palette,
-      vec![row(
-        tr("Language"),
-        tr("The language of the interface. Texts without a translation stay English; a few change only after a restart."),
-        self.language_control(cx),
-        &palette,
-      )],
-    );
+    let language = card(&palette, vec![row(tr("commonLanguage"), tr("generalTheLanguageOfTheInterfaceTexts"), self.language_control(cx), &palette)]);
     let notifications = card(
       &palette,
       vec![self.switch_row(
         "command-finished-notice",
-        tr("Command finished notice"),
-        tr("Show a notification when a command that ran for more than 10 seconds finishes while you are looking elsewhere."),
+        tr("generalCommandFinishedNotice"),
+        tr("generalShowANotificationWhenACommand"),
         preferences.command_finished_notice,
         |preferences, value| preferences.command_finished_notice = value,
         cx,
@@ -49,8 +41,8 @@ impl SettingsWindow {
       &palette,
       vec![self.switch_row(
         "archive-done-chats",
-        tr("Archive finished conversations"),
-        tr("Archive a conversation whose status is Done after an hour without activity. Pinned conversations and the one on screen stay."),
+        tr("generalArchiveFinishedConversations"),
+        tr("generalArchiveAConversationWhoseStatusIs"),
         preferences.archive_done_chats,
         |preferences, value| preferences.archive_done_chats = value,
         cx,
@@ -58,9 +50,9 @@ impl SettingsWindow {
     );
     v_flex()
       .gap_8()
-      .child(section(tr("Language"), language))
-      .child(section(tr("Notifications"), notifications))
-      .child(section(tr("Conversations"), conversations))
+      .child(section(tr("commonLanguage"), language))
+      .child(section(tr("commonNotifications"), notifications))
+      .child(section(tr("generalConversations"), conversations))
   }
 
   /// Build the settings of new terminals: what their shell records and how much they keep.
@@ -72,27 +64,25 @@ impl SettingsWindow {
       vec![
         self.switch_row(
           "shell-integration",
-          tr("Shell integration"),
-          tr("Record where commands start and how they end in new zsh and bash terminals."),
+          tr("generalShellIntegration"),
+          tr("generalRecordWhereCommandsStartAndHow"),
           preferences.shell_integration,
           |preferences, value| preferences.shell_integration = value,
           cx,
         ),
         self.switch_row(
           "persistent-terminals",
-          tr("Keep commands running"),
-          tr("Commands in new terminals go on while the app is closed or restarts, and are shown again when you return. macOS only."),
+          tr("generalKeepCommandsRunning"),
+          tr("generalCommandsInNewTerminalsGoOn"),
           preferences.persistent_terminals,
           |preferences, value| preferences.persistent_terminals = value,
           cx,
         ),
       ],
     );
-    let history = card(
-      &palette,
-      vec![row(tr("Terminal history"), tr("Lines each new terminal keeps to scroll back to."), self.scrollback_control(cx), &palette)],
-    );
-    v_flex().gap_8().child(section("Shell", shell)).child(section(tr("History"), history))
+    let history =
+      card(&palette, vec![row(tr("generalTerminalHistory"), tr("generalLinesEachNewTerminalKeepsTo"), self.scrollback_control(cx), &palette)]);
+    v_flex().gap_8().child(section("Shell", shell)).child(section(tr("commonHistory"), history))
   }
 
   /// Build the saving and minimap settings of the editor.
@@ -103,8 +93,8 @@ impl SettingsWindow {
       &palette,
       vec![self.switch_row(
         "auto-save",
-        tr("Auto Save"),
-        tr("Save edited files after a short pause in typing."),
+        tr("generalAutoSave"),
+        tr("generalSaveEditedFilesAfterAShort"),
         preferences.auto_save,
         |preferences, value| preferences.auto_save = value,
         cx,
@@ -114,14 +104,14 @@ impl SettingsWindow {
       &palette,
       vec![self.switch_row(
         "minimap",
-        tr("Minimap"),
-        tr("Show the overview of the file at the right edge of the editor."),
+        tr("generalMinimap"),
+        tr("generalShowTheOverviewOfTheFile"),
         !preferences.hide_minimap,
         |preferences, value| preferences.hide_minimap = !value,
         cx,
       )],
     );
-    v_flex().gap_8().child(section(tr("Files"), files)).child(section(tr("Display"), display))
+    v_flex().gap_8().child(section(tr("commonFiles2"), files)).child(section(tr("generalDisplay"), display))
   }
 
   /// Build the committing settings: the check of a message and what follows an assistant's turn.
@@ -132,8 +122,8 @@ impl SettingsWindow {
       &palette,
       vec![self.switch_row(
         "conventional-commits",
-        tr("Conventional Commits"),
-        tr("Refuse a commit whose subject is not type(scope): description."),
+        tr("commonConventionalCommits"),
+        tr("generalRefuseACommitWhoseSubjectIs"),
         preferences.conventional_commits,
         |preferences, value| preferences.conventional_commits = value,
         cx,
@@ -141,23 +131,25 @@ impl SettingsWindow {
     );
     let turns = card(
       &palette,
-      vec![self.switch_row(
-        "branch-after-turn",
-        tr("Commit each turn to its branch"),
-        tr("When an assistant finishes a turn, commit the files it changed to the conversation's own branch. From a file that other conversations change too, only its own lines are taken. With an API key the changes are sent to your commit message service; without one the message names the changed files. Changes that may hold a secret or cannot be told apart wait for your review. Nothing is merged or pushed unless the next switch is on."),
-        preferences.branch_after_turn,
-        |preferences, value| preferences.branch_after_turn = value,
-        cx,
-      ),
-      self.switch_row(
-        "merge-after-turn",
-        tr("Merge each turn by itself"),
-        tr("After that commit, push the branch, open its pull request and merge it without asking or waiting for checks, then bring the checked-out base forward. Files shared with other conversations are merged along. You are asked only about a possible secret, or conflicts the assistant could not fix. Needs the switch above."),
-        preferences.merge_after_turn,
-        |preferences, value| preferences.merge_after_turn = value,
-        cx,
-      )],
+      vec![
+        self.switch_row(
+          "branch-after-turn",
+          tr("generalCommitEachTurnToItsBranch"),
+          tr("generalWhenAnAssistantFinishesATurn"),
+          preferences.branch_after_turn,
+          |preferences, value| preferences.branch_after_turn = value,
+          cx,
+        ),
+        self.switch_row(
+          "merge-after-turn",
+          tr("generalMergeEachTurnByItself"),
+          tr("generalAfterThatCommitPushTheBranch"),
+          preferences.merge_after_turn,
+          |preferences, value| preferences.merge_after_turn = value,
+          cx,
+        ),
+      ],
     );
-    v_flex().gap_8().child(section(tr("Messages"), messages)).child(section(tr("After each turn"), turns))
+    v_flex().gap_8().child(section(tr("generalMessages"), messages)).child(section(tr("generalAfterEachTurn"), turns))
   }
 }

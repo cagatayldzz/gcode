@@ -60,9 +60,9 @@ impl PullRequestForm {
 
   /// Initialize request fields and the repository target selected by the workspace.
   pub fn new(accounts: Accounts, target: PullRequestTarget, window: &mut Window, cx: &mut Context<Self>) -> Self {
-    let title = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Title (required)")).default_value(target.suggested_title.clone()));
-    let description = cx.new(|cx| TextareaState::new(window, cx).placeholder(tr("Description")));
-    let base = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Loading the default branch…")));
+    let title = cx.new(|cx| InputState::new(window, cx).placeholder(tr("commonTitleRequired")).default_value(target.suggested_title.clone()));
+    let description = cx.new(|cx| TextareaState::new(window, cx).placeholder(tr("commonDescription")));
+    let base = cx.new(|cx| InputState::new(window, cx).placeholder(tr("pullRequestLoadingTheDefaultBranch")));
     let this = Self {
       remote_url: target.remote_url.clone(),
       accounts: accounts.clone(),
@@ -81,7 +81,8 @@ impl PullRequestForm {
     let url = target.remote_url;
     this.check_permission(url.clone(), cx);
     let work = cx.background_executor().spawn(async move {
-      let (connection, repository) = accounts.for_remote(&url, &accounts.keychain()).ok_or(tr("No connected account serves this repository."))?;
+      let (connection, repository) =
+        accounts.for_remote(&url, &accounts.keychain()).ok_or(tr("pullRequestNoConnectedAccountServesThisRepository"))?;
       ws_hosting::default_branch(&connection, &repository)
     });
     cx.spawn_in(window, async move |this, cx| {
@@ -107,7 +108,7 @@ impl PullRequestForm {
       let (connection, repository) = accounts.for_remote(&url, &accounts.keychain())?;
       let provider = connection.account.provider;
       let allowed = ws_hosting::verify_permissions(&connection, &repository, &url).pull_requests;
-      (allowed == Some(false)).then(|| trf("This token may not open pull requests here. Give it {}.", &[&provider.pull_request_permission()]))
+      (allowed == Some(false)).then(|| trf("pullRequestThisTokenMayNotOpenPull", &[&provider.pull_request_permission()]))
     });
     cx.spawn(async move |this, cx| {
       let refused = work.await;
@@ -127,12 +128,12 @@ impl PullRequestForm {
     let title = self.title.read(cx).value().trim().to_string();
     let target = self.target.read(cx).value().trim().to_string();
     if title.is_empty() || target.is_empty() {
-      self.error = Some(tr("Enter a title and the branch the changes should go into.").into());
+      self.error = Some(tr("pullRequestEnterATitleAndTheBranch").into());
       cx.notify();
       return;
     }
     if target == self.source {
-      self.error = Some(tr("The branch cannot go into itself. Choose another target branch.").into());
+      self.error = Some(tr("pullRequestTheBranchCannotGoIntoItself").into());
       cx.notify();
       return;
     }
@@ -143,12 +144,9 @@ impl PullRequestForm {
     self.error = None;
     cx.notify();
     let work = cx.background_executor().spawn(async move {
-      let (connection, repository) = accounts.for_remote(&url, &accounts.keychain()).ok_or_else(|| {
-        ws_hosting::HostingError::new(
-          ws_hosting::ErrorKind::Auth,
-          tr("The account for this repository is not connected any more. Connect it again in Settings → Git accounts."),
-        )
-      })?;
+      let (connection, repository) = accounts
+        .for_remote(&url, &accounts.keychain())
+        .ok_or_else(|| ws_hosting::HostingError::new(ws_hosting::ErrorKind::Auth, tr("pullRequestTheAccountForThisRepositoryIs")))?;
       ws_hosting::create_pull_request(&connection, &repository, &new)
     });
     cx.spawn(async move |this, cx| {
@@ -176,9 +174,9 @@ impl Render for PullRequestForm {
   fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let muted = cx.theme().muted_foreground;
     let warning = if !self.published {
-      Some(tr("This branch is not on the remote yet. Publish it first (the button in the Git toolbar), then open the pull request.").to_string())
+      Some(tr("pullRequestThisBranchIsNotOnThe").to_string())
     } else if self.unpushed > 0 {
-      Some(trf("{} commit(s) of this branch are not pushed yet, so the pull request will not show them.", &[&self.unpushed]))
+      Some(trf("pullRequestCommitSOfThisBranchAre", &[&self.unpushed]))
     } else {
       None
     };
@@ -188,14 +186,14 @@ impl Render for PullRequestForm {
     v_flex()
       .text_size(FONT_SIZE)
       .gap_4()
-      .child(Label::new(trf("From {} into the branch below.", &[&self.source])).text_color(muted))
+      .child(Label::new(trf("pullRequestFromIntoTheBranchBelow", &[&self.source])).text_color(muted))
       .when_some(warning, |form, warning| form.child(Label::new(warning).text_size(FONT_SIZE_SM).text_color(cx.theme().warning)))
       .when_some(self.refused.clone(), |form, refused| form.child(Label::new(refused).text_size(FONT_SIZE_SM).text_color(cx.theme().warning)))
-      .child(field(tr("Title"), crate::components::soft_input(&self.title, cx).into_any_element()))
-      .child(field(tr("Description"), crate::components::soft_textarea(&self.description, cx).h(px(110.)).into_any_element()))
-      .child(field(tr("Target branch"), crate::components::soft_input(&self.target, cx).into_any_element()))
-      .child(h_flex().gap_2().items_center().child(Label::new(tr("Open as a draft")).flex_1()).child(
-        Switch::new("pull-request-draft").accessibility_label(tr("Draft pull request")).checked(self.draft).on_change(cx.listener(
+      .child(field(tr("commonTitle"), crate::components::soft_input(&self.title, cx).into_any_element()))
+      .child(field(tr("commonDescription"), crate::components::soft_textarea(&self.description, cx).h(px(110.)).into_any_element()))
+      .child(field(tr("pullRequestTargetBranch"), crate::components::soft_input(&self.target, cx).into_any_element()))
+      .child(h_flex().gap_2().items_center().child(Label::new(tr("pullRequestOpenAsADraft")).flex_1()).child(
+        Switch::new("pull-request-draft").accessibility_label(tr("pullRequestDraftPullRequest")).checked(self.draft).on_change(cx.listener(
           |this, checked: &bool, _, cx| {
             this.draft = *checked;
             cx.notify();
@@ -207,10 +205,10 @@ impl Render for PullRequestForm {
         h_flex()
           .gap_2()
           .justify_end()
-          .child(Button::new("pull-request-cancel").label(tr("Cancel")).on_click(|_, window, cx| window.close_dialog(cx)))
+          .child(Button::new("pull-request-cancel").label(tr("commonCancel")).on_click(|_, window, cx| window.close_dialog(cx)))
           .child(
             Button::new("pull-request-create")
-              .label(if self.busy { tr("Opening…") } else { tr("Create pull request") })
+              .label(if self.busy { tr("commonOpening") } else { tr("commonCreatePullRequest") })
               .primary()
               .loading(self.busy)
               .disabled(self.busy || !self.published)

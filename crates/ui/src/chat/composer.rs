@@ -83,7 +83,7 @@ impl Chat {
 
   /// Asks for files or a folder and attaches what is chosen.
   pub(super) fn pick_attachments(&mut self, directories: bool, window: &mut Window, cx: &mut Context<Self>) {
-    let chosen = cx.prompt_for_paths(PathPromptOptions { files: !directories, directories, multiple: true, prompt: Some(tr("Attach").into()) });
+    let chosen = cx.prompt_for_paths(PathPromptOptions { files: !directories, directories, multiple: true, prompt: Some(tr("commonAttach").into()) });
     cx.spawn_in(window, async move |this, cx| {
       let Ok(Ok(Some(paths))) = chosen.await else { return };
       // Chosen files wait like dropped ones.
@@ -305,7 +305,7 @@ impl Chat {
     let send = if self.conversation.working && !written {
       crate::message_box::stop_button("chat-stop", cx.listener(|this, _, _, cx| this.stop(cx)), cx)
     } else {
-      crate::message_box::send_button("chat-send", written, tr("Send"), cx.listener(|this, _, window, cx| this.submit(window, cx)), cx)
+      crate::message_box::send_button("chat-send", written, tr("commonSend"), cx.listener(|this, _, window, cx| this.submit(window, cx)), cx)
     };
     // The chat is told what to attach through its handle, so that the files become chips and not text.
     let chat = cx.entity().downgrade();
@@ -339,7 +339,7 @@ impl Chat {
     let held = !self.conversation.working;
     let interjects = self.can_interject();
     let later = self.later.iter().enumerate().map(|(at, message)| {
-      let cancel = Button::new(("chat-unqueue", at)).tooltip(tr("Remove from queue")).on_click(cx.listener(move |this, _, _, cx| {
+      let cancel = Button::new(("chat-unqueue", at)).tooltip(tr("composerRemoveFromQueue")).on_click(cx.listener(move |this, _, _, cx| {
         if at < this.later.len() {
           this.later.remove(at);
         }
@@ -347,7 +347,11 @@ impl Chat {
       }));
       let send = if held {
         Some(
-          Button::new(("chat-send-held", at)).ghost().xsmall().label(tr("Send")).on_click(cx.listener(move |this, _, _, cx| this.send_held(at, cx))),
+          Button::new(("chat-send-held", at))
+            .ghost()
+            .xsmall()
+            .label(tr("commonSend"))
+            .on_click(cx.listener(move |this, _, _, cx| this.send_held(at, cx))),
         )
       } else {
         interjects.then(|| {
@@ -355,21 +359,21 @@ impl Chat {
             .ghost()
             .xsmall()
             .icon(Icon::new(IconName::ArrowUp).text_color(cx.theme().muted_foreground))
-            .tooltip(tr("Send now, interrupting the current step"))
+            .tooltip(tr("composerSendNowInterruptingTheCurrentStep"))
             .on_click(cx.listener(move |this, _, _, cx| this.send_now(at, cx)))
         })
       };
       // Only the uppermost strip is rounded, so that the stack reads as one piece with the box.
-      box_strip("icons/clock.svg", if held { tr("Held") } else { tr("Queued") }, message, send, cancel, at == 0, cx)
+      box_strip("icons/clock.svg", if held { tr("composerHeld") } else { tr("commonQueued") }, message, send, cancel, at == 0, cx)
     });
     let later: Vec<_> = later.collect();
     // The answer the next message replies to, in a strip that sits on the top edge of the box.
     let reply = self.replying.as_deref().map(|text| {
-      let cancel = Button::new("chat-reply-cancel").tooltip(tr("Cancel reply")).on_click(cx.listener(|this, _, _, cx| {
+      let cancel = Button::new("chat-reply-cancel").tooltip(tr("composerCancelReply")).on_click(cx.listener(|this, _, _, cx| {
         this.replying = None;
         cx.notify();
       }));
-      box_strip("icons/reply.svg", tr("Replying to"), text, None, cancel, later.is_empty(), cx)
+      box_strip("icons/reply.svg", tr("composerReplyingTo"), text, None, cancel, later.is_empty(), cx)
     });
     let send = h_flex().gap_1().items_center().child(send);
     // See-through, so that the messages show under it.

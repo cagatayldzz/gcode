@@ -172,9 +172,9 @@ impl UsageView {
   fn toolbar(&self, cx: &mut Context<Self>) -> Div {
     let view = cx.entity();
     let pages = [
-      (Page::Limits, tr("Limits"), "icons/gauge.svg"),
-      (Page::Cost, tr("Cost"), "icons/coins.svg"),
-      (Page::Tokens, tr("Tokens"), "icons/layers.svg"),
+      (Page::Limits, tr("usageWindowLimits"), "icons/gauge.svg"),
+      (Page::Cost, tr("usageWindowCost"), "icons/coins.svg"),
+      (Page::Tokens, tr("usageWindowTokens"), "icons/layers.svg"),
     ];
     let chosen = pages.iter().position(|page| page.0 == self.page).unwrap_or(0);
     let pick = view.clone();
@@ -212,7 +212,7 @@ impl UsageView {
       .size_7()
       .rounded_md()
       .icon(Icon::empty().path(crate::components::REFRESH_ICON))
-      .tooltip(tr("Read again"))
+      .tooltip(tr("usageWindowReadAgain"))
       .on_click(move |_, _, cx| {
         view.update(cx, |this, cx| {
           this.read(cx);
@@ -223,9 +223,12 @@ impl UsageView {
   }
 
   /// A card for each account of the assistants, with a line for each of its limits.
-  fn limits_page(&self, cx: &App) -> AnyElement {
+  fn limits_page(&self, cx: &mut Context<Self>) -> AnyElement {
     let palette = colors(cx);
     let now = now();
+    // The account a new conversation starts on is marked among the others; with one card there is nothing to choose.
+    let chosen = self.workspace.read(cx).new_conversation_account(cx);
+    let several = self.assistants.len() > 1;
     let cards: Vec<Div> = self
       .assistants
       .iter()
@@ -239,6 +242,34 @@ impl UsageView {
           .children(assistant.label.clone().map(|label| div().font_weight(FontWeight::NORMAL).text_color(palette.text_secondary).child(label)));
         // The assistant's own sign-in goes by the assistant's id alone, an added account by both.
         let of = assistant.account.as_ref().map_or_else(|| assistant.id.clone(), |account| format!("{}-{account}", assistant.id));
+        // The chosen account says so; each other one offers to become it.
+        let choice = several.then(|| {
+          if chosen.as_ref().is_some_and(|key| key.0 == assistant.id && key.1 == assistant.account) {
+            return h_flex()
+              .id(SharedString::from(format!("usage-in-use-{of}")))
+              .test_support()
+              .gap_1()
+              .items_center()
+              .text_size(FONT_SIZE_SM)
+              .text_color(palette.accent)
+              .child(Icon::empty().path("icons/check.svg").size_3p5())
+              .child(tr("agentAccountsInUse"))
+              .into_any_element();
+          }
+          let (workspace, agent, account) = (self.workspace.clone(), assistant.id.clone(), assistant.account.clone());
+          Button::new(SharedString::from(format!("usage-use-{of}")))
+            .xsmall()
+            .outline()
+            .label(tr("agentAccountsUse"))
+            .tooltip(tr("usageWindowStartNewConversations"))
+            .on_click(cx.listener(move |_, _, window, cx| {
+              workspace.update(cx, |this, cx| this.use_account(agent.clone(), account.clone(), window, cx));
+              cx.notify();
+            }))
+            .into_any_element()
+        });
+        // Every head is as tall as the button, so that the chosen card does not differ in height from the others.
+        let head = head.h_6().child(div().flex_1()).children(choice);
         let card = v_flex().px_3().py_2p5().gap_2().rounded_md().border_1().border_color(palette.border).child(head);
         // Without figures the card says why, so that an account that is signed in does not look forgotten.
         let note = |id: &str, text: &'static str| {
@@ -247,14 +278,14 @@ impl UsageView {
         };
         let usage = match self.limits.get(&(assistant.id.clone(), assistant.account.clone()))? {
           Answer::Said(usage) => usage,
-          Answer::Waiting => return Some(card.child(note("waiting", tr("Reading the limits…")))),
-          Answer::Silent => {
-            return Some(card.child(note("silent", tr("It gave no limits for this account. They show after its next answer in a conversation."))))
-          }
+          Answer::Waiting => return Some(card.child(note("waiting", tr("usageWindowReadingTheLimits")))),
+          Answer::Silent => return Some(card.child(note("silent", tr("usageWindowItGaveNoLimitsForThis")))),
         };
         let color = self.look(assistant.agent, cx).2;
-        let windows =
-          [(tr("5 hours"), FIVE_HOURS, usage.limits.five_hours, &usage.five_hours_resets), (tr("Week"), WEEK, usage.limits.week, &usage.week_resets)];
+        let windows = [
+          (tr("usageWindow5Hours"), FIVE_HOURS, usage.limits.five_hours, &usage.five_hours_resets),
+          (tr("usageWindowWeek"), WEEK, usage.limits.week, &usage.week_resets),
+        ];
         let rows = windows.into_iter().filter_map(|(title, length, limit, said)| {
           let limit = limit?;
           let again =
@@ -265,9 +296,9 @@ impl UsageView {
       })
       .collect();
     if cards.is_empty() {
-      return div().py_6().text_color(palette.text_secondary).child(tr("No assistant has told its limits yet.")).into_any_element();
+      return div().py_6().text_color(palette.text_secondary).child(tr("usageWindowNoAssistantHasToldItsLimits")).into_any_element();
     }
-    let note = tr("The mark on a bar is where an even pace would be by now.");
+    let note = tr("usageWindowTheMarkOnABarIs");
     v_flex().gap_2().children(cards).child(div().text_size(FONT_SIZE_SM).text_color(palette.text_secondary).child(note)).into_any_element()
   }
 
@@ -282,7 +313,7 @@ impl UsageView {
         .justify_center()
         .text_color(muted)
         .child(Spinner::new())
-        .child(tr("Reading the session logs…"))
+        .child(tr("usageWindowReadingTheSessionLogs"))
         .into_any_element();
     }
     let report = &self.report;
@@ -301,15 +332,18 @@ impl UsageView {
       .rounded_md()
       .border_1()
       .border_color(palette.border)
-      .child(if money_page { stat(tr("Cost estimate"), money(total.cost.total())) } else { stat(tr("Processed"), short(total.tokens.total())) })
-      .child(stat(tr("Sessions"), total.sessions().to_string()))
-      .child(stat(tr("Cached input"), short(total.tokens.cache_read)))
-      .child(stat(tr("Output"), short(total.tokens.output)))
-      .child(stat(tr("Cache savings"), money(total.cost.saved)));
-    let mut note =
-      tr("Read from the session logs on this computer and priced at API list prices; a subscription is not billed this way.").to_string();
+      .child(if money_page {
+        stat(tr("usageWindowCostEstimate"), money(total.cost.total()))
+      } else {
+        stat(tr("usageWindowProcessed"), short(total.tokens.total()))
+      })
+      .child(stat(tr("usageWindowSessions"), total.sessions().to_string()))
+      .child(stat(tr("usageWindowCachedInput"), short(total.tokens.cache_read)))
+      .child(stat(tr("commonOutput"), short(total.tokens.output)))
+      .child(stat(tr("usageWindowCacheSavings"), money(total.cost.saved)));
+    let mut note = tr("usageWindowReadFromTheSessionLogsOn").to_string();
     if total.unpriced > 0 {
-      note.push_str(&trf(" {} tokens of models without a listed price are not in the cost.", &[&short(total.unpriced)]));
+      note.push_str(&trf("usageWindowTokensOfModelsWithoutAListed", &[&short(total.unpriced)]));
     }
     v_flex()
       .gap_3()
@@ -361,13 +395,13 @@ impl UsageView {
         .child(Icon::empty().path(icon).size_3())
         .child(name)
         .child(div().font_weight(FontWeight::SEMIBOLD).child(said(value(sum))))
-        .child(div().text_color(muted).child(trf("{share:.1}% · {} sessions", &[&format_args!("{:.1}", share), &sum.sessions()])))
+        .child(div().text_color(muted).child(trf("usageWindowShare1Sessions", &[&format_args!("{:.1}", share), &sum.sessions()])))
     });
     let title = match (money_page, count == 24 && DAYS[self.period] == 1) {
-      (true, true) => tr("Cost by hour"),
-      (true, false) => tr("Cost by day"),
-      (false, true) => tr("Tokens by hour"),
-      (false, false) => tr("Tokens by day"),
+      (true, true) => tr("usageWindowCostByHour"),
+      (true, false) => tr("usageWindowCostByDay"),
+      (false, true) => tr("usageWindowTokensByHour"),
+      (false, false) => tr("usageWindowTokensByDay"),
     };
     v_flex()
       .p_3()
@@ -379,7 +413,7 @@ impl UsageView {
         h_flex()
           .justify_between()
           .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
-          .child(div().text_size(FONT_SIZE_SM).text_color(muted).child(trf("Highest {}", &[&said(top)]))),
+          .child(div().text_size(FONT_SIZE_SM).text_color(muted).child(trf("usageWindowHighest", &[&said(top)]))),
       )
       .child(h_flex().h_24().gap_px().items_end().border_b_1().border_color(palette.border).children(bars))
       .child(
@@ -401,14 +435,19 @@ impl UsageView {
     let money_page = self.page == Page::Cost;
     let strength = [1., 0.7, 0.45, 0.3, 0.18];
     let kinds: Vec<(&'static str, f64)> = if money_page {
-      vec![(tr("Input"), cost.input), (tr("Cache write"), cost.cache_write), (tr("Cache read"), cost.cache_read), (tr("Output"), cost.output)]
+      vec![
+        (tr("usageWindowInput"), cost.input),
+        (tr("usageWindowCacheWrite"), cost.cache_write),
+        (tr("usageWindowCacheRead"), cost.cache_read),
+        (tr("commonOutput"), cost.output),
+      ]
     } else {
       vec![
-        (tr("Input"), tokens.input as f64),
-        (tr("Cache write"), tokens.cache_write as f64),
-        (tr("Cache read"), tokens.cache_read as f64),
-        (tr("Thinking"), tokens.thinking as f64),
-        (tr("Other output"), tokens.output.saturating_sub(tokens.thinking) as f64),
+        (tr("usageWindowInput"), tokens.input as f64),
+        (tr("usageWindowCacheWrite"), tokens.cache_write as f64),
+        (tr("usageWindowCacheRead"), tokens.cache_read as f64),
+        (tr("commonThinking"), tokens.thinking as f64),
+        (tr("usageWindowOtherOutput"), tokens.output.saturating_sub(tokens.thinking) as f64),
       ]
     };
     let whole: f64 = kinds.iter().map(|kind| kind.1).sum();
@@ -427,7 +466,7 @@ impl UsageView {
     });
     v_flex()
       .gap_2()
-      .child(div().font_weight(FontWeight::SEMIBOLD).child(if money_page { tr("Cost by kind") } else { tr("Tokens by kind") }))
+      .child(div().font_weight(FontWeight::SEMIBOLD).child(if money_page { tr("usageWindowCostByKind") } else { tr("usageWindowTokensByKind") }))
       .child(h_flex().h_2().rounded_full().overflow_hidden().bg(palette.surface_alt).children(bar))
       .child(h_flex().flex_wrap().gap_4().text_size(FONT_SIZE_SM).children(legend))
   }
@@ -471,7 +510,7 @@ impl UsageView {
         .child(h_flex().w_16().justify_end().child(share))
         .child(h_flex().w_16().justify_end().child(tokens))
     };
-    let head = if self.by_day { tr("When") } else { tr("Model") };
+    let head = if self.by_day { tr("usageWindowWhen") } else { tr("commonModel") };
     let lines: Vec<Div> = rows
       .into_iter()
       .map(|(name, agent, sum)| {
@@ -485,7 +524,10 @@ impl UsageView {
     let view = cx.entity();
     let choice = segmented(
       "usage-table",
-      vec![Segment { label: tr("By model"), icon: "icons/layers.svg" }, Segment { label: tr("By time"), icon: "icons/calendar.svg" }],
+      vec![
+        Segment { label: tr("usageWindowByModel"), icon: "icons/layers.svg" },
+        Segment { label: tr("usageWindowByTime"), icon: "icons/calendar.svg" },
+      ],
       usize::from(self.by_day),
       Rc::new(move |position, cx| {
         view.update(cx, |this, cx| {
@@ -496,13 +538,20 @@ impl UsageView {
       cx,
     );
     v_flex()
-      .child(h_flex().pb_1().justify_between().items_center().child(div().font_weight(FontWeight::SEMIBOLD).child(tr("Breakdown"))).child(choice))
       .child(
-        cells(div().child(head).into_any_element(), tr("Cost").into(), tr("Share").into(), tr("Tokens").into())
+        h_flex()
+          .pb_1()
+          .justify_between()
+          .items_center()
+          .child(div().font_weight(FontWeight::SEMIBOLD).child(tr("usageWindowBreakdown")))
+          .child(choice),
+      )
+      .child(
+        cells(div().child(head).into_any_element(), tr("usageWindowCost").into(), tr("usageWindowShare").into(), tr("usageWindowTokens").into())
           .text_size(FONT_SIZE_SM)
           .text_color(muted),
       )
-      .when(lines.is_empty(), |table| table.child(div().py_3().text_color(muted).child(tr("Nothing was used in this period."))))
+      .when(lines.is_empty(), |table| table.child(div().py_3().text_color(muted).child(tr("usageWindowNothingWasUsedInThisPeriod"))))
       .children(lines)
   }
 }
@@ -565,11 +614,11 @@ fn limit_row(
     share if share >= 0.6 || ahead => cx.theme().warning,
     _ => color,
   };
-  let when = again.map(crate::chat::remaining).or_else(|| said.map(|text| trf("Resets {text}", &[&text]))).unwrap_or_default();
+  let when = again.map(crate::chat::remaining).or_else(|| said.map(|text| trf("usageWindowResetsText", &[&text]))).unwrap_or_default();
   let pace = SharedString::from(match (passed, ahead) {
-    (None, _) => tr("When it starts again is not known"),
-    (Some(_), true) => tr("Ahead of an even pace"),
-    (Some(_), false) => tr("Within an even pace"),
+    (None, _) => tr("usageWindowWhenItStartsAgainIsNot"),
+    (Some(_), true) => tr("usageWindowAheadOfAnEvenPace"),
+    (Some(_), false) => tr("usageWindowWithinAnEvenPace"),
   });
   h_flex()
     .id(id)

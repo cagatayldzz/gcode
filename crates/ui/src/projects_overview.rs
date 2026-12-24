@@ -65,20 +65,20 @@ pub(crate) struct ProjectsOverview {
 fn describe(summary: &ws_git::Summary) -> String {
   let mut text = summary.branch.clone();
   match summary.changed() {
-    _ if !summary.is_known() => text += tr(" · changes could not be read"),
-    0 => text += tr(" · clean"),
-    1 => text += tr(" · 1 changed file"),
-    count => text += &trf(" · {count} changed files", &[&count]),
+    _ if !summary.is_known() => text += tr("projectsOverviewChangesCouldNotBeRead"),
+    0 => text += tr("projectsOverviewClean"),
+    1 => text += tr("projectsOverview1ChangedFile"),
+    count => text += &trf("projectsOverviewCountChangedFiles", &[&count]),
   }
   if let Some(sync) = &summary.sync {
     if !sync.upstream && sync.has_commits {
-      text += tr(" · not published");
+      text += tr("projectsOverviewNotPublished");
     }
     if sync.ahead > 0 {
-      text += &trf(" · {} to push", &[&sync.ahead]);
+      text += &trf("projectsOverviewToPush", &[&sync.ahead]);
     }
     if sync.behind > 0 {
-      text += &trf(" · {} to pull", &[&sync.behind]);
+      text += &trf("projectsOverviewToPull", &[&sync.behind]);
     }
   }
   text
@@ -87,7 +87,7 @@ fn describe(summary: &ws_git::Summary) -> String {
 impl ProjectsOverview {
   /// Lists `projects` (path and name) and reads where each stands, one after another off the interface thread.
   pub(crate) fn new(projects: Vec<(PathBuf, String)>, workspace: WeakEntity<Workspace>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-    let query = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Search all projects (Enter)")));
+    let query = cx.new(|cx| InputState::new(window, cx).placeholder(tr("projectsOverviewSearchAllProjectsEnter")));
     let enter = cx.subscribe(&query, |this, _, event: &InputEvent, cx| {
       if matches!(event, InputEvent::PressEnter { .. }) {
         this.search(cx);
@@ -99,7 +99,7 @@ impl ProjectsOverview {
         let read = path.clone();
         let text = cx
           .background_executor()
-          .spawn(async move { ws_git::summary(&read).map_or_else(|| tr("Not a Git repository").into(), |summary| describe(&summary)) })
+          .spawn(async move { ws_git::summary(&read).map_or_else(|| tr("commonNotAGitRepository").into(), |summary| describe(&summary)) })
           .await;
         let shown = this.update(cx, |this, cx| {
           if let Some(row) = this.rows.iter_mut().find(|row| row.path == path) {
@@ -181,7 +181,9 @@ impl ProjectsOverview {
       .cursor_pointer()
       .hover(move |row| row.bg(hover))
       .child(Label::new(row.name.clone()).flex_1().min_w_0().truncate())
-      .child(Label::new(row.status.clone().unwrap_or_else(|| tr("Reading…").into())).text_size(FONT_SIZE_SM).text_color(cx.theme().muted_foreground))
+      .child(
+        Label::new(row.status.clone().unwrap_or_else(|| tr("commonReading").into())).text_size(FONT_SIZE_SM).text_color(cx.theme().muted_foreground),
+      )
       .on_click(move |_, window, cx| {
         window.close_dialog(cx);
         let _ = workspace.update(cx, |workspace, cx| workspace.open_from_overview(path.clone(), None, window, cx));
@@ -232,17 +234,17 @@ impl Render for ProjectsOverview {
   /// The search field, then what it found, then where each project stands.
   fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let muted = cx.theme().muted_foreground;
-    let nothing = self.searched.as_ref().filter(|_| self.found.is_empty()).map(|query| trf("Nothing matches \"{query}\".", &[&query]));
+    let nothing = self.searched.as_ref().filter(|_| self.found.is_empty()).map(|query| trf("projectsOverviewNothingMatchesQuery", &[&query]));
     v_flex().text_size(FONT_SIZE).gap_3().child(Input::new(&self.query).small()).child(
       v_flex()
         .max_h_96()
         .overflow_y_scrollbar()
         .when(self.cancel.is_some(), |list| {
-          list.child(h_flex().gap_2().items_center().child(Spinner::new().small()).child(Label::new(tr("Searching…")).text_color(muted)))
+          list.child(h_flex().gap_2().items_center().child(Spinner::new().small()).child(Label::new(tr("commonSearching")).text_color(muted)))
         })
         .children(nothing.map(|text| Label::new(text).text_color(muted)))
         .children(self.found.iter().map(|found| self.found_rows(found, cx)))
-        .child(Label::new(tr("Projects")).pt_2().font_weight(FontWeight::SEMIBOLD))
+        .child(Label::new(tr("commonProjects")).pt_2().font_weight(FontWeight::SEMIBOLD))
         .children(self.rows.iter().map(|row| self.project_row(row, cx))),
     )
   }

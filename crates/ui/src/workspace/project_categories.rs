@@ -49,46 +49,54 @@ impl Workspace {
 
   /// Asks for the new name of a category.
   fn rename_category(&mut self, id: String, name: String, window: &mut Window, cx: &mut Context<Self>) {
-    self.ask_name(tr("Rename category"), tr("Name"), tr("Shown above its projects."), &name, window, cx, move |this, name, _, cx| {
-      if name.trim().is_empty() {
-        return Err(tr("The category needs a name.").into());
-      }
-      this.change_categories(|projects| projects.rename_category(&id, name), cx);
-      Ok(())
-    });
+    self.ask_name(
+      tr("projectCategoriesRenameCategory"),
+      tr("commonName"),
+      tr("projectCategoriesShownAboveItsProjects"),
+      &name,
+      window,
+      cx,
+      move |this, name, _, cx| {
+        if name.trim().is_empty() {
+          return Err(tr("projectCategoriesTheCategoryNeedsAName").into());
+        }
+        this.change_categories(|projects| projects.rename_category(&id, name), cx);
+        Ok(())
+      },
+    );
   }
 
   /// The row above a category's projects: folding it, and a menu to rename, order or delete it.
   pub(super) fn category_row(&self, category: &ws_storage::Category, cx: &Context<Self>) -> AnyElement {
     let muted = cx.theme().muted_foreground;
     let (id, name, workspace) = (category.id.clone(), category.name.clone(), cx.entity());
-    let label = if name.is_empty() { tr("Unnamed category").to_owned() } else { name.clone() };
+    let label = if name.is_empty() { tr("projectCategoriesUnnamedCategory").to_owned() } else { name.clone() };
     let folded = category.collapsed;
     let menu = Button::new(SharedString::from(format!("project-category-menu-{id}")))
       .ghost()
       .xsmall()
       .icon(IconName::Ellipsis)
-      .tooltip(tr("Category actions"))
+      .tooltip(tr("projectCategoriesCategoryActions"))
       .native_dropdown_menu(move |menu, _, _| {
         let (rename, up, down, delete) = (workspace.clone(), workspace.clone(), workspace.clone(), workspace.clone());
         let (rename_id, up_id, down_id, delete_id, name) = (id.clone(), id.clone(), id.clone(), id.clone(), name.clone());
         menu
-          .item(PopupMenuItem::new(tr("Rename…")).on_click(move |_, window, cx| {
+          .item(PopupMenuItem::new(tr("commonRenameEllipsis")).on_click(move |_, window, cx| {
             rename.update(cx, |this, cx| {
               this.projects_menu_open = false;
               this.rename_category(rename_id.clone(), name.clone(), window, cx);
             })
           }))
           .item(
-            PopupMenuItem::new(tr("Move up"))
+            PopupMenuItem::new(tr("projectCategoriesMoveUp"))
               .on_click(move |_, _, cx| up.update(cx, |this, cx| this.change_categories(|projects| projects.move_category(&up_id, true), cx))),
           )
           .item(
-            PopupMenuItem::new(tr("Move down"))
+            PopupMenuItem::new(tr("projectCategoriesMoveDown"))
               .on_click(move |_, _, cx| down.update(cx, |this, cx| this.change_categories(|projects| projects.move_category(&down_id, false), cx))),
           )
           .item(
-            PopupMenuItem::new(tr("Delete category"))
+            PopupMenuItem::new(tr("projectCategoriesDeleteCategory"))
               .on_click(move |_, _, cx| delete.update(cx, |this, cx| this.change_categories(|projects| projects.remove_category(&delete_id), cx))),
           )
       });

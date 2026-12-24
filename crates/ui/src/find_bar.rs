@@ -41,8 +41,8 @@ pub(crate) struct FindBar {
 impl FindBar {
   /// Create query and replacement inputs for the editor that owns this bar.
   pub fn new(editor: Entity<EditorState>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-    let query = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Find")));
-    let replacement = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Replace")));
+    let query = cx.new(|cx| InputState::new(window, cx).placeholder(tr("commonFind")));
+    let replacement = cx.new(|cx| InputState::new(window, cx).placeholder(tr("commonReplace")));
     let subscriptions = vec![
       cx.subscribe_in(&query, window, |this, _, event: &InputEvent, window, cx| match event {
         InputEvent::Change => this.search(true, cx),
@@ -140,8 +140,8 @@ impl FindBar {
     let editor = self.editor.read(cx);
     let matcher = &editor.search_session().matcher;
     match matcher.current() {
-      Some(index) => trf("{} of {}", &[&(index + 1), &matcher.len()]),
-      None => tr("No results").to_string(),
+      Some(index) => trf("commonOf", &[&(index + 1), &matcher.len()]),
+      None => tr("findBarNoResults").to_string(),
     }
   }
 
@@ -160,7 +160,7 @@ impl Render for FindBar {
     let theme = cx.theme().clone();
     let palette = colors(cx);
     let count = self.count(cx);
-    let none = count == tr("No results");
+    let none = count == tr("findBarNoResults");
     // Both rows share one grid: the same height, a field of the same width, and a block of the same width at the right.
     let box_style = |element: Div| element.h_7().border_1().border_color(palette.control_border).rounded_md().bg(palette.background).px_1();
     let row = || h_flex().h_7().gap_1().items_center();
@@ -175,7 +175,7 @@ impl Render for FindBar {
             .when(self.case_sensitive, |button| button.custom(selected_style(cx)).bg(cx.theme().primary))
             .when(!self.case_sensitive, |button| button.ghost())
             .label("Aa")
-            .tooltip(tr("Match Case"))
+            .tooltip(tr("findBarMatchCase"))
             .on_click(cx.listener(|this, _, _, cx| {
               this.case_sensitive = !this.case_sensitive;
               this.search(true, cx);
@@ -204,7 +204,7 @@ impl Render for FindBar {
               .xsmall()
               .icon(Icon::new(IconName::ChevronUp))
               .disabled(matches == 0)
-              .tooltip(tr("Previous Match (⇧↵)"))
+              .tooltip(tr("findBarPreviousMatch"))
               .on_click(cx.listener(|this, _, window, cx| this.step(false, window, cx))),
           )
           .child(
@@ -213,7 +213,7 @@ impl Render for FindBar {
               .xsmall()
               .icon(Icon::new(IconName::ChevronDown))
               .disabled(matches == 0)
-              .tooltip(tr("Next Match (↵)"))
+              .tooltip(tr("findBarNextMatch"))
               .on_click(cx.listener(|this, _, window, cx| this.step(true, window, cx))),
           )
           .child(
@@ -221,7 +221,7 @@ impl Render for FindBar {
               .ghost()
               .xsmall()
               .icon(Icon::new(IconName::Close))
-              .tooltip(tr("Close (Esc)"))
+              .tooltip(tr("commonCloseEsc"))
               .on_click(cx.listener(|this, _, _, cx| this.close(cx))),
           ),
       );
@@ -237,22 +237,18 @@ impl Render for FindBar {
             Button::new("replace-one")
               .outline()
               .xsmall()
-              .label(tr("Replace"))
+              .label(tr("commonReplace"))
               .disabled(!can_replace)
-              .tooltip(tr("Replace (↵ in the field)"))
+              .tooltip(tr("findBarReplaceInTheField"))
               .on_click(cx.listener(|this, _, window, cx| this.replace_one(window, cx))),
           )
           .child(
             Button::new("replace-all")
               .outline()
               .xsmall()
-              .label(tr("All"))
+              .label(tr("commonAll"))
               .disabled(!can_replace)
-              .tooltip(if cfg!(target_os = "macos") {
-                tr("Replace All (⌥⌘↵ in the field)")
-              } else {
-                tr("Replace All (Ctrl+Alt+Enter in the field)")
-              })
+              .tooltip(if cfg!(target_os = "macos") { tr("findBarReplaceAllInTheField") } else { tr("findBarReplaceAllCtrlAltEnterIn") })
               .on_click(cx.listener(|this, _, window, cx| this.replace_all(window, cx))),
           ),
       );
@@ -287,7 +283,7 @@ impl Render for FindBar {
             .ghost()
             .xsmall()
             .icon(Icon::new(if self.replace_open { IconName::ChevronDown } else { IconName::ChevronRight }))
-            .tooltip(tr("Toggle Replace"))
+            .tooltip(tr("findBarToggleReplace"))
             .on_click(cx.listener(|this, _, _, cx| {
               this.replace_open = !this.replace_open;
               cx.notify();

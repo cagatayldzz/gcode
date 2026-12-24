@@ -138,36 +138,35 @@ impl Workspace {
     let copied = files.iter().map(|file| file.to_string_lossy().into_owned()).collect::<Vec<_>>().join("\n");
     menu
       .item(
-        PopupMenuItem::new(trf("Discard {count} Selected Changes…", &[&count])).icon(Icon::empty().path("icons/trash.svg")).disabled(busy).on_click(
-          move |_, window, cx| {
+        PopupMenuItem::new(trf("renderGitDiscardCountSelectedChanges", &[&count]))
+          .icon(Icon::empty().path("icons/trash.svg"))
+          .disabled(busy)
+          .on_click(move |_, window, cx| {
             discard.update(cx, |this, cx| {
               this.confirm_discard_changes(discard_files.clone(), window, cx);
               this.chosen_changes.clear();
             })
-          },
-        ),
-      )
-      .separator()
-      .item(
-        PopupMenuItem::new(trf("Ignore {count} Selected Files (Add to .gitignore)", &[&count]))
-          .icon(Icon::empty().path("icons/eye-off.svg"))
-          .on_click(move |_, window, cx| {
-            let patterns = ignore_files.iter().map(|file| format!("/{}", file.display())).collect();
-            ignore.update(cx, |this, cx| {
-              this.ignore_patterns(patterns, window, cx);
-              this.chosen_changes.clear();
-            })
           }),
       )
+      .separator()
+      .item(PopupMenuItem::new(trf("renderGitIgnoreCountSelectedFilesAddTo", &[&count])).icon(Icon::empty().path("icons/eye-off.svg")).on_click(
+        move |_, window, cx| {
+          let patterns = ignore_files.iter().map(|file| format!("/{}", file.display())).collect();
+          ignore.update(cx, |this, cx| {
+            this.ignore_patterns(patterns, window, cx);
+            this.chosen_changes.clear();
+          })
+        },
+      ))
       .when_some(common_extension, |menu, extension| {
         menu.item(
-          PopupMenuItem::new(trf("Ignore All .{extension} Files (Add to .gitignore)", &[&extension]))
+          PopupMenuItem::new(trf("renderGitIgnoreAllExtensionFilesAddTo", &[&extension]))
             .icon(Icon::empty().path("icons/eye-off.svg"))
             .on_click(move |_, window, cx| ignore_extension.update(cx, |this, cx| this.ignore_patterns(vec![format!("*.{extension}")], window, cx))),
         )
       })
       .separator()
-      .item(PopupMenuItem::new(tr("Include Selected Files")).icon(Icon::empty().path("icons/check.svg")).on_click(move |_, _, cx| {
+      .item(PopupMenuItem::new(tr("renderGitIncludeSelectedFiles")).icon(Icon::empty().path("icons/check.svg")).on_click(move |_, _, cx| {
         include.update(cx, |this, cx| {
           for file in &include_files {
             this.excluded.remove(file);
@@ -175,7 +174,7 @@ impl Workspace {
           cx.notify();
         })
       }))
-      .item(PopupMenuItem::new(tr("Exclude Selected Files")).icon(Icon::empty().path("icons/x.svg")).on_click(move |_, _, cx| {
+      .item(PopupMenuItem::new(tr("renderGitExcludeSelectedFiles")).icon(Icon::empty().path("icons/x.svg")).on_click(move |_, _, cx| {
         exclude.update(cx, |this, cx| {
           this.excluded.extend(exclude_files.iter().cloned());
           cx.notify();
@@ -183,7 +182,7 @@ impl Workspace {
       }))
       .separator()
       .item(
-        PopupMenuItem::new(tr("Copy Relative Paths"))
+        PopupMenuItem::new(tr("renderGitCopyRelativePaths"))
           .icon(Icon::empty().path("icons/copy.svg"))
           .on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(copied.clone()))),
       )
@@ -229,7 +228,7 @@ impl Workspace {
       .hover(|row| row.bg(if selected { palette.selected_hover } else { palette.hover }))
       .child(
         Checkbox::new(SharedString::from(format!("include-{}", change.path.display())))
-          .accessibility_label(trf("Include {} in the commit", &[&change.path.display()]))
+          .accessibility_label(trf("renderGitIncludeInTheCommit", &[&change.path.display()]))
           .checked(included)
           .on_click(cx.listener({
             let file = file.clone();
@@ -274,7 +273,7 @@ impl Workspace {
           )
           // A fully staged file is committed like any ticked one, so only a file staged in part is marked.
           .when(change.staged && change.unstaged, |row| {
-            row.child(Label::new(tr("Partially Staged")).text_size(FONT_SIZE_SM).text_color(palette.text_secondary))
+            row.child(Label::new(tr("renderGitPartiallyStaged")).text_size(FONT_SIZE_SM).text_color(palette.text_secondary))
           })
           .children(counts.map(|(added, removed)| {
             h_flex()
@@ -324,30 +323,30 @@ impl Workspace {
             let copy_path = file.to_string_lossy().into_owned();
             menu
               .item(
-                PopupMenuItem::new(tr("Open in Editor"))
+                PopupMenuItem::new(tr("renderGitOpenInEditor"))
                   .icon(Icon::empty().path("icons/file-pen-line.svg"))
                   .disabled(deleted)
                   .on_click(move |_, window, cx| open_workspace.update(cx, |this, cx| this.open_change_in_editor(&open_file, window, cx))),
               )
               .item(
-                PopupMenuItem::new(if deleted { tr("Open Containing Folder") } else { tr(crate::components::REVEAL_LABEL) })
+                PopupMenuItem::new(if deleted { tr("renderGitOpenContainingFolder") } else { tr(crate::components::REVEAL_LABEL) })
                   .icon(Icon::empty().path("icons/folder-open.svg"))
                   .on_click(move |_, window, cx| Self::show_change_in_finder(finder_root.clone(), finder_file.clone(), window, cx)),
               )
               .item(
-                PopupMenuItem::new(tr("Copy Relative Path"))
+                PopupMenuItem::new(tr("commonCopyRelativePath2"))
                   .icon(Icon::empty().path("icons/copy.svg"))
                   .on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(copy_path.clone()))),
               )
               .separator()
-              .item(PopupMenuItem::new(tr("Ignore File (Add to .gitignore)")).icon(Icon::empty().path("icons/eye-off.svg")).on_click({
+              .item(PopupMenuItem::new(tr("renderGitIgnoreFileAddToGitignore")).icon(Icon::empty().path("icons/eye-off.svg")).on_click({
                 let (workspace, pattern) = (ignore_workspace.clone(), format!("/{}", ignore_file.display()));
                 move |_, window, cx| workspace.update(cx, |this, cx| this.ignore_patterns(vec![pattern.clone()], window, cx))
               }))
               .when_some(ignore_folder, |menu, folder| {
                 let workspace = ignore_workspace.clone();
                 menu.item(
-                  PopupMenuItem::new(tr("Ignore Folder (Add to .gitignore)"))
+                  PopupMenuItem::new(tr("renderGitIgnoreFolderAddToGitignore"))
                     .icon(Icon::empty().path("icons/eye-off.svg"))
                     .on_click(move |_, window, cx| workspace.update(cx, |this, cx| this.ignore_patterns(vec![format!("/{folder}/")], window, cx))),
                 )
@@ -355,13 +354,13 @@ impl Workspace {
               .when_some(ignore_extension, |menu, extension| {
                 let workspace = ignore_workspace.clone();
                 menu.item(
-                  PopupMenuItem::new(trf("Ignore All .{extension} Files (Add to .gitignore)", &[&extension]))
+                  PopupMenuItem::new(trf("renderGitIgnoreAllExtensionFilesAddTo", &[&extension]))
                     .icon(Icon::empty().path("icons/eye-off.svg"))
                     .on_click(move |_, window, cx| workspace.update(cx, |this, cx| this.ignore_patterns(vec![format!("*.{extension}")], window, cx))),
                 )
               })
               .separator()
-              .item(PopupMenuItem::new(tr("Discard Changes…")).icon(Icon::empty().path("icons/trash.svg")).disabled(busy).on_click(
+              .item(PopupMenuItem::new(tr("renderGitDiscardChanges")).icon(Icon::empty().path("icons/trash.svg")).disabled(busy).on_click(
                 move |_, window, cx| discard_workspace.update(cx, |this, cx| this.confirm_discard_changes(vec![discard_file.clone()], window, cx)),
               ))
           }

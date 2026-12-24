@@ -29,7 +29,7 @@ impl Workspace {
   pub fn view_on_host(&mut self, _: &ViewOnHost, window: &mut Window, cx: &mut Context<Self>) {
     match self.web_repository(cx) {
       Some(found) => cx.open_url(&found.url),
-      None => window.push_notification(crate::failure(tr("This project has no remote on a hosting service.")), cx),
+      None => window.push_notification(crate::failure(tr("commonThisProjectHasNoRemoteOn")), cx),
     }
   }
 
@@ -75,15 +75,15 @@ impl Workspace {
     self.settings.update(cx, |model, cx| {
       let Some(account) = model.accounts.items.iter_mut().find(|account| RepoRef::for_account(account, url).is_some()) else { return };
       let (action, permission) = match kind {
-        IssueKind::PullRequests => (tr("Opening a pull request"), account.provider.pull_request_permission().to_string()),
-        IssueKind::Push => (tr("Pushing or pulling"), account.provider.push_permission().to_string()),
+        IssueKind::PullRequests => (tr("accountsOpeningAPullRequest"), account.provider.pull_request_permission().to_string()),
+        IssueKind::Push => (tr("accountsPushingOrPulling"), account.provider.push_permission().to_string()),
         IssueKind::Workflows => {
-          (tr("Pushing commits that change .github/workflows"), trf("{} (a classic token, the `workflow` scope)", &[&ws_git::WORKFLOWS_REFUSED]))
+          (tr("accountsPushingCommitsThatChangeGithubWorkflows"), trf("accountsAClassicTokenTheWorkflowScope", &[&ws_git::WORKFLOWS_REFUSED]))
         }
       };
-      account.issue = Some(trf("{action} was refused with this token. It needs {permission}.", &[&action, &permission]));
+      account.issue = Some(trf("accountsActionWasRefusedWithThisToken", &[&action, &permission]));
       if let Err(error) = model.accounts.save(&model.profile.accounts_path()) {
-        crate::failures::save_failed(tr("the accounts"), error, cx);
+        crate::failures::save_failed(tr("commonTheAccounts"), error, cx);
       }
       cx.notify();
     });
@@ -102,7 +102,7 @@ impl Workspace {
         let (workspace, account) = (workspace.clone(), account.clone());
         h_flex()
           .pt_2()
-          .child(Button::new("reconnect-account").label(tr("Reconnect account")).small().primary().on_click(cx.listener(
+          .child(Button::new("reconnect-account").label(tr("accountsReconnectAccount")).small().primary().on_click(cx.listener(
             move |this, _, window, cx| {
               this.dismiss(window, cx);
               let account = account.clone();
@@ -118,10 +118,12 @@ impl Workspace {
         let workspace = workspace.clone();
         h_flex()
           .pt_2()
-          .child(Button::new("stash-and-pull").label(tr("Stash and pull")).small().primary().on_click(cx.listener(move |this, _, window, cx| {
-            this.dismiss(window, cx);
-            let _ = workspace.update(cx, |workspace, cx| workspace.sync_remote_with(true, window, cx));
-          })))
+          .child(Button::new("stash-and-pull").label(tr("accountsStashAndPull")).small().primary().on_click(cx.listener(
+            move |this, _, window, cx| {
+              this.dismiss(window, cx);
+              let _ = workspace.update(cx, |workspace, cx| workspace.sync_remote_with(true, window, cx));
+            },
+          )))
           .into_any_element()
       });
     }
@@ -132,7 +134,7 @@ impl Workspace {
         let workspace = workspace.clone();
         h_flex()
           .pt_2()
-          .child(Button::new("fetch-first").label(tr("Fetch origin")).small().primary().on_click(cx.listener(move |this, _, window, cx| {
+          .child(Button::new("fetch-first").label(tr("accountsFetchOrigin")).small().primary().on_click(cx.listener(move |this, _, window, cx| {
             this.dismiss(window, cx);
             let _ = workspace.update(cx, |workspace, cx| workspace.fetch_remote(window, cx));
           })))
@@ -149,7 +151,7 @@ impl Workspace {
         account.issue = issue;
       }
       if let Err(error) = model.accounts.save(&model.profile.accounts_path()) {
-        crate::failures::save_failed(tr("the accounts"), error, cx);
+        crate::failures::save_failed(tr("commonTheAccounts"), error, cx);
       }
       cx.notify();
     });
@@ -171,9 +173,7 @@ impl Workspace {
     let work = cx.background_executor().spawn({
       let account = account.clone();
       async move {
-        let token = keychain
-          .get(&account.key())
-          .ok_or(tr("The token is not in the Keychain any more. Disconnect the account and connect it again.").to_string())?;
+        let token = keychain.get(&account.key()).ok_or(tr("accountsTheTokenIsNotInThe").to_string())?;
         let connection = Connection { account: account.clone(), token };
         // The user asked to check again: what was read before is asked again.
         connection.expire();
@@ -181,12 +181,8 @@ impl Workspace {
         let (repository, url) = match own {
           Some(found) => found,
           None => {
-            let first = ws_hosting::repository_page(&connection, None)?
-              .items
-              .into_iter()
-              .next()
-              .ok_or(tr("This account has no repository to check the permissions in."))?;
-            let repository = RepoRef::for_account(&account, &first.clone_url).ok_or(tr("Could not tell which repository that is."))?;
+            let first = ws_hosting::repository_page(&connection, None)?.items.into_iter().next().ok_or(tr("accountsThisAccountHasNoRepositoryTo"))?;
+            let repository = RepoRef::for_account(&account, &first.clone_url).ok_or(tr("accountsCouldNotTellWhichRepositoryThat"))?;
             (repository, first.clone_url)
           }
         };
@@ -207,17 +203,14 @@ impl Workspace {
         match result {
           Ok((problems, true, repository)) if problems.is_empty() => {
             this.set_account_issue(&key, None, cx);
-            window.push_notification(Notification::info(trf("{label}: no permission is missing in {repository}.", &[&label, &repository])), cx);
+            window.push_notification(Notification::info(trf("accountsLabelNoPermissionIsMissingIn", &[&label, &repository])), cx);
           }
           Ok((problems, _, _)) if !problems.is_empty() => {
-            let issue = trf("Still missing: {}.", &[&(problems.join("; "))]);
+            let issue = trf("accountsStillMissing", &[&(problems.join("; "))]);
             this.set_account_issue(&key, Some(issue.clone()), cx);
-            window.push_notification(Notification::warning(trf("{label}. {issue}", &[&label, &issue])), cx);
+            window.push_notification(Notification::warning(trf("accountsLabelIssue", &[&label, &issue])), cx);
           }
-          Ok(_) => window.push_notification(
-            Notification::warning(trf("{label}: the service did not say whether the permissions are enough. Try pushing again.", &[&label])),
-            cx,
-          ),
+          Ok(_) => window.push_notification(Notification::warning(trf("accountsLabelTheServiceDidNotSay", &[&label])), cx),
           Err(message) => window.push_notification(crate::failure(message), cx),
         }
       });

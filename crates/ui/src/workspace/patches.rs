@@ -39,7 +39,7 @@ impl Workspace {
     cx: &mut Context<Self>,
   ) {
     let Some(root) = self.projects.active.clone() else {
-      window.push_notification(crate::failure(tr("Open a Git project first.")), cx);
+      window.push_notification(crate::failure(tr("commonOpenAGitProjectFirst")), cx);
       return;
     };
     let folder = root.clone();
@@ -58,23 +58,25 @@ impl Workspace {
           window.open_dialog(cx, move |dialog, _, cx| {
             let (patch, folder) = (patch.clone(), folder.clone());
             let view = patch_view(&files, lines.clone(), cx.theme().mono_font_family.clone(), cx.theme().muted_foreground);
-            dialog.centered_modal().title(tr("Export patch")).width(crate::components::MODAL_WIDE).p_5().child(v_flex().gap_3().child(view).child(
-              h_flex().justify_end().child(Button::new("save-patch").primary().label(tr("Save…")).on_click(move |_, window, cx| {
-                window.close_dialog(cx);
-                let selected = cx.prompt_for_new_path(&folder, Some(name));
-                let patch = patch.clone().to_vec();
-                window
-                  .spawn(cx, async move |cx| {
-                    let Ok(Ok(Some(destination))) = selected.await else { return };
-                    let written = cx.background_spawn(async move { std::fs::write(destination, patch) }).await;
-                    let _ = cx.update(|window, cx| match written {
-                      Ok(()) => window.push_notification(Notification::success(tr("The patch was saved.")), cx),
-                      Err(error) => window.push_notification(crate::failure(trf("Could not write the patch: {error}", &[&error])), cx),
-                    });
-                  })
-                  .detach();
-              })),
-            ))
+            dialog.centered_modal().title(tr("patchesExportPatch")).width(crate::components::MODAL_WIDE).p_5().child(
+              v_flex().gap_3().child(view).child(h_flex().justify_end().child(
+                Button::new("save-patch").primary().label(tr("commonSaveEllipsis")).on_click(move |_, window, cx| {
+                  window.close_dialog(cx);
+                  let selected = cx.prompt_for_new_path(&folder, Some(name));
+                  let patch = patch.clone().to_vec();
+                  window
+                    .spawn(cx, async move |cx| {
+                      let Ok(Ok(Some(destination))) = selected.await else { return };
+                      let written = cx.background_spawn(async move { std::fs::write(destination, patch) }).await;
+                      let _ = cx.update(|window, cx| match written {
+                        Ok(()) => window.push_notification(Notification::success(tr("patchesThePatchWasSaved")), cx),
+                        Err(error) => window.push_notification(crate::failure(trf("patchesCouldNotWriteThePatchError", &[&error])), cx),
+                      });
+                    })
+                    .detach();
+                }),
+              )),
+            )
           });
         }
       });
@@ -85,10 +87,11 @@ impl Workspace {
   /// Pick a patch file, show what it would change and whether it fits, and apply it only on the button.
   pub(super) fn import_patch(&mut self, _: &crate::ApplyPatch, window: &mut Window, cx: &mut Context<Self>) {
     let Some(root) = self.projects.active.clone() else {
-      window.push_notification(crate::failure(tr("Open a Git project first.")), cx);
+      window.push_notification(crate::failure(tr("commonOpenAGitProjectFirst")), cx);
       return;
     };
-    let picked = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some(tr("Preview").into()) });
+    let picked =
+      cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some(tr("commonPreview").into()) });
     cx.spawn_in(window, async move |this, cx| {
       let Ok(Ok(Some(paths))) = picked.await else { return };
       let Some(file) = paths.into_iter().next() else { return };
@@ -115,16 +118,16 @@ impl Workspace {
       let (workspace, root, file, checked) = (workspace.clone(), root.clone(), file.clone(), preview.clone());
       let view = patch_view(&preview.files, lines.clone(), cx.theme().mono_font_family.clone(), cx.theme().muted_foreground);
       let danger = cx.theme().danger;
-      dialog.centered_modal().title(tr("Apply patch")).width(crate::components::MODAL_WIDE).p_5().child(
+      dialog.centered_modal().title(tr("patchesApplyPatch")).width(crate::components::MODAL_WIDE).p_5().child(
         v_flex().gap_3().child(view).children(preview.problem.clone().map(|problem| Label::new(problem).text_color(danger))).child(
           h_flex().justify_end().child(
-            Button::new("apply-patch").primary().label(tr("Apply to Working Tree")).disabled(preview.problem.is_some()).on_click(
+            Button::new("apply-patch").primary().label(tr("patchesApplyToWorkingTree")).disabled(preview.problem.is_some()).on_click(
               move |_, window, cx| {
                 window.close_dialog(cx);
                 let result = ws_git::apply_patch(&root, &file, &checked.text);
                 let _ = workspace.update(cx, |this, cx| {
                   match result {
-                    Ok(()) => window.push_notification(Notification::success(tr("The patch was applied. Nothing was staged or committed.")), cx),
+                    Ok(()) => window.push_notification(Notification::success(tr("patchesThePatchWasAppliedNothingWas")), cx),
                     Err(error) => window.push_notification(crate::failure(error), cx),
                   }
                   this.refresh_after_change(cx);
@@ -141,11 +144,11 @@ impl Workspace {
   pub(super) fn copy_permalink(&mut self, _: &crate::CopyPermalink, window: &mut Window, cx: &mut Context<Self>) {
     let editor = self.focused_editor(window, cx);
     let Some((path, first, last, buffer)) = editor.read(cx).selected_lines(cx) else {
-      window.push_notification(Notification::info(tr("Open a text file and select the lines to link to.")), cx);
+      window.push_notification(Notification::info(tr("patchesOpenATextFileAndSelect")), cx);
       return;
     };
     let Some(web) = self.web_repository(cx) else {
-      window.push_notification(crate::failure(tr("This project has no remote on a hosting service.")), cx);
+      window.push_notification(crate::failure(tr("commonThisProjectHasNoRemoteOn")), cx);
       return;
     };
     // The line numbers come from the live buffer, so the link is checked against the buffer and not only against the file on disk.
@@ -153,8 +156,8 @@ impl Workspace {
       Ok(source) => {
         cx.write_to_clipboard(ClipboardItem::new_string(ws_hosting::permalink(&web, &source.commit, &source.file, first, last)));
         match source.warning {
-          Some(warning) => window.push_notification(Notification::warning(trf("Link copied. {warning}", &[&warning])), cx),
-          None => window.push_notification(Notification::success(tr("Link copied.")), cx),
+          Some(warning) => window.push_notification(Notification::warning(trf("patchesLinkCopiedWarning", &[&warning])), cx),
+          None => window.push_notification(Notification::success(tr("patchesLinkCopied")), cx),
         }
       }
       Err(error) => window.push_notification(crate::failure(error), cx),

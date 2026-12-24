@@ -48,7 +48,7 @@ pub(crate) fn update_profiles<T>(cx: &mut App, change: impl FnOnce(&mut ProfileL
   let saved = list.save(&ProfileList::default_path());
   let changed = list.profiles != previous_profiles;
   if let Err(error) = saved {
-    crate::failures::save_failed(tr("the profiles"), error, cx);
+    crate::failures::save_failed(tr("profilesTheProfiles"), error, cx);
   }
   if changed {
     crate::recent::refresh_dock_menu(cx);
@@ -154,10 +154,7 @@ pub(crate) fn preserve_unsaved_text(action: &str, cx: &mut App) -> bool {
         use gpui_kit::component::WindowExt as _;
 
         window.activate_window();
-        window.push_notification(
-          crate::failure(trf("Could not preserve unsaved edits: {error}. Save your work before {action}.", &[&error, &action])),
-          cx,
-        );
+        window.push_notification(crate::failure(trf("profilesCouldNotPreserveUnsavedEditsError", &[&error, &action])), cx);
         return false;
       }
       true
@@ -189,9 +186,9 @@ pub(crate) fn confirm_ending_commands(cx: &mut App, proceed: impl Fn(&mut App) +
   let Some(front) = front.filter(|_| !running.is_empty()) else { return proceed(cx) };
   let mut named = running.iter().take(NAMED_COMMANDS).cloned().collect::<Vec<_>>().join(", ");
   if running.len() > NAMED_COMMANDS {
-    named.push_str(&trf(" and {} more", &[&(running.len() - NAMED_COMMANDS)]));
+    named.push_str(&trf("commonAndMore", &[&(running.len() - NAMED_COMMANDS)]));
   }
-  let description = SharedString::from(trf("These cannot be kept over a restart and would be ended: {named}.", &[&named]));
+  let description = SharedString::from(trf("profilesTheseCannotBeKeptOverA", &[&named]));
   let proceed = std::rc::Rc::new(proceed);
   let _ = front.update(cx, |_, window, cx| {
     use crate::components::CenteredModal as _;
@@ -202,10 +199,10 @@ pub(crate) fn confirm_ending_commands(cx: &mut App, proceed: impl Fn(&mut App) +
       let proceed = proceed.clone();
       alert
         .centered_modal()
-        .title(tr("Restart and end running commands?"))
+        .title(tr("profilesRestartAndEndRunningCommands"))
         .description(description.clone())
         .confirm()
-        .ok_text(tr("Restart"))
+        .ok_text(tr("commonRestart"))
         .ok_variant(ButtonVariant::Danger)
         .on_ok(move |_, _, cx| {
           let proceed = proceed.clone();
@@ -385,8 +382,8 @@ impl Render for ProfileManager {
       let initial: SharedString = profile.name.trim().chars().take(1).flat_map(char::to_uppercase).collect::<String>().into();
       let summary = self.stats.get(&id).map(|stats| {
         [
-          ("icons/folder-git-2.svg", trn(stats.projects, "{} project", "{} projects")),
-          ("icons/user-round.svg", trn(stats.accounts, "{} connected account", "{} connected accounts")),
+          ("icons/folder-git-2.svg", trn(stats.projects, "profilesProject", "profilesProjects")),
+          ("icons/user-round.svg", trn(stats.accounts, "profilesConnectedAccount", "profilesConnectedAccounts")),
         ]
       });
       h_flex()
@@ -409,9 +406,9 @@ impl Render for ProfileManager {
                 .gap_2()
                 .items_center()
                 .child(Label::new(profile.name.clone()).font_weight(FontWeight::SEMIBOLD).overflow_hidden().whitespace_nowrap().text_ellipsis())
-                .when(is_current, |row| row.child(chip(tr("This window"), theme.primary)))
-                .when(is_open && !is_current, |row| row.child(chip(tr("Open"), palette.new)))
-                .when(profile.is_default(), |row| row.child(chip(tr("Default"), theme.muted_foreground))),
+                .when(is_current, |row| row.child(chip(tr("profilesThisWindow"), theme.primary)))
+                .when(is_open && !is_current, |row| row.child(chip(tr("commonOpen"), palette.new)))
+                .when(profile.is_default(), |row| row.child(chip(tr("commonDefault"), theme.muted_foreground))),
             )
             .child(
               h_flex().gap_4().text_size(FONT_SIZE_SM).text_color(theme.muted_foreground).children(
@@ -425,7 +422,7 @@ impl Render for ProfileManager {
         .when(!is_current, |row| {
           row.child(
             Button::new(SharedString::from(format!("profile-open-{id}")))
-              .label(if is_open { tr("Switch to") } else { tr("Open") })
+              .label(if is_open { tr("profilesSwitchTo") } else { tr("commonOpen") })
               .small()
               .outline()
               .on_click(cx.listener(move |_, _, _, cx| {
@@ -439,7 +436,7 @@ impl Render for ProfileManager {
             .ghost()
             .small()
             .icon(Icon::empty().path("icons/pencil.svg"))
-            .tooltip(tr("Rename"))
+            .tooltip(tr("commonRename"))
             .on_click(cx.listener(move |this, _, window, cx| {
               this.workspace.update(cx, |workspace, cx| workspace.rename_profile(rename.clone(), window, cx));
             })),
@@ -450,7 +447,7 @@ impl Render for ProfileManager {
               .ghost()
               .small()
               .icon(Icon::empty().path("icons/trash.svg"))
-              .tooltip(tr("Delete this profile and its data"))
+              .tooltip(tr("profilesDeleteThisProfileAndItsData"))
               .on_click(cx.listener(move |this, _, window, cx| {
                 this.workspace.update(cx, |workspace, cx| workspace.confirm_delete_profile(delete.clone(), window, cx));
               })),
@@ -462,7 +459,7 @@ impl Render for ProfileManager {
       .id("profile-add")
       .test_support()
       .keyboard_stop(cx)
-      .aria_label(tr("Add profile…"))
+      .aria_label(tr("profilesAddProfile"))
       .h_12()
       .gap_2()
       .items_center()
@@ -475,7 +472,7 @@ impl Render for ProfileManager {
       .text_color(theme.muted_foreground)
       .hover(|tile| tile.bg(palette.hover))
       .child(Icon::empty().path("icons/plus.svg").size_4())
-      .child(tr("Add profile…"))
+      .child(tr("profilesAddProfile"))
       .on_click(|_, window, cx| window.dispatch_action(Box::new(crate::AddProfile), cx));
     v_flex().gap_2().children(cards).child(add)
   }

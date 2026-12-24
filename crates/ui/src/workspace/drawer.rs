@@ -28,7 +28,7 @@ impl Workspace {
   /// Starts a shell in a tab of the panel at the right. It is not one of the drawer's: closing either leaves the other alone.
   pub(super) fn open_side_shell(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     let Some(root) = self.surface_project(cx) else {
-      window.push_notification(Notification::info(tr("Choose a project to open a terminal.")), cx);
+      window.push_notification(Notification::info(tr("drawerChooseAProjectToOpenA")), cx);
       return;
     };
     if !self.open_side(cx) {
@@ -50,12 +50,13 @@ impl Workspace {
       .map(|terminal| {
         let id = terminal.entity_id();
         let (chosen, closed) = (terminal.clone(), terminal.clone());
-        let close = Button::new("side-shell-close").ghost().xsmall().icon(IconName::Close).accessibility_label(tr("Close the terminal")).on_click(
-          cx.listener(move |this, _, window, cx| {
-            cx.stop_propagation();
-            this.close_pane(closed.clone(), window, cx);
-          }),
-        );
+        let close =
+          Button::new("side-shell-close").ghost().xsmall().icon(IconName::Close).accessibility_label(tr("commonCloseTheTerminal")).on_click(
+            cx.listener(move |this, _, window, cx| {
+              cx.stop_propagation();
+              this.close_pane(closed.clone(), window, cx);
+            }),
+          );
         let tab = surface_tab(("side-shell", id), "icons/terminal.svg", terminal.read(cx).title(), self.side_shell == Some(id), close, cx)
           .on_click(cx.listener(move |this, _, window, cx| {
             this.side_shell = Some(chosen.entity_id());
@@ -131,15 +132,15 @@ impl Workspace {
       .flex_none()
       .rounded_md()
       .icon(IconName::Plus)
-      .tooltip(tr("Open in the drawer"))
-      .accessibility_label(tr("Open in the drawer"))
+      .tooltip(tr("drawerOpenInTheDrawer"))
+      .accessibility_label(tr("drawerOpenInTheDrawer"))
       .native_dropdown_menu(move |menu: Menu, _, _| {
         let (terminal, browser) = (workspace.clone(), workspace.clone());
         menu
           .item(PopupMenuItem::new("Terminal").icon(Icon::empty().path("icons/terminal.svg")).on_click(move |_, window, cx| {
             let _ = terminal.update(cx, |this, cx| this.add_drawer_terminal(window, cx));
           }))
-          .item(PopupMenuItem::new(tr("Browser")).icon(Icon::empty().path("icons/globe.svg")).on_click(move |_, window, cx| {
+          .item(PopupMenuItem::new(tr("commonBrowser")).icon(Icon::empty().path("icons/globe.svg")).on_click(move |_, window, cx| {
             let _ = browser.update(cx, |this, cx| this.open_drawer_browser(window, cx));
           }))
       })
@@ -152,14 +153,14 @@ impl Workspace {
       Surface {
         id: "drawer-surface-terminal",
         title: "Terminal",
-        about: tr("A shell under the conversation"),
+        about: tr("drawerAShellUnderTheConversation"),
         icon: "icons/terminal.svg",
         open: Box::new(move |window, cx| terminal.update(cx, |this, cx| this.add_drawer_terminal(window, cx))),
       },
       Surface {
         id: "drawer-surface-browser",
-        title: tr("Browser"),
-        about: tr("A page, such as your local server"),
+        title: tr("commonBrowser"),
+        about: tr("commonAPageSuchAsYourLocal"),
         icon: "icons/globe.svg",
         open: Box::new(move |window, cx| browser.update(cx, |this, cx| this.open_drawer_browser(window, cx))),
       },
@@ -183,7 +184,7 @@ impl Workspace {
           .xsmall()
           .cursor_pointer()
           .icon(IconName::Close)
-          .accessibility_label(tr("Close the terminal"))
+          .accessibility_label(tr("commonCloseTheTerminal"))
           .on_click(cx.listener(move |this, _, window, cx| {
             cx.stop_propagation();
             this.close_terminal_tab(index, window, cx);
@@ -209,7 +210,8 @@ impl Workspace {
       _ => self.drawer_picker(cx),
     };
     let maximized = self.drawer_maximized;
-    let (icon, tip) = if maximized { ("icons/minimize-2.svg", tr("Restore Drawer")) } else { ("icons/maximize-2.svg", tr("Maximize Drawer")) };
+    let (icon, tip) =
+      if maximized { ("icons/minimize-2.svg", tr("drawerRestoreDrawer")) } else { ("icons/maximize-2.svg", tr("drawerMaximizeDrawer")) };
     v_flex()
       .size_full()
       .bg(crate::theme::surface(palette.background, cx))
@@ -241,8 +243,8 @@ impl Workspace {
               .rounded_md()
               .cursor_pointer()
               .icon(IconName::Close)
-              .tooltip(tr("Close Drawer"))
-              .accessibility_label(tr("Close Drawer"))
+              .tooltip(tr("drawerCloseDrawer"))
+              .accessibility_label(tr("drawerCloseDrawer"))
               .on_click(cx.listener(|this, _, window, cx| this.hide_terminal(window, cx))),
           ),
       )

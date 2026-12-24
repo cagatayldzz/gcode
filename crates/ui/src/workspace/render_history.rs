@@ -17,7 +17,7 @@ impl Workspace {
     let theme = cx.theme().clone();
     let palette = colors(cx);
     if commits.is_empty() {
-      return Label::new(tr("No commits")).px_2().py_2().text_color(theme.muted_foreground).into_any_element();
+      return Label::new(tr("renderHistoryNoCommits")).px_2().py_2().text_color(theme.muted_foreground).into_any_element();
     }
     let rows = commits.iter().map(|commit| {
       let id = commit.id.clone();
@@ -84,7 +84,7 @@ impl Workspace {
               .justify_center()
               .rounded_full()
               .bg(palette.hover)
-              .tooltip(|window, cx| Tooltip::new(tr("Not pushed yet")).build(window, cx))
+              .tooltip(|window, cx| Tooltip::new(tr("renderHistoryNotPushedYet")).build(window, cx))
               .child(Icon::empty().path("icons/arrow-up.svg").size_4().text_color(theme.muted_foreground)),
           )
         })
@@ -138,16 +138,16 @@ impl Workspace {
       let (pick_workspace, pick_id, pick_current) = (menu_workspace.clone(), menu_id.clone(), menu_current.clone());
       menu
         .item(
-          PopupMenuItem::new(tr("Revert Changes in Commit…"))
+          PopupMenuItem::new(tr("renderHistoryRevertChangesInCommit"))
             .icon(Icon::empty().path("icons/undo-2.svg"))
             .on_click(move |_, window, cx| revert_workspace.update(cx, |this, cx| this.confirm_revert_commit(revert_id.clone(), window, cx))),
         )
         .item(
-          PopupMenuItem::new(tr("Create Branch from Commit…"))
+          PopupMenuItem::new(tr("renderHistoryCreateBranchFromCommit"))
             .icon(Icon::empty().path("icons/git-branch.svg"))
             .on_click(move |_, window, cx| branch_workspace.update(cx, |this, cx| this.branch_from_commit(branch_id.clone(), window, cx))),
         )
-        .submenu(tr("Cherry-pick Commit to"), window, cx, move |submenu, _, cx| {
+        .submenu(tr("renderHistoryCherryPickCommitTo"), window, cx, move |submenu, _, cx| {
           let branches = pick_workspace.read(cx).branches.clone();
           branches.into_iter().filter(|entry| entry.remote.is_none() && entry.name != pick_current).fold(submenu, |submenu, entry| {
             let (workspace, id, branch) = (pick_workspace.clone(), pick_id.clone(), entry.name.clone());
@@ -157,48 +157,53 @@ impl Workspace {
             )
           })
         })
-        .item(PopupMenuItem::new(tr("Reorder or Squash Commits from Here…")).on_click(move |_, window, cx| {
+        .item(PopupMenuItem::new(tr("renderHistoryReorderOrSquashCommitsFromHere")).on_click(move |_, window, cx| {
           sequence_focus.dispatch_action(&sequence, window, cx);
         }))
-        .submenu(tr("Reset to This Commit"), window, cx, move |submenu, _, _| {
+        .submenu(tr("renderHistoryResetToThisCommit"), window, cx, move |submenu, _, _| {
           use ws_git::ResetMode::{Hard, Mixed, Soft};
-          [(tr("Soft Reset…"), Soft), (tr("Mixed Reset…"), Mixed), (tr("Hard Reset…"), Hard)].into_iter().fold(submenu, |submenu, (label, mode)| {
-            let focus = reset_focus.clone();
-            let action =
-              history_edit::RewriteHistory { root: reset_root.clone(), rewrite: history_edit::Rewrite::Reset { id: reset_id.clone(), mode } };
-            submenu.item(PopupMenuItem::new(label).on_click(move |_, window, cx| focus.dispatch_action(&action, window, cx)))
-          })
+          [(tr("renderHistorySoftReset"), Soft), (tr("renderHistoryMixedReset"), Mixed), (tr("renderHistoryHardReset"), Hard)].into_iter().fold(
+            submenu,
+            |submenu, (label, mode)| {
+              let focus = reset_focus.clone();
+              let action =
+                history_edit::RewriteHistory { root: reset_root.clone(), rewrite: history_edit::Rewrite::Reset { id: reset_id.clone(), mode } };
+              submenu.item(PopupMenuItem::new(label).on_click(move |_, window, cx| focus.dispatch_action(&action, window, cx)))
+            },
+          )
         })
         .separator()
         .item(
-          PopupMenuItem::new(tr("Undo Commit…"))
+          PopupMenuItem::new(tr("renderHistoryUndoCommit"))
             .disabled(!undoable)
             .on_click(move |_, window, cx| undo_workspace.update(cx, |this, cx| this.undo_commit(undo_id.clone(), window, cx))),
         )
         .separator()
         .item(
-          PopupMenuItem::new(tr("Create Tag…"))
+          PopupMenuItem::new(tr("renderHistoryCreateTag"))
             .on_click(move |_, window, cx| tag_workspace.update(cx, |this, cx| this.create_tag(tag_id.clone(), window, cx))),
         )
         .map(|menu| {
           tags.iter().fold(menu, |menu, tag| {
             let (workspace, tag) = (tags_workspace.clone(), tag.clone());
             menu.item(
-              PopupMenuItem::new(trf("Delete Tag {tag}…", &[&tag]))
+              PopupMenuItem::new(trf("renderHistoryDeleteTagTag", &[&tag]))
                 .on_click(move |_, window, cx| workspace.update(cx, |this, cx| this.delete_tag(tag.clone(), window, cx))),
             )
           })
         })
         .separator()
         .item(
-          PopupMenuItem::new(if bookmarked { tr("Remove Bookmark") } else { tr("Bookmark Commit") })
+          PopupMenuItem::new(if bookmarked { tr("renderHistoryRemoveBookmark") } else { tr("renderHistoryBookmarkCommit") })
             .on_click(move |_, _, cx| bookmark_workspace.update(cx, |this, cx| this.set_bookmark(&bookmark_root, &bookmark_id, !bookmarked, cx))),
         )
-        .item(PopupMenuItem::new(tr("Export Patch…")).on_click(move |_, window, cx| {
+        .item(PopupMenuItem::new(tr("renderHistoryExportPatch")).on_click(move |_, window, cx| {
           let id = patch_id.clone();
           patch_workspace.update(cx, |this, cx| this.export_patch("commit.patch", move |root| ws_git::commit_patch(root, &id), window, cx))
         }))
-        .item(PopupMenuItem::new(tr("Copy SHA")).on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(copy_id.clone()))))
+        .item(
+          PopupMenuItem::new(tr("renderHistoryCopySha")).on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(copy_id.clone()))),
+        )
     }
   }
 
@@ -214,7 +219,7 @@ impl Workspace {
           .ghost()
           .xsmall()
           .icon(Icon::empty().path("icons/x.svg").size_4())
-          .tooltip(tr("Stop comparing"))
+          .tooltip(tr("renderHistoryStopComparing"))
           .on_click(cx.listener(|this, _, window, cx| this.clear_compare(window, cx))),
       )
     } else {
@@ -225,7 +230,7 @@ impl Workspace {
             .ghost()
             .xsmall()
             .icon(Icon::empty().path("icons/x.svg").size_4())
-            .tooltip(tr("Close"))
+            .tooltip(tr("commonClose"))
             .on_click(cx.listener(|this, _, window, cx| this.close_compare_list(window, cx))),
         )
       })
@@ -246,7 +251,7 @@ impl Workspace {
         .items_center()
         .justify_center()
         .child(Spinner::new().small())
-        .child(Label::new(tr("Reading branches…")).text_color(theme.muted_foreground))
+        .child(Label::new(tr("renderHistoryReadingBranches")).text_color(theme.muted_foreground))
         .into_any_element();
     }
     // Keep read failures visible in the picker so they are distinct from an empty filter result.
@@ -255,10 +260,14 @@ impl Workspace {
       if let Some(repair) = &self.head_repair {
         let (said, action) = match repair {
           ws_git::HeadRepair::FirstCommit => {
-            (tr("This repository has no commits yet, so there are no branches to compare.").to_string(), tr("Create initial commit").to_string())
+            (tr("renderHistoryThisRepositoryHasNoCommitsYet").to_string(), tr("renderHistoryCreateInitialCommit").to_string())
           }
-          ws_git::HeadRepair::Switch(branch) => (tr("The current branch does not exist.").to_string(), trf("Switch to {branch}", &[&branch])),
-          ws_git::HeadRepair::Track(branch) => (tr("The current branch does not exist.").to_string(), trf("Check out {branch}", &[&branch])),
+          ws_git::HeadRepair::Switch(branch) => {
+            (tr("renderHistoryTheCurrentBranchDoesNotExist").to_string(), trf("renderHistorySwitchToBranch", &[&branch]))
+          }
+          ws_git::HeadRepair::Track(branch) => {
+            (tr("renderHistoryTheCurrentBranchDoesNotExist").to_string(), trf("renderHistoryCheckOutBranch", &[&branch]))
+          }
         };
         return v_flex()
           .gap_2()
@@ -276,11 +285,11 @@ impl Workspace {
           )
           .into_any_element();
       }
-      return Label::new(trf("Could not read branches: {error}", &[&error])).px_3().py_2().text_color(theme.danger).into_any_element();
+      return Label::new(trf("renderHistoryCouldNotReadBranchesError", &[&error])).px_3().py_2().text_color(theme.danger).into_any_element();
     }
     let groups = self.matching_compare_branches(cx);
     if groups.default.is_none() && groups.favorites.is_empty() && groups.recent.is_empty() && groups.other.is_empty() {
-      return Label::new(tr("No matching branches")).px_2().py_1().text_color(theme.muted_foreground).into_any_element();
+      return Label::new(tr("commonNoMatchingBranches")).px_2().py_1().text_color(theme.muted_foreground).into_any_element();
     }
     let heading =
       |text: &'static str| Label::new(text).flex_none().px_3().pt_2().pb_1().font_weight(FontWeight::SEMIBOLD).text_color(theme.muted_foreground);
@@ -326,7 +335,9 @@ impl Workspace {
     if let Some(branch) = &groups.default {
       list = list.child(row(branch, cx));
     }
-    for (label, branches) in [(tr("Favorites"), &groups.favorites), (tr("Recent Branches"), &groups.recent), (tr("Other Branches"), &groups.other)] {
+    for (label, branches) in
+      [(tr("commonFavorites"), &groups.favorites), (tr("commonRecentBranches"), &groups.recent), (tr("commonOtherBranches"), &groups.other)]
+    {
       if !branches.is_empty() {
         list = list.child(heading(label)).children(branches.iter().map(|branch| row(branch, cx)).collect::<Vec<_>>());
       }
@@ -348,8 +359,8 @@ impl Workspace {
         cx.listener(|this, index: &usize, _, cx| this.set_compare_side(if *index == 1 { CompareSide::Ahead } else { CompareSide::Behind }, cx)),
       )
       .children([
-        Tab::new().cursor_pointer().flex_1().justify_center().label(trf("Behind ({behind})", &[&behind])),
-        Tab::new().cursor_pointer().flex_1().justify_center().label(trf("Ahead ({ahead})", &[&ahead])),
+        Tab::new().cursor_pointer().flex_1().justify_center().label(trf("renderHistoryBehindBehind", &[&behind])),
+        Tab::new().cursor_pointer().flex_1().justify_center().label(trf("renderHistoryAheadAhead", &[&ahead])),
       ]);
     let list = match &view.found {
       None => h_flex()
@@ -358,7 +369,7 @@ impl Workspace {
         .items_center()
         .justify_center()
         .child(Spinner::new().small())
-        .child(Label::new(tr("Comparing…")).text_color(theme.muted_foreground))
+        .child(Label::new(tr("renderHistoryComparing")).text_color(theme.muted_foreground))
         .into_any_element(),
       Some(found) => {
         let commits = match view.side {
@@ -376,20 +387,20 @@ impl Workspace {
       let conflicts = found.conflict_count.unwrap_or_default();
       let message = if conflicts > 0 {
         note(vec![
-          bold(trf("{conflicts} conflicted file{s}", &[&conflicts, &(if conflicts == 1 { "" } else { "s" })])).into_any_element(),
-          Label::new(trf("when merging {} into {current}", &[&view.branch, &current])).into_any_element(),
+          bold(trf("renderHistoryConflictsConflictedFileS", &[&conflicts, &(if conflicts == 1 { "" } else { "s" })])).into_any_element(),
+          Label::new(trf("renderHistoryWhenMergingIntoCurrent", &[&view.branch, &current])).into_any_element(),
         ])
       } else if behind > 0 {
         note(vec![
-          Label::new(tr("This will merge")).into_any_element(),
-          bold(trf("{behind} commit{s}", &[&behind, &(if behind == 1 { "" } else { "s" })])).into_any_element(),
+          Label::new(tr("renderHistoryThisWillMerge")).into_any_element(),
+          bold(trf("renderHistoryBehindCommitS", &[&behind, &(if behind == 1 { "" } else { "s" })])).into_any_element(),
           Label::new("from").into_any_element(),
           bold(view.branch.clone()).into_any_element(),
           Label::new("into").into_any_element(),
           bold(current.clone()).into_any_element(),
         ])
       } else {
-        note(vec![Label::new(tr("This branch is up to date with")).into_any_element(), bold(view.branch.clone()).into_any_element()])
+        note(vec![Label::new(tr("renderHistoryThisBranchIsUpToDate")).into_any_element(), bold(view.branch.clone()).into_any_element()])
       };
       v_flex()
         .gap_2()
@@ -410,9 +421,9 @@ impl Workspace {
                 .primary()
                 .w_full()
                 .label(if self.git.as_ref().is_some_and(|git| git.operation == ws_git::Operation::Merge) {
-                  tr("Resolve merge conflicts")
+                  tr("commonResolveMergeConflicts")
                 } else {
-                  tr("Create a merge commit")
+                  tr("renderHistoryCreateAMergeCommit")
                 })
                 .loading(self.merge_task.is_some())
                 .disabled(self.merge_task.is_some() || self.remote_work.is_some())

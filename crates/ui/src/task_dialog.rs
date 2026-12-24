@@ -277,16 +277,16 @@ impl Render for TaskDialog {
     let listed = !steps.is_empty();
     let status: SharedString = match &self.phase {
       Phase::Asking => tr(&self.task.intro()).to_string().into(),
-      Phase::Running if listed => trf("Step {} of {}", &[&(self.reached + 1), &steps.len()]).into(),
+      Phase::Running if listed => trf("taskDialogStepOf", &[&(self.reached + 1), &steps.len()]).into(),
       Phase::Running => {
         if self.step.is_empty() {
-          tr("Working…").into()
+          tr("commonWorking").into()
         } else {
           tr(&self.step).to_string().into()
         }
       }
       Phase::Reviewing { prompt, .. } => tr(prompt).to_string().into(),
-      Phase::Finished(Ok(())) => tr("Done.").into(),
+      Phase::Finished(Ok(())) => tr("taskDialogDone").into(),
       Phase::Finished(Err(message)) => tr(message).to_string().into(),
     };
     let details = self.log.join("\n");
@@ -309,12 +309,14 @@ impl Render for TaskDialog {
         |body, text| body.child(v_flex().w_full().max_h_64().p_2().child(Label::new(text).text_sm()).overflow_y_scrollbar().id("task-review")),
       )
       .when(!asking && !reviewing && !details.is_empty(), |body| {
-        body.child(Button::new("task-details").ghost().label(if self.details { tr("Hide details") } else { tr("Show details") }).on_click(
-          cx.listener(|this, _, _, cx| {
-            this.details = !this.details;
-            cx.notify();
-          }),
-        ))
+        body.child(
+          Button::new("task-details").ghost().label(if self.details { tr("taskDialogHideDetails") } else { tr("taskDialogShowDetails") }).on_click(
+            cx.listener(|this, _, _, cx| {
+              this.details = !this.details;
+              cx.notify();
+            }),
+          ),
+        )
       })
       .when(self.details && !reviewing && !details.is_empty(), |body| {
         body.child(v_flex().w_full().max_h_64().p_2().child(Label::new(details).text_sm().text_color(muted)).overflow_y_scrollbar().id("task-output"))
@@ -328,20 +330,23 @@ impl Render for TaskDialog {
               .outline()
               .when(succeeded, |button| button.primary())
               .label(if succeeded {
-                tr("Complete")
+                tr("taskDialogComplete")
               } else if running || reviewing || asking {
-                tr("Cancel")
+                tr("commonCancel")
               } else {
-                tr("Close")
+                tr("commonClose")
               })
               .on_click(cx.listener(|this, _, window, cx| this.close(window, cx))),
           )
           .when(asking, |row| {
-            row.child(Button::new("task-start").primary().label(tr("Continue")).on_click(cx.listener(|this, _, _, cx| this.start(cx))))
+            row.child(Button::new("task-start").primary().label(tr("commonContinue")).on_click(cx.listener(|this, _, _, cx| this.start(cx))))
           })
           .when(reviewing, |row| {
             row.child(
-              Button::new("task-accept").primary().label(tr("Accept and continue")).on_click(cx.listener(|this, _, _, cx| this.answer(true, cx))),
+              Button::new("task-accept")
+                .primary()
+                .label(tr("taskDialogAcceptAndContinue"))
+                .on_click(cx.listener(|this, _, _, cx| this.answer(true, cx))),
             )
           }),
       )

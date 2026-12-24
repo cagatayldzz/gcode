@@ -66,21 +66,21 @@ fn local(seconds: u64) -> Option<jiff::ZonedDateTime> {
 /// When an automation runs next, or why it does not.
 fn next_run_label(automation: &Automation) -> String {
   if automation.completed {
-    return tr("Completed").into();
+    return tr("commonCompleted").into();
   }
   if !automation.enabled {
-    return tr("Paused").into();
+    return tr("automationsPagePaused").into();
   }
   let now = since_epoch().as_secs();
   if automation.due(now) {
-    return tr("Due now").into();
+    return tr("automationsPageDueNow").into();
   }
   let (Some(next), Some(today)) = (local(automation.next_run()), local(now)) else { return String::new() };
   let time = next.strftime("%H:%M");
   if next.date() == today.date() {
-    trf("Today {time}", &[&time])
+    trf("automationsPageTodayTime", &[&time])
   } else if today.date().tomorrow().is_ok_and(|tomorrow| tomorrow == next.date()) {
-    trf("Tomorrow {time}", &[&time])
+    trf("automationsPageTomorrowTime", &[&time])
   } else {
     format!("{} {time}", next.strftime("%a %-d %b"))
   }
@@ -89,7 +89,7 @@ fn next_run_label(automation: &Automation) -> String {
 /// How often it runs, in words.
 fn schedule_label(automation: &Automation) -> &'static str {
   if automation.once {
-    tr("Once")
+    tr("automationsPageOnce")
   } else {
     automation.every.label()
   }
@@ -168,7 +168,7 @@ impl AutomationForm {
   /// The frequency, the day and the time, each only when it means something for the choice before it.
   fn render_schedule(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
     // A single run and the three periods are one choice; none stands for the single run.
-    let choices = std::iter::once((None, SharedString::from(tr("Once"))))
+    let choices = std::iter::once((None, SharedString::from(tr("automationsPageOnce"))))
       .chain(Every::ALL.into_iter().map(|every| (Some(every), tr(every.label()).into())))
       .collect();
     let set = Self::setter(cx, |this, value: Option<Every>| {
@@ -192,7 +192,7 @@ impl AutomationForm {
     let name = self.name.read(cx).value().trim().to_string();
     let prompt = self.prompt.read(cx).value().trim().to_string();
     if name.is_empty() || prompt.is_empty() {
-      window.push_notification(crate::failure(tr("Give the automation a name and instructions.")), cx);
+      window.push_notification(crate::failure(tr("automationsPageGiveTheAutomationANameAnd")), cx);
       return;
     }
     let now = since_epoch();
@@ -215,14 +215,14 @@ impl AutomationForm {
         Some(now.as_secs() + every.seconds())
       } else {
         let Some((hour, minute)) = self.written_time(cx) else {
-          window.push_notification(crate::failure(tr("Write the time as hours and minutes, such as 09:00.")), cx);
+          window.push_notification(crate::failure(tr("automationsPageWriteTheTimeAsHoursAnd")), cx);
           return;
         };
         let weekday = (self.repeat && every == Every::Week).then_some(self.weekday);
         Automation::first_run(now.as_secs(), hour, minute, weekday, &TimeZone::system())
       };
       let Some(first) = first else {
-        window.push_notification(crate::failure(tr("Could not work out the first run from this time.")), cx);
+        window.push_notification(crate::failure(tr("automationsPageCouldNotWorkOutTheFirst")), cx);
         return;
       };
       automation.last_run = first.saturating_sub(every.seconds());
@@ -275,20 +275,21 @@ impl Render for AutomationForm {
     let efforts = choices("Default reasoning", chosen.map(|assistant| &assistant.efforts));
     let effort = choice_button("automation-effort", "icons/brain.svg", efforts, self.effort.clone(), set_effort);
     let form = cx.entity();
-    let template = Button::new("automation-template").small().outline().label(tr("Use template")).native_dropdown_menu(move |mut menu, _, _| {
-      for template in templates() {
-        let form = form.clone();
-        menu = menu.item(PopupMenuItem::new(tr(&template.name).to_string()).on_click(move |_, window, cx| {
-          form.update(cx, |this, cx| this.apply(template.clone(), window, cx));
-        }));
-      }
-      menu
-    });
+    let template =
+      Button::new("automation-template").small().outline().label(tr("automationsPageUseTemplate")).native_dropdown_menu(move |mut menu, _, _| {
+        for template in templates() {
+          let form = form.clone();
+          menu = menu.item(PopupMenuItem::new(tr(&template.name).to_string()).on_click(move |_, window, cx| {
+            form.update(cx, |this, cx| this.apply(template.clone(), window, cx));
+          }));
+        }
+        menu
+      });
     let close = Button::new("automation-close")
       .small()
       .ghost()
       .icon(IconName::Close)
-      .accessibility_label(tr("Close"))
+      .accessibility_label(tr("commonClose"))
       .on_click(|_, window, cx| window.close_dialog(cx));
     let header = h_flex()
       .gap_2()
@@ -300,15 +301,15 @@ impl Render for AutomationForm {
     let same = self.repeat.then(|| {
       let set = Self::setter(cx, |this, value| this.same_conversation = value);
       Checkbox::new("automation-same")
-        .label(tr("Keep one conversation"))
+        .label(tr("automationsPageKeepOneConversation"))
         .checked(self.same_conversation)
         .on_click(move |value, _, cx| set(*value, cx))
     });
-    let save = if self.original.is_some() { tr("Save") } else { tr("Create") };
+    let save = if self.original.is_some() { tr("commonSave") } else { tr("automationsPageCreate") };
     let actions = h_flex()
       .gap_2()
       .ml_auto()
-      .child(Button::new("automation-cancel").small().ghost().label(tr("Cancel")).on_click(|_, window, cx| window.close_dialog(cx)))
+      .child(Button::new("automation-cancel").small().ghost().label(tr("commonCancel")).on_click(|_, window, cx| window.close_dialog(cx)))
       .child(Button::new("automation-save").small().primary().label(save).on_click(cx.listener(|this, _, window, cx| this.save(window, cx))));
     let bar = h_flex()
       .flex_wrap()
@@ -364,7 +365,7 @@ impl AutomationsPage {
     let agent = agents.iter().find(|assistant| assistant.id == preferred).or_else(|| agents.first()).map(|assistant| assistant.id.clone());
     let defaults = project.zip(agent);
     if defaults.is_none() {
-      window.push_notification(crate::failure(tr("Add a project and turn on an agent that can chat first.")), cx);
+      window.push_notification(crate::failure(tr("automationsPageAddAProjectAndTurnOn")), cx);
     }
     defaults
   }
@@ -388,8 +389,9 @@ impl AutomationsPage {
     let form = cx.new(|cx| AutomationForm {
       store,
       projects,
-      name: cx.new(|cx| InputState::new(window, cx).placeholder(tr("Automation title")).default_value(saved.name.clone())),
-      prompt: cx.new(|cx| TextareaState::new(window, cx).placeholder(tr("What should the agent do each time?")).default_value(saved.prompt.clone())),
+      name: cx.new(|cx| InputState::new(window, cx).placeholder(tr("automationsPageAutomationTitle")).default_value(saved.name.clone())),
+      prompt: cx
+        .new(|cx| TextareaState::new(window, cx).placeholder(tr("automationsPageWhatShouldTheAgentDoEach")).default_value(saved.prompt.clone())),
       time: cx.new(|cx| InputState::new(window, cx).placeholder("09:00").default_value(time)),
       project,
       agent,
@@ -421,8 +423,8 @@ impl AutomationsPage {
       let (store, id) = (store.clone(), id.clone());
       alert
         .centered_modal()
-        .title(trf("Delete “{name}”?", &[&name]))
-        .description(tr("Its conversations stay. The automation cannot be brought back."))
+        .title(trf("automationsPageDeleteName", &[&name]))
+        .description(tr("automationsPageItsConversationsStayTheAutomationCannot"))
         .show_cancel(true)
         .on_ok(move |_, _, cx| {
           update_agents(&store, cx, |agents| agents.automations.retain(|other| other.id != id));
@@ -437,8 +439,8 @@ impl AutomationsPage {
     let id = automation.id.clone();
     // A failure is shown until a later run succeeds, so that a run nobody watched is not missed.
     let (state, color) = match automation.runs.last().map(|run| &run.outcome) {
-      Some(RunOutcome::Running) => (tr("Running…").to_string(), palette.text_secondary),
-      Some(RunOutcome::Failed(_)) => (tr("Last run failed").to_string(), cx.theme().danger),
+      Some(RunOutcome::Running) => (tr("automationsPageRunning").to_string(), palette.text_secondary),
+      Some(RunOutcome::Failed(_)) => (tr("automationsPageLastRunFailed").to_string(), cx.theme().danger),
       _ => (next_run_label(automation), palette.text_secondary),
     };
     Button::new(SharedString::from(format!("automation-item-{id}")))
@@ -469,20 +471,20 @@ impl AutomationsPage {
       .w_full()
       .justify_start()
       .icon(Icon::empty().path("icons/plus.svg"))
-      .label(tr("New automation"))
+      .label(tr("automationsPageNewAutomation"))
       .on_click(cx.listener(|this, _, window, cx| this.edit(None, window, cx)));
     let items: Vec<AnyElement> = automations
       .iter()
       .map(|automation| self.list_item(automation, self.selected.as_ref() == Some(&automation.id), cx).into_any_element())
       .collect();
-    let none = items.is_empty().then(|| div().py_6().text_center().text_color(palette.text_secondary).child(tr("No automations yet")));
+    let none = items.is_empty().then(|| div().py_6().text_center().text_color(palette.text_secondary).child(tr("automationsPageNoAutomationsYet")));
     v_flex()
       .w_64()
       .flex_none()
       .h_full()
       .border_r_1()
       .border_color(palette.border)
-      .child(div().px_4().pt_3().pb_2().text_lg().font_weight(FontWeight::SEMIBOLD).child(tr("Automations")))
+      .child(div().px_4().pt_3().pb_2().text_lg().font_weight(FontWeight::SEMIBOLD).child(tr("commonAutomations")))
       .child(div().px_2().child(new))
       .child(v_flex().id("automation-list").flex_1().min_h_0().overflow_y_scroll().gap_0p5().p_2().children(items).children(none))
   }
@@ -494,30 +496,26 @@ impl AutomationsPage {
       .header(
         EmptyHeader::new()
           .media(EmptyMedia::new().with_variant(EmptyMediaVariant::Icon).child(Icon::empty().path("icons/clock.svg").size_4()))
-          .title(EmptyTitle::new().child(tr("Automations")))
-          .description(EmptyDescription::new().child(tr("Pick an automation in the list to see its runs, or schedule a new one."))),
+          .title(EmptyTitle::new().child(tr("commonAutomations")))
+          .description(EmptyDescription::new().child(tr("automationsPagePickAnAutomationInTheList"))),
       )
       .child(
         Button::new("automation-new-empty")
           .small()
           .primary()
-          .label(tr("New automation"))
+          .label(tr("automationsPageNewAutomation"))
           .on_click(cx.listener(|this, _, window, cx| this.edit(None, window, cx))),
       )
       // Said here, where someone about to schedule their first one reads it.
-      .child(
-        div()
-          .text_size(FONT_SIZE_SM)
-          .text_color(colors(cx).text_secondary)
-          .child(tr("Automations run while the app is open, in trusted projects. Each run is a conversation you can follow in Activity.")),
-      )
+      .child(div().text_size(FONT_SIZE_SM).text_color(colors(cx).text_secondary).child(tr("automationsPageAutomationsRunWhileTheAppIs")))
       .into_any_element()
   }
 
   /// The chosen automation: what it is, what can be done with it, and its latest runs, the newest first.
   fn render_detail(&self, automation: Automation, projects: &[(PathBuf, String)], cx: &mut Context<Self>) -> AnyElement {
     let palette = colors(cx);
-    let project = projects.iter().find(|(path, _)| *path == automation.project).map_or(tr("Project not listed"), |(_, name)| name.as_str());
+    let project =
+      projects.iter().find(|(path, _)| *path == automation.project).map_or(tr("automationsPageProjectNotListed"), |(_, name)| name.as_str());
     let facts = format!("{project} · {} · {}", tr(schedule_label(&automation)), next_run_label(&automation));
     let (run, edited, removed) = (automation.clone(), automation.clone(), automation.clone());
     let (store, switched) = (self.store.clone(), automation.id.clone());
@@ -530,7 +528,7 @@ impl AutomationsPage {
           .outline()
           .small()
           .icon(Icon::empty().path("icons/play.svg"))
-          .label(tr("Run now"))
+          .label(tr("automationsPageRunNow"))
           .on_click(cx.listener(move |this, _, window, cx| this.run(run.clone(), window, cx))),
       )
       .child(
@@ -538,7 +536,7 @@ impl AutomationsPage {
           .ghost()
           .small()
           .icon(Icon::empty().path("icons/pencil.svg"))
-          .tooltip(tr("Edit"))
+          .tooltip(tr("commonEdit"))
           .on_click(cx.listener(move |this, _, window, cx| this.edit(Some(edited.clone()), window, cx))),
       )
       .child(
@@ -546,15 +544,15 @@ impl AutomationsPage {
           .ghost()
           .small()
           .icon(IconName::Delete)
-          .tooltip(tr("Delete"))
+          .tooltip(tr("commonDelete"))
           .on_click(cx.listener(move |this, _, window, cx| this.confirm_delete(&removed, window, cx))),
       )
       .child(
         // A finished single run has nothing to switch on until it is given a new time.
         Switch::new("automation-on")
-          .accessibility_label(tr("Automation enabled"))
+          .accessibility_label(tr("automationsPageAutomationEnabled"))
           .checked(automation.enabled)
-          .when(automation.completed, |switch| switch.tooltip(tr("Edit it to schedule it again")))
+          .when(automation.completed, |switch| switch.tooltip(tr("automationsPageEditItToScheduleItAgain")))
           .on_click(move |value, _, cx| {
             let (value, id) = (*value, switched.clone());
             update_agents(&store, cx, |agents| {
@@ -587,11 +585,11 @@ impl AutomationsPage {
     let runs = automation.runs.iter().rev().map(|run| {
       let when = local(run.started).map_or_else(String::new, |at| at.strftime("%Y-%m-%d %H:%M").to_string());
       let (said, color) = match &run.outcome {
-        RunOutcome::Running => (tr("Running…").to_string(), palette.text_secondary),
-        RunOutcome::Succeeded => (tr("Succeeded").to_string(), palette.text_secondary),
-        RunOutcome::Failed(reason) => (trf("Failed: {reason}", &[&reason]), cx.theme().danger),
+        RunOutcome::Running => (tr("automationsPageRunning").to_string(), palette.text_secondary),
+        RunOutcome::Succeeded => (tr("commonSucceeded").to_string(), palette.text_secondary),
+        RunOutcome::Failed(reason) => (trf("automationsPageFailedReason", &[&reason]), cx.theme().danger),
       };
-      let attempt = if run.attempt > 1 { trf(" (try {})", &[&run.attempt]) } else { String::new() };
+      let attempt = if run.attempt > 1 { trf("automationsPageTry", &[&run.attempt]) } else { String::new() };
       h_flex()
         .gap_3()
         .py_2()
@@ -601,7 +599,7 @@ impl AutomationsPage {
         .child(div().w_32().flex_none().child(Label::new(when)))
         .child(div().flex_1().min_w_0().child(Label::new(format!("{said}{attempt}")).text_color(color)))
     });
-    let never = automation.runs.is_empty().then(|| div().py_4().text_color(palette.text_secondary).child(tr("No runs yet")));
+    let never = automation.runs.is_empty().then(|| div().py_4().text_color(palette.text_secondary).child(tr("automationsPageNoRunsYet")));
     v_flex()
       .size_full()
       .child(header)

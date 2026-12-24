@@ -190,13 +190,13 @@ impl EditorPanel {
     if conflicts > 0 {
       let color = colors(cx).conflicted;
       controls = controls.child(
-        Label::new(trf("{conflicts} conflict{s}", &[&conflicts, &(if conflicts == 1 { "" } else { "s" })]))
+        Label::new(trf("gitChangesConflictsConflictS", &[&conflicts, &(if conflicts == 1 { "" } else { "s" })]))
           .text_color(color)
           .font_weight(FontWeight::SEMIBOLD),
       );
       for (id, label, icon, forward) in [
-        ("previous-editor-conflict", tr("Previous conflict"), IconName::ChevronUp, false),
-        ("next-editor-conflict", tr("Next conflict"), IconName::ChevronDown, true),
+        ("previous-editor-conflict", tr("gitChangesPreviousConflict"), IconName::ChevronUp, false),
+        ("next-editor-conflict", tr("gitChangesNextConflict"), IconName::ChevronDown, true),
       ] {
         let path = path.to_owned();
         controls = controls.child(
@@ -212,10 +212,11 @@ impl EditorPanel {
     }
     if !git.staged.is_empty() {
       let path = path.to_owned();
-      controls =
-        controls.child(Button::new("staged-editor-diff").ghost().xsmall().label(tr("Staged")).on_click(cx.listener(move |this, _, window, cx| {
+      controls = controls.child(Button::new("staged-editor-diff").ghost().xsmall().label(tr("gitChangesStaged")).on_click(cx.listener(
+        move |this, _, window, cx| {
           this.open_buffer_diff(&path, true, window, cx);
-        })));
+        },
+      )));
     }
     Some(controls)
   }
@@ -306,13 +307,17 @@ impl EditorPanel {
     let preview = file.git_preview.as_ref()?;
     let pending = self.git_operation.is_some();
     let actions: &[(&str, &str, HunkAction)] = if preview.staged {
-      &[("unstage-editor-hunk", tr("Unstage block"), HunkAction::Unstage)]
+      &[("unstage-editor-hunk", tr("gitChangesUnstageBlock"), HunkAction::Unstage)]
     } else {
-      &[("stage-editor-hunk", tr("Stage block"), HunkAction::Stage), ("revert-editor-hunk", tr("Revert block…"), HunkAction::Revert)]
+      &[("stage-editor-hunk", tr("gitChangesStageBlock"), HunkAction::Stage), ("revert-editor-hunk", tr("gitChangesRevertBlock"), HunkAction::Revert)]
     };
     let close = path.to_owned();
-    let mut bar =
-      h_flex().gap_2().px_2().py_1().child(if preview.staged { tr("Staged changes") } else { tr("Unstaged changes") }).child(div().flex_1());
+    let mut bar = h_flex()
+      .gap_2()
+      .px_2()
+      .py_1()
+      .child(if preview.staged { tr("gitChangesStagedChanges") } else { tr("gitChangesUnstagedChanges") })
+      .child(div().flex_1());
     for &(id, label, action) in actions {
       let path = path.to_owned();
       bar = bar.child(
@@ -321,12 +326,12 @@ impl EditorPanel {
           .xsmall()
           .label(label)
           .disabled(pending || (!preview.staged && file.dirty))
-          .tooltip(if !preview.staged && file.dirty { tr("Save this file first") } else { tr("Select a line in the changed block") })
+          .tooltip(if !preview.staged && file.dirty { tr("gitChangesSaveThisFileFirst") } else { tr("gitChangesSelectALineInTheChanged") })
           .on_click(cx.listener(move |this, _, window, cx| this.request_hunk_action(&path, action, window, cx))),
       );
     }
     bar = bar.child(
-      Button::new("close-editor-diff").ghost().xsmall().icon(Icon::new(IconName::Close)).accessibility_label(tr("Close changes")).on_click(
+      Button::new("close-editor-diff").ghost().xsmall().icon(Icon::new(IconName::Close)).accessibility_label(tr("gitChangesCloseChanges")).on_click(
         cx.listener(move |this, _, _, cx| {
           if let Some(file) = this.files.get_mut(&close) {
             file.git_preview = None;
@@ -352,7 +357,7 @@ impl EditorPanel {
     }
     let Some(preview) = &file.git_preview else { return };
     let Some(selection) = preview.shown.state().read(cx).selected_lines().filter(|range| range.side() == range.end_side()) else {
-      window.push_notification(crate::failure(tr("Select a line in the changed block first.")), cx);
+      window.push_notification(crate::failure(tr("gitChangesSelectALineInTheChangedBlockFirst")), cx);
       return;
     };
     let path = path.to_owned();
@@ -365,10 +370,10 @@ impl EditorPanel {
         let (editor, path, patch, lines) = (editor.clone(), path.clone(), patch.clone(), lines.clone());
         alert
           .centered_modal()
-          .title(tr("Revert this block?"))
-          .description(tr("This removes the selected block of unstaged changes from the file."))
+          .title(tr("gitChangesRevertThisBlock"))
+          .description(tr("gitChangesThisRemovesTheSelectedBlockOf"))
           .confirm()
-          .ok_text(tr("Revert block"))
+          .ok_text(tr("gitChangesRevertBlock2"))
           .ok_variant(ButtonVariant::Danger)
           .on_ok(move |_, window, cx| {
             let _ = editor.update(cx, |this, cx| this.run_hunk_action(path.clone(), patch.clone(), lines.clone(), original, action, window, cx));
