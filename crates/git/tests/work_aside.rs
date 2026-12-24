@@ -121,8 +121,8 @@ fn a_base_stays_where_edits_overlap_the_new_commits() {
   let start = commit(root, "main");
   fs::write(root.join("shared.txt"), lines(&[(2, "newer")])).unwrap();
 
-  let refused = fast_forward(root, "main").unwrap_err();
-  assert!(refused.contains("shared.txt"), "{refused}");
+  let refused = fast_forward(root, "main").unwrap();
+  assert_eq!(refused.kept, [PathBuf::from("shared.txt")]);
   assert_eq!(commit(root, "main"), start);
   assert_eq!(fs::read_to_string(root.join("shared.txt")).unwrap(), lines(&[(2, "newer")]));
   assert!(!root.join("new.txt").exists());
@@ -136,7 +136,7 @@ fn a_base_stays_while_a_file_of_the_new_commits_is_staged() {
   fs::write(root.join("shared.txt"), lines(&[(9, "staged")])).unwrap();
   git(root, &["add", "shared.txt"]);
 
-  assert!(fast_forward(root, "main").unwrap_err().contains("staged"));
+  assert_eq!(fast_forward(root, "main").unwrap().kept, [PathBuf::from("shared.txt")]);
   assert_eq!(commit(root, "main"), start);
   assert_eq!(fs::read_to_string(root.join("shared.txt")).unwrap(), lines(&[(9, "staged")]));
 }

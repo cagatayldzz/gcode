@@ -11,6 +11,7 @@ pub struct MovedWork {
   /// The files that were changed.
   pub files: Vec<PathBuf>,
   /// The files left as they are, since other edits overlap the work or are staged.
+  /// After [`fast_forward`](super::fast_forward), any of them means that nothing was changed.
   pub kept: Vec<PathBuf>,
 }
 

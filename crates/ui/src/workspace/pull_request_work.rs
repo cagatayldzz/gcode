@@ -137,17 +137,39 @@ impl Workspace {
 
   /// Says that a pull request cannot be merged, with a button that has the assistant fix it.
   pub(super) fn offer_fix(&self, chat: Entity<Chat>, said: String, window: &mut Window, cx: &mut Context<Self>) {
-    let (workspace, chat) = (cx.entity().downgrade(), chat.downgrade());
+    let chat = chat.downgrade();
+    self.offer(
+      said,
+      "Fix",
+      move |workspace, window, cx| {
+        // The conversation may have been deleted while the notification stood there.
+        if let Some(chat) = chat.upgrade() {
+          workspace.fix_conflicts(chat, window, cx);
+        }
+      },
+      window,
+      cx,
+    );
+  }
+
+  /// A warning that stays until it is closed or its one button, which runs `action`, is pressed.
+  fn offer(
+    &self,
+    said: String,
+    label: &'static str,
+    action: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    window: &mut Window,
+    cx: &mut Context<Self>,
+  ) {
+    let (workspace, action) = (cx.entity().downgrade(), std::rc::Rc::new(action));
     // As content the button sits under the message instead of squeezing it.
     let notification = Notification::warning(said).autohide(false).content(move |_, _, cx| {
-      let (workspace, chat) = (workspace.clone(), chat.clone());
+      let (workspace, action) = (workspace.clone(), action.clone());
       h_flex()
         .pt_2()
-        .child(Button::new("fix-conflicts").label("Fix").small().primary().on_click(cx.listener(move |this, _, window, cx| {
+        .child(Button::new("offered-action").label(label).small().primary().on_click(cx.listener(move |this, _, window, cx| {
           this.dismiss(window, cx);
-          // The conversation may have been deleted while the notification stood there.
-          let Some(chat) = chat.upgrade() else { return };
-          let _ = workspace.update(cx, |workspace, cx| workspace.fix_conflicts(chat, window, cx));
+          let _ = workspace.update(cx, |workspace, cx| action(workspace, window, cx));
         })))
         .into_any_element()
     });

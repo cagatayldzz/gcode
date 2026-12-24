@@ -38,7 +38,8 @@ impl Chat {
     self._idle = None;
     ws_activity::record("chat", || format!("sending a message of {} characters", message.chars().count()));
     self.conversation.said(&message);
-    (self.interrupted, self.continuing) = (false, false);
+    // What was asked of an earlier turn does not count for this one.
+    self.stop = Stop::No;
     cx.emit(ChatEvent::TurnBegan);
     self.tick(cx);
     // A conversation named by its id is read here: the assistant has no way to look it up.
@@ -103,15 +104,6 @@ impl Chat {
     }));
   }
 
-  /// Saves the conversation and redraws what lists it, after its title was changed.
-  pub(crate) fn rename(&mut self, cx: &mut Context<Self>) {
-    if let Err(error) = save(&self.store, &self.conversation) {
-      crate::failures::save_failed("the conversation", error, cx);
-    }
-    cx.emit(ChatEvent::Changed);
-    cx.notify();
-  }
-
   /// Starts the process the workspace decided on and hands it what waits.
   pub fn connect(&mut self, start: Result<Start, String>, cx: &mut Context<Self>) {
     let (process, events) = match start.and_then(|start| Process::start(&start)) {
@@ -150,57 +142,20 @@ impl Chat {
     }));
   }
 
-  /// The message could not be delivered: the transcript says why.
+  /// The message could not be delivered: the transcript says why. Messages still waiting their turn are held.
   pub fn failed(&mut self, reason: String, cx: &mut Context<Self>) {
     ws_activity::error("chat", || reason.clone());
     self.queued.clear();
+    self._stopping = None;
     self.mark_busy(false);
-    let turn_ended = self.conversation.working;
+    // Read before the event ends the turn. A process started only for the list of commands has none to end.
+    let running = self.conversation.working;
     self.conversation.apply(Event::Closed(reason));
-    // Whoever was told that a turn began is told that it ended.
-    if turn_ended {
-      self._stopping = None;
+    // Whoever was told that the turn began is also told that it ended.
+    if running {
       cx.emit(ChatEvent::TurnEnded);
-      self.pass_on(false, cx);
     }
     self.changed(cx);
-  }
-
-  /// Decides what happens to the waiting messages once a turn is over. The next one goes by itself only after a turn that
-  /// completed, or through *Stop and continue*; otherwise they are kept for the user to send or discard.
-  pub(super) fn pass_on(&mut self, completed: bool, cx: &mut Context<Self>) {
-    let (interrupted, continuing) = (std::mem::take(&mut self.interrupted), std::mem::take(&mut self.continuing));
-    if continuing || (completed && !interrupted) {
-      if !self.later.is_empty() {
-        let next = self.later.remove(0);
-        self.send(next, cx);
-      }
-    } else {
-      self.unsent.append(&mut self.later);
-    }
-  }
-
-  /// Sends a message that was kept back. During a turn it joins the queue again.
-  pub(super) fn send_unsent(&mut self, at: usize, cx: &mut Context<Self>) {
-    if at >= self.unsent.len() {
-      return;
-    }
-    let message = self.unsent.remove(at);
-    self.stick_to_end();
-    if self.conversation.working {
-      self.later.push(message);
-      cx.notify();
-    } else {
-      self.send(message, cx);
-    }
-  }
-
-  /// Throws away a message that was kept back.
-  pub(super) fn discard_unsent(&mut self, at: usize, cx: &mut Context<Self>) {
-    if at < self.unsent.len() {
-      self.unsent.remove(at);
-      cx.notify();
-    }
   }
 
   /// Takes in the events of one process until it ends.
@@ -276,7 +231,18 @@ impl Chat {
       if !ended {
         self.rest(cx);
       }
-      self.pass_on(completed, cx);
+    }
+    // The queue goes on by itself only after a turn that completed, or one stopped in order to go on. After a stop by the user, an
+    // error such as a used up limit, or a process that died, it would spend tokens or run into the same error again.
+    let goes_on = turn_ended
+      && match self.stop {
+        Stop::No => completed,
+        Stop::ByUser => false,
+        Stop::ToContinue => true,
+      };
+    if goes_on && !self.later.is_empty() {
+      let next = self.later.remove(0);
+      self.send(next, cx);
     }
     if listed {
       self.changed(cx);
@@ -316,7 +282,6 @@ impl Chat {
     self.program_version = self.updates_seen(cx);
     self.position = handoff.position;
     self.later = handoff.later;
-    self.unsent = handoff.unsent;
     self.restore_edits(handoff.held, handoff.blocked);
     let conversation = &mut self.conversation;
     (conversation.working, conversation.writing, conversation.pondering, conversation.waiting) =
@@ -344,7 +309,8 @@ impl Chat {
       pondering: conversation.pondering.clone(),
       waiting: conversation.waiting.clone(),
       later: self.later.clone(),
-      unsent: self.unsent.clone(),
+      // Held messages stay in `later`.
+      unsent: Vec::new(),
       held: self.edits.held(),
       blocked: self.blocked_edits(),
     };
@@ -431,8 +397,8 @@ impl Chat {
 
   /// Asks the assistant to stop the turn.
   pub(super) fn stop(&mut self, cx: &mut Context<Self>) {
-    // Remembered before writing: a write that fails ends the turn at once, and that turn was stopped by the user too.
-    self.interrupted = self.conversation.working;
+    // Remembered here, since an interrupted turn does not always end with an error.
+    self.stop = Stop::ByUser;
     let line = interrupt_line(self.generation);
     self.write(&line, cx);
     cx.notify();
@@ -445,6 +411,17 @@ impl Chat {
     let line = if allowed { allow_line(&request) } else { deny_line(&request) };
     self.write(&line, cx);
     self.changed(cx);
+  }
+
+  /// Sends one of the held messages now. The others follow once its turn completes.
+  pub(super) fn send_held(&mut self, at: usize, cx: &mut Context<Self>) {
+    if self.conversation.working || at >= self.later.len() {
+      return;
+    }
+    let message = self.later.remove(at);
+    self.stick_to_end();
+    self.send(message, cx);
+    cx.notify();
   }
 
   /// Allows the request and every later one of the same tool in this conversation. The assistant is also handed the rules it

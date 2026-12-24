@@ -60,7 +60,7 @@ impl Workspace {
           // A title that changed in the meantime is someone's choice and stays.
           if chat.conversation.title == first_line {
             chat.conversation.title = title;
-            chat.rename(cx);
+            chat.changed(cx);
           }
         });
         cx.notify();

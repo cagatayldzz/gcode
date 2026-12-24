@@ -14,17 +14,12 @@ pub fn repository_name(url: &str) -> Option<String> {
 
 /// Clones `url` into `parent/<repository name>` with the `git` program, so the user's own SSH keys and
 /// credential helpers apply. It never asks for input: a repository that needs a login fails with git's message.
-pub fn clone(url: &str, parent: &Path, credentials: Option<&Credentials>) -> Result<std::path::PathBuf, String> {
+pub fn clone(url: &str, parent: &Path, credentials: Option<&Credentials>) -> Result<PathBuf, String> {
   clone_with_progress(url, parent, credentials, |_| {})
 }
 
 /// Clone a repository while reporting Git's progress without changing its credential handling.
-pub fn clone_with_progress(
-  url: &str,
-  parent: &Path,
-  credentials: Option<&Credentials>,
-  on_progress: impl FnMut(&str),
-) -> Result<std::path::PathBuf, String> {
+pub fn clone_with_progress(url: &str, parent: &Path, credentials: Option<&Credentials>, on_progress: impl FnMut(&str)) -> Result<PathBuf, String> {
   let url = url.trim();
   let name = repository_name(url).ok_or("Enter a repository URL.")?;
   let path = parent.join(&name);

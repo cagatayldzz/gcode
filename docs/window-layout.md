@@ -19,15 +19,15 @@ One `Workspace` entity renders one window. This page explains how the pieces are
 
 **Left sidebar.** One column from the top of the window to the bottom (`TITLE_BAR_INSET`, `sidebar_edge`): the window buttons and the
 project filter at its top, the rail's buttons down its left edge (`render_project_rail`) and the view of the selected button beside them.
-The buttons are Activity, Automations, Code (the Explorer and the editor), Git, Terminal, then Extensions with the enabled extension shortcuts and Notes;
+The buttons are Activity, Code (the Explorer and the editor), Git, Terminal, then Extensions with the enabled extension shortcuts (Automations, Issues, Notes);
 at the bottom the update badges (the assistant programs', then the app's own), the profile's mark (a menu of profiles, *Manage Profiles…*, Settings and *Log out*), with a
 warning badge while an account needs attention. All six views have the same width (`sidebar_width` in `preferences.json`, saved when a drag
 ends), so widening the column in one widens it in the others.
 
-**Automations** (`automations_page.rs`, `workspace/automations.rs`). A rail page over the whole main area, without the session list.
+**Automations** (`automations_page.rs`, `workspace/automations.rs`). A rail page over the whole main area, without the session list, shown while the Automations extension is on.
 It offers the ready-made tasks of `assets/automations.json` (run at once in the chosen project, or scheduled) and lists the profile's
 saved ones with their next run; a dialog writes and changes them. A run the user starts opens its conversation in Activity's drawer, a
-scheduled one leaves the window as it is. Every window looks at the schedule once a minute.
+scheduled one leaves the window as it is. Every window looks at the schedule once a minute and starts nothing while the extension is off.
 
 **Title band** (`TOOLBAR_HEIGHT`). The part right of the sidebar's edge is drawn by the window from what the page offers: the editor's tabs with
 the split, bottom-terminal and maximize buttons (`editor/tab_actions.rs`), a diff's or a conversation's header (`band_slot`), or the second
@@ -58,7 +58,7 @@ secret, nothing is committed and a notification offers a dialog, in which such f
 named after the changed files; text from the conversation never becomes a commit or pull request message. There are two approvals. **Commit & push** commits what is left, pushes the branch to `origin` and opens a
 pull request into its base, titled by the branch's commits rather than the conversation (or takes the open one of that branch). **Merge pull request** has the hosting service merge it, as one commit where the
 repository allows it, and only if the branch is still at the pushed commit. The app never commits to the local base and checks out no branch: other
-conversations work in the same folder. Once the pull request is open, its work is taken out of the folder, which then shows the base without it (`ws-git`'s `set_work_aside`), so that it does not end up in other branches; edits that overlap it or are staged are left and named. The next message of that conversation brings the work back first (`workspace/pull_request_work.rs`). A merge the service refuses because of conflicts with the base on `origin` shows a **Fix** button: the conflicting files are written to `.merge-conflicts/`, the conversation's assistant combines them, and the app commits the result to the branch and pushes it, after which **Merge pull request** is pressed again. Without a connected account for `origin` the branch is pushed, the failure is
+conversations work in the same folder. Once the pull request is open, its work is taken out of the folder, which then shows the base without it (`ws-git`'s `set_work_aside`), so that it does not end up in other branches; edits that overlap it or are staged are left and named. The next message of that conversation brings the work back first (`workspace/pull_request_work.rs`). A merge the service refuses because of conflicts with the base on `origin` shows a **Fix** button: the conflicting files are written to `.merge-conflicts/`, the conversation's assistant combines them, and the app commits the result to the branch and pushes it, after which **Merge pull request** is pressed again. When the app merged by itself it brings the checked-out base up to `origin` (`ws-git`'s `fast_forward`): uncommitted changes are combined with the merged ones and stay uncommitted. Where they overlap, or a merged file has staged changes, nothing is changed and a notification names the files and offers **Try again**. Without a connected account for `origin` the branch is pushed, the failure is
 told and the button reads **Open pull request**. A pull request merged elsewhere is found as well: coming back to the window fetches (at most once
 a minute) for conversations at **Pull request**, and a push, pull or fetch of the user's looks again; a branch whose work `origin`'s base or default
 branch has, also as a squash or rebase, moves its conversation to **Done**. Without an `origin` the push fails, says so, and the commit stays on the branch.
