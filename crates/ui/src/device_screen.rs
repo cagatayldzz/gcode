@@ -9,6 +9,7 @@ use gpui_kit::{
   component::{
     button::{Button, ButtonVariants as _},
     h_flex,
+    input::{InputEvent, InputState},
     label::Label,
     menu::PopupMenuItem,
     notification::Notification,
@@ -24,7 +25,7 @@ use std::{
   sync::Arc,
   time::Duration,
 };
-use ws_devices::{Appearance, CancelToken, Device, Finger, Picture, Place, Stroke, TextSize};
+use ws_devices::{Appearance, CancelToken, Device, Finger, Picture, Place, Recording, Stroke, TextSize};
 
 /// How far the pointer may move while pressed before the finger moves with it, in points: a click stays a tap.
 const TAP_SLACK: f32 = 8.;
@@ -106,6 +107,10 @@ pub(crate) struct DeviceScreen {
   step: SharedString,
   /// Stops a start that is still under way.
   cancel: CancelToken,
+  /// The recording under way.
+  recording: Option<Recording>,
+  /// Opens the typed link when Return is pressed in the link dialog.
+  _link: Option<Subscription>,
   /// The reading loop; it ends with the screen.
   _frames: Task<()>,
 }
@@ -150,6 +155,8 @@ impl DeviceScreen {
       room: Rc::new(Cell::new(Bounds::default())),
       step: "Opening device…".into(),
       cancel,
+      recording: None,
+      _link: None,
       _frames: frames,
     }
   }
@@ -254,6 +261,8 @@ impl DeviceScreen {
   fn restart(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     let Some(old) = self.device.take() else { return };
     self.phase = Phase::Booting;
+    // The video of a device that restarts cannot be finished.
+    self.recording = None;
     self.finger = None;
     self.pressed = None;
     self.step = "Restarting…".into();
@@ -373,6 +382,83 @@ impl DeviceScreen {
     .detach();
   }
 
+  /// Asks for an app and puts it on the device: an `.apk` for Android, a simulator `.app` for iOS.
+  fn install_app(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    let Some(device) = self.device.clone() else { return };
+    // An `.app` is a folder, though the system shows it as one file.
+    let choice = cx.prompt_for_paths(PathPromptOptions { files: true, directories: true, multiple: false, prompt: Some("Install".into()) });
+    cx.spawn_in(window, async move |_, cx| {
+      let Ok(Ok(Some(paths))) = choice.await else { return };
+      let Some(path) = paths.into_iter().next() else { return };
+      let _ = cx.update(|window, cx| window.push_notification(Notification::info("Installing the app…"), cx));
+      let result = cx.background_executor().spawn(async move { device.install(&path) }).await;
+      let _ = cx.update(|window, cx| match result {
+        Ok(message) => window.push_notification(Notification::success(message), cx),
+        Err(message) => window.push_notification(crate::failure(message), cx),
+      });
+    })
+    .detach();
+  }
+
+  /// Asks for a deep link or web address and opens it on the device.
+  fn ask_link(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    if self.device.is_none() {
+      return;
+    }
+    let input = cx.new(|cx| InputState::new(window, cx).placeholder("myapp://path or https://…"));
+    self._link = Some(cx.subscribe_in(&input, window, |this, input, event: &InputEvent, window, cx| {
+      if let InputEvent::PressEnter { .. } = event {
+        let link = input.read(cx).value().trim().to_owned();
+        match ws_devices::check_link(&link) {
+          Ok(()) => {
+            window.close_dialog(cx);
+            this.act(window, cx, move |device| device.open_link(&link));
+          }
+          Err(message) => window.push_notification(crate::failure(message), cx),
+        }
+      }
+    }));
+    let field = input.clone();
+    window.open_dialog(cx, move |dialog, _, cx| {
+      dialog.centered_modal().title("Open link on the device").p_5().child(crate::components::soft_input(&field, cx))
+    });
+    let focus = input.read(cx).focus_handle(cx);
+    window.defer(cx, move |window, cx| focus.focus(window, cx));
+  }
+
+  /// Starts a recording, or stops the one under way and keeps its video where the user chooses.
+  fn toggle_recording(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    let Some(recording) = self.recording.take() else {
+      let Some(device) = &self.device else { return };
+      match device.record(&std::env::temp_dir().join("device-recordings")) {
+        Ok(recording) => self.recording = Some(recording),
+        Err(message) => window.push_notification(crate::failure(message), cx),
+      }
+      cx.notify();
+      return;
+    };
+    cx.notify();
+    let name = format!("{}.mp4", self.name);
+    let finish = cx.background_executor().spawn(async move { recording.finish() });
+    cx.spawn_in(window, async move |_, cx| {
+      let result = match finish.await {
+        Ok(video) => {
+          let Ok(choice) = cx.update(|_, cx| cx.prompt_for_new_path(&std::env::temp_dir(), Some(&name))) else { return };
+          let Ok(Ok(Some(path))) = choice.await else { return };
+          cx.background_executor()
+            .spawn(async move { std::fs::copy(video, path).map(drop).map_err(|error| format!("Could not save the video: {error}")) })
+            .await
+        }
+        Err(message) => Err(message),
+      };
+      let _ = cx.update(|window, cx| match result {
+        Ok(()) => window.push_notification(Notification::info("Recording saved."), cx),
+        Err(message) => window.push_notification(crate::failure(message), cx),
+      });
+    })
+    .detach();
+  }
+
   /// Does one thing with the device off the interface thread and says so when it fails; a missing permission to control the computer
   /// is the usual reason for the simulator's hardware buttons, and the message says where it is given.
   fn act(&self, window: &mut Window, cx: &mut Context<Self>, change: impl FnOnce(&Device) -> Result<(), String> + Send + 'static) {
@@ -484,6 +570,8 @@ impl Render for DeviceScreen {
     let android = self.id.starts_with(ws_devices::ANDROID_PREFIX);
     let untouchable = self.device.as_ref().is_some_and(|device| !device.touchable());
     let current = self.text_size;
+    let recording = self.recording.is_some();
+    let tools = this.clone();
     let sizes = this.clone();
     let off = this.clone();
     let back = this.clone();
@@ -543,13 +631,37 @@ impl Render for DeviceScreen {
         let this = this.clone();
         move |_, window, cx| this.update(cx, |this, cx| this.save_screenshot(window, cx))
       }))
+      .child(
+        Self::strip_button(
+          "device-record",
+          if recording { "icons/square.svg" } else { "icons/video.svg" },
+          if recording { "Stop recording" } else { "Record the screen" },
+        )
+        .when(recording, |button| button.danger())
+        .on_click({
+          let this = this.clone();
+          move |_, window, cx| this.update(cx, |this, cx| this.toggle_recording(window, cx))
+        }),
+      )
       .child(Self::strip_button("device-split", "icons/columns-2.svg", "Show two devices side by side").on_click({
         let this = this.clone();
         move |_, _, cx| this.update(cx, |_, cx| cx.emit(DeviceScreenEvent::Split))
       }))
       .child(Self::strip_button("device-more", "icons/ellipsis.svg", "More").native_dropdown_menu(move |menu, _, _| {
         let (off, back, again) = (off.clone(), back.clone(), again.clone());
+        let (install, link) = (tools.clone(), tools.clone());
         menu
+          .item(
+            PopupMenuItem::new("Install app…")
+              .icon(Icon::empty().path("icons/download.svg"))
+              .on_click(move |_, window, cx| install.update(cx, |this, cx| this.install_app(window, cx))),
+          )
+          .item(
+            PopupMenuItem::new("Open link…")
+              .icon(Icon::empty().path("icons/link.svg"))
+              .on_click(move |_, window, cx| link.update(cx, |this, cx| this.ask_link(window, cx))),
+          )
+          .separator()
           .item(
             PopupMenuItem::new("Close device panel")
               .icon(Icon::empty().path("icons/x.svg"))

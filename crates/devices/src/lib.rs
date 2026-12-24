@@ -8,6 +8,7 @@ mod finger;
 mod lifecycle;
 mod run;
 mod stream;
+mod tools;
 mod touch;
 
 pub use android::{smaller_screen, Android};
@@ -16,6 +17,7 @@ pub use device::{Device, Picture, Place, Stroke, ANDROID_PREFIX};
 pub use finger::Finger;
 pub use lifecycle::Boot;
 pub use stream::{Geometry, Stream, STREAM_SCALE};
+pub use tools::{check_link, Recording};
 pub use touch::Axe;
 pub use ws_process::{CancelToken, CANCELLED};
 

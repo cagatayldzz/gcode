@@ -146,6 +146,10 @@ A device is shown in the pane itself (`device_screen.rs` over `ws-devices` `Devi
   media analysis and similar background services stopped until it is turned off (`slim_services.txt`). Rotate uses the Simulator
   application's menu, which asks once for the Accessibility permission.
 
+The screen also records video (`simctl io recordVideo`, or `screenrecord` on the Android device, which ends it after three minutes),
+and its **More** menu installs an app (a simulator `.app` or an `.apk`, which is opened afterwards when its identifier can be read)
+and opens a deep link (`tools.rs`).
+
 A device row whose button is at work (starting, turning off, deleting) fades under a moving bar that says what is being done.
 
 **Panel beside a conversation.** The line between the conversation and the panel at its right can be dragged.
