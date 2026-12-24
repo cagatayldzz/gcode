@@ -3,7 +3,10 @@
 
 use super::*;
 use crate::strings::{tr, trf};
-use crate::{chat::Chat, connections::credentials_for_repository};
+use crate::{
+  chat::{Chat, Resolving},
+  connections::credentials_for_repository,
+};
 use ws_conversation::WorkBranch;
 
 /// The first few files by name, for a message.
@@ -33,6 +36,18 @@ fn request(resolution: &ws_git::Resolution, root: &Path) -> String {
   }
   text.push_str("\n\nEdit only these copies, not the files of the project, and run no Git command. The app commits and pushes the result.");
   text
+}
+
+/// What the assistant is asked to do with the uncommitted changes of `root` that are in the way of the base.
+fn base_request(resolution: &ws_git::BaseResolution, root: &Path) -> String {
+  let ws_git::BaseResolution { base, folder, marked, .. } = resolution;
+  let list = marked.iter().map(|file| format!("- {}", root.join(folder).join(file).display())).collect::<Vec<_>>().join("\n");
+  format!(
+    "Uncommitted changes in the folder conflict with the new commits of `origin/{base}`. Resolve the conflicts.\n\n\
+     These copies hold conflict markers. Edit them so that the changes of both sides survive, and remove every marker:\n{list}\n\n\
+     Edit only these copies, not the files of the project, and run no Git command. The app updates `{base}` and leaves the \
+     combined changes uncommitted."
+  )
 }
 
 // Moving the work of an open pull request, and fixing its conflicts.
@@ -154,7 +169,7 @@ impl Workspace {
   }
 
   /// A warning that stays until it is closed or its one button, which runs `action`, is pressed.
-  fn offer(
+  pub(super) fn offer(
     &self,
     said: String,
     label: &'static str,
@@ -202,9 +217,64 @@ impl Workspace {
         };
         let message = request(&resolution, &root);
         chat.update(cx, |chat, cx| {
-          chat.resolving = Some(resolution);
+          chat.resolving = Some(Resolving::Branch(resolution));
           chat.send(message, cx);
         });
+      },
+      window,
+      cx,
+    );
+  }
+
+  /// Writes out the uncommitted changes that keep `base` from moving and asks the conversation's assistant to combine them.
+  pub(super) fn resolve_base(&mut self, chat: Entity<Chat>, base: String, window: &mut Window, cx: &mut Context<Self>) {
+    if !self.can_change_branch(&chat, window, cx) {
+      return;
+    }
+    let conversation = &chat.read(cx).conversation;
+    let (id, folder) = (conversation.id.clone(), conversation.folder.clone());
+    self.run_branch_job(
+      id,
+      move || {
+        let root = ws_git::repository_root(&folder)?;
+        Ok((ws_git::prepare_base_resolution(&folder, &base)?, root, folder, base))
+      },
+      move |this, (prepared, root, folder, base), window, cx| {
+        // Without a conflict left the move goes through, or says what else is in the way.
+        let Some(resolution) = prepared else {
+          this.catch_up(folder, base, false, window, cx);
+          return;
+        };
+        let message = base_request(&resolution, &root);
+        chat.update(cx, |chat, cx| {
+          chat.resolving = Some(Resolving::Base(resolution));
+          chat.send(message, cx);
+        });
+      },
+      window,
+      cx,
+    );
+  }
+
+  /// Moves the base forward with the combined files.
+  fn finish_base_update(&mut self, chat: Entity<Chat>, resolution: ws_git::BaseResolution, window: &mut Window, cx: &mut Context<Self>) {
+    let folder = chat.read(cx).conversation.folder.clone();
+    let (place, retry, base) = (folder.clone(), folder.clone(), resolution.base.clone());
+    // In line with the tools of the folder, as every move of its files.
+    self.move_in_folder(
+      folder,
+      move || resolution.publish(&place),
+      move |this, result, window, cx| {
+        match result {
+          Ok(moved) if moved.kept.is_empty() => window.push_notification(Notification::success(trf("Updated {}.", &[&base])), cx),
+          Ok(moved) => {
+            let said = trf("These files changed while the conflicts were resolved: {}. Nothing was changed.", &[&(listed(&moved.kept))]);
+            this.offer_update(retry.clone(), base, said, true, window, cx);
+          }
+          Err(error) => this.offer_update(retry.clone(), base, error, true, window, cx),
+        }
+        this.refresh_job_status(&retry, cx);
+        this.check_bases(cx);
       },
       window,
       cx,
@@ -219,7 +289,11 @@ impl Workspace {
       return;
     }
     let (id, folder, project) = (conversation.id.clone(), conversation.folder.clone(), conversation.project.clone());
-    let Some(resolution) = chat.update(cx, |chat, _| chat.resolving.take()) else { return };
+    let resolution = match chat.update(cx, |chat, _| chat.resolving.take()) {
+      Some(Resolving::Branch(resolution)) => resolution,
+      Some(Resolving::Base(resolution)) => return self.finish_base_update(chat, resolution, window, cx),
+      None => return,
+    };
     let accounts = self.settings.read(cx).accounts.clone();
     let branch = resolution.branch.clone();
     let done = branch.clone();

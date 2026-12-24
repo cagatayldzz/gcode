@@ -77,6 +77,8 @@ impl Workspace {
       folder,
       move || ws_git::fast_forward(&place, &branch),
       move |this, result, window, cx| {
+        // Only files in the way can be combined; an error is something else.
+        let in_the_way = matches!(&result, Ok(moved) if !moved.kept.is_empty());
         // Files in the way leave everything as it was, which is as much a failure to the user as an error is.
         let result = result.and_then(|moved| match moved.kept.is_empty() {
           true => Ok(()),
@@ -87,7 +89,7 @@ impl Workspace {
         });
         if let Err(error) = result {
           let said = if merged { trf("The work is merged, but the folder was not updated. {error}", &[&error]) } else { error };
-          this.offer_update(retry.clone(), base, said, window, cx);
+          this.offer_update(retry.clone(), base, said, in_the_way, window, cx);
         }
         this.refresh_job_status(&retry, cx);
         this.check_bases(cx);
@@ -97,20 +99,23 @@ impl Workspace {
     );
   }
 
-  /// Says why a base could not be moved, with a button that tries again.
-  fn offer_update(&self, folder: PathBuf, base: String, said: String, window: &mut Window, cx: &mut Context<Self>) {
-    let workspace = cx.entity().downgrade();
-    // As content the button sits under the message instead of squeezing it.
-    let notification = Notification::warning(said).autohide(false).content(move |_, _, cx| {
-      let (workspace, folder, base) = (workspace.clone(), folder.clone(), base.clone());
-      h_flex()
-        .pt_2()
-        .child(Button::new("retry-update-base").label(tr("Try again")).small().primary().on_click(cx.listener(move |this, _, window, cx| {
-          this.dismiss(window, cx);
-          let _ = workspace.update(cx, |workspace, cx| workspace.catch_up(folder.clone(), base.clone(), false, window, cx));
-        })))
-        .into_any_element()
-    });
-    window.push_notification(notification, cx);
+  /// Says why a base could not be moved. Where changes are in the way, the shown conversation of the folder can be asked to
+  /// combine them, since trying again alone would fail the same way.
+  pub(super) fn offer_update(&self, folder: PathBuf, base: String, said: String, resolvable: bool, window: &mut Window, cx: &mut Context<Self>) {
+    let chat = self.shown_chat.as_ref().filter(|chat| resolvable && chat.read(cx).conversation.folder == folder);
+    let Some(chat) = chat.map(Entity::downgrade) else {
+      let again = move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
+        this.catch_up(folder.clone(), base.clone(), false, window, cx);
+      };
+      self.offer(said, tr("Try again"), again, window, cx);
+      return;
+    };
+    let resolve = move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
+      // The conversation may have been deleted while the notification stood there.
+      if let Some(chat) = chat.upgrade() {
+        this.resolve_base(chat, base.clone(), window, cx);
+      }
+    };
+    self.offer(said, tr("Resolve"), resolve, window, cx);
   }
 }

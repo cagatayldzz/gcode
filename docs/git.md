@@ -125,6 +125,11 @@ changed and the call can be repeated. Staged changes of other files, and other b
 
 ### History rewriting
 
+When uncommitted changes overlap, the update can be resolved instead of only retried. `prepare_base_resolution(path, base)`
+writes copies with conflict markers to `.merge-conflicts/update..<base>/`, and the shown conversation's assistant combines
+them. `BaseResolution::publish` then moves the base with those versions, which stay uncommitted. It changes nothing while a
+marker is left, or when the base, `origin` or one of the files changed since the copies were written.
+
 History reset and branch rebase use native Git. The confirmation captures the full HEAD reference and commit ID, which the
 background operation checks again with the operation state before running. Rebase targets a resolved local or remote-tracking
 commit, preserves merge structure, and leaves conflicts in the shared operation flow. It disables automatic stashing and
