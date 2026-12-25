@@ -670,27 +670,37 @@ impl Workspace {
         // Commits that are there already go along, whoever made them.
         let along =
           if commits > 0 { trf("branchesAlreadyBranch", &[&(trn(commits, "commonCommit", "commonCommits")), &branch]) } else { String::new() };
-        (
-          trf("branchesCommitPushWork", &[&branch]),
-          trf("branchesTickedFilesCommitted", &[&branch, &sent, &branch, &along, &base]),
-          tr("commonCommitPush"),
-        )
+        // A turn's work is usually on the branch by now, so there may be no file left to tick.
+        let description = if offers.is_empty() {
+          trf("branchesBranchPushed", &[&branch, &base])
+        } else {
+          trf("branchesTickedFilesCommitted", &[&branch, &sent, &branch, &along, &base])
+        };
+        (trf("branchesCommitPushWork", &[&branch]), description, tr("commonCommitPush"))
       }
     };
     let (title, description) = (SharedString::from(title), SharedString::from(description));
+    // Without files the dialog only confirms the push, so it draws no empty list.
+    let listed = !offers.is_empty();
     let files = cx.new(|_| FileChoice { offers });
     let workspace = cx.entity();
     window.open_alert_dialog(cx, move |alert, _, _| {
       let (workspace, chat, files, branch, base) = (workspace.clone(), chat.clone(), files.clone(), branch.clone(), base.clone());
       let (asked, parts, root) = (asked.clone(), parts.clone(), root.clone());
-      alert.centered_modal().title(title.clone()).description(description.clone()).child(files.clone()).confirm().ok_text(action).on_ok(
-        move |_, window, cx| {
+      alert
+        .centered_modal()
+        .title(title.clone())
+        .description(description.clone())
+        .children(listed.then(|| files.clone()))
+        .confirm()
+        .ok_text(action)
+        .on_ok(move |_, window, cx| {
           let offers = &files.read(cx).offers;
           let nothing = !offers.iter().any(|offer| offer.chosen);
           let chosen = chosen_of(offers, &asked, &parts, &root);
           let target = WorkBranch { name: branch.clone(), base: base.clone(), merged: false, pushed: false, pull_request: None, aside: false };
           // What is on the branch already can be pushed without another commit.
-          if nothing && after == After::Push && commits > 0 {
+          if nothing && after == After::Push && (commits > 0 || !listed) {
             workspace.update(cx, |this, cx| this.push_conversation(chat.clone(), target, false, window, cx));
             return true;
           }
@@ -701,8 +711,7 @@ impl Workspace {
           }
           workspace.update(cx, |this, cx| this.commit_to_branch(chat.clone(), target, chosen, after, window, cx));
           true
-        },
-      )
+        })
     });
   }
 
@@ -785,8 +794,8 @@ impl Workspace {
     );
   }
 
-  /// The user approves the next step of a conversation's work: its changed code, or its pull request. Nothing more has to be confirmed; a dialog asks only about
-  /// uncommitted files that may hold a secret or the work of others.
+  /// The user approves the next step of a conversation's work: its changed code, or its pull request. Commit and push is confirmed in a
+  /// dialog first, since it sends the work to the remote; the steps of a pull request that exists or failed to open are not.
   pub(super) fn approve(&mut self, chat: Entity<Chat>, window: &mut Window, cx: &mut Context<Self>) {
     if !self.can_change_branch(&chat, window, cx) {
       return;
@@ -820,18 +829,9 @@ impl Workspace {
       chat,
       |this, chat, plan, window, cx| {
         let known = chat.read(cx).conversation.open_branch().is_some_and(|open| open.name == plan.branch);
-        if plan.offers.iter().any(|offer| !offer.notes.is_empty()) {
+        // Anything that would reach the remote is shown and confirmed first.
+        if !plan.offers.is_empty() || plan.commits > 0 || known {
           this.confirm_branch(chat, plan, After::Push, window, cx);
-        } else if !plan.offers.is_empty() {
-          this.commit_plan(chat, plan, After::Push, window, cx);
-        } else if plan.commits > 0 || known {
-          this.push_conversation(
-            chat,
-            WorkBranch { name: plan.branch, base: plan.base, merged: false, pushed: false, pull_request: None, aside: false },
-            false,
-            window,
-            cx,
-          );
         } else {
           window.push_notification(Notification::info(trf("branchesAllWorkAlready", &[&plan.base])), cx);
           chat.update(cx, |chat, cx| chat.settle(cx));

@@ -475,7 +475,7 @@ fn the_branch_of_a_conversation_is_named_from_its_panel(cx: &mut TestAppContext)
   assert_eq!(repository.branches(None).unwrap().count(), 0, "a kept name makes no branch");
 }
 
-/// Approving pushes the branch without a dialog and leaves the base alone; with no account to open the pull request the button stays,
+/// Approving asks once, then pushes the branch and leaves the base alone; with no account to open the pull request the button stays,
 /// and once the remote has the work the conversation is done.
 #[gpui_kit::test]
 fn pushed_work_is_merged_once_the_remote_has_it(cx: &mut TestAppContext) {
@@ -556,7 +556,10 @@ fn pushed_work_is_merged_once_the_remote_has_it(cx: &mut TestAppContext) {
   })
   .unwrap();
   draw_every_window(cx);
-  cx.update_window(handle, |_, window, cx| assert!(!window.has_active_dialog(cx), "nothing is left to ask")).unwrap();
+  cx.update_window(handle, |_, window, cx| assert!(window.has_active_dialog(cx), "the push is confirmed first")).unwrap();
+  assert!(git(&["ls-remote", "origin", "refs/heads/pr-1"]).is_empty(), "nothing is sent before the answer");
+  cx.simulate_keystrokes(handle, "enter");
+  draw_every_window(cx);
   assert_eq!(git(&["rev-parse", "main"]), main, "the base gets no commit");
   assert_eq!(git(&["ls-remote", "origin", "refs/heads/main"]).split_whitespace().next(), Some(main.as_str()));
   assert_eq!(git(&["rev-parse", "origin/pr-1"]), git(&["rev-parse", "pr-1"]), "the branch is on the remote");
@@ -827,7 +830,9 @@ fn a_turn_puts_only_its_own_lines_on_its_branch(cx: &mut TestAppContext) {
   })
   .unwrap();
   draw_every_window(cx);
-  cx.update_window(handle, |_, window, cx| assert!(!window.has_active_dialog(cx))).unwrap();
+  cx.update_window(handle, |_, window, cx| assert!(window.has_active_dialog(cx))).unwrap();
+  cx.simulate_keystrokes(handle, "enter");
+  draw_every_window(cx);
   assert_eq!(git(&["rev-list", "--count", &format!("main..origin/{branch}")]), "1", "the work is a single commit on the remote");
   assert_eq!(git(&["ls-remote", "origin", "refs/heads/main"]), pushed.lines().find(|line| line.ends_with("refs/heads/main")).unwrap());
   assert_eq!(git(&["show", "main:a.txt"]), "1\n2\n3\n4\n5\n6", "the base gets no commit");

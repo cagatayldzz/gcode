@@ -2476,6 +2476,7 @@
   "branchesAlreadyBranch": " {} already on {branch} will be pushed too.",
   "branchesCommitPushWork": "Commit and push this work to {branch}?",
   "branchesTickedFilesCommitted": "The ticked files are committed to {branch} {sent} Then {branch} is pushed to origin.{along} {base} gets no commit.",
+  "branchesBranchPushed": "{branch} is pushed to origin and a pull request into {base} is opened.",
   "commonChooseLeastOne": "Choose at least one file to commit.",
   "branchesChangesBranch": "The changes are on the branch already.",
   "branchesConversationNo": "This conversation has no work to push.",
