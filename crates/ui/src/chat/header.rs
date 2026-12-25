@@ -1,7 +1,7 @@
 //! The band over the conversation: its title, status and the switches of the panels.
 
 use super::*;
-use crate::components::{layout_switch, status_mark, thinking_dots};
+use crate::components::{layout_switch, status_mark};
 use crate::strings::tr;
 use gpui_kit::component::separator::Separator;
 
@@ -50,9 +50,9 @@ impl Chat {
           }))
           .children(self.project.as_ref().map(|project| div().flex_none().text_color(muted).child(project.name())))
           .children(self.project.is_some().then(|| div().flex_none().text_color(muted).child("/")))
-          .child(div().min_w_0().truncate().font_weight(FontWeight::SEMIBOLD).child(title))
-          .when(self.conversation.working, |row| row.child(thinking_dots("chat-title-thinking", cx.theme().primary))),
+          .child(div().min_w_0().truncate().font_weight(FontWeight::SEMIBOLD).child(title)),
       )
+      .children(self.header_actions.clone())
   }
 
   /// The button of the title band that opens the changes, with how many lines the conversation's work added and removed.

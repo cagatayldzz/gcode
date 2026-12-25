@@ -71,6 +71,7 @@ impl Chat {
       store,
       settings,
       assistants_off: Vec::new(),
+      header_actions: None,
       process: None,
       relay: None,
       position: 0,

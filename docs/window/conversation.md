@@ -21,7 +21,7 @@ assistant's own session. An assistant without that protocol runs in a terminal a
 A message of the user has copy and edit (back into the box); an answer has copy and ask again. While the assistant works, pulsing dots stand beside the
 title. A conversation opens on its newest message and stays at the end while it grows, until the reader scrolls back (`chat/follow.rs`).
 The header shows the status, the project and the title, over the
-whole width. The git steps of the work are in the footer (`chat/git_actions.rs`). Text selected in an answer offers **Cite**, with an optional comment; the quotes
+whole width, with the Git steps of the work (`chat/git_actions.rs`) and the project's actions at its right. Text selected in an answer offers **Cite**, with an optional comment; the quotes
 wait above the message box and are sent before the text (`chat/selection.rs`, `chat/cite.rs`). A summary of the assistant's thinking shows where it happened, folded once finished. A thread's right-click menu copies its id;
 a message that names that id takes the other conversation's transcript along (`ws-conversation`, `reference.rs`). With two or more messages, short lines at the right edge stand for them: hovering shows the message and a click scrolls to it. The message
 box is the one of the new conversation (`message_box.rs`): it grows with its text up to eight lines, then scrolls. A paste longer than that shows as a mark such as
@@ -32,12 +32,15 @@ conversation's work added and removed, counted while the conversation is on scre
 
 **Footer** (`workspace/status_footer.rs`). A band under a conversation and a new one, below the terminal drawer. At the left the
 account's 5-hour and weekly limits, with a refresh button; a click opens the limits and, one step further, the assistant's accounts
-to choose, add or manage. At the right, in a conversation, its branch (a click renames it) and **Git Action**, whose menu opens right above it with every git step (**Commit**, **Pull**, **Commit &
+to choose, add or manage. Under a conversation that is all it holds, and it is left out without limits to show. While a conversation
+is being written, the project's servers and actions stand at its right.
+
+**Header actions** (`HeaderActions` in `workspace/status_footer.rs`). At the right of a conversation's header, in a quiet color: its
+branch (a click renames it) and **Git Action**, whose menu opens under it with every git step (**Commit**, **Pull**, **Commit &
 push**, **Push to branch…**, **Create pull request**, **Create Branch**, and **Merge pull request** once there is a request; a step
-that cannot be taken is greyed out), with **Fix conflicts** before it while a pull request conflicts with its base;
-then the project's local servers while there are any, and the
-project's actions as one button, named after the last one run, whose menu runs, changes, deletes and adds them. A new conversation names
-the branch its work goes to in the row under the message box.
+that cannot be taken is greyed out), with **Fix conflicts** before it while a pull request conflicts with its base; then the
+project's local servers while there are any, and the project's actions as one button, named after the last one run, whose menu runs,
+changes, deletes and adds them. A new conversation names the branch its work goes to in the row under the message box.
 
 **Message box** (`message_box.rs`, `model_card.rs`). At the left the plus button (files, a folder), the model button, whose
 menu opens the reasoning levels or the models beside it, and the permissions button; at the right the send button, which says *Send*

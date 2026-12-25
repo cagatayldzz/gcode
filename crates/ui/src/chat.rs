@@ -152,6 +152,8 @@ pub(crate) struct Chat {
   store: PathBuf,
   /// The assistants its project has turned off, which a conversation never moves to; set when it is shown.
   pub(crate) assistants_off: Vec<String>,
+  /// The window's actions for the header; none for a conversation no window shows.
+  pub(crate) header_actions: Option<AnyView>,
   /// The profile's settings, for what the user changed on the assistant.
   settings: Entity<SettingsModel>,
   process: Option<Process>,

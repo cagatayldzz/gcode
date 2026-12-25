@@ -1,8 +1,8 @@
-//! The band under a conversation and a new one: how much of the account's limits is taken, with its accounts, and at the right the
-//! project's actions.
+//! The band under a conversation and a new one: how much of the account's limits is taken, with its accounts. The Git and project
+//! actions stand in the header of a conversation, and at the right of the band while one is being written.
 
 use super::*;
-use crate::components::{server_rows, CardAct};
+use crate::components::{quiet, server_rows, CardAct};
 use crate::strings::{tr, trf};
 use crate::{
   account_names,
@@ -27,6 +27,17 @@ pub(super) enum UsagePage {
   Limits,
   /// The accounts of its assistant, to choose another.
   Accounts,
+}
+
+/// The actions at the right of a conversation's header. A view of its own, drawn by the window, which knows the project, its
+/// servers and its actions; the conversation only places it.
+pub(super) struct HeaderActions(pub(super) WeakEntity<Workspace>);
+
+impl Render for HeaderActions {
+  /// The window's actions for the conversation shown; nothing once the window is gone.
+  fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    self.0.update(cx, |workspace, cx| workspace.render_actions(Anchor::TopRight, cx)).unwrap_or_else(|_| div())
+  }
 }
 
 /// One limit window of an account, ready to be drawn.
@@ -92,9 +103,16 @@ impl Workspace {
     Some((assistant, account))
   }
 
-  /// The band itself, kept lower than the header over the conversation so that it takes little from the messages.
+  /// The band itself, kept lower than the header over the conversation so that it takes little from the messages. A conversation
+  /// carries the Git and project actions in its header, so under one the band is only the account's limits, and is left out
+  /// without them.
   pub(super) fn render_status_footer(&self, cx: &mut Context<Self>) -> Div {
     let palette = colors(cx);
+    let usage = self.render_footer_usage(cx);
+    let actions = self.card_chat().is_none().then(|| self.render_actions(Anchor::BottomRight, cx));
+    if usage.is_none() && actions.is_none() {
+      return div();
+    }
     h_flex()
       .flex_none()
       .flex_wrap()
@@ -108,15 +126,20 @@ impl Workspace {
       .border_t_1()
       .border_color(palette.border)
       .bg(crate::theme::surface(cx.theme().background, cx))
-      .child(h_flex().items_center().children(self.render_footer_usage(cx)))
-      .child(
-        h_flex()
-          .gap_1()
-          .items_center()
-          .children(self.render_footer_git_actions(cx))
-          .children(self.render_footer_servers(cx))
-          .children(self.render_footer_actions(cx)),
-      )
+      .child(h_flex().items_center().children(usage))
+      .children(actions)
+  }
+
+  /// The Git actions of the conversation shown, the project's servers and its actions, in a row. `anchor` is the corner of their
+  /// menus that stays at the button: a top one opens them downwards.
+  fn render_actions(&self, anchor: Anchor, cx: &mut Context<Self>) -> Div {
+    h_flex()
+      .flex_none()
+      .gap_1()
+      .items_center()
+      .children(self.render_footer_git_actions(cx))
+      .children(self.render_footer_servers(anchor, cx))
+      .children(self.render_footer_actions(anchor, cx))
   }
 
   /// The git actions of the conversation shown, set apart from the project's actions by a line. A conversation being written has
@@ -127,15 +150,15 @@ impl Workspace {
   }
 
   /// The button that lists the project's local servers, to open or stop one. `None` while there are none.
-  fn render_footer_servers(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+  fn render_footer_servers(&self, anchor: Anchor, cx: &mut Context<Self>) -> Option<AnyElement> {
     let project = self.card_project(cx).filter(|_| !self.servers.is_empty())?;
-    let trigger = Button::new("footer-servers").ghost().small().cursor_pointer().icon(Icon::empty().path("icons/globe.svg")).label(format!(
+    let trigger = quiet(Button::new("footer-servers"), cx).small().cursor_pointer().icon(Icon::empty().path("icons/globe.svg")).label(format!(
       "{} {}",
       tr("componentsServers"),
       self.servers.len()
     ));
     let workspace = cx.entity();
-    let popover = Popover::new("footer-servers-popover").anchor(Anchor::BottomRight).rounded_md().trigger(trigger).content(move |_, _, cx| {
+    let popover = Popover::new("footer-servers-popover").anchor(anchor).rounded_md().trigger(trigger).content(move |_, _, cx| {
       workspace.update(cx, |this, cx| {
         let (workspace, project) = (cx.entity().downgrade(), project.clone());
         let act: CardAct = Rc::new(move |request, window, cx| {
@@ -366,7 +389,7 @@ impl Workspace {
 
   /// The button that opens the menu of the project's actions, where a row runs one. It carries the name and icon of the last one
   /// run, or of the first. `None` without a project.
-  fn render_footer_actions(&self, cx: &mut Context<Self>) -> Option<DropdownButton> {
+  fn render_footer_actions(&self, anchor: Anchor, cx: &mut Context<Self>) -> Option<DropdownButton> {
     let project = self.card_project(cx)?;
     let (actions, saved) = self.actions_of(&project);
     let last = self.last_actions.get(&project);
@@ -375,8 +398,7 @@ impl Workspace {
       || (tr("commonActions").into(), crate::project_action_form::action_icon("")),
       |action| (action.name.clone().into(), crate::project_action_form::action_icon(&action.icon)),
     );
-    let button = Button::new("footer-action")
-      .ghost()
+    let button = quiet(Button::new("footer-action"), cx)
       .small()
       .cursor_pointer()
       .icon(Icon::empty().path(icon))
@@ -384,7 +406,7 @@ impl Workspace {
       .dropdown_caret(true)
       .tooltip(tr("commonActions"));
     let workspace = cx.entity().downgrade();
-    let menu = button.native_dropdown_menu_with_anchor(Anchor::BottomRight, move |menu, window, cx| {
+    let menu = button.native_dropdown_menu_with_anchor(anchor, move |menu, window, cx| {
       let item = |action: &ProjectAction, request: fn(usize) -> CardRequest, at: usize| {
         let (workspace, project) = (workspace.clone(), project.clone());
         let icon = Icon::empty().path(crate::project_action_form::action_icon(&action.icon));
