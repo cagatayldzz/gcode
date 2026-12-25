@@ -88,7 +88,8 @@ impl Chat {
   /// as they can hold a conversation in this project. A running turn stays where it is.
   pub(crate) fn next_selection(&self, cx: &App) -> Option<(Assistant, Option<String>)> {
     let preferences = &self.settings.read(cx).preferences.agents;
-    if self.conversation.working || !preferences.chat {
+    // One held with an assistant this build does not know stays as it is, and starting it says what is wrong.
+    if self.conversation.working || !preferences.chat || self.assistant(cx).is_none() {
       return None;
     }
     let (assistant, account) = chosen(preferences)?;
@@ -115,7 +116,8 @@ impl Chat {
   /// The words beside the model button that say where the next message goes, shown only when that changes.
   pub(super) fn continues_on(&self, cx: &App) -> Option<AnyElement> {
     let (assistant, account) = self.next_selection(cx)?;
-    let text = SharedString::from(trf("sessionContinuesOn", &[&selection_name(&self.settings.read(cx).preferences.agents, &assistant, &account, cx)]));
+    let text =
+      SharedString::from(trf("sessionContinuesOn", &[&selection_name(&self.settings.read(cx).preferences.agents, &assistant, &account, cx)]));
     Some(
       div()
         .id("chat-continues")

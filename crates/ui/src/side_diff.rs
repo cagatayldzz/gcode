@@ -1,5 +1,5 @@
 //! The diff of the panel at the right, made for its narrow column: the staged and unstaged files above, and below them the diff of
-//! the chosen file. It is apart from the diffs of the main area, so choosing a file here moves nothing there.
+//! the file chosen among them, if any. It is apart from the diffs of the main area, so choosing a file here moves nothing there.
 
 use crate::strings::tr;
 use crate::{
@@ -124,25 +124,19 @@ impl SideDiff {
     }));
   }
 
-  /// Keeps the chosen file while it still has changes, following it to the other side when it was staged or unstaged; else the
-  /// first file of the list is chosen.
+  /// Keeps the chosen file while it still has changes, following it to the other side when it was staged or unstaged. Nothing is
+  /// chosen in its place when it has none left: a diff is shown only for a file the user picked.
   fn keep_chosen(&mut self, changes: &[Change]) {
     let on = |side, change: &Change| if side == StageSide::Staged { change.staged } else { change.unstaged };
-    let kept = self.chosen.as_ref().and_then(|(side, path)| {
-      let change = changes.iter().find(|change| change.path == *path)?;
-      let other = if *side == StageSide::Staged { StageSide::Unstaged } else { StageSide::Staged };
-      Some((if on(*side, change) { *side } else { other }, path.clone()))
+    self.chosen = self.chosen.take().and_then(|(side, path)| {
+      let change = changes.iter().find(|change| change.path == path)?;
+      let other = if side == StageSide::Staged { StageSide::Unstaged } else { StageSide::Staged };
+      Some((if on(side, change) { side } else { other }, path))
     });
-    let first = || {
-      [StageSide::Staged, StageSide::Unstaged]
-        .into_iter()
-        .find_map(|side| changes.iter().find(|change| on(side, change)).map(|change| (side, change.path.clone())))
-    };
-    let next = kept.or_else(first);
-    if next.as_ref().map(|(_, path)| path) != self.chosen.as_ref().map(|(_, path)| path) {
+    // The diff of a file that left the list must not stay behind for the next one that is chosen.
+    if self.chosen.is_none() {
       self.forget_diff();
     }
-    self.chosen = next;
   }
 
   /// Drops the shown diff and the read of it.
@@ -151,13 +145,19 @@ impl SideDiff {
     self.patch.clear();
   }
 
-  /// Shows the diff of another file of the list.
+  /// Shows the diff of a file of the list, or closes it when the row that is already chosen is clicked again.
   fn choose(&mut self, side: StageSide, path: PathBuf, cx: &mut Context<Self>) {
-    let same = self.chosen.as_ref().is_some_and(|(_, chosen)| *chosen == path);
-    self.chosen = Some((side, path));
-    if !same {
+    if self.chosen.as_ref().is_some_and(|(at, chosen)| *at == side && *chosen == path) {
+      self.chosen = None;
       self.forget_diff();
-      self.read_diff(cx);
+    } else {
+      // A partly staged file has a row on both sides with one diff, so moving between them keeps what is shown.
+      let same = self.chosen.as_ref().is_some_and(|(_, chosen)| *chosen == path);
+      self.chosen = Some((side, path));
+      if !same {
+        self.forget_diff();
+        self.read_diff(cx);
+      }
     }
     cx.notify();
   }
@@ -325,7 +325,7 @@ impl SideDiff {
       .child(div().flex_none().child(name))
   }
 
-  /// The list of files, as tall as its rows up to a share of the panel.
+  /// The list of files, as tall as its rows up to a share of the panel, or up to all of it while no diff is shown below.
   fn list(&self, listing: &Listing, cx: &mut Context<Self>) -> impl IntoElement {
     let rows = Self::rows(&listing.changes);
     let height = rems(rows.len() as f32 * ROW_HEIGHT);
@@ -354,7 +354,8 @@ impl SideDiff {
     )
     .track_scroll(&self.scroll)
     .size_full();
-    div().flex_none().w_full().h(height).max_h(relative(0.45)).border_b_1().border_color(colors(cx).border).child(list)
+    let share = if self.chosen.is_some() { 0.45 } else { 1. };
+    div().flex_none().w_full().h(height).max_h(relative(share)).border_b_1().border_color(colors(cx).border).child(list)
   }
 
   /// The diff of the chosen file in a card headed by its path.
@@ -409,7 +410,7 @@ impl SideDiff {
 }
 
 impl Render for SideDiff {
-  /// The files and the chosen diff, or the state of the first read.
+  /// The files and the diff of the chosen one, or the state of the first read.
   fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let muted = cx.theme().muted_foreground;
     let listing = match &self.listing {
