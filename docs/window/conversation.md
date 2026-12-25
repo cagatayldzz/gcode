@@ -47,6 +47,9 @@ show what can be opened in them as a row of small tiles. The pane beside a conve
 **Conversation.** The header is one path: the project and the title. A new conversation is named by its first line until Claude
 Code has written a short title (`workspace/chat_titles.rs`). Each turn has a line over its work, "Working for…" and then "Worked
 for…", which folds what happened on the way; the last reply stays under it. Tools used one after the other are one group.
+A finished turn that
+changed files ends with a card of them and their line counts, whether a writing tool or a command changed them; a row opens the
+file's diff in the panel at the right, or the file itself once it has no changes left.
 While a turn runs, only its latest six steps show; a line over them says how many came before and unfolds them.
 
 **Permission requests.** "Always allow" lets that tool run without asking for the rest of the conversation; the choice is saved

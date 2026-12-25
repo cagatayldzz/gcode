@@ -451,7 +451,7 @@ fn the_right_panel_opens_its_own_diff_and_code_views(cx: &mut TestAppContext) {
 /// The diff of the right panel shows nothing until a file is clicked, and clicking that file again closes it.
 #[gpui_kit::test]
 fn the_side_diff_shows_a_file_only_while_it_is_chosen(cx: &mut TestAppContext) {
-  use gpui_kit::test::TestQueryExt as _;
+  use gpui_kit::test::{TestEventExt as _, TestQueryExt as _};
   let (data, handle) = open_window_with_project_trust(cx, true);
   let project = data.path().join("project");
   git2::Repository::init(&project).expect("create the repository");
@@ -462,6 +462,20 @@ fn the_side_diff_shows_a_file_only_while_it_is_chosen(cx: &mut TestAppContext) {
     cx.update_window(handle, |_, window, cx| {
       window.render_frame(cx);
       window.click(id, cx);
+    })
+    .unwrap();
+    draw_every_window(cx);
+  };
+  // The row is a plain element, so it is found through its stage button and clicked well to the left of it.
+  let click_row = |cx: &mut TestAppContext| {
+    cx.update_window(handle, |_, window, cx| {
+      window.render_frame(cx);
+      let button = gpui_kit::ElementId::from("side-diff-move-unstaged-note.txt");
+      let mut point = window.elements().into_iter().find(|element| element.path().contains(&button)).expect("the changed file").bounds().center();
+      point.x -= gpui_kit::px(80.);
+      window.pointer_move(point, None, cx);
+      window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
+      window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
     })
     .unwrap();
     draw_every_window(cx);
@@ -477,8 +491,8 @@ fn the_side_diff_shows_a_file_only_while_it_is_chosen(cx: &mut TestAppContext) {
   press(cx, "composer-side-button");
   press(cx, "side-surface-diff");
   assert!(!shown(cx), "no file is chosen for the user");
-  press(cx, "side-diff-unstaged-note.txt");
+  click_row(cx);
   assert!(shown(cx));
-  press(cx, "side-diff-unstaged-note.txt");
+  click_row(cx);
   assert!(!shown(cx), "clicking the chosen file again closes its diff");
 }

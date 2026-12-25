@@ -4,7 +4,7 @@
 use super::*;
 use crate::chat::Chat;
 use futures::{channel::mpsc, StreamExt as _};
-use ws_conversation::Reach;
+use ws_conversation::{Reach, TurnFile};
 
 /// What happened in a conversation, in the order it happened in the folder.
 enum Step {
@@ -12,8 +12,8 @@ enum Step {
   Began {
     alone: bool,
   },
-  /// A tool finished that may have changed files.
-  Changed(Reach),
+  /// A tool finished that may have changed files, in the turn named by the second field.
+  Changed(Reach, Option<u64>),
   Ended,
   /// The app moves work out of or into the folder, in line with the tools so that none is given that change.
   Move {
@@ -45,8 +45,10 @@ impl Workspace {
 
   /// A tool of the conversation finished that may have changed files.
   pub(super) fn tool_finished(&mut self, chat: &Entity<Chat>, reach: Reach, window: &mut Window, cx: &mut Context<Self>) {
-    let folder = chat.read(cx).conversation.folder.clone();
-    self.add_step(folder, chat.downgrade(), Step::Changed(reach), window, cx);
+    let conversation = &chat.read(cx).conversation;
+    // The turn is noted now: the folder is looked at later, when a queued message may have begun the next one.
+    let (folder, turn) = (conversation.folder.clone(), conversation.current_turn());
+    self.add_step(folder, chat.downgrade(), Step::Changed(reach, turn), window, cx);
   }
 
   /// A turn of the conversation ended. Its work is committed once the changes of its last tools are known.
@@ -75,7 +77,7 @@ impl Workspace {
       let _worker = cx.spawn_in(window, async move |this, cx| {
         let mut watch: Option<ws_git::FolderWatch> = None;
         while let Some((chat, step)) = line.next().await {
-          let reach = match step {
+          let (reach, turn) = match step {
             Step::Began { alone } => {
               if alone || watch.is_none() {
                 watch = begin(&folder, cx).await;
@@ -110,7 +112,7 @@ impl Workspace {
               let _ = this.update_in(cx, |this, window, cx| done(this, result, window, cx));
               continue;
             }
-            Step::Changed(reach) => reach,
+            Step::Changed(reach, turn) => (reach, turn),
           };
           let Some(mut looking) = watch.take() else {
             // Without an earlier look nothing can be told apart.
@@ -130,9 +132,14 @@ impl Workspace {
           match parts {
             Ok(parts) => {
               if !parts.is_empty() {
-                let _ = chat.update(cx, |chat, cx| chat.claim(looked.root(), parts, cx));
+                let root = looked.root().to_path_buf();
+                let stale = chat.update(cx, |chat, cx| chat.claim(turn, &root, parts, cx)).unwrap_or_default();
                 // The first change of code is where a conversation gets its branch name.
                 let _ = this.update(cx, |this, cx| this.keep_branch_names(cx));
+                if let (Some(turn), false) = (turn, stale.is_empty()) {
+                  let counted = count_lines(root, stale, cx).await;
+                  let _ = chat.update(cx, |chat, cx| chat.set_line_counts(turn, &counted, cx));
+                }
               }
               watch = Some(looked);
             }
@@ -149,6 +156,20 @@ impl Workspace {
     // The line ends only with the window.
     let _ = claims.steps.unbounded_send((chat, step));
   }
+}
+
+/// Counts the added and removed lines of changed files, off the interface thread. A file that cannot be counted stays at zero.
+async fn count_lines(root: PathBuf, mut files: Vec<TurnFile>, cx: &mut AsyncWindowContext) -> Vec<TurnFile> {
+  let counting = cx.background_executor().spawn(async move {
+    for file in &mut files {
+      match ws_git::version_line_counts(&root, file.before.as_deref(), file.after.as_deref()) {
+        Ok((added, removed)) => (file.added, file.removed) = (added, removed),
+        Err(error) => ws_activity::error("git", || format!("the lines of a changed file could not be counted: {error}")),
+      }
+    }
+    files
+  });
+  counting.await
 }
 
 /// Notes that the changes a tool made in the file it named are not known, so that later ones are not taken for all of them.

@@ -1,6 +1,7 @@
 //! What the workspace tells a conversation about its work: files, branch, pull request and place in the list.
 
 use super::*;
+use ws_conversation::TurnFile;
 
 impl Chat {
   /// Shows that the approved work is on its way to the remote, or that this ended.
@@ -21,10 +22,22 @@ impl Chat {
     cx.notify();
   }
 
-  /// Takes in what one of its tools changed in the repository at `root`.
-  pub fn claim(&mut self, root: &Path, parts: Vec<ws_git::Part>, cx: &mut Context<Self>) {
+  /// Takes in what one of its tools changed in the repository at `root` during the turn `turn`, and returns the files of that turn
+  /// whose lines need counting.
+  pub fn claim(&mut self, turn: Option<u64>, root: &Path, parts: Vec<ws_git::Part>, cx: &mut Context<Self>) -> Vec<TurnFile> {
     self.conversation.touch(parts.iter().map(|part| root.join(&part.file)).collect());
+    let id = |version: ws_git::Version| version.map(|(id, _)| id.to_string());
+    let changes =
+      parts.iter().map(|part| TurnFile { path: part.file.clone(), before: id(part.before), after: id(part.after), ..Default::default() }).collect();
+    let stale = turn.map(|turn| self.conversation.record_changes(turn, root.to_path_buf(), changes)).unwrap_or_default();
     self.turn_parts.add(parts);
+    self.changed(cx);
+    stale
+  }
+
+  /// Takes in how many lines the files of a turn gained and lost.
+  pub fn set_line_counts(&mut self, turn: u64, counted: &[TurnFile], cx: &mut Context<Self>) {
+    self.conversation.set_line_counts(turn, counted);
     self.changed(cx);
   }
 

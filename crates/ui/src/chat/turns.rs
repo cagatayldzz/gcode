@@ -2,11 +2,15 @@
 
 use super::*;
 use crate::attachment_marks::Kind;
-use crate::components::KeyboardStop as _;
+use crate::components::{icon_tile, KeyboardStop as _};
 use crate::menu::{MenuButton as _, MenuOnRightClick as _};
 use crate::strings::{tr, trf, trn};
 use crate::tool_steps::{self, ToolKind};
 use gpui_kit::component::shimmer::ShimmerText;
+use ws_conversation::TurnFile;
+
+/// How many changed files the card of a turn lists before the rest is asked for.
+const SHOWN_CHANGES: usize = 3;
 
 /// One round of the dots that say the assistant is busy.
 pub(super) const DOTS_CYCLE: Duration = Duration::from_millis(900);
@@ -333,9 +337,8 @@ impl Chat {
       shown.push(v_flex().id(SharedString::from(format!("chat-answer-{start}"))).gap_3().children(answer).into_any_element());
     }
     // What the turn changed, once it is over.
-    let written = written_in(items, &self.conversation.folder);
-    if !working && !written.is_empty() {
-      shown.push(self.render_written(start, written, cx));
+    if !working {
+      shown.extend(self.render_changes(start, items, last, cx));
     }
     shown
   }
@@ -661,51 +664,144 @@ impl Chat {
     )
   }
 
-  /// The files a turn wrote, under its answer: each opens, and the changes of the folder can be reviewed.
-  pub(super) fn render_written(&self, turn: usize, files: Vec<PathBuf>, cx: &mut Context<Self>) -> AnyElement {
+  /// The files a turn changed and the repository or folder their paths start at. What was seen in the repository covers commands
+  /// too; outside a repository only what the writing tools named is known.
+  fn changes_of(&self, items: &[Item]) -> Option<(PathBuf, Vec<TurnFile>)> {
+    let asked = items.iter().find_map(|item| match item {
+      Item::User { at, .. } => Some(*at),
+      _ => None,
+    });
+    if let Some(record) = asked.and_then(|at| self.conversation.turn_changes.get(&at)) {
+      return (!record.files.is_empty()).then(|| (record.root.clone(), record.files.clone()));
+    }
+    let folder = &self.conversation.folder;
+    // An assistant also writes notes of its own elsewhere, which are not changes of the project.
+    let files: Vec<TurnFile> = written_in(items, folder)
+      .iter()
+      .filter_map(|path| path.strip_prefix(folder).ok())
+      .map(|path| TurnFile { path: path.to_path_buf(), ..Default::default() })
+      .collect();
+    (!files.is_empty()).then(|| (folder.clone(), files))
+  }
+
+  /// The added and removed lines, each in its color.
+  fn line_counts(added: usize, removed: usize, cx: &App) -> Div {
+    let palette = colors(cx);
+    h_flex()
+      .flex_none()
+      .gap_1p5()
+      .child(div().text_color(palette.new).child(format!("+{added}")))
+      .child(div().text_color(palette.deleted).child(format!("-{removed}")))
+  }
+
+  /// The card under the answer of a turn that changed files: how much changed, and each file, which opens its diff.
+  fn render_changes(&self, turn: usize, items: &[Item], last: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
+    let (root, files) = self.changes_of(items)?;
     let palette = colors(cx);
     let muted = cx.theme().muted_foreground;
     let heading = trn(files.len(), "turnsFileChanged", "turnsFilesChanged");
-    let rows = files.into_iter().map(|path| {
-      let shown = path.strip_prefix(&self.conversation.folder).unwrap_or(&path).display().to_string();
+    let (added, removed) = files.iter().fold((0, 0), |(added, removed), file| (added + file.added, removed + file.removed));
+    // Putting files back also takes what came after, so it is only offered where nothing did.
+    let undo = (last && self.conversation.checkpoints.contains(&turn)).then(|| {
+      Button::new(SharedString::from(format!("chat-changes-undo-{turn}")))
+        .ghost()
+        .small()
+        .icon(Icon::empty().path("icons/undo-2.svg"))
+        .label(tr("commonUndo"))
+        .on_click(cx.listener(move |_, _, _, cx| cx.emit(ChatEvent::Restore(turn))))
+    });
+    let head = h_flex()
+      .p_2p5()
+      .gap_2p5()
+      .items_center()
+      .child(icon_tile("icons/file-diff.svg", None, &palette))
+      .child(
+        v_flex()
+          .flex_1()
+          .min_w_0()
+          .child(div().truncate().font_weight(FontWeight::SEMIBOLD).child(heading))
+          .when(added + removed > 0, |column| column.child(Self::line_counts(added, removed, cx))),
+      )
+      .children(undo)
+      .child(
+        Button::new(SharedString::from(format!("chat-review-{turn}")))
+          .outline()
+          .small()
+          .label(tr("commonReviewChanges"))
+          .on_click(cx.listener(|_, _, _, cx| cx.emit(ChatEvent::Review))),
+      );
+    let open = self.open_changes.contains(&turn);
+    let hidden = files.len().saturating_sub(SHOWN_CHANGES);
+    let shown = if open { files.len() } else { SHOWN_CHANGES };
+    let rows: Vec<_> = files
+      .into_iter()
+      .take(shown)
+      .map(|file| {
+        let name = file.path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+        let folder = file.path.parent().filter(|parent| !parent.as_os_str().is_empty()).map(|parent| format!("{}/", parent.display()));
+        let (root, path) = (root.clone(), file.path.clone());
+        h_flex()
+          .id(SharedString::from(format!("chat-written-{turn}-{}", file.path.display())))
+          .test_support()
+          .keyboard_row(cx)
+          .aria_label(SharedString::from(file.path.display().to_string()))
+          .h_8()
+          .px_3()
+          .gap_2()
+          .items_center()
+          .cursor_pointer()
+          .hover(|row| row.bg(palette.hover))
+          .child(
+            h_flex()
+              .flex_1()
+              .min_w_0()
+              .overflow_hidden()
+              .whitespace_nowrap()
+              .children(folder.map(|folder| div().min_w_0().truncate().text_color(muted).child(folder)))
+              .child(div().flex_none().child(name)),
+          )
+          .when(file.added + file.removed > 0, |row| row.child(Self::line_counts(file.added, file.removed, cx)))
+          .on_click(cx.listener(move |_, _, _, cx| cx.emit(ChatEvent::ShowChange { root: root.clone(), path: path.clone() })))
+      })
+      .collect();
+    let more = (hidden > 0).then(|| {
+      let words = if open { tr("turnsShowFewerFiles").to_string() } else { trn(hidden, "turnsShowMoreFile", "turnsShowMoreFiles") };
       h_flex()
-        .id(SharedString::from(format!("chat-written-{turn}-{}", path.display())))
-        .h_7()
+        .id(SharedString::from(format!("chat-changes-more-{turn}")))
+        .test_support()
+        .keyboard_row(cx)
+        .aria_label(SharedString::from(words.clone()))
+        .h_8()
         .px_3()
-        .gap_2()
+        .gap_1p5()
         .items_center()
+        .text_color(muted)
         .cursor_pointer()
         .hover(|row| row.bg(palette.hover))
-        .child(Icon::empty().path("icons/file.svg").size_3p5().flex_none().text_color(muted))
-        .child(div().min_w_0().truncate().child(shown))
-        .on_click(cx.listener(move |_, _, _, cx| cx.emit(ChatEvent::Open(path.clone()))))
+        .child(words)
+        .child(Icon::new(if open { IconName::ChevronUp } else { IconName::ChevronDown }).size_3())
+        .on_click(cx.listener(move |this, _, _, cx| this.toggle_changes(turn, cx)))
     });
-    let rows: Vec<_> = rows.collect();
-    v_flex()
-      .rounded_md()
-      .border_1()
-      .border_color(palette.border)
-      .overflow_hidden()
-      .text_size(FONT_SIZE_SM)
-      .child(
-        h_flex()
-          .h_8()
-          .pl_3()
-          .pr_1()
-          .items_center()
-          .justify_between()
-          .bg(crate::theme::raised(palette.surface_alt, cx))
-          .child(div().font_weight(FontWeight::SEMIBOLD).child(heading))
-          .child(
-            Button::new(SharedString::from(format!("chat-review-{turn}")))
-              .ghost()
-              .xsmall()
-              .cursor_pointer()
-              .label(tr("commonReviewChanges"))
-              .on_click(cx.listener(|_, _, _, cx| cx.emit(ChatEvent::Review))),
-          ),
-      )
-      .child(v_flex().py_1().children(rows))
-      .into_any_element()
+    Some(
+      v_flex()
+        .rounded_md()
+        .border_1()
+        .border_color(palette.border)
+        .overflow_hidden()
+        .text_size(FONT_SIZE_SM)
+        .child(head)
+        .child(v_flex().border_t_1().border_color(palette.border).py_1().children(rows).children(more))
+        .into_any_element(),
+    )
+  }
+
+  /// Shows all changed files of the turn at `turn`, or the first few again.
+  fn toggle_changes(&mut self, turn: usize, cx: &mut Context<Self>) {
+    // Unfolding must not push its own line out of sight.
+    self.list.pause_following_tail();
+    if !self.open_changes.insert(turn) {
+      self.open_changes.remove(&turn);
+    }
+    cx.notify();
   }
 }

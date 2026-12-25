@@ -49,6 +49,8 @@ enum ListRow {
 struct Listing {
   changes: Vec<Change>,
   counts: HashMap<PathBuf, (usize, usize)>,
+  /// The changed file that was asked for, by its path in the repository.
+  found: Option<PathBuf>,
 }
 
 /// The files that changed in one project and the diff of the one chosen among them.
@@ -66,8 +68,15 @@ pub(crate) struct SideDiff {
   diff_task: Option<Task<()>>,
   /// Set when a read is asked for while one runs, which may have looked before the change.
   stale: bool,
+  /// A file (absolute) asked to be shown, until a read of the changes found it or did not.
+  wanted: Option<PathBuf>,
   scroll: UniformListScrollHandle,
 }
+
+/// A file asked to be shown has no changes in this project.
+pub(crate) struct NotChanged(pub PathBuf);
+
+impl EventEmitter<NotChanged> for SideDiff {}
 
 /// The stage and unstage buttons ask the workspace, which owns the index.
 impl EventEmitter<StageRequest> for SideDiff {}
@@ -86,6 +95,7 @@ impl SideDiff {
       list_task: None,
       diff_task: None,
       stale: false,
+      wanted: None,
       scroll: UniformListScrollHandle::new(),
     }
   }
@@ -96,13 +106,15 @@ impl SideDiff {
       self.stale = true;
       return;
     }
-    let root = self.root.clone();
+    let (root, wanted) = (self.root.clone(), self.wanted.clone());
+    let asked = wanted.clone();
     let work = cx.background_executor().spawn(async move {
       let summary = ws_git::summary(&root).ok_or_else(|| tr("sideDiffNotGit").to_string())?;
       if let Some(error) = summary.status_error {
         return Err(error);
       }
-      Ok(Listing { counts: ws_git::line_counts(&root), changes: summary.changes })
+      let found = asked.and_then(|file| Self::find(&root, &file, &summary.changes));
+      Ok(Listing { counts: ws_git::line_counts(&root), changes: summary.changes, found })
     });
     self.list_task = Some(cx.spawn(async move |this, cx| {
       let result = work.await;
@@ -111,7 +123,17 @@ impl SideDiff {
         match result {
           Ok(listing) => {
             this.keep_chosen(&listing.changes);
+            let found = listing.found.clone();
             this.listing = Load::Ready(listing);
+            // A file asked for during this read waits for the next one.
+            if wanted.is_some() && this.wanted == wanted {
+              match found {
+                Some(path) => this.select(path),
+                // A read that began before the change may have missed the file; the next one decides.
+                None if this.stale => {}
+                None => this.wanted.take().into_iter().for_each(|file| cx.emit(NotChanged(file))),
+              }
+            }
             this.read_diff(cx);
           }
           Err(error) => this.listing = Load::Failed(error.into()),
@@ -122,6 +144,42 @@ impl SideDiff {
         cx.notify();
       });
     }));
+  }
+
+  /// Shows the diff of `file` (absolute) once the changes are read.
+  pub fn show(&mut self, file: PathBuf, cx: &mut Context<Self>) {
+    self.wanted = Some(file);
+    self.reload(cx);
+  }
+
+  /// The path in the repository of the change that is `file`, for a project at `root`. Both may be named through links.
+  fn find(root: &Path, file: &Path, changes: &[Change]) -> Option<PathBuf> {
+    let root = root.canonicalize().ok()?;
+    // The file itself may be gone, so only its folder is resolved.
+    let file = file.parent().and_then(|parent| Some(parent.canonicalize().ok()?.join(file.file_name()?))).unwrap_or_else(|| file.to_owned());
+    let found = changes.iter().find(|change| {
+      let top = file.ancestors().nth(change.path.components().count());
+      file.ends_with(&change.path) && top.is_some_and(|top| root.starts_with(top))
+    });
+    found.map(|change| change.path.clone())
+  }
+
+  /// Chooses the row of a changed file and brings it into view.
+  fn select(&mut self, path: PathBuf) {
+    self.wanted = None;
+    let Load::Ready(listing) = &self.listing else { return };
+    let rows = Self::rows(&listing.changes);
+    // A partly staged file has two rows; the unstaged one holds what is newest.
+    let row = rows.iter().enumerate().rev().find_map(|(index, row)| match row {
+      ListRow::File(side, change) if change.path == path => Some((index, *side)),
+      _ => None,
+    });
+    let Some((index, side)) = row else { return };
+    if self.chosen.as_ref().is_none_or(|(_, chosen)| *chosen != path) {
+      self.forget_diff();
+    }
+    self.chosen = Some((side, path));
+    self.scroll.scroll_to_item(index, ScrollStrategy::Center);
   }
 
   /// Keeps the chosen file while it still has changes, following it to the other side when it was staged or unstaged. Nothing is

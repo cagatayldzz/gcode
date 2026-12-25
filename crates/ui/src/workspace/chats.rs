@@ -168,6 +168,11 @@ impl Workspace {
         this.open_chat_project(project, window, cx);
         this.open_side_diff(window, cx);
       }
+      ChatEvent::ShowChange { root, path } => {
+        let (project, file) = (chat.read(cx).conversation.project.clone(), root.join(path));
+        this.open_chat_project(project, window, cx);
+        this.show_side_change(file, window, cx);
+      }
       ChatEvent::Aside(message) => this.bring_back(chat.clone(), message.clone(), window, cx),
       ChatEvent::ShowImage(path) => this.show_image(path.clone(), window, cx),
       ChatEvent::Image(command, path) => this.run_image_command(*command, path.clone(), window, cx),

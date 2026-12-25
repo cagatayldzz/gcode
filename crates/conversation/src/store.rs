@@ -5,7 +5,7 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 use std::{
   path::{Path, PathBuf},
-  time::{SystemTime, UNIX_EPOCH},
+  time::UNIX_EPOCH,
 };
 use ws_storage::{carry_unknown, Shape};
 
