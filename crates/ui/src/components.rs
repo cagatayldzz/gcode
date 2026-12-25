@@ -159,6 +159,12 @@ pub(crate) const OPEN_WITH_LABEL: &str = if cfg!(target_os = "macos") { "Open Wi
 /// Where deleted files go.
 pub(crate) const TRASH_NAME: &str = if cfg!(windows) { "Recycle Bin" } else { "Trash" };
 
+/// A button in the quiet color of secondary text, filled only under the pointer: the actions in a band or a header.
+pub(crate) fn quiet(button: Button, cx: &App) -> Button {
+  let palette = colors(cx);
+  button.custom(ButtonCustomVariant::new(cx).foreground(palette.text_secondary).hover(palette.hover).active(palette.hover))
+}
+
 /// The bordered square that holds an icon in a list row: the Extensions list and the lists of extensions' own panels share it.
 /// `tint` colors the icon; without one it takes the text color.
 pub(crate) fn icon_tile(path: impl Into<SharedString>, tint: Option<Hsla>, palette: &Colors) -> Div {

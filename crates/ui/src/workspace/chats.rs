@@ -97,6 +97,9 @@ impl Workspace {
   pub(super) fn add_chat(&mut self, conversation: Conversation, window: &mut Window, cx: &mut Context<Self>) -> Entity<Chat> {
     let settings = self.settings.clone();
     let chat = cx.new(|cx| Chat::new(conversation, conversations_dir(), settings, window, cx));
+    let workspace = cx.weak_entity();
+    let actions = cx.new(|_| super::status_footer::HeaderActions(workspace));
+    chat.update(cx, |chat, _| chat.header_actions = Some(actions.into()));
     let subscription = cx.subscribe_in(&chat, window, |this, chat, event: &ChatEvent, window, cx| match event {
       ChatEvent::Connect => this.connect_chat(chat.clone(), window, cx),
       ChatEvent::Held(message, permission) => this.hold_message(chat.clone(), message, permission.clone(), window, cx),
@@ -339,7 +342,7 @@ impl Workspace {
   }
 
   /// Asks before deleting a conversation.
-  pub(super) fn confirm_remove_chat(&mut self, chat: Entity<Chat>, window: &mut Window, cx: &mut Context<Self>) {
+  pub(crate) fn confirm_remove_chat(&mut self, chat: Entity<Chat>, window: &mut Window, cx: &mut Context<Self>) {
     let workspace = cx.entity();
     window.open_alert_dialog(cx, move |alert, _, _| {
       let (workspace, chat) = (workspace.clone(), chat.clone());

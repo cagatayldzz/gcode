@@ -47,12 +47,14 @@ fn preferences_survive_a_save_and_load() {
     offered_language_servers: vec!["rust".into(), "go".into()],
     shell_integration: false,
     command_finished_notice: false,
-    archive_done_chats: true,
+    expand_tool_steps: true,
+    hide_status_footer: true,
+    confirm_quit: false,
+    keep_awake: ws_storage::KeepAwake::Agent,
     persistent_terminals: false,
     favorite_commands: vec!["Settings".into()],
     sidebar_hidden: true,
     terminal_dock: ws_storage::TerminalDock::Bottom,
-    experiments: [ws_storage::Experiment::TerminalDragDock].into(),
     theme_colors: [("dark.text".to_string(), "#abcdef".to_string())].into(),
     language_server_programs: [("rust".to_owned(), PathBuf::from("/opt/tools/rust-analyzer"))].into(),
   };
@@ -163,29 +165,7 @@ fn malformed_appearance_settings_fall_back_to_defaults_instead_of_failing() {
   assert_eq!(loaded.locale, "");
 }
 
-// Experiments are off by default, are kept when turned on, and a name that no longer exists is ignored.
-#[test]
-fn experiments_are_off_until_turned_on_and_unknown_names_are_dropped() {
-  use ws_storage::Experiment;
-
-  let dir = std::env::temp_dir().join(format!("ws-preferences-experiments-{}", std::process::id()));
-  std::fs::create_dir_all(&dir).unwrap();
-  let file = dir.join("preferences.json");
-  for experiment in Experiment::ALL {
-    assert!(!Preferences::default().experiment_enabled(*experiment));
-  }
-  std::fs::write(&file, r#"{"experiments": ["terminal_drag_dock", "removed_long_ago"]}"#).unwrap();
-  let loaded = Preferences::load(&file);
-  assert!(loaded.experiment_enabled(Experiment::TerminalDragDock));
-  assert_eq!(loaded.experiments.len(), 1);
-  let mut preferences = Preferences::default();
-  preferences.set_experiment(Experiment::TerminalDragDock, true);
-  preferences.set_experiment(Experiment::TerminalDragDock, false);
-  assert!(!preferences.experiment_enabled(Experiment::TerminalDragDock));
-  std::fs::remove_dir_all(dir).unwrap();
-}
-
-// Language servers and the experiments start off; the offer of a server is remembered per language.
+// Language servers start off; the offer of a server is remembered per language.
 #[test]
 fn language_servers_are_off_by_default_and_the_offer_is_remembered() {
   let preferences = Preferences::default();
@@ -244,4 +224,12 @@ fn project_actions_are_saved_with_the_project() {
   });
   list.save(&path).expect("save");
   assert_eq!(ws_storage::ProjectList::load(&path).projects, list.projects);
+}
+
+#[test]
+fn the_computer_is_kept_awake_only_when_the_choice_says_so() {
+  use ws_storage::KeepAwake;
+  assert!(!KeepAwake::Off.holds(true));
+  assert!(!KeepAwake::Agent.holds(false) && KeepAwake::Agent.holds(true));
+  assert!(KeepAwake::On.holds(false));
 }

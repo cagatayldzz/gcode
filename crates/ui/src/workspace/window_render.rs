@@ -192,11 +192,6 @@ impl Render for Workspace {
     } else {
       editor_area
     };
-    // While the terminal panel is dragged, the places it can go are drawn over the main area.
-    let main_area = match self.terminal_drop_zones(cx) {
-      Some(zones) => div().relative().size_full().child(main_area).child(zones).into_any_element(),
-      None => main_area,
-    };
     // The saved sidebar width, kept inside the range the panel allows. The settings views' menus have it too.
     let sidebar_width = crate::settings::sidebar_width(&self.settings, cx);
     // The menu and the page of the settings view that is open, taken from its entity; they are drawn in place of
@@ -233,7 +228,7 @@ impl Render for Workspace {
                   .min_w_0()
                   .h_full()
                   .child(div().flex_1().min_h_0().w_full().child(shown))
-                  .child(self.render_status_footer(cx))
+                  .when(!self.settings.read(cx).preferences.hide_status_footer, |column| column.child(self.render_status_footer(cx)))
                   .into_any_element()
               } else if self.composer.is_some() {
                 let composer = self.render_composer_with_panels(window, cx);
@@ -242,7 +237,7 @@ impl Render for Workspace {
                   .min_w_0()
                   .h_full()
                   .child(div().flex_1().min_h_0().w_full().child(composer))
-                  .child(self.render_status_footer(cx))
+                  .when(!self.settings.read(cx).preferences.hide_status_footer, |column| column.child(self.render_status_footer(cx)))
                   .into_any_element()
               } else if let Some(page) = self.automations_page.clone().filter(|_| self.automations_open) {
                 div().flex_1().min_w_0().h_full().child(page).into_any_element()

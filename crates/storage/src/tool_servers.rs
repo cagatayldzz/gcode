@@ -2,7 +2,7 @@
 //! Both files use the `mcpServers` object. Nothing here is allowed by being listed: the approvals are kept in [`crate::Trust`].
 
 use serde_json::{Map, Value};
-use std::path::Path;
+use std::{io, path::Path};
 
 /// The file a project names its servers in, also in the folders above the one an assistant works in.
 pub const PROJECT_TOOL_FILE: &str = ".mcp.json";
@@ -31,6 +31,25 @@ impl ToolServer {
       false => words.join(" "),
     }
   }
+}
+
+/// Adds or replaces one server of `file`, or removes it when `definition` is `None`. Everything else in the file is kept, and a
+/// file that is not a JSON object is left alone instead of being overwritten.
+pub fn set_tool_server(file: &Path, name: &str, definition: Option<Value>) -> io::Result<()> {
+  let damaged = || io::Error::new(io::ErrorKind::InvalidData, "the file is not a JSON object with an mcpServers object");
+  let mut document = match std::fs::read(file) {
+    Ok(bytes) => serde_json::from_slice::<Value>(&bytes).map_err(io::Error::from)?,
+    Err(error) if error.kind() == io::ErrorKind::NotFound => Value::Object(Map::new()),
+    Err(error) => return Err(error),
+  };
+  let root = document.as_object_mut().ok_or_else(damaged)?;
+  let servers = root.entry("mcpServers").or_insert_with(|| Value::Object(Map::new())).as_object_mut().ok_or_else(damaged)?;
+  match definition {
+    Some(definition) => servers.insert(name.to_string(), definition),
+    None => servers.remove(name),
+  };
+  let text = serde_json::to_string_pretty(&document)?;
+  crate::write_atomic(file, text.as_bytes())
 }
 
 /// The servers of one file; a missing or damaged one defines none.

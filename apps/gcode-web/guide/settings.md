@@ -2,27 +2,39 @@
 
 Press `⌘,`, or click your profile's mark at the bottom of the rail and choose **Settings**. Choose a page or use the search field to find an option. Changes save and apply immediately. Settings take the place of the rail; the title bar keeps only the window buttons. **Back** at the top of the menu (or `⌘,`) returns, and `⌘F` puts the keyboard in the search.
 
-| Group | Page | Contains |
-| --- | --- | --- |
-| Application | **General** | Language and the command finished notice. |
-| Application | **Appearance** | **Color scheme**: System (follows macOS), Light or Dark. **Themes**: GitHub (the default), Carbon or the app's own, each with a light and a dark look. **Customize colors**, **Window opacity**, **Font** (GitHub, Geist or Inter) and the font sizes of code (9–24 px, 13 by default) and of the Explorer (14 px by default). The terminal keeps its own size. |
-| Application | **Keyboard shortcuts** | Every command with its key, as the keymap has it. |
-| Code | **Editor** | Auto Save and the minimap. |
-| Code | **Terminal** | Shell integration, keeping commands running over app restarts (macOS), and history. |
-| Code | **Language servers** | A switch for each server, and which are found. Each is off until you turn it on. |
-| Git | **Commits** | The message check (Conventional Commits) and what happens to an assistant's work after each turn. |
-| Git | **Git accounts** | [GitHub, GitLab and Azure DevOps](./accounts.md). |
-| Agents | **Agents** | Each coding agent with a switch, its model, effort, name and command, and how a new conversation starts ([details](#agents)). |
-| Agents | **Agent accounts** | The sign-ins of your agents and the account new conversations use. |
-| Projects | **Projects folder** | Where new and cloned projects are created, adding every repository in it, and what the projects take on disk. |
-| Projects | **Secrets** | Passwords and keys, handed to programs only in trusted projects and only where you allow it. |
-| Projects | **Trust** | The trusted projects and the secrets each may receive; take either back here. |
-| System | **Profiles** | Create, rename and delete [profiles](./projects.md#profiles). |
-| System | **Backup** | The last backup, **Back up now**, folder, schedule and restore. |
-| System | **Experimental** | Features that are not settled, each off until you turn it on. |
-| System | **About** | The version and data folder, [updates](#updates), [feedback](#feedback) and links to the project. |
+| Group | Menu | Tab | Contains |
+| --- | --- | --- | --- |
+| (top) | **Profile** | Profile | A year of activity from the session logs on this computer: tokens, streaks and a map of days. |
+| (top) | **Accounts** | Agent accounts | The sign-ins of your agents and the account new conversations use. |
+| (top) | **Accounts** | Git accounts | [GitHub, GitLab and Azure DevOps](./accounts.md). |
+| The app | **General** | General | Language, the command finished notice and, on macOS, keeping the computer awake: always, while an assistant works, or never. |
+| The app | **General** | Privacy | What leaves the computer and which variables assistants keep. |
+| The app | **General** | Advanced | Asking before quitting while an assistant works, the data folder and the welcome tour. |
+| The app | **General** | About | The version and data folder, [updates](#updates), [feedback](#feedback) and links to the project. |
+| The app | **Appearance** | Appearance | **Color scheme**: System (follows macOS), Light or Dark. **Themes**: GitHub (the default), Carbon or the app's own, each with a light and a dark look. **Customize colors**, **Window opacity**, **Font** (GitHub, Geist or Inter) and the font sizes of code (9–24 px, 13 by default) and of the Explorer (14 px by default). The terminal keeps its own size. |
+| The app | **Appearance** | Layout | The sidebar, the terminal's position, preview tabs and the band with the usage limits under a conversation. |
+| The app | **Conversations** | Conversations | Whether finished steps stay unfolded. |
+| The app | **Keyboard shortcuts** | Keyboard shortcuts | Every command with its key, as the keymap has it. |
+| The app | **Code** | Editor | Auto Save and the minimap. |
+| The app | **Code** | Terminal | Shell integration, keeping commands running over app restarts (macOS), and history. |
+| The app | **Code** | Language servers | A switch for each server, and which are found. Each is off until you turn it on. |
+| The app | **Code** | Commits | The message check (Conventional Commits) and what happens to an assistant's work after each turn. |
+| Agents | **Agents** | Agents | Each coding agent with a switch, its model, effort, name and command, and how a new conversation starts ([details](#agents)). |
+| Agents | **Agents** | Models | Each agent's model and effort, a model typed by hand and the commit message model. |
+| Agents | **Agents** | Skills | The skills found on this computer and in the open project. |
+| Agents | **Usage** | Usage | Limits, cost and tokens of each account. |
+| Agents | **Connections** | Connectors | Tool servers (MCP): add one and allow it in a project. |
+| Agents | **Connections** | Computer use | Not available yet; the page links to the macOS permissions it will need. |
+| Agents | **Connections** | AppSnap | Click a window of any app to attach its picture to a new conversation. |
+| Workspace | **Storage** | Storage | What the data folder takes on disk. |
+| Workspace | **Archive** | Archive | Restore or delete archived conversations. |
+| System | **Projects** | Projects folder | Where new and cloned projects are created, adding every repository in it, and what the projects take on disk. |
+| System | **Security** | Secrets | Passwords and keys, handed to programs only in trusted projects and only where you allow it. |
+| System | **Security** | Trust | The trusted projects and the secrets each may receive; take either back here. |
+| System | **Data and profiles** | Profiles | Create, rename and delete [profiles](./projects.md#profiles). |
+| System | **Data and profiles** | Backup | The last backup, **Back up now**, folder, schedule and restore. |
 
-General, Appearance, Editor, Terminal and Commits offer **Restore defaults** while something differs.
+General, Appearance, Layout, Conversations, Editor, Terminal, Commits and Advanced offer **Restore defaults** while something differs.
 
 ## Agents
 

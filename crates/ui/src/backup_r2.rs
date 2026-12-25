@@ -1,6 +1,7 @@
 //! The Cloudflare R2 part of the Backup page: where the copy of the newest backup goes, and the buttons to upload and restore it. The
 //! secret access key is typed here and goes straight to the credential store.
 
+use crate::settings_window::look::Tint;
 use crate::strings::{tr, trf};
 use crate::{
   backup_service::{BackupEvent, BackupService},
@@ -164,11 +165,11 @@ impl Render for R2Section {
           .on_click(cx.listener(|this, _, window, cx| this.remove(window, cx))),
       );
     let mut rows = vec![
-      row(tr("backupR2AccountId"), tr("backupR2ShownR2"), field(&self.account, cx), &palette),
-      row(tr("backupR2Bucket"), tr("backupR2PrivateBucket"), field(&self.bucket, cx), &palette),
-      row(tr("backupR2AccessKeyId"), tr("backupR2R2ApiToken"), field(&self.key_id, cx), &palette),
-      row(tr("backupR2SecretAccess"), tr("backupR2KeptSystems"), field(&self.secret, cx), &palette),
-      plain_row(tr("backupR2LastUpload"), Label::new(self.status()).max_w_96(), &palette),
+      row(("icons/id-card.svg", Tint::Blue), tr("backupR2AccountId"), tr("backupR2ShownR2"), field(&self.account, cx), cx),
+      row(("icons/database.svg", Tint::Orange), tr("backupR2Bucket"), tr("backupR2PrivateBucket"), field(&self.bucket, cx), cx),
+      row(("icons/key-round.svg", Tint::Yellow), tr("backupR2AccessKeyId"), tr("backupR2R2ApiToken"), field(&self.key_id, cx), cx),
+      row(("icons/lock-keyhole.svg", Tint::Red), tr("backupR2SecretAccess"), tr("backupR2KeptSystems"), field(&self.secret, cx), cx),
+      plain_row(("icons/cloud-upload.svg", Tint::Green), tr("backupR2LastUpload"), Label::new(self.status()).max_w_96(), cx),
       div().child(buttons),
     ];
     if let Some(note) = self.note.clone() {

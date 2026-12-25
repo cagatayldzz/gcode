@@ -29,9 +29,9 @@ announced as a button and shows the theme's focus color (`ring`). Give it an `ar
 `contrast_of` in `theme.rs` lists the color pairs every palette must keep readable, the focus outline included;
 `crates/ui/tests/theme_contrast.rs` checks all of them.
 
-## Layout, experiments and Zen Mode
+## Layout and Zen Mode
 
-`workspace/layout.rs`. The terminal panel is placed with the **Layout: …** commands (full area, below the editor or right of the editor); the experiment *Drag the terminal to a side* (Settings → Experimental, off by default) adds a grip at the top of the panel that is dragged onto **Full area**, **Below the editor** or **Right of the editor**. **View: Toggle Zen Mode** (`⌥⌘Z`) draws only the editor and
+`workspace/layout.rs`. The terminal panel is placed with the **Layout: …** commands (full area, below the editor or right of the editor). **View: Toggle Zen Mode** (`⌥⌘Z`) draws only the editor and
 the terminals. Only what is drawn changes, so open files and shells are untouched. The hidden sidebar and the terminal side are saved
 (`sidebar_hidden`, `terminal_dock` in the preferences); Zen Mode is not.
 

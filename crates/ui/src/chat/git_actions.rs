@@ -2,15 +2,11 @@
 //! request that conflicts with its base.
 
 use super::{Chat, ChatEvent};
+use crate::components::quiet;
 use crate::menu::MenuButton as _;
 use crate::strings::{tr, trf};
 use gpui_kit::{
-  component::{
-    button::{Button, ButtonVariants as _},
-    h_flex,
-    menu::PopupMenuItem,
-    ActiveTheme as _, Icon, Sizable as _,
-  },
+  component::{button::Button, h_flex, menu::PopupMenuItem, ActiveTheme as _, Icon, Sizable as _},
   prelude::*,
   *,
 };
@@ -38,7 +34,7 @@ struct GitStep {
 }
 
 impl Chat {
-  /// What the footer shows of them: the button of the menu, with the fix before it while there is a conflict.
+  /// What the header shows of them: the button of the menu, with the fix before it while there is a conflict.
   /// `None` with nothing checked out and nothing to approve: outside a repository there is no git step to take.
   pub(crate) fn render_footer_git(&self, cx: &mut Context<Self>) -> Option<Div> {
     if self.checked_out.is_none() && !self.conversation.approvable() {
@@ -46,8 +42,7 @@ impl Chat {
     }
     let step = self.git_step();
     let fix = self.can_fix_conflicts(&step).then(|| {
-      Button::new("footer-fix-conflicts")
-        .ghost()
+      quiet(Button::new("footer-fix-conflicts"), cx)
         .small()
         .cursor_pointer()
         .icon(Icon::empty().path("icons/triangle-alert.svg").text_color(cx.theme().warning))
@@ -57,8 +52,7 @@ impl Chat {
     // The branch this conversation's work goes to, with its name one click from being changed. Outside a repository there is none,
     // whatever name was kept.
     let branch = self.checked_out.as_ref().and_then(|_| self.conversation.own_branch()).map(|name| {
-      Button::new("footer-own-branch")
-        .ghost()
+      quiet(Button::new("footer-own-branch"), cx)
         .small()
         .cursor_pointer()
         .max_w_48()
@@ -83,7 +77,7 @@ impl Chat {
     step.conflicted && !self.conversation.working && !self.conversation.pushing
   }
 
-  /// The button that opens all the steps, with the menu right above it.
+  /// The button that opens all the steps, with the menu right under it.
   fn git_menu(&self, step: &GitStep, cx: &mut Context<Self>) -> impl IntoElement + use<> {
     let chat = cx.entity().downgrade();
     // A commit needs changes of this conversation that are not on a branch yet, and nothing else at work on them.
@@ -96,14 +90,13 @@ impl Chat {
     // Only a branch with a request can be merged; the item is left out until then.
     let request = self.conversation.open_branch().filter(|_| self.conversation.board_status() == Status::PullRequest);
     let can_merge = request.is_some_and(|branch| branch.pull_request.is_some()).then_some(step.ready);
-    Button::new("footer-git")
-      .ghost()
+    quiet(Button::new("footer-git"), cx)
       .small()
       .cursor_pointer()
       .icon(Icon::empty().path("icons/git-merge.svg"))
       .label(tr("componentsGitAction"))
       .loading(self.conversation.pushing)
-      .native_dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, _, _| {
+      .native_dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
         let item = |label: &'static str, icon: &'static str, enabled: bool, event: fn() -> ChatEvent| {
           let chat = chat.clone();
           PopupMenuItem::new(label).icon(Icon::empty().path(icon)).disabled(!enabled).on_click(move |_, _, cx| {

@@ -232,7 +232,8 @@ impl Workspace {
       .child(
         h_flex()
           .flex_none()
-          .h_10()
+          // As low as the band of the usage limits.
+          .h_8()
           .px_2()
           .gap_1()
           .items_center()

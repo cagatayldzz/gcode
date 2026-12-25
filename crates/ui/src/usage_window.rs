@@ -3,6 +3,7 @@
 
 use crate::agent_accounts::Key;
 use crate::components::{segmented, Segment};
+use crate::settings_window::look::{tile, Mark, Tint};
 use crate::strings::{tr, trf};
 use crate::theme::{colors, FONT_SIZE_SM};
 use crate::workspace::Workspace;
@@ -346,10 +347,10 @@ impl UsageView {
       .rounded_md()
       .border_1()
       .border_color(palette.border)
-      .child(stat(tr("usageWindowCostEstimate"), money(total.cost.total()), muted))
-      .child(stat(tr("usageWindowProcessed"), short(total.tokens.total()), muted))
-      .child(stat(tr("usageWindowSessions"), total.sessions().to_string(), muted))
-      .child(stat(tr("usageWindowCacheSavings"), money(total.cost.saved), muted));
+      .child(stat(("icons/circle-dollar-sign.svg", Tint::Green), tr("usageWindowCostEstimate"), money(total.cost.total()), cx))
+      .child(stat(("icons/cpu.svg", Tint::Blue), tr("usageWindowProcessed"), short(total.tokens.total()), cx))
+      .child(stat(("icons/messages-square.svg", Tint::Purple), tr("usageWindowSessions"), total.sessions().to_string(), cx))
+      .child(stat(("icons/piggy-bank.svg", Tint::Yellow), tr("usageWindowCacheSavings"), money(total.cost.saved), cx));
     section.child(stats).child(self.chart(&self.week, true, cx))
   }
 
@@ -375,14 +376,14 @@ impl UsageView {
       .border_1()
       .border_color(palette.border)
       .child(if money_page {
-        stat(tr("usageWindowCostEstimate"), money(total.cost.total()), muted)
+        stat(("icons/circle-dollar-sign.svg", Tint::Green), tr("usageWindowCostEstimate"), money(total.cost.total()), cx)
       } else {
-        stat(tr("usageWindowProcessed"), short(total.tokens.total()), muted)
+        stat(("icons/cpu.svg", Tint::Blue), tr("usageWindowProcessed"), short(total.tokens.total()), cx)
       })
-      .child(stat(tr("usageWindowSessions"), total.sessions().to_string(), muted))
-      .child(stat(tr("usageWindowCachedInput"), short(total.tokens.cache_read), muted))
-      .child(stat(tr("commonOutput"), short(total.tokens.output), muted))
-      .child(stat(tr("usageWindowCacheSavings"), money(total.cost.saved), muted));
+      .child(stat(("icons/messages-square.svg", Tint::Purple), tr("usageWindowSessions"), total.sessions().to_string(), cx))
+      .child(stat(("icons/database.svg", Tint::Cyan), tr("usageWindowCachedInput"), short(total.tokens.cache_read), cx))
+      .child(stat(("icons/arrow-up-from-line.svg", Tint::Orange), tr("commonOutput"), short(total.tokens.output), cx))
+      .child(stat(("icons/piggy-bank.svg", Tint::Yellow), tr("usageWindowCacheSavings"), money(total.cost.saved), cx));
     let mut note = tr("usageWindowReadSession").to_string();
     if total.unpriced > 0 {
       note.push_str(&trf("usageWindowTokensModels", &[&short(total.unpriced)]));
@@ -608,14 +609,17 @@ impl Render for UsageView {
   }
 }
 
-/// One total of a period: what it is over its figure.
-fn stat(title: &'static str, value: String, muted: Hsla) -> Div {
+/// One total of a period: its mark, then what it is over its figure.
+fn stat(mark: Mark, title: &'static str, value: String, cx: &App) -> Div {
+  let muted = colors(cx).text_secondary;
   v_flex()
     .flex_1()
     .min_w_0()
-    .px_4()
+    .px_3()
     .py_3()
-    .child(div().text_size(FONT_SIZE_SM).text_color(muted).child(title))
+    .gap_1()
+    .child(tile(mark.0, mark.1, cx).size_6().rounded_md())
+    .child(div().truncate().text_size(FONT_SIZE_SM).text_color(muted).child(title))
     .child(div().font_weight(FontWeight::SEMIBOLD).child(value))
 }
 
@@ -704,7 +708,7 @@ fn money(value: f64) -> String {
 }
 
 /// A count in few characters.
-fn short(count: u64) -> String {
+pub(crate) fn short(count: u64) -> String {
   match count {
     0..1_000 => count.to_string(),
     1_000..1_000_000 => format!("{:.1}K", count as f64 / 1e3),

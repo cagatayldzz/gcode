@@ -19,7 +19,7 @@ does not have is shown in English (`en.json`).
 | `trn(count, "oneKey", "manyKey")` | a count; both forms are keys |
 | `uppercase(text)` | capitals by the rules of the language |
 
-Text that is data (command titles, menu labels, assistant modes, automation templates, experiments and the fixed words of extension
+Text that is data (command titles, menu labels, assistant modes, automation templates and the fixed words of extension
 panels) stays an English sentence and is passed to `tr` where it is shown, which finds the key by that sentence. So every text in
 `en.json` has exactly one key. The stored name or id stays English, so never translate a value the code compares, saves or sends.
 

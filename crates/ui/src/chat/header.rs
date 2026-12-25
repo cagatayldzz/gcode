@@ -1,8 +1,9 @@
 //! The band over the conversation: its title, status and the switches of the panels.
 
 use super::*;
-use crate::components::{layout_switch, status_mark, thinking_dots};
+use crate::components::{layout_switch, status_mark};
 use crate::strings::tr;
+use gpui_kit::component::separator::Separator;
 
 impl Chat {
   /// The header: the status, the project and the title as one path.
@@ -49,9 +50,9 @@ impl Chat {
           }))
           .children(self.project.as_ref().map(|project| div().flex_none().text_color(muted).child(project.name())))
           .children(self.project.is_some().then(|| div().flex_none().text_color(muted).child("/")))
-          .child(div().min_w_0().truncate().font_weight(FontWeight::SEMIBOLD).child(title))
-          .when(self.conversation.working, |row| row.child(thinking_dots("chat-title-thinking", cx.theme().primary))),
+          .child(div().min_w_0().truncate().font_weight(FontWeight::SEMIBOLD).child(title)),
       )
+      .children(self.header_actions.clone())
   }
 
   /// The button of the title band that opens the changes, with how many lines the conversation's work added and removed.
@@ -90,6 +91,8 @@ impl Chat {
       .items_center()
       // Outside a repository there is nothing to compare, so there is nothing to open.
       .children(self.checked_out.is_some().then(|| self.changes_button(cx)))
+      // A line parts the changes from the switches of the panels, which are about the window rather than the work.
+      .children(self.checked_out.is_some().then(|| Separator::vertical().h_4().mx_1().color(colors(cx).border)))
       .child(
         layout_switch("chat-terminal-button", "icons/panel-bottom.svg", drawer_open, tr("commonToggleTerminal"))
           .on_click(cx.listener(|_, _, _, cx| cx.emit(ChatEvent::ToggleDrawer))),

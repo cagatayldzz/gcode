@@ -2,6 +2,17 @@
 
 use super::*;
 
+/// Opens the page of this name through the search, since a page may be a tab of a line that is named otherwise.
+fn show_settings_page(cx: &mut TestAppContext, handle: gpui_kit::AnyWindowHandle, name: &str) {
+  cx.dispatch_action(handle, ws_ui::FocusSettingsSearch);
+  draw_every_window(cx);
+  // What an earlier call typed is rubbed out first.
+  cx.simulate_keystrokes(handle, &format!("end{}", " backspace".repeat(40)));
+  cx.simulate_input(handle, name);
+  cx.simulate_keystrokes(handle, "enter");
+  draw_every_window(cx);
+}
+
 /// The trust page lists a trusted project with the secrets it may receive and takes its trust back.
 #[gpui_kit::test]
 fn the_trust_page_lists_a_trusted_project_and_revokes_it(cx: &mut TestAppContext) {
@@ -20,8 +31,9 @@ fn the_trust_page_lists_a_trusted_project_and_revokes_it(cx: &mut TestAppContext
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
     // A menu entry is a plain element, so it is found through the label inside it and clicked there.
-    let page = gpui_kit::ElementId::from("settings-page-Trust");
-    let point = window.elements().into_iter().find(|element| element.path().contains(&page)).expect("Trust is in the menu").bounds().center();
+    let page = gpui_kit::ElementId::from("settings-page-Security");
+    let point =
+      window.elements().into_iter().find(|element| element.path().contains(&page)).expect("the line of Trust is in the menu").bounds().center();
     window.pointer_move(point, None, cx);
     window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
     window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
@@ -212,17 +224,7 @@ fn the_language_servers_page_lists_every_family_and_saves_a_switched_off_one(cx:
   let (data, handle) = open_window_with_project(cx);
   cx.dispatch_action(handle, ws_ui::OpenSettings);
   draw_every_window(cx);
-  cx.update_window(handle, |_, window, cx| {
-    use gpui_kit::test::{TestEventExt as _, TestQueryExt as _};
-
-    window.render_frame(cx);
-    let page = gpui_kit::ElementId::from("settings-page-Language servers");
-    let point = window.elements().into_iter().find(|element| element.path().contains(&page)).expect("the page's navigation label").bounds().center();
-    window.pointer_move(point, None, cx);
-    window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
-    window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
-  })
-  .unwrap();
+  show_settings_page(cx, handle, "Language servers");
   draw_every_window(cx);
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
@@ -347,23 +349,10 @@ fn a_failed_save_is_shown_in_the_window(cx: &mut TestAppContext) {
 /// The Keyboard shortcuts page draws from the keymap, and a changed preference page offers its defaults back.
 #[gpui_kit::test]
 fn settings_lists_shortcuts_and_restores_defaults(cx: &mut TestAppContext) {
-  use gpui_kit::test::{TestEventExt as _, TestQueryExt as _};
-
   let (data, handle) = open_window_with_project(cx);
   cx.dispatch_action(handle, ws_ui::OpenSettings);
   draw_every_window(cx);
-  let click_page = |name: &'static str, cx: &mut TestAppContext| {
-    cx.update_window(handle, |_, window, cx| {
-      window.render_frame(cx);
-      let page = gpui_kit::ElementId::from(gpui_kit::SharedString::from(format!("settings-page-{name}")));
-      let point = window.elements().into_iter().find(|element| element.path().contains(&page)).expect("the page is in the menu").bounds().center();
-      window.pointer_move(point, None, cx);
-      window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
-      window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
-    })
-    .unwrap();
-    draw_every_window(cx);
-  };
+  let click_page = |name: &'static str, cx: &mut TestAppContext| show_settings_page(cx, handle, name);
   click_page("Keyboard shortcuts", cx);
   click_page("Editor", cx);
   cx.update_window(handle, |_, window, cx| {
@@ -411,8 +400,6 @@ fn the_sections_of_the_backup_page_open_and_close(cx: &mut TestAppContext) {
 /// The Git accounts page offers what other profiles have connected.
 #[gpui_kit::test]
 fn the_git_accounts_page_offers_the_accounts_of_other_profiles(cx: &mut TestAppContext) {
-  use gpui_kit::test::{TestEventExt as _, TestQueryExt as _};
-
   let (data, handle) = open_window_with_project(cx);
   let other = data.path().join("profiles/work");
   fs::create_dir_all(&other).unwrap();
@@ -422,15 +409,7 @@ fn the_git_accounts_page_offers_the_accounts_of_other_profiles(cx: &mut TestAppC
   fs::write(other.join("accounts.json"), accounts.to_string()).unwrap();
   cx.dispatch_action(handle, ws_ui::OpenSettings);
   draw_every_window(cx);
-  cx.update_window(handle, |_, window, cx| {
-    window.render_frame(cx);
-    let page = gpui_kit::ElementId::from("settings-page-Git accounts");
-    let point = window.elements().into_iter().find(|element| element.path().contains(&page)).expect("the page is in the menu").bounds().center();
-    window.pointer_move(point, None, cx);
-    window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
-    window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
-  })
-  .unwrap();
+  show_settings_page(cx, handle, "Git accounts");
   draw_every_window(cx);
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
@@ -438,4 +417,27 @@ fn the_git_accounts_page_offers_the_accounts_of_other_profiles(cx: &mut TestAppC
     assert!(window.try_find("account-import-all").is_none(), "one account needs no button for all");
   })
   .unwrap();
+}
+
+/// Every page of the list opens from it and draws with a project open.
+#[gpui_kit::test]
+fn every_settings_page_opens_and_draws(cx: &mut TestAppContext) {
+  let (_data, handle) = open_window_with_project(cx);
+  cx.dispatch_action(handle, ws_ui::OpenSettings);
+  draw_every_window(cx);
+  let pages =
+    ["Profile", "Layout", "Conversations", "Models", "Skills", "Connectors", "Computer use", "AppSnap", "Storage", "Archive", "Privacy", "Advanced"];
+  for name in pages {
+    show_settings_page(cx, handle, name);
+    cx.run_until_parked();
+    draw_every_window(cx);
+    // A page that shares its line shows as the chosen tab, so its tab being there says the page was reached.
+    if !["Profile", "Storage", "Archive"].contains(&name) {
+      cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.try_find(gpui_kit::SharedString::from(format!("settings-tab-{name}"))).is_some(), "{name} is shown");
+      })
+      .unwrap();
+    }
+  }
 }

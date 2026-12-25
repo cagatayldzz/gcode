@@ -4,6 +4,7 @@ use crate::strings::{tr, trf};
 use crate::{
   components::{display_path, icon_tile},
   settings::SettingsModel,
+  settings_window::look::{empty, Tint},
   theme::{colors, FONT_SIZE_SM},
   workspace::Workspace,
 };
@@ -163,8 +164,9 @@ impl Render for TrustList {
         .child(header)
         .children(groups)
     });
-    v_flex().gap_2().children(blocks).when(trust.projects.is_empty(), |list: Div| {
-      list.child(Label::new(tr("trustListNoProject")).text_size(FONT_SIZE_SM).text_color(theme.muted_foreground))
-    })
+    v_flex()
+      .gap_2()
+      .children(blocks)
+      .when(trust.projects.is_empty(), |list: Div| list.child(empty(("icons/shield-check.svg", Tint::Green), tr("trustListNoProject"), cx)))
   }
 }

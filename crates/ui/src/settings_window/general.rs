@@ -1,34 +1,61 @@
 //! The General page (language and notifications), the Editor page (saving and what is shown beside the text), the Terminal page and
 //! the Commits page, each as titled cards of rows.
 
+use super::look::{Mark, Tint};
 use super::{card, row, section, SettingsWindow};
 use crate::strings::tr;
 use crate::theme::colors;
 use gpui_kit::{
-  component::{switch::Switch, v_flex},
+  component::{h_flex, switch::Switch, v_flex},
   *,
 };
-use ws_storage::Preferences;
+use ws_storage::{KeepAwake, Preferences};
 
 impl SettingsWindow {
   /// A row with a switch that reads and writes one preference.
-  fn switch_row(&self, id: &'static str, title: &'static str, description: &'static str, on: bool, set: fn(&mut Preferences, bool), cx: &App) -> Div {
+  pub(super) fn switch_row(
+    &self,
+    mark: Mark,
+    id: &'static str,
+    title: &'static str,
+    description: &'static str,
+    on: bool,
+    set: fn(&mut Preferences, bool),
+    cx: &App,
+  ) -> Div {
     let store = self.store.clone();
     let switch = Switch::new(id).accessibility_label(title).checked(on).on_click(move |value, _, cx| {
       let value = *value;
       store.update(cx, move |preferences| set(preferences, value))
     });
-    row(title, description, switch, &colors(cx))
+    row(mark, title, description, switch, cx)
+  }
+
+  /// The choice of when the computer is kept awake, one button each.
+  fn keep_awake_control(&self, current: KeepAwake, cx: &App) -> Div {
+    let choices = [(KeepAwake::On, tr("extensionsOn")), (KeepAwake::Agent, tr("toolStepsAgent")), (KeepAwake::Off, tr("commonOff"))];
+    h_flex().gap_1().children(choices.map(|(choice, label)| {
+      let store = self.store.clone();
+      Self::choice(SharedString::from(format!("keep-awake-{}", choice.name())), label, current == choice, cx).on_click(move |_, _, cx| {
+        store.update(cx, |preferences| preferences.keep_awake = choice);
+        // Deferred: the windows are asked what they want, this one among them.
+        cx.defer(crate::keep_awake::refresh);
+      })
+    }))
   }
 
   /// Build the profile's general preferences controls.
   pub(super) fn general(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let palette = colors(cx);
     let preferences = self.store.preferences(cx);
-    let language = card(&palette, vec![row(tr("commonLanguage"), tr("generalLanguageInterface"), self.language_control(cx), &palette)]);
+    let language = card(
+      &palette,
+      vec![row(("icons/languages.svg", Tint::Blue), tr("commonLanguage"), tr("generalLanguageInterface"), self.language_control(cx), cx)],
+    );
     let notifications = card(
       &palette,
       vec![self.switch_row(
+        ("icons/bell.svg", Tint::Orange),
         "command-finished-notice",
         tr("generalCommandFinished"),
         tr("generalShowNotification"),
@@ -37,22 +64,14 @@ impl SettingsWindow {
         cx,
       )],
     );
-    let conversations = card(
-      &palette,
-      vec![self.switch_row(
-        "archive-done-chats",
-        tr("generalArchiveFinished"),
-        tr("generalArchiveConversation"),
-        preferences.archive_done_chats,
-        |preferences, value| preferences.archive_done_chats = value,
-        cx,
-      )],
-    );
-    v_flex()
-      .gap_8()
-      .child(section(tr("commonLanguage"), language))
-      .child(section(tr("commonNotifications"), notifications))
-      .child(section(tr("generalConversations"), conversations))
+    let power = crate::keep_awake::SUPPORTED.then(|| {
+      let state = if crate::keep_awake::active(cx) { tr("generalAwakeNow") } else { tr("generalAwakeIdle") };
+      let control = self.keep_awake_control(preferences.keep_awake, cx);
+      let described = format!("{} {state}", tr("generalKeepAwakeHint"));
+      let awake = row(("icons/coffee.svg", Tint::Orange), tr("generalKeepAwake"), described, control, cx);
+      section(tr("generalPower"), card(&palette, vec![awake]))
+    });
+    v_flex().gap_8().child(section(tr("commonLanguage"), language)).child(section(tr("commonNotifications"), notifications)).children(power)
   }
 
   /// Build the settings of new terminals: what their shell records and how much they keep.
@@ -63,6 +82,7 @@ impl SettingsWindow {
       &palette,
       vec![
         self.switch_row(
+          ("icons/square-terminal.svg", Tint::Green),
           "shell-integration",
           tr("generalShellIntegration"),
           tr("generalRecordWhere"),
@@ -71,6 +91,7 @@ impl SettingsWindow {
           cx,
         ),
         self.switch_row(
+          ("icons/infinity.svg", Tint::Purple),
           "persistent-terminals",
           tr("generalKeepCommands"),
           tr("generalCommandsNew"),
@@ -80,7 +101,10 @@ impl SettingsWindow {
         ),
       ],
     );
-    let history = card(&palette, vec![row(tr("generalTerminalHistory"), tr("generalLinesEachNew"), self.scrollback_control(cx), &palette)]);
+    let history = card(
+      &palette,
+      vec![row(("icons/history.svg", Tint::Yellow), tr("generalTerminalHistory"), tr("generalLinesEachNew"), self.scrollback_control(cx), cx)],
+    );
     v_flex().gap_8().child(section("Shell", shell)).child(section(tr("commonHistory"), history))
   }
 
@@ -91,6 +115,7 @@ impl SettingsWindow {
     let files = card(
       &palette,
       vec![self.switch_row(
+        ("icons/save.svg", Tint::Blue),
         "auto-save",
         tr("generalAutoSave"),
         tr("generalSaveEditedFiles"),
@@ -102,6 +127,7 @@ impl SettingsWindow {
     let display = card(
       &palette,
       vec![self.switch_row(
+        ("icons/map.svg", Tint::Purple),
         "minimap",
         tr("generalMinimap"),
         tr("generalShowOverview"),
@@ -120,6 +146,7 @@ impl SettingsWindow {
     let messages = card(
       &palette,
       vec![self.switch_row(
+        ("icons/check-check.svg", Tint::Green),
         "conventional-commits",
         tr("commonConventionalCommits"),
         tr("generalRefuseCommit"),
@@ -132,6 +159,7 @@ impl SettingsWindow {
       &palette,
       vec![
         self.switch_row(
+          ("icons/git-branch.svg", Tint::Blue),
           "branch-after-turn",
           tr("generalCommitEachTurn"),
           tr("generalWhenAssistant"),
@@ -140,6 +168,7 @@ impl SettingsWindow {
           cx,
         ),
         self.switch_row(
+          ("icons/git-merge.svg", Tint::Purple),
           "merge-after-turn",
           tr("generalMergeEachTurn"),
           tr("generalAfterCommitPush"),

@@ -234,7 +234,6 @@ They are HTML mock-ups with invented sample data, not captures of the running ap
 - Secrets
 - Trust
 - Backup
-- Experimental
 - About
 
 ## Settings dialogs (19)

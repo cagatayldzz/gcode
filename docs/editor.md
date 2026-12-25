@@ -215,14 +215,7 @@ References** lists every use of the symbol under the cursor.
 
 ## Large files
 
-A file opens up to 2 MiB (16 MiB when a definition leads to it). From 1 MiB (`ws_ui::large_file`) the minimap is not built, sticky
-scroll is off and the file is not sent to a language server; Everything else keeps working.
-
-## Sticky scroll
-
-The lines that open the blocks around the first visible line stay above the text (at most four, outermost first); a click scrolls to
-one. `ws_index::scopes` finds them from indentation alone, so it works for every language; `ws_ui::sticky_scroll` draws them after the
-editor's layout. **Settings → Editor → Sticky scroll** turns it off (`sticky_scroll` in `preferences.json`).
+A file opens up to 2 MiB (16 MiB when a definition leads to it). From 1 MiB (`ws_ui::large_file`) the minimap is not built and the file is not sent to a language server; Everything else keeps working.
 
 ## Snippets
 

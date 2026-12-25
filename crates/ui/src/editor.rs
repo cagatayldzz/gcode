@@ -5,7 +5,6 @@ use crate::disk_seen::SeenFiles;
 use crate::find_bar::FindBar;
 use crate::minimap::{line_styles, Minimap};
 use crate::model_viewer::ModelViewer;
-use crate::sticky_scroll::StickyScroll;
 use crate::strings::{tr, trf};
 pub(crate) use crate::syntax::language_for;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -121,8 +120,6 @@ struct ReadyFile {
   /// The approved language server’s symbol overlay, allocated on the first result.
   semantic: Option<semantic_colors::SemanticColors>,
   minimap: Entity<Minimap>,
-  /// The headers of the blocks around the first visible line, kept in sight above the text.
-  sticky: Entity<StickyScroll>,
   git: git_changes::GitChanges,
   git_preview: Option<git_changes::GitPreview>,
   dirty: bool,

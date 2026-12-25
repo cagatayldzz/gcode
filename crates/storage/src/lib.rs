@@ -65,7 +65,7 @@ pub use local_history::{LocalHistory, Version, KEPT_VERSIONS, LARGEST_VERSIONED}
 pub use notifications::{Notice, NotificationHistory, KEPT_NOTIFICATIONS, LONGEST_MESSAGE};
 pub use paths::{data_dir, index_dir, make_private, migrate_legacy_data_dir};
 pub use preferences::{
-  Experiment, FontChoice, PaletteChoice, Preferences, TerminalDock, ThemeChoice, DEFAULT_CODE_FONT_SIZE, DEFAULT_EXPLORER_FONT_SIZE,
+  FontChoice, KeepAwake, PaletteChoice, Preferences, TerminalDock, ThemeChoice, DEFAULT_CODE_FONT_SIZE, DEFAULT_EXPLORER_FONT_SIZE,
   DEFAULT_TERMINAL_SCROLLBACK, FONT_SIZES, MAX_WINDOW_OPACITY, MIN_WINDOW_OPACITY, TERMINAL_SCROLLBACK,
 };
 pub use profiles::{delete_profile_files, Profile, ProfileList, DEFAULT_PROFILE};
@@ -86,7 +86,7 @@ pub use ssh_profiles::{SshProfile, SshProfiles, DEFAULT_PORT};
 pub use templates::{create_from_template, Template, Templates, MAX_TEMPLATE_BYTES, MAX_TEMPLATE_FILES};
 pub use terminal_layouts::{Cut as LayoutCut, SavedLayout, SavedNode, TerminalLayouts, MAX_DEPTH as MAX_LAYOUT_DEPTH, MAX_PANES, MAX_TABS};
 pub use theme_colors::{export_theme, import_theme, is_color, ThemeColors, THEME_TOKENS};
-pub use tool_servers::{project_tool_servers, tool_servers_in, ToolServer, PROJECT_TOOL_FILE};
+pub use tool_servers::{project_tool_servers, set_tool_server, tool_servers_in, ToolServer, PROJECT_TOOL_FILE};
 pub use trust::{migrate_language_approvals, Access, Grant, ProcessKind, Trust};
 pub use window::{WindowMode, WindowPlacement};
 pub use workspace_export::{export_workspace, import_workspace, Imported};

@@ -104,7 +104,6 @@ impl Workspace {
       selected_change: None,
       sidebar_visible: !settings.read(cx).preferences.sidebar_hidden,
       zen: false,
-      dragging_terminal: false,
       sidebar_tab: SidebarTab::default(),
       pane_tabs: Vec::new(),
       terminal_pane_tab: false,
@@ -415,8 +414,6 @@ impl Workspace {
             this.sync_menus(true, cx);
             crate::recent::refresh_dock_menu(cx);
           }
-          // Turning automatic archiving on takes effect at once.
-          this.archive_finished_chats(cx);
           // A changed choice of language servers applies to the open files at once.
           for editor in this.editor_panels() {
             editor.update(cx, |editor, cx| editor.refresh_language_servers(window, cx));
@@ -525,8 +522,6 @@ impl Workspace {
           cx.background_executor().timer(REFRESH_INTERVAL).await;
           round = round.wrapping_add(1);
           let refreshed = this.update_in(cx, |this, window, cx| {
-            // Conversations grow old while nothing else happens, also in a window that is not in front.
-            this.archive_finished_chats(cx);
             if this.window_active || round.is_multiple_of(BACKGROUND_REFRESH_EVERY) {
               if !this.watched || round.is_multiple_of(WATCHED_REFRESH_EVERY) || std::env::var_os("WS_PERF_PERIODIC").is_some() {
                 this.refresh_in_background(cx);

@@ -8,7 +8,11 @@ use crate::{
   assistants::{enabled, Assistant},
   components::{usage_meter, CenteredModal as _},
   settings::{SettingsModel, Store},
-  settings_window::{card, row},
+  settings_window::{
+    card,
+    look::{badge, Tint},
+    row,
+  },
   theme::{colors, FONT_SIZE_SM},
   workspace::Workspace,
 };
@@ -244,8 +248,8 @@ impl AgentAccountsPage {
           .items_center()
           .justify_center()
           .rounded_full()
-          .bg(palette.accent.opacity(0.14))
-          .text_color(palette.accent)
+          .bg(Tint::of(&assistant.id).color(cx).opacity(0.15))
+          .text_color(Tint::of(&assistant.id).color(cx))
           .font_weight(FontWeight::SEMIBOLD)
           .child(initial),
       )
@@ -256,6 +260,11 @@ impl AgentAccountsPage {
           .child(Label::new(who).font_weight(FontWeight::SEMIBOLD))
           .child(Label::new(detail).text_size(FONT_SIZE_SM).text_color(palette.text_secondary)),
       )
+      // A dot says at a glance whether the account is signed in.
+      .children(status.map(|status| {
+        let tint = if status.signed_in { Tint::Green } else { Tint::Gray };
+        badge(if status.signed_in { tr("agentAccountsSignedIn") } else { tr("accountNotSigned") }, tint, cx)
+      }))
       // The account new conversations use says so; each other one offers to become it.
       .child(if chosen {
         h_flex()
@@ -331,7 +340,7 @@ impl Render for AgentAccountsPage {
         },
       ));
     let list = if rows.is_empty() {
-      card(&palette, vec![row(tr("accountNoAccounts"), tr("accountTurnAgent"), div(), &palette)])
+      card(&palette, vec![row(("icons/shield.svg", Tint::Gray), tr("accountNoAccounts"), tr("accountTurnAgent"), div(), cx)])
     } else {
       v_flex().gap_2().children(rows)
     };

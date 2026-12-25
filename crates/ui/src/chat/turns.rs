@@ -624,6 +624,11 @@ impl Chat {
     }))
   }
 
+  /// Whether the work of a finished turn shows: the preference says how turns start, and a click on one turns that one around.
+  pub(super) fn turn_is_open(&self, turn: usize, cx: &App) -> bool {
+    self.settings.read(cx).preferences.expand_tool_steps != self.open_turns.contains(&turn)
+  }
+
   /// Folds or unfolds the work of the turn that starts at `turn`.
   fn toggle_turn(&mut self, turn: usize, cx: &mut Context<Self>) {
     // Unfolding must not push its own line out of sight.
@@ -654,7 +659,7 @@ impl Chat {
     let unfolds = !working && folds;
     let id = SharedString::from(format!("chat-work-{turn}"));
     let mark = crate::model_card::agent_icon(logo.as_deref(), cx).size_3().into_any_element();
-    let arrow = unfolds.then(|| self.open_turns.contains(&turn));
+    let arrow = unfolds.then(|| self.turn_is_open(turn, cx));
     h_flex()
       .id(id.clone())
       .group(id.clone())

@@ -90,7 +90,7 @@ impl Chat {
 
 impl Render for Chat {
   fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-    self.sync_list();
+    self.sync_list(cx);
     let column = || v_flex().flex_none().w_full().max_w(rems(48.)).px_6();
     let at_end = self.distance_to_end() < rems(2.).to_pixels(FONT_SIZE);
     let to_end = (!at_end && !self.list.is_following_tail()).then(|| {

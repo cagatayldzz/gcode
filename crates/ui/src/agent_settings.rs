@@ -2,6 +2,7 @@
 //! command line.
 
 use crate::menu::MenuButton as _;
+use crate::settings_window::look::{tile, Tint};
 use crate::strings::{tr, trf};
 use crate::{
   assistants::{assistants, configured, Assistant, Choice},
@@ -9,7 +10,7 @@ use crate::{
   components::{segmented, Segment},
   settings::{SettingsModel, Store},
   settings_window::{card, group, row},
-  theme::{colors, Colors, FONT_SIZE_SM},
+  theme::{colors, FONT_SIZE_SM},
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -20,7 +21,7 @@ use gpui_kit::{
     label::Label,
     menu::PopupMenuItem,
     switch::Switch,
-    v_flex, Icon, IconName, Sizable as _,
+    v_flex, IconName, Sizable as _,
   },
   *,
 };
@@ -207,26 +208,22 @@ impl AgentSettings {
   }
 
   /// The icon, name and state of an agent at the left of its row.
-  fn identity(assistant: &Assistant, state: &'static str, default: bool, palette: &Colors) -> Div {
-    h_flex()
-      .gap_3()
-      .flex_1()
-      .min_w_0()
-      .items_center()
-      .child(div().flex_none().p_2().rounded_md().bg(palette.surface_alt).child(Icon::empty().path("icons/bot.svg").size_4()))
-      .child(
-        v_flex()
-          .min_w_0()
-          .child(h_flex().gap_2().child(Label::new(assistant.name.clone()).font_weight(FontWeight::MEDIUM)).when(default, |title| {
+  fn identity(assistant: &Assistant, state: &'static str, default: bool, cx: &App) -> Div {
+    let palette = colors(cx);
+    h_flex().gap_3().flex_1().min_w_0().items_center().child(tile("icons/bot.svg", Tint::of(&assistant.id), cx)).child(
+      v_flex()
+        .min_w_0()
+        .child(
+          h_flex().gap_2().child(Label::new(assistant.name.clone()).font_weight(FontWeight::MEDIUM)).when(default, |title| {
             title.child(div().px_1p5().rounded_md().bg(palette.surface_alt).text_size(FONT_SIZE_SM).child(tr("commonDefault")))
-          }))
-          .child(Label::new(state).text_size(FONT_SIZE_SM).text_color(palette.text_secondary)),
-      )
+          }),
+        )
+        .child(Label::new(state).text_size(FONT_SIZE_SM).text_color(palette.text_secondary)),
+    )
   }
 
   /// The row of an installed agent: switch, menu and the way to its page.
   fn provider_row(&self, assistant: &Assistant, default: bool, agents: &AgentPreferences, cx: &mut Context<Self>) -> Div {
-    let palette = colors(cx);
     let id = assistant.id.clone();
     let off = agents.provider(&id).disabled;
     let state = if assistant.chat.is_empty() { tr("agentRunsTerminal") } else { tr("agentChatTerminal") };
@@ -273,7 +270,7 @@ impl AgentSettings {
       .small()
       .icon(IconName::ChevronRight)
       .on_click(cx.listener(move |this, _, window, cx| this.open(id.clone(), window, cx)));
-    h_flex().gap_3().px_4().py_3().items_center().child(Self::identity(assistant, state, default, &palette)).child(toggle).child(menu).child(open)
+    h_flex().gap_3().px_4().py_3().items_center().child(Self::identity(assistant, state, default, cx)).child(toggle).child(menu).child(open)
   }
 
   /// The list of agents and how a new conversation starts.
@@ -303,7 +300,7 @@ impl AgentSettings {
         for assistant in &missing {
           let id = assistant.id.clone();
           rows.push(
-            h_flex().gap_3().px_4().py_3().items_center().child(Self::identity(assistant, tr("agentNotFoundLoginPath"), false, &palette)).child(
+            h_flex().gap_3().px_4().py_3().items_center().child(Self::identity(assistant, tr("agentNotFoundLoginPath"), false, cx)).child(
               Button::new(SharedString::from(format!("agent-command-{id}")))
                 .small()
                 .outline()
@@ -347,35 +344,41 @@ impl AgentSettings {
       .px_4()
       .py_3()
       .child(
-        v_flex()
-          .gap_0p5()
-          .child(Label::new(tr("agentPermissionMode")).font_weight(FontWeight::MEDIUM))
-          .child(Label::new(tr("agentAgentsSettingsUses")).text_size(FONT_SIZE_SM).text_color(palette.text_secondary)),
+        h_flex().gap_3().items_center().child(tile("icons/shield-check.svg", Tint::Green, cx)).child(
+          v_flex()
+            .flex_1()
+            .min_w_0()
+            .gap_0p5()
+            .child(Label::new(tr("agentPermissionMode")).font_weight(FontWeight::MEDIUM))
+            .child(Label::new(tr("agentAgentsSettingsUses")).text_size(FONT_SIZE_SM).text_color(palette.text_secondary)),
+        ),
       )
       .child(segmented("agent-mode", segments, chosen, pick, cx));
     let (plan_store, chat_store) = (self.store.clone(), self.store.clone());
     let sessions = card(
       &palette,
       vec![
-        row(tr("agentDefaultAgent"), tr("agentStartsNew"), default_picker, &palette),
+        row(("icons/bot.svg", Tint::Blue), tr("agentDefaultAgent"), tr("agentStartsNew"), default_picker, cx),
         mode,
         row(
+          ("icons/map.svg", Tint::Yellow),
           tr("agentStartPlanMode"),
           tr("agentAgentsPlan"),
           Switch::new("agent-plan")
             .accessibility_label(tr("agentStartPlanMode"))
             .checked(agents.plan)
             .on_click(move |value, _, cx| update_agents(&plan_store, cx, |agents| agents.plan = *value)),
-          &palette,
+          cx,
         ),
         row(
+          ("icons/message-square.svg", Tint::Cyan),
           tr("agentStartChat"),
           tr("agentOffRunsEveryAgent"),
           Switch::new("agent-chat")
             .accessibility_label(tr("agentStartChat"))
             .checked(agents.chat)
             .on_click(move |value, _, cx| update_agents(&chat_store, cx, |agents| agents.chat = *value)),
-          &palette,
+          cx,
         ),
       ],
     );
@@ -404,13 +407,14 @@ impl AgentSettings {
     let enabled = card(
       &palette,
       vec![row(
+        ("icons/power.svg", Tint::Green),
         tr("commonEnabled"),
         tr("agentOffHidesNew"),
         Switch::new("agent-enabled").accessibility_label(tr("commonEnabled")).checked(!provider.disabled).on_click(move |value, _, cx| {
           let (value, id) = (*value, id.clone());
           update_agents(&store, cx, |agents| agents.providers.entry(id).or_default().disabled = !value);
         }),
-        &palette,
+        cx,
       )],
     );
     // A text row: the name and what it does over its box.
@@ -428,14 +432,14 @@ impl AgentSettings {
       let id = detail.id.clone();
       let pick = self
         .pick("agent-model", &assistant.models, &provider.model, move |agents, value| agents.providers.entry(id.clone()).or_default().model = value);
-      defaults.push(row(tr("commonModel"), tr("agentNewConversations"), pick, &palette));
+      defaults.push(row(("icons/cpu.svg", Tint::Blue), tr("commonModel"), tr("agentNewConversations"), pick, cx));
     }
     if !assistant.efforts.is_empty() {
       let id = detail.id.clone();
       let pick = self.pick("agent-effort", &assistant.efforts, &provider.effort, move |agents, value| {
         agents.providers.entry(id.clone()).or_default().effort = value
       });
-      defaults.push(row(tr("agentSettingsEffort"), tr("agentHowHardModel"), pick, &palette));
+      defaults.push(row(("icons/gauge.svg", Tint::Orange), tr("agentSettingsEffort"), tr("agentHowHardModel"), pick, cx));
     }
     let launch = vec![
       text(1, tr("commonCommand"), tr("agentProgramNameOrPath")),
