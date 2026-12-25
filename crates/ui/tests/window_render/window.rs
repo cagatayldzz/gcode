@@ -447,3 +447,38 @@ fn the_right_panel_opens_its_own_diff_and_code_views(cx: &mut TestAppContext) {
   })
   .unwrap();
 }
+
+/// The diff of the right panel shows nothing until a file is clicked, and clicking that file again closes it.
+#[gpui_kit::test]
+fn the_side_diff_shows_a_file_only_while_it_is_chosen(cx: &mut TestAppContext) {
+  use gpui_kit::test::TestQueryExt as _;
+  let (data, handle) = open_window_with_project_trust(cx, true);
+  let project = data.path().join("project");
+  git2::Repository::init(&project).expect("create the repository");
+  fs::write(project.join("note.txt"), "changed\n").expect("write a changed file");
+  cx.dispatch_action(handle, ws_ui::NewThread);
+  draw_every_window(cx);
+  let press = |cx: &mut TestAppContext, id: &'static str| {
+    cx.update_window(handle, |_, window, cx| {
+      window.render_frame(cx);
+      window.click(id, cx);
+    })
+    .unwrap();
+    draw_every_window(cx);
+  };
+  // The button of the diff's header is there exactly while a diff is shown.
+  let shown = |cx: &mut TestAppContext| {
+    cx.update_window(handle, |_, window, cx| {
+      window.render_frame(cx);
+      window.try_find("side-diff-open").is_some()
+    })
+    .unwrap()
+  };
+  press(cx, "composer-side-button");
+  press(cx, "side-surface-diff");
+  assert!(!shown(cx), "no file is chosen for the user");
+  press(cx, "side-diff-unstaged-note.txt");
+  assert!(shown(cx));
+  press(cx, "side-diff-unstaged-note.txt");
+  assert!(!shown(cx), "clicking the chosen file again closes its diff");
+}
