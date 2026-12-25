@@ -93,3 +93,14 @@ fn an_older_file_is_migrated() {
   assert_eq!(read(&path)["version"], TRANSCRIPT_VERSION);
   assert!(read(&path).get("status").is_none());
 }
+
+/// An answer nobody has read is still unread after a restart.
+#[test]
+fn the_unread_mark_is_saved() {
+  let folder = tempfile::tempdir().unwrap();
+  let (mut conversation, path) = saved(folder.path());
+  assert_eq!(read(&path).get("unseen"), None);
+  conversation.unseen = true;
+  save(folder.path(), &conversation).unwrap();
+  assert!(load_all(folder.path()).remove(0).unseen);
+}

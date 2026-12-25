@@ -508,6 +508,8 @@ impl Workspace {
           }
           let id = this.profile.id.clone();
           crate::profiles::update_profiles(cx, |list| list.set_last(&id));
+          // Coming back to the window reads the conversation it shows.
+          this.see_shown_chat(window, cx);
           this.sync_menus(true, cx);
           this.announce_update(window, cx);
           this.refresh_in_background(cx);
