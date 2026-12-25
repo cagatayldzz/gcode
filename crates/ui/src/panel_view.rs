@@ -39,7 +39,6 @@ use std::{
   sync::{Arc, Mutex},
 };
 use ws_extensions::{
-  WriteRefusals,
   Board, ButtonStyle, Capability, Confirm, Effect, Entry, Event, Fields, Gap, Host, ItemAction, MenuEntry, Moment, Node, Panel, PanelSpec, Post,
   Provider, Repository, TextStyle, Tone, View, WriteRefusals, NOT_TRUSTED,
 };
