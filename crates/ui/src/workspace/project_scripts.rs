@@ -293,8 +293,9 @@ impl Workspace {
       self.drop_side_shell(&old, window, cx);
     }
     terminal.update(cx, |terminal, cx| terminal.set_title(script.name.clone().into(), cx));
-    if right {
-      self.side_shells.push((key.root.clone(), terminal.clone()));
+    // Without a conversation on screen there is no panel to hold it.
+    if let Some(owner) = self.side_owner(cx).filter(|_| right) {
+      self.side_shells.push(super::side_panel::SideShell { owner, root: key.root.clone(), terminal: terminal.clone() });
     } else {
       self.terminal_tabs.entry(key.root.clone()).or_insert_with(Arrangement::new).add_tab(terminal.clone());
     }
@@ -309,15 +310,19 @@ impl Workspace {
   /// Reveal the terminal that belongs to the selected invocation.
   fn show_script_terminal(&mut self, key: &ScriptKey, window: &mut Window, cx: &mut Context<Self>) {
     let Some(terminal) = self.script_runs.get(key).and_then(|run| run.terminal.clone()) else { return };
-    if self.side_shells.iter().any(|(_, shell)| shell == &terminal) {
+    if let Some(at) = self.side_shells.iter().position(|shell| shell.terminal == terminal) {
       if self.open_side(cx) {
-        self.side_shell = Some(terminal.entity_id());
+        // Run from another conversation, it comes to the panel of this one.
+        if let Some(owner) = self.side_owner(cx) {
+          self.side_panels.entry(owner.clone()).or_default().shell = Some(terminal.entity_id());
+          self.side_shells[at].owner = owner;
+        }
         self.focus_pane(&terminal, window, cx);
         cx.notify();
         return;
       }
       // Away from a conversation there is no panel at the right, so the terminal moves to the others, to be seen.
-      self.side_shells.retain(|(_, shell)| shell != &terminal);
+      self.side_shells.remove(at);
       self.terminal_tabs.entry(key.root.clone()).or_insert_with(Arrangement::new).add_tab(terminal.clone());
     }
     let Some(tabs) = self.terminal_tabs.get_mut(&key.root) else { return };
@@ -327,7 +332,7 @@ impl Workspace {
     self.drawer_browser = None;
     // Under a conversation, or one being written, the output opens in the drawer and the page stays.
     let drawer = self.shown_chat.is_some() || self.composer.is_some();
-    self.panels.drawer |= drawer;
+    self.drawer_open |= drawer;
     if drawer {
       self.focus_pane(&terminal, window, cx);
       cx.notify();

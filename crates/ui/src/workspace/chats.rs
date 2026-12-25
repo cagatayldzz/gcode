@@ -157,13 +157,12 @@ impl Workspace {
         this.card_request(project, *request, window, cx);
       }
       ChatEvent::ToggleSide => {
-        this.panels.side = !this.panels.side;
-        cx.notify();
+        this.set_side_open(!this.side_open(cx), cx);
       }
       ChatEvent::ToggleDrawer => {
-        this.panels.drawer = !this.panels.drawer;
+        this.drawer_open = !this.drawer_open;
         // An open drawer shows what it has, or offers what it can open; nothing is started by opening it.
-        if this.panels.drawer {
+        if this.drawer_open {
           // Its shells are those of the conversation's own project, so that one is opened under it.
           let project = chat.read(cx).conversation.project.clone();
           this.open_chat_project(project, window, cx);
@@ -244,11 +243,13 @@ impl Workspace {
     self.shown_chat = Some(chat.clone());
     // Reading a conversation leaves the open project alone, unless the drawer is open: it stays open for every conversation, and
     // its shells must be those of the project of the one on screen.
-    if self.panels.drawer {
+    if self.drawer_open {
       let project = chat.read(cx).conversation.project.clone();
       self.open_chat_project(project, window, cx);
     }
     self.sync_card(cx);
+    // Its panel's diff may be older than what happened since it was last on screen.
+    self.reload_side_diff(cx);
     // Its own lines are counted at once when its card is open.
     self.watch_card_changes(chat, cx);
     // The project's list of assistants that are off bounds where the next message may move the conversation.
@@ -434,6 +435,7 @@ impl Workspace {
     if self.shown_chat.as_ref() == Some(chat) {
       self.show_new_thread(window, cx);
     }
+    self.drop_side(&super::side_panel::SideOwner::Chat(id), cx);
     self.chats.retain(|other| other != chat);
     self.picked.chats.retain(|other| other != chat);
     cx.notify();

@@ -77,7 +77,7 @@ impl Workspace {
   /// Check whether a terminal in the project has foreground work.
   pub(super) fn project_has_terminal_activity(&self, root: &Path, cx: &App) -> bool {
     let drawer = self.terminal_tabs.get(root).into_iter().flat_map(|tabs| tabs.panes());
-    let side = self.side_shells.iter().filter(|(project, _)| project == root).map(|(_, terminal)| terminal);
+    let side = self.side_shells.iter().filter(|shell| shell.root == root).map(|shell| &shell.terminal);
     drawer.chain(side).any(|terminal| terminal.read(cx).has_foreground_job())
   }
 
@@ -153,7 +153,7 @@ impl Workspace {
     {
       ws_terminal::keep_hosted_sessions();
       let tabbed = self.terminal_tabs.values().flat_map(|tabs| tabs.panes());
-      tabbed.chain(self.side_shells.iter().map(|(_, terminal)| terminal)).for_each(|terminal| terminal.read(cx).end_if_idle());
+      tabbed.chain(self.side_shells.iter().map(|shell| &shell.terminal)).for_each(|terminal| terminal.read(cx).end_if_idle());
       if let Some(host) = crate::session_host::host() {
         host.shut_down_if_unused();
       }
@@ -312,7 +312,7 @@ impl Workspace {
   /// What the terminals of this window are running, as `project: program`, for a question before the app ends.
   pub(crate) fn unfinished_work(&self, cx: &App) -> Vec<String> {
     let tabbed = self.terminal_tabs.iter().flat_map(|(root, tabs)| tabs.panes().into_iter().map(move |terminal| (root, terminal)));
-    let side = self.side_shells.iter().map(|(root, terminal)| (root, terminal));
+    let side = self.side_shells.iter().map(|shell| (&shell.root, &shell.terminal));
     let mut seen = std::collections::HashSet::new();
     tabbed
       .chain(side)
@@ -332,7 +332,7 @@ impl Workspace {
       .terminal_tabs
       .iter()
       .flat_map(|(root, tabs)| tabs.panes().into_iter().map(move |terminal| (root.clone(), terminal.clone())))
-      .chain(self.side_shells.iter().cloned())
+      .chain(self.side_shells.iter().map(|shell| (shell.root.clone(), shell.terminal.clone())))
       .filter(|(_, terminal)| terminal.read(cx).has_foreground_job())
       .collect();
     if running.is_empty() {
@@ -521,7 +521,7 @@ impl Workspace {
       return;
     }
     self.drawer_browser = None;
-    self.panels.drawer = true;
+    self.drawer_open = true;
   }
 
   /// Opens or closes the drawer of the conversation on screen.
@@ -807,7 +807,7 @@ impl Workspace {
 
   /// Whether the terminals are in a drawer, under a conversation or under one being started.
   pub(super) fn drawer_shown(&self) -> bool {
-    self.panels.drawer && (self.shown_chat.is_some() || self.composer.is_some())
+    self.drawer_open && (self.shown_chat.is_some() || self.composer.is_some())
   }
 
   /// Hides the terminals; the programs keep running. The keyboard goes back to the window, so shortcuts keep working.
@@ -815,14 +815,14 @@ impl Workspace {
     // The next drawer opens at its usual height.
     self.drawer_maximized = false;
     // Under a conversation the terminal is a drawer: hiding it closes the drawer and leaves the conversation where it is.
-    if let Some(chat) = self.shown_chat.clone().filter(|_| self.panels.drawer) {
-      self.panels.drawer = false;
+    if let Some(chat) = self.shown_chat.clone().filter(|_| self.drawer_open) {
+      self.drawer_open = false;
       window.defer(cx, move |window, cx| chat.update(cx, |chat, cx| chat.focus(window, cx)));
       cx.notify();
       return;
     }
     // Under a new conversation too, the drawer closes and the box stays.
-    if self.composer.is_some() && self.panels.drawer {
+    if self.composer.is_some() && self.drawer_open {
       self.toggle_composer_terminal(window, cx);
       self.composer_input.update(cx, |input, cx| input.focus(window, cx));
       return;

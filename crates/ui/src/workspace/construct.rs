@@ -2,9 +2,8 @@
 
 use super::file_actions::FileActions;
 use super::{
-  projects, thread_selection, usage_button, BranchTab, ConversationPanels, GitView, PullRequests, SidebarTab, Workspace, ACTIVITY_LOG_HEIGHT,
-  BACKGROUND_REFRESH_EVERY, COMMIT_PLACEHOLDER, HISTORY_PAGE, PANEL_REFRESH_EVERY, REFRESH_INTERVAL, RIGHT_PANEL_WIDTH, TERMINAL_PULSE_INTERVAL,
-  WATCHED_REFRESH_EVERY,
+  projects, thread_selection, usage_button, BranchTab, GitView, PullRequests, SidebarTab, Workspace, ACTIVITY_LOG_HEIGHT, BACKGROUND_REFRESH_EVERY,
+  COMMIT_PLACEHOLDER, HISTORY_PAGE, PANEL_REFRESH_EVERY, REFRESH_INTERVAL, RIGHT_PANEL_WIDTH, TERMINAL_PULSE_INTERVAL, WATCHED_REFRESH_EVERY,
 };
 use crate::project_state::Retained;
 use crate::strings::{tr, trf};
@@ -257,7 +256,8 @@ impl Workspace {
       activity_log: None,
       activity_log_height: ACTIVITY_LOG_HEIGHT,
       terminal_open: false,
-      panels: ConversationPanels::default(),
+      drawer_open: false,
+      side_panels: HashMap::new(),
       drawer_maximized: false,
       system_terminal: false,
       terminal_place: settings.read(cx).preferences.terminal_dock,
@@ -451,11 +451,9 @@ impl Workspace {
       composer_checked_out: None,
       recent_authors: Vec::new(),
       browsers: Vec::new(),
-      side_browser: None,
       drawer_browser: None,
       split_browser: None,
       side_shells: Vec::new(),
-      side_shell: None,
       // Only Unix has a session host to bring terminals back from.
       #[cfg(unix)]
       adopted_terminals: Default::default(),

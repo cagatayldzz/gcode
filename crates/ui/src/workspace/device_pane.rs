@@ -1,6 +1,7 @@
 //! The device pane: the simulator's device list in the second editor group, and the one-time setup that comes before it.
 
 use super::browser_pane::BrowserPlace;
+use super::browser_pane::BrowserPlace;
 use super::*;
 use crate::components::KeyboardStop as _;
 use crate::strings::{tr, trf};

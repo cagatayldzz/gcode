@@ -241,12 +241,9 @@ impl Chat {
       .collect();
     // A reply quotes the words; a message of attachments alone is named by their marks.
     let quoted = match words.is_empty() {
-      true => attached
-        .iter()
-        .enumerate()
-        .map(|(index, path)| crate::attachment_marks::mark(Kind::drawn(path), index + 1))
-        .collect::<Vec<_>>()
-        .join(" "),
+      true => {
+        attached.iter().enumerate().map(|(index, path)| crate::attachment_marks::mark(Kind::drawn(path), index + 1)).collect::<Vec<_>>().join(" ")
+      }
       false => words.clone(),
     };
     let reply = self.reply_button(format!("chat-reply-own-{at}"), quoted, tr("turnsReplyMessage"), cx);
@@ -280,49 +277,49 @@ impl Chat {
     }
     let group = SharedString::from(format!("chat-message-{at}"));
     v_flex()
-        .id(group.clone())
-        .group(group.clone())
-        .items_end()
-        .gap_1()
-        // Pictures and videos are a block of their own above the text bubble, so that many of them sit side by side.
-        .children(gallery)
-        .when(!tiles.is_empty(), |column| column.child(h_flex().gap_2().flex_wrap().justify_end().children(tiles)))
-        .when(!words.is_empty(), |column| {
-          column.child(div().max_w(rems(32.)).px_4().py_2p5().rounded_md().bg(cx.theme().primary.opacity(0.14)).child(
-            v_flex().gap_1p5().children(cite::parts(&words).into_iter().enumerate().map(|(index, part)| {
-              match part {
-                cite::Part::Words(words) => crate::attachment_view::marked_words(format!("chat-words-{at}-{index}"), words, &attached, cx),
-                // A quote is a quiet line of its own above the words about it.
-                cite::Part::Quote(quote) => div()
-                  .px_2p5()
-                  .py_1()
-                  .rounded_md()
-                  .bg(cx.theme().foreground.opacity(0.08))
-                  .text_size(FONT_SIZE_SM)
-                  .text_color(muted)
-                  .truncate()
-                  .child(quote.split_whitespace().collect::<Vec<_>>().join(" "))
-                  .into_any_element(),
-              }
-            })),
-          ))
-        })
-        // Out of sight until the message is pointed at. They keep their room, so that nothing moves when they show.
-        .child(
-          h_flex()
-            .gap_0p5()
-            .items_center()
-            .text_color(muted)
-            .opacity(0.)
-            .group_hover(group, |row| row.opacity(1.))
-            .child(div().pr_1().child(said(format!("chat-said-{at}"), *when, cx)))
-            .child(self.copy_button(format!("chat-copy-{at}"), text.clone(), cx))
-            .child(edit)
-            .child(reply)
-            .children(restore)
-            .children(undo),
-        )
-        .into_any_element()
+      .id(group.clone())
+      .group(group.clone())
+      .items_end()
+      .gap_1()
+      // Pictures and videos are a block of their own above the text bubble, so that many of them sit side by side.
+      .children(gallery)
+      .when(!tiles.is_empty(), |column| column.child(h_flex().gap_2().flex_wrap().justify_end().children(tiles)))
+      .when(!words.is_empty(), |column| {
+        column.child(div().max_w(rems(32.)).px_4().py_2p5().rounded_md().bg(cx.theme().primary.opacity(0.14)).child(v_flex().gap_1p5().children(
+          cite::parts(&words).into_iter().enumerate().map(|(index, part)| {
+            match part {
+              cite::Part::Words(words) => crate::attachment_view::marked_words(format!("chat-words-{at}-{index}"), words, &attached, cx),
+              // A quote is a quiet line of its own above the words about it.
+              cite::Part::Quote(quote) => div()
+                .px_2p5()
+                .py_1()
+                .rounded_md()
+                .bg(cx.theme().foreground.opacity(0.08))
+                .text_size(FONT_SIZE_SM)
+                .text_color(muted)
+                .truncate()
+                .child(quote.split_whitespace().collect::<Vec<_>>().join(" "))
+                .into_any_element(),
+            }
+          }),
+        )))
+      })
+      // Out of sight until the message is pointed at. They keep their room, so that nothing moves when they show.
+      .child(
+        h_flex()
+          .gap_0p5()
+          .items_center()
+          .text_color(muted)
+          .opacity(0.)
+          .group_hover(group, |row| row.opacity(1.))
+          .child(div().pr_1().child(said(format!("chat-said-{at}"), when, cx)))
+          .child(self.copy_button(format!("chat-copy-{at}"), text.to_string(), cx))
+          .child(edit)
+          .child(reply)
+          .children(restore)
+          .children(undo),
+      )
+      .into_any_element()
   }
 
   /// A quiet line that can be unfolded: a mark, words and, when pointed at, a fill. The caller says what a click does.

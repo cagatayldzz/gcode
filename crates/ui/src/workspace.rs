@@ -153,6 +153,7 @@ mod render_problems;
 mod render_projects;
 mod safe_start;
 mod search;
+mod side_panel;
 mod side_views;
 mod snippets;
 mod stall_alert;
@@ -406,17 +407,6 @@ const WINDOW_SAVE_DELAY: Duration = Duration::from_millis(500);
 enum BranchTab {
   Branches,
   PullRequests,
-}
-
-/// Which panels stand around the conversation on screen, written or being written.
-#[derive(Clone, Copy, Default)]
-struct ConversationPanels {
-  /// The terminal drawer under the conversation.
-  drawer: bool,
-  /// The panel at the right.
-  side: bool,
-  /// The panel at the right takes the whole width of the conversation's place.
-  side_maximized: bool,
 }
 
 /// One window: the title bar, the sidebar on the left and the open project on the right.
@@ -693,8 +683,10 @@ pub struct Workspace {
   /// How tall the activity log panel is, as the user dragged it.
   activity_log_height: Pixels,
   terminal_open: bool,
-  /// The drawer and the right panel of conversations. They belong to the window, so every conversation shows the same ones.
-  panels: ConversationPanels,
+  /// The terminal drawer under a conversation is open. It belongs to the window, so every conversation shows it.
+  drawer_open: bool,
+  /// The panel at the right of each conversation and new message that had one.
+  side_panels: HashMap<side_panel::SideOwner, side_panel::SidePanel>,
   /// The terminal drawer under a conversation takes the whole height, until it is restored or hidden.
   drawer_maximized: bool,
   terminal_place: TerminalPlace,
@@ -837,17 +829,14 @@ pub struct Workspace {
   composer_checked_out: Option<(PathBuf, Option<SharedString>)>,
   /// The authors the commit menu offers as co-authors, read when the history moves so that opening the menu reads nothing.
   recent_authors: Vec<(String, String)>,
-  /// The browser of the right panel, and whether it is the surface on screen there.
-  /// The tabs of the browser beside the conversations, and which of them is shown.
+  /// The pages of the panels, the drawer and the second editor group.
   browsers: Vec<browser_pane::BrowserTab>,
-  /// The page on screen in the panel at the right, and the one in the drawer.
-  side_browser: Option<EntityId>,
+  /// The page on screen in the drawer.
   drawer_browser: Option<EntityId>,
   /// The page chosen in the second editor group; `None` while its terminal or devices are chosen.
   split_browser: Option<EntityId>,
-  /// The shells of the panel at the right, each with its project, and the one on screen there.
-  side_shells: Vec<(PathBuf, Entity<Terminal>)>,
-  side_shell: Option<EntityId>,
+  /// The shells of the panels at the right.
+  side_shells: Vec<side_panel::SideShell>,
   /// Folders whose terminals kept by the session host were already brought back. The host exists on Unix only.
   #[cfg(unix)]
   adopted_terminals: std::collections::HashSet<PathBuf>,
