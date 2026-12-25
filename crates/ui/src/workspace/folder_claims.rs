@@ -88,8 +88,6 @@ impl Workspace {
             Step::Ended => {
               let _ = this.update_in(cx, |this, window, cx| {
                 if let Some(chat) = chat.upgrade() {
-                  // A tool that wrote unwatched has not led to a name yet; without the commit of each turn it is shown from here.
-                  this.keep_branch_names(cx);
                   this.branch_turn(chat, window, cx);
                 }
               });
@@ -135,10 +133,8 @@ impl Workspace {
               if !parts.is_empty() {
                 let root = looked.root().to_path_buf();
                 let stale = chat.update(cx, |chat, cx| chat.claim(turn, &root, parts, cx)).unwrap_or_default();
-                // The first change of code is where a conversation gets its branch name.
                 // The panel's diff lists only the conversation's files, which this may have added to.
                 let _ = this.update(cx, |this, cx| {
-                  this.keep_branch_names(cx);
                   this.reload_side_diff(cx);
                 });
                 if let (Some(turn), false) = (turn, stale.is_empty()) {

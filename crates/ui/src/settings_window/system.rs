@@ -1,6 +1,6 @@
 //! The Privacy, Advanced, Computer use and AppSnap pages.
 
-use super::look::{badge, empty, tile, Mark, Tint};
+use super::look::{badge, empty, tile, Mark};
 use super::{card, plain_row, row, section, Page, SettingsWindow};
 use crate::strings::{tr, trf};
 use crate::theme::{colors, FONT_SIZE_SM};
@@ -17,13 +17,13 @@ use gpui_kit::{
 /// The panes of System Settings that controlling the desktop and picturing windows need, with the mark and button id of each.
 const PERMISSIONS: [(Mark, &str, &str, &str); 2] = [
   (
-    ("icons/accessibility.svg", Tint::Blue),
+    "icons/accessibility.svg",
     "open-accessibility",
     "systemAccessibility",
     "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
   ),
   (
-    ("icons/screen-share.svg", Tint::Red),
+    "icons/screen-share.svg",
     "open-screen-recording",
     "systemScreenRecording",
     "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture",
@@ -54,9 +54,9 @@ impl SettingsWindow {
       .gap_3()
       .p_4()
       .items_center()
-      .child(tile("icons/monitor.svg", Tint::Orange, cx))
+      .child(tile("icons/monitor.svg", cx))
       .child(div().flex_1().min_w_0().text_size(FONT_SIZE_SM).text_color(palette.text_secondary).child(tr("computerNotYet")))
-      .child(badge(tr("computerNotAvailable"), Tint::Orange, cx));
+      .child(badge(tr("computerNotAvailable"), cx));
     v_flex()
       .gap_8()
       .child(card(&palette, vec![state]))
@@ -74,7 +74,7 @@ impl SettingsWindow {
       .on_click(move |_, window, cx| workspace.update(cx, |workspace, cx| workspace.capture_window(window, cx)));
     v_flex()
       .gap_8()
-      .child(card(&palette, vec![row(("icons/camera.svg", Tint::Purple), tr("appSnapWindow"), tr("appSnapHint"), capture, cx)]))
+      .child(card(&palette, vec![row("icons/camera.svg", tr("appSnapWindow"), tr("appSnapHint"), capture, cx)]))
       .child(section(tr("systemPermissions"), card(&palette, self.permission_rows(&PERMISSIONS[1..], cx))))
   }
 
@@ -85,9 +85,9 @@ impl SettingsWindow {
     let network = card(
       &palette,
       vec![
-        plain_row(("icons/eye-off.svg", Tint::Green), tr("privacyAnalytics"), badge(tr("privacyNoneCollected"), Tint::Green, cx), cx),
+        plain_row("icons/eye-off.svg", tr("privacyAnalytics"), badge(tr("privacyNoneCollected"), cx), cx),
         self.switch_row(
-          ("icons/refresh-cw.svg", Tint::Blue),
+          "icons/refresh-cw.svg",
           "privacy-check-updates",
           tr("settingsCheckUpdates"),
           tr("privacyUpdatesHint"),
@@ -109,31 +109,19 @@ impl SettingsWindow {
         .px_4()
         .py_2()
         .items_center()
-        .child(tile("icons/braces.svg", Tint::Cyan, cx))
+        .child(tile("icons/braces.svg", cx))
         .child(div().flex_1().min_w_0().child(Label::new(name.clone())))
         .child(button)
     });
     let mut environment: Vec<Div> = inherited.collect();
     if environment.is_empty() {
-      environment.push(div().child(empty(("icons/braces.svg", Tint::Cyan), tr("privacyNoVariables"), cx)));
+      environment.push(div().child(empty("icons/braces.svg", tr("privacyNoVariables"), cx)));
     }
     let access = card(
       &palette,
       vec![
-        row(
-          ("icons/shield-check.svg", Tint::Green),
-          tr("privacyTrust"),
-          tr("settingsProjectsTrust"),
-          self.page_link("privacy-trust", Page::Trust, cx),
-          cx,
-        ),
-        row(
-          ("icons/lock-keyhole.svg", Tint::Orange),
-          tr("commonSecrets"),
-          tr("settingsPasswordsKeys"),
-          self.page_link("privacy-secrets", Page::Secrets, cx),
-          cx,
-        ),
+        row("icons/shield-check.svg", tr("privacyTrust"), tr("settingsProjectsTrust"), self.page_link("privacy-trust", Page::Trust, cx), cx),
+        row("icons/lock-keyhole.svg", tr("commonSecrets"), tr("settingsPasswordsKeys"), self.page_link("privacy-secrets", Page::Secrets, cx), cx),
       ],
     );
     v_flex()
@@ -150,7 +138,7 @@ impl SettingsWindow {
     let behavior = card(
       &palette,
       vec![self.switch_row(
-        ("icons/log-out.svg", Tint::Red),
+        "icons/log-out.svg",
         "confirm-quit",
         tr("advancedConfirmQuit"),
         tr("advancedConfirmQuitHint"),
@@ -165,14 +153,14 @@ impl SettingsWindow {
       &palette,
       vec![
         row(
-          ("icons/folder.svg", Tint::Yellow),
+          "icons/folder.svg",
           tr("settingsDataFolder"),
           trf("advancedDataHint", &[&crate::components::display_path(&data)]),
           Button::new("advanced-data").small().outline().label(tr("commonRevealInFinder")).on_click(move |_, _, cx| cx.reveal_path(&folder)),
           cx,
         ),
         row(
-          ("icons/sparkles.svg", Tint::Purple),
+          "icons/sparkles.svg",
           tr("advancedWelcome"),
           tr("advancedWelcomeHint"),
           Button::new("advanced-welcome")

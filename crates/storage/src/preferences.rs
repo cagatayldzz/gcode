@@ -272,8 +272,6 @@ pub struct Preferences {
   pub command_finished_notice: bool,
   /// Leave the steps of a finished turn unfolded instead of closing them under one line.
   pub expand_tool_steps: bool,
-  /// Leave out the band under a conversation with the account's limits and the Git and project actions.
-  pub hide_status_footer: bool,
   /// Ask before quitting while an assistant is working.
   pub confirm_quit: bool,
   /// When the computer is kept from going to sleep by itself.
@@ -309,7 +307,7 @@ impl Default for Preferences {
       hide_minimap: false,
       devices_ready: false,
       commit_instructions: None,
-      branch_after_turn: true,
+      branch_after_turn: false,
       merge_after_turn: false,
       check_updates: true,
       welcome_shown: false,
@@ -325,7 +323,6 @@ impl Default for Preferences {
       shell_integration: true,
       command_finished_notice: true,
       expand_tool_steps: false,
-      hide_status_footer: false,
       confirm_quit: true,
       keep_awake: KeepAwake::default(),
       persistent_terminals: true,
@@ -388,7 +385,7 @@ impl Preferences {
       hide_minimap: root.get("hide_minimap").and_then(Value::as_bool).unwrap_or(false),
       devices_ready: root.get("devices_ready").and_then(Value::as_bool).unwrap_or(false),
       commit_instructions: root.get("commit_instructions").and_then(Value::as_str).map(str::to_owned),
-      branch_after_turn: root.get("branch_after_turn").and_then(Value::as_bool).unwrap_or(true),
+      branch_after_turn: root.get("branch_after_turn").and_then(Value::as_bool).unwrap_or(false),
       merge_after_turn: root.get("merge_after_turn").and_then(Value::as_bool).unwrap_or(false),
       check_updates: root.get("check_updates").and_then(Value::as_bool).unwrap_or(true),
       welcome_shown: root.get("welcome_shown").and_then(Value::as_bool).unwrap_or(false),
@@ -404,7 +401,6 @@ impl Preferences {
       shell_integration: root.get("shell_integration").and_then(Value::as_bool).unwrap_or(true),
       command_finished_notice: root.get("command_finished_notice").and_then(Value::as_bool).unwrap_or(true),
       expand_tool_steps: root.get("expand_tool_steps").and_then(Value::as_bool).unwrap_or(false),
-      hide_status_footer: root.get("hide_status_footer").and_then(Value::as_bool).unwrap_or(false),
       confirm_quit: root.get("confirm_quit").and_then(Value::as_bool).unwrap_or(true),
       keep_awake: root.get("keep_awake").and_then(Value::as_str).map(KeepAwake::from_name).unwrap_or_default(),
       persistent_terminals: root.get("persistent_terminals").and_then(Value::as_bool).unwrap_or(true),
@@ -454,7 +450,6 @@ impl Preferences {
       "shell_integration": self.shell_integration,
       "command_finished_notice": self.command_finished_notice,
       "expand_tool_steps": self.expand_tool_steps,
-      "hide_status_footer": self.hide_status_footer,
       "confirm_quit": self.confirm_quit,
       "keep_awake": self.keep_awake.name(),
       "persistent_terminals": self.persistent_terminals,

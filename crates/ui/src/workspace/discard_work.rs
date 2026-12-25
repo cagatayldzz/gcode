@@ -307,8 +307,6 @@ impl Workspace {
     // A branch that was there before stays, but the thread lets go of it just as well.
     let deleted = discarded.done.deleted_branch.is_some() || discarded.done.rewound_branch.is_some();
     chat.update(cx, |chat, cx| chat.discard(said, deleted, cx));
-    // The thread gets a name for its next branch.
-    self.keep_branch_names(cx);
     window.push_notification(Notification::success(tr("discardWorkWorkThreadDiscarded")), cx);
   }
 

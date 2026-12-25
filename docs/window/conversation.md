@@ -30,17 +30,17 @@ box is the one of the new conversation (`message_box.rs`): it grows with its tex
 **Changes button** (`chat/header.rs`). In the title band, left of the drawer and panel switches, in a repository: it opens the diff and shows the lines the
 conversation's work added and removed, counted while the conversation is on screen.
 
-**Footer** (`workspace/status_footer.rs`). A band under a conversation and a new one, below the terminal drawer. At the left the
-account's 5-hour and weekly limits, with a refresh button; a click opens the limits and, one step further, the assistant's accounts
-to choose, add or manage. Under a conversation that is all it holds, and it is left out without limits to show. While a conversation
-is being written, the project's servers and actions stand at its right.
+**Usage** (`workspace/status_footer.rs`). In the column of threads, between the filters and the new-thread button: the account's
+5-hour and weekly limits, with a refresh button; a click opens the limits and, one step further, the assistant's accounts to
+choose, add or manage.
 
 **Header actions** (`HeaderActions` in `workspace/status_footer.rs`). At the right of a conversation's header, in a quiet color: its
 branch (a click renames it) and **Git Action**, whose menu opens under it with every git step (**Commit**, **Pull**, **Commit &
 push**, **Push to branch…**, **Create pull request**, **Create Branch**, and **Merge pull request** once there is a request; a step
 that cannot be taken is greyed out), with **Fix conflicts** before it while a pull request conflicts with its base; then the
 project's local servers while there are any, and the project's actions as one button, named after the last one run, whose menu runs,
-changes, deletes and adds them. A new conversation names the branch its work goes to in the row under the message box.
+changes, deletes and adds them. The header of a new conversation holds the servers and actions; it names the branch its work goes to in the row under the message
+box.
 
 **Message box** (`message_box.rs`, `model_card.rs`). At the left the plus button (files, a folder), the model button, whose
 menu opens the reasoning levels or the models beside it, and the permissions button; at the right the send button, which says *Send*
@@ -94,3 +94,7 @@ Escape, the cross or a click puts it away. A video's still picture is made by Qu
 what is attached as `@path` mentions in its last paragraph, in the order of the marks. Every message and answer can be replied to. The last message can be taken back (*Undo send*)
 until a tool runs for it: the assistant's process is ended and the message returns to the box. A session with earlier messages is
 told with the next one that the message was withdrawn.
+
+**Outline** (`chat/outline.rs`). Down the left side of the messages stands a short line for each message of the user, once there are two;
+those in sight are brighter. The lines near the pointer widen like a wave, a card says what that message asked and how it was answered,
+and a click scrolls to it. A long conversation shows the forty lines around what is being read.

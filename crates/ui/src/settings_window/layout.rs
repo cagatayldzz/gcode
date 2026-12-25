@@ -1,6 +1,5 @@
 //! The Layout and Conversations pages: which parts of the window show, and how conversations are read.
 
-use super::look::Tint;
 use super::{card, row, section, SettingsWindow};
 use crate::strings::tr;
 use crate::theme::colors;
@@ -41,32 +40,21 @@ impl SettingsWindow {
     let panels = card(
       &palette,
       vec![
-        row(("icons/panel-left.svg", Tint::Blue), tr("layoutShowSidebar"), tr("layoutShowSidebarHint"), sidebar, cx),
-        row(("icons/panel-bottom.svg", Tint::Purple), tr("layoutTerminalSide"), tr("layoutTerminalSideHint"), self.terminal_dock_control(cx), cx),
+        row("icons/panel-left.svg", tr("layoutShowSidebar"), tr("layoutShowSidebarHint"), sidebar, cx),
+        row("icons/panel-bottom.svg", tr("layoutTerminalSide"), tr("layoutTerminalSideHint"), self.terminal_dock_control(cx), cx),
       ],
     );
     let parts = card(
       &palette,
-      vec![
-        self.switch_row(
-          ("icons/eye.svg", Tint::Cyan),
-          "preview-editors",
-          tr("layoutPreviewTabs"),
-          tr("layoutPreviewTabsHint"),
-          preferences.preview_editors,
-          |preferences, value| preferences.preview_editors = value,
-          cx,
-        ),
-        self.switch_row(
-          ("icons/panel-bottom.svg", Tint::Orange),
-          "status-footer",
-          tr("layoutStatusBand"),
-          tr("layoutStatusBandHint"),
-          !preferences.hide_status_footer,
-          |preferences, value| preferences.hide_status_footer = !value,
-          cx,
-        ),
-      ],
+      vec![self.switch_row(
+        "icons/eye.svg",
+        "preview-editors",
+        tr("layoutPreviewTabs"),
+        tr("layoutPreviewTabsHint"),
+        preferences.preview_editors,
+        |preferences, value| preferences.preview_editors = value,
+        cx,
+      )],
     );
     v_flex().gap_8().child(section(tr("layoutPanels"), panels)).child(section(tr("layoutParts"), parts))
   }
@@ -78,7 +66,7 @@ impl SettingsWindow {
     let reading = card(
       &palette,
       vec![self.switch_row(
-        ("icons/list-tree.svg", Tint::Blue),
+        "icons/list-tree.svg",
         "expand-tool-steps",
         tr("conversationsExpandSteps"),
         tr("conversationsExpandStepsHint"),

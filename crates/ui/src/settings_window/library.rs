@@ -1,6 +1,6 @@
 //! The Skills, Connectors, Storage and Archive pages: what is kept on disk that assistants use or conversations left behind.
 
-use super::look::{badge, empty, letter_tile, tile, Mark, Tint};
+use super::look::{badge, empty, letter_tile, tile, Mark};
 use super::{card, plain_row, section};
 use crate::settings::SettingsModel;
 use crate::strings::{tr, trf};
@@ -37,16 +37,6 @@ struct Found {
   /// Whose folder it is in.
   owner: &'static str,
   folder: PathBuf,
-}
-
-/// The hue that tells whose folder a skill is in.
-fn owner_tint(owner: &str) -> Tint {
-  match owner {
-    "Claude Code" => Tint::Orange,
-    "Codex" => Tint::Cyan,
-    "Project" => Tint::Green,
-    _ => Tint::Purple,
-  }
 }
 
 /// The content of the Skills page.
@@ -109,17 +99,19 @@ impl Render for SkillsPage {
           .px_4()
           .py_3()
           .items_start()
-          .child(tile("icons/book-open.svg", Tint::of(&skill.name), cx))
+          .child(tile("icons/book-open.svg", cx))
           .child(
             v_flex()
               .flex_1()
               .min_w_0()
               .gap_0p5()
-              .child(h_flex().gap_2().items_center().child(Label::new(skill.name.clone()).font_weight(FontWeight::MEDIUM)).child(badge(
-                owner.to_string(),
-                owner_tint(skill.owner),
-                cx,
-              )))
+              .child(
+                h_flex()
+                  .gap_2()
+                  .items_center()
+                  .child(Label::new(skill.name.clone()).font_weight(FontWeight::MEDIUM))
+                  .child(badge(owner.to_string(), cx)),
+              )
               .child(div().line_clamp(3).text_size(FONT_SIZE_SM).text_color(palette.text_secondary).child(skill.description.clone())),
           )
           .child(
@@ -132,7 +124,7 @@ impl Render for SkillsPage {
       })
       .collect();
     if rows.is_empty() {
-      rows.push(div().child(empty(("icons/book-open.svg", Tint::Purple), tr("skillsNone"), cx)));
+      rows.push(div().child(empty("icons/book-open.svg", tr("skillsNone"), cx)));
     }
     v_flex().w_full().child(card(&palette, rows))
   }
@@ -236,7 +228,7 @@ impl Render for ConnectorsPage {
       })
       .collect();
     if rows.is_empty() {
-      rows.push(div().child(empty(("icons/plug.svg", Tint::Blue), tr("connectorsNone"), cx)));
+      rows.push(div().child(empty("icons/plug.svg", tr("connectorsNone"), cx)));
     }
     let offered: Vec<Div> = CATALOG
       .iter()
@@ -284,9 +276,9 @@ impl Render for ConnectorsPage {
 
 /// The parts of the data folder that are shown by themselves, by folder name.
 const PARTS: [(&str, &str, Mark); 3] = [
-  ("conversations", "commonConversations", ("icons/message-square.svg", Tint::Purple)),
-  ("attachments", "storageAttachments", ("icons/paperclip.svg", Tint::Orange)),
-  ("agent-accounts", "commonAgentAccounts", ("icons/shield.svg", Tint::Green)),
+  ("conversations", "commonConversations", "icons/message-square.svg"),
+  ("attachments", "storageAttachments", "icons/paperclip.svg"),
+  ("agent-accounts", "commonAgentAccounts", "icons/shield.svg"),
 ];
 
 /// The bytes of a file or of everything in a folder; links are not followed.
@@ -340,15 +332,15 @@ impl Render for StoragePage {
     let Some((total, parts)) = self.sizes else { return h_flex().justify_center().child(Spinner::new()) };
     let value = |count: u64| div().text_color(palette.text_secondary).child(bytes(count));
     let data = ws_storage::data_dir();
-    let mut rows = vec![plain_row(("icons/hard-drive.svg", Tint::Blue), tr("storageTotal"), value(total), cx)];
+    let mut rows = vec![plain_row("icons/hard-drive.svg", tr("storageTotal"), value(total), cx)];
     rows.extend(PARTS.iter().zip(parts).map(|(&(_, title, mark), size)| plain_row(mark, tr(title), value(size), cx)));
-    rows.push(plain_row(("icons/ellipsis.svg", Tint::Gray), tr("storageOther"), value(total.saturating_sub(parts.iter().sum())), cx));
+    rows.push(plain_row("icons/ellipsis.svg", tr("storageOther"), value(total.saturating_sub(parts.iter().sum())), cx));
     let reveal = Button::new("storage-reveal").small().outline().label(tr("commonRevealInFinder")).on_click(move |_, _, cx| cx.reveal_path(&data));
     let other = total.saturating_sub(parts.iter().sum());
-    let slices = PARTS.iter().zip(parts).map(|(&(_, _, mark), size)| (mark.1, size)).chain([(Tint::Gray, other)]);
-    let bar = h_flex().h_3().w_full().gap_px().rounded_full().overflow_hidden().bg(palette.surface_alt).children(slices.map(|(tint, size)| {
+    let slices = parts.into_iter().chain([other]).zip([1., 0.7, 0.45, 0.25]);
+    let bar = h_flex().h_3().w_full().gap_px().rounded_full().overflow_hidden().bg(palette.surface_alt).children(slices.map(|(size, strength)| {
       let share = if total == 0 { 0. } else { size as f32 / total as f32 };
-      div().h_full().w(relative(share)).bg(tint.color(cx))
+      div().h_full().w(relative(share)).bg(palette.accent.opacity(strength))
     }));
     v_flex().w_full().gap_4().child(bar).child(card(&palette, rows)).child(h_flex().justify_end().child(reveal))
   }
@@ -393,7 +385,7 @@ impl Render for ArchivePage {
           .px_4()
           .py_3()
           .items_center()
-          .child(tile("icons/archive.svg", Tint::of(&project), cx))
+          .child(tile("icons/archive.svg", cx))
           .child(
             v_flex()
               .flex_1()
@@ -417,7 +409,7 @@ impl Render for ArchivePage {
       })
       .collect();
     if rows.is_empty() {
-      rows.push(div().child(empty(("icons/archive.svg", Tint::Yellow), tr("archiveNone"), cx)));
+      rows.push(div().child(empty("icons/archive.svg", tr("archiveNone"), cx)));
     }
     v_flex().w_full().child(card(&palette, rows))
   }

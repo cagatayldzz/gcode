@@ -1,0 +1,214 @@
+//! The outline of a conversation: a short line for each message of the user, down the left side of the messages. The lines
+//! near the pointer widen like a wave, a card says what that message asked and how it was answered, and a click goes there.
+
+use super::*;
+use crate::components::KeyboardStop as _;
+use std::collections::HashMap;
+
+/// The width, in rems, of a line the pointer is nowhere near.
+const RESTING_WIDTH: f32 = 0.375;
+
+/// The widths, in rems, of the line under the pointer and of its neighbors, by how many lines away they are.
+const WAVE_WIDTHS: [f32; 4] = [1.875, 1.5, 1., 0.5625];
+
+/// How long a line takes to reach its new width.
+const WAVE: Duration = Duration::from_millis(180);
+
+/// The most lines shown at once; a longer conversation shows those around what is being read.
+const MAX_MARKS: usize = 40;
+
+/// The most characters of a message or an answer the card lays out, which is more than it has room for.
+const PREVIEW_CHARS: usize = 240;
+
+/// Which line the pointer is on, and where the wave came from, so that the lines move on from there.
+#[derive(Default)]
+pub(super) struct Outline {
+  /// The position of the message under the pointer.
+  hovered: Option<usize>,
+  /// The position it was on before the last change.
+  before: Option<usize>,
+  /// Counts the changes; each one starts the movement anew.
+  change: usize,
+}
+
+/// The width of the line at `index` while the pointer is on the line at `hovered`.
+fn width(index: usize, hovered: Option<usize>) -> f32 {
+  hovered.and_then(|hovered| WAVE_WIDTHS.get(index.abs_diff(hovered)).copied()).unwrap_or(RESTING_WIDTH)
+}
+
+/// Text for the card: without the marks of Markdown and on as few lines as it takes. A link keeps only its words.
+fn plain(text: &str) -> String {
+  // Only the start is looked at, since an answer can be very long and this runs on every frame the card shows.
+  let start = text.char_indices().nth(PREVIEW_CHARS * 4).map_or(text, |(end, _)| &text[..end]);
+  let mut words = String::new();
+  let mut rest = start;
+  while let Some((before, after)) = rest.split_once("](") {
+    let Some((_, after)) = after.split_once(')') else { break };
+    words.push_str(&before.replacen('[', "", 1));
+    rest = after;
+  }
+  words.push_str(rest);
+  let joined = words.split_whitespace().filter(|word| !word.chars().all(|letter| letter == '#')).collect::<Vec<_>>().join(" ");
+  joined.replace("**", "").replace('`', "").chars().take(PREVIEW_CHARS).collect()
+}
+
+impl Chat {
+  /// The positions of the turns with a row in sight, as the list was last laid out.
+  fn turns_in_sight(&self) -> Vec<usize> {
+    let bottom = self.list.viewport_bounds().bottom();
+    let mut turns: Vec<usize> = Vec::new();
+    // Rows above the top one have no bounds, and the first one below the view ends the search.
+    for ix in self.list.logical_scroll_top().item_ix..self.rows.len() {
+      if !self.list.bounds_for_item(ix).is_some_and(|bounds| bounds.top() < bottom) {
+        break;
+      }
+      let row = self.rows[ix];
+      if row.part != rows::Part::Waiting && turns.last() != Some(&row.start) {
+        turns.push(row.start);
+      }
+    }
+    turns
+  }
+
+  /// Takes the list to the message at `at`.
+  fn show_turn(&mut self, at: usize, cx: &mut Context<Self>) {
+    let Some(item_ix) = self.rows.iter().position(|row| row.start == at) else { return };
+    self.glide = None;
+    self.list.scroll_to(ListOffset { item_ix, offset_in_item: Pixels::ZERO });
+    cx.notify();
+  }
+
+  /// Moves the wave to the message at `at`, or lets the lines rest.
+  fn hover_outline(&mut self, at: Option<usize>, cx: &mut Context<Self>) {
+    if self.outline.hovered == at {
+      return;
+    }
+    self.outline = Outline { hovered: at, before: self.outline.hovered, change: self.outline.change + 1 };
+    cx.notify();
+  }
+
+  /// What the line of the message at `at` is called: the start of the message. Cheap, since every line has one on every frame.
+  fn line_name(&self, at: usize) -> String {
+    match self.conversation.items.get(at) {
+      Some(Item::User { text, .. }) => text.chars().take(80).collect(),
+      _ => String::new(),
+    }
+  }
+
+  /// What the message at `at` asked and, when there is one, the last answer of its turn.
+  fn turn_preview(&self, at: usize) -> (String, Option<String>) {
+    let items = &self.conversation.items;
+    let Some(Item::User { text, .. }) = items.get(at) else { return (String::new(), None) };
+    let (attached, words) = split_attachments(text, &self.conversation.folder);
+    // A message of attachments alone is named by them.
+    let asked = match words.is_empty() {
+      true => attached.iter().map(|path| crate::attachment_view::display_name(path)).collect::<Vec<_>>().join(" "),
+      false => plain(&words),
+    };
+    let turn = items[at + 1..].iter().take_while(|item| !matches!(item, Item::User { .. }));
+    let answer = turn.filter_map(|item| match item {
+      Item::Reply { text, .. } => Some(plain(text)),
+      _ => None,
+    });
+    (asked, answer.last())
+  }
+
+  /// The lines, halfway down the left side of the messages; none for a conversation of a single message.
+  pub(super) fn render_outline(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    let asked: Vec<usize> =
+      self.conversation.items.iter().enumerate().filter(|(_, item)| matches!(item, Item::User { .. })).map(|(at, _)| at).collect();
+    if asked.len() < 2 {
+      return None;
+    }
+    let sight = self.turns_in_sight();
+    // The topmost message in sight is the one being read.
+    let current = sight.first().copied();
+    let reading = current.and_then(|current| asked.iter().position(|&at| at == current)).unwrap_or(asked.len() - 1);
+    let first = reading.saturating_sub(MAX_MARKS / 2).min(asked.len().saturating_sub(MAX_MARKS));
+    let shown = &asked[first..asked.len().min(first + MAX_MARKS)];
+    // The wave is measured in lines, so the positions of the messages are turned into places among them.
+    let places: HashMap<usize, usize> = shown.iter().enumerate().map(|(place, &at)| (at, place)).collect();
+    let hovered = self.outline.hovered.and_then(|at| places.get(&at).copied());
+    let before = self.outline.before.and_then(|at| places.get(&at).copied());
+    let (bright, muted) = (cx.theme().foreground, cx.theme().muted_foreground);
+    let change = self.outline.change;
+    let marks: Vec<AnyElement> = shown
+      .iter()
+      .enumerate()
+      .map(|(place, &at)| {
+        let color = if hovered == Some(place) || current == Some(at) {
+          bright
+        } else if sight.contains(&at) {
+          muted
+        } else {
+          muted.opacity(0.4)
+        };
+        let (from, to) = (width(place, before), width(place, hovered));
+        let line = div().h_0p5().rounded_full().bg(color).w(rems(to));
+        let line = match from == to {
+          true => line.into_any_element(),
+          false => line
+            .with_animation(
+              SharedString::from(format!("chat-outline-wave-{at}-{change}")),
+              Animation::new(WAVE).with_easing(ease_out_quint()),
+              move |line, moved| line.w(rems(from + (to - from) * moved)),
+            )
+            .into_any_element(),
+        };
+        let card = (hovered == Some(place)).then(|| self.render_outline_card(at, cx));
+        h_flex()
+          .id(SharedString::from(format!("chat-outline-{at}")))
+          .test_support()
+          .keyboard_row(cx)
+          .relative()
+          .h_2p5()
+          .w_8()
+          .items_center()
+          .cursor_pointer()
+          .aria_label(self.line_name(at))
+          .child(line)
+          .children(card)
+          .on_hover(cx.listener(move |this, over: &bool, _, cx| {
+            // Leaving is told by the column, so that moving from one line to the next never lets the wave rest in between.
+            if *over {
+              this.hover_outline(Some(at), cx);
+            }
+          }))
+          .on_click(cx.listener(move |this, _, _, cx| this.show_turn(at, cx)))
+          .into_any_element()
+      })
+      .collect();
+    let column = v_flex()
+      .id("chat-outline")
+      .on_hover(cx.listener(|this, over: &bool, _, cx| {
+        if !*over {
+          this.hover_outline(None, cx);
+        }
+      }))
+      .children(marks);
+    Some(v_flex().absolute().top_0().bottom_0().left_3().justify_center().child(column).into_any_element())
+  }
+
+  /// The card beside the line under the pointer: the message and the start of its answer.
+  fn render_outline_card(&self, at: usize, cx: &App) -> AnyElement {
+    let (asked, answer) = self.turn_preview(at);
+    let card = v_flex()
+      .id("chat-outline-card")
+      .test_support()
+      .w_72()
+      .gap_1()
+      .p_3()
+      .rounded_lg()
+      .border_1()
+      .border_color(colors(cx).border)
+      .bg(crate::theme::modal_fill().unwrap_or(cx.theme().popover))
+      .shadow_md()
+      .text_size(FONT_SIZE_SM)
+      .child(div().line_clamp(2).text_ellipsis().font_weight(FontWeight::SEMIBOLD).text_color(cx.theme().foreground).child(asked))
+      .children(answer.map(|answer| div().line_clamp(3).text_ellipsis().text_color(cx.theme().muted_foreground).child(answer)));
+    // It comes in from nothing, once for each message the pointer reaches.
+    let card = card.with_animation(SharedString::from(format!("chat-outline-card-{at}")), Animation::new(WAVE), |card, shown| card.opacity(shown));
+    // Above the messages, and beside the widest line.
+    deferred(div().absolute().left_10().top(rems(-1.25)).child(card)).into_any_element()
+  }
+}

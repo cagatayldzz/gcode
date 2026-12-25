@@ -56,7 +56,6 @@ impl Workspace {
         for conversation in saved {
           this.add_chat(conversation, window, cx);
         }
-        this.keep_branch_names(cx);
         this.watch_chats(window, cx);
         this.check_bases(cx);
         cx.notify();
@@ -126,14 +125,13 @@ impl Workspace {
       ChatEvent::Approve => this.approve(chat.clone(), window, cx),
       ChatEvent::Git(GitAction::Commit) => this.commit_conversation(chat.clone(), window, cx),
       ChatEvent::Git(GitAction::PushTo) => this.ask_push_target(chat.clone(), window, cx),
-      // The other two act on the project's folder, which has to be the open one.
-      ChatEvent::Git(action) => {
+      // The branch of this conversation; the folder stays on the branch it shows.
+      ChatEvent::Git(GitAction::NewBranch) => this.ask_branch_name(chat.clone(), window, cx),
+      // A pull acts on the project's folder, which has to be the open one.
+      ChatEvent::Git(GitAction::Pull) => {
         let project = chat.read(cx).conversation.project.clone();
         this.open_chat_project(project, window, cx);
-        match action {
-          GitAction::Pull => this.pull_remote(window, cx),
-          _ => this.new_branch(String::new(), window, cx),
-        }
+        this.pull_remote(window, cx);
       }
       ChatEvent::Restore(at) => this.confirm_restore(chat.clone(), *at, window, cx),
       ChatEvent::UpdateBase(base) => {

@@ -58,6 +58,8 @@ impl Chat {
         .max_w_48()
         .icon(Icon::empty().path("icons/git-branch.svg"))
         .label(name.to_string())
+        // The arrow of the buttons beside it, so that the row reads as one kind of control.
+        .dropdown_caret(true)
         .tooltip(trf("summaryThreadsWorkGoes", &[&name]))
         .on_click(cx.listener(|_, _, _, cx| cx.emit(ChatEvent::RenameBranch)))
     });
@@ -95,6 +97,7 @@ impl Chat {
       .cursor_pointer()
       .icon(Icon::empty().path("icons/git-merge.svg"))
       .label(tr("componentsGitAction"))
+      .dropdown_caret(true)
       .loading(self.conversation.pushing)
       .native_dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
         let item = |label: &'static str, icon: &'static str, enabled: bool, event: fn() -> ChatEvent| {

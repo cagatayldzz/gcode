@@ -731,7 +731,6 @@ pub struct Workspace {
   /// When the remote was last asked for that.
   merge_checked: Option<Instant>,
   /// Finds a branch name for each conversation that has none; `None` while all have one.
-  naming_branches: Option<Task<()>>,
   /// The push, pull or fetch that is running.
   remote_work: Option<RemoteWork>,
   /// Owns the active remote operation and its progress ticker.

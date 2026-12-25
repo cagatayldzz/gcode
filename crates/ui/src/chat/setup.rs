@@ -89,6 +89,7 @@ impl Chat {
       open_turns: HashSet::new(),
       open_changes: HashSet::new(),
       open_thoughts: HashSet::new(),
+      outline: Default::default(),
       heard: Instant::now(),
       stall_told: false,
       _stopping: None,

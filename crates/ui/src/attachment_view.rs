@@ -342,7 +342,7 @@ pub(crate) fn tile(
       .child(Icon::empty().path("icons/zoom-in.svg").size_5().text_color(gpui_kit::white()))
   });
   let cross = remove.map(|remove| {
-    div().absolute().top_1().right_1().child(
+    div().absolute().top_0p5().right_0p5().child(
       Button::new(SharedString::from(format!("{id_prefix}-attachment-remove-{}", path.display())))
         .xsmall()
         .rounded_md()
@@ -360,7 +360,7 @@ pub(crate) fn tile(
     .test_support()
     .group(group)
     .relative()
-    .size_16()
+    .size_12()
     .flex_none()
     .rounded_md()
     .overflow_hidden()

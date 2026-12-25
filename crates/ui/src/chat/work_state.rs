@@ -125,15 +125,6 @@ impl Chat {
     self.changed(cx);
   }
 
-  /// Keeps a name for the branch of the work. The lists that show the conversation have nothing new to read.
-  pub fn keep_branch_name(&mut self, name: String, cx: &mut Context<Self>) {
-    self.conversation.branch_name = Some(name);
-    if let Err(error) = self.save_now() {
-      crate::failures::save_failed(tr("commonTheConversation"), error, cx);
-    }
-    cx.notify();
-  }
-
   /// Names the branch of its work as the user asked.
   pub fn name_branch(&mut self, name: &str, cx: &mut Context<Self>) {
     self.conversation.name_branch(name);

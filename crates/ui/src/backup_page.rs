@@ -1,7 +1,7 @@
 //! The Backup page of Settings: what the last backup was and where it went, the buttons to back up, restore and verify, and the options of
 //! automatic backups. Every choice is written to `backup_settings.json` as soon as it is made.
 
-use crate::settings_window::look::{tile, Tint};
+use crate::settings_window::look::tile;
 use crate::strings::{tr, trf};
 use crate::{
   backup_service::{BackupEvent, BackupService},
@@ -244,10 +244,10 @@ impl BackupPage {
 
   /// The line that opens and closes a section, with a few words on what it holds.
   fn section(&self, id: &'static str, title: &'static str, summary: String, cx: &mut Context<Self>) -> impl IntoElement {
-    let (icon, tint) = match id {
-      "backup-options" => ("icons/settings-2.svg", Tint::Blue),
-      "backup-included" => ("icons/list-checks.svg", Tint::Green),
-      _ => ("icons/cloud.svg", Tint::Orange),
+    let icon = match id {
+      "backup-options" => "icons/settings-2.svg",
+      "backup-included" => "icons/list-checks.svg",
+      _ => "icons/cloud.svg",
     };
     let muted = cx.theme().muted_foreground;
     let chevron = if self.open.contains(id) { "icons/chevron-down.svg" } else { "icons/chevron-right.svg" };
@@ -260,7 +260,7 @@ impl BackupPage {
       .gap_3()
       .items_center()
       .cursor_pointer()
-      .child(tile(icon, tint, cx))
+      .child(tile(icon, cx))
       .child(Label::new(title).flex_none().font_weight(FontWeight::SEMIBOLD))
       .child(div().flex_1().min_w_0().truncate().text_right().text_size(FONT_SIZE_SM).text_color(muted).child(summary))
       .child(Icon::empty().path(chevron).size_4().flex_none().text_color(muted))
@@ -380,7 +380,7 @@ impl Render for BackupPage {
     );
     let schedule = vec![
       row(
-        ("icons/folder.svg", Tint::Blue),
+        "icons/folder.svg",
         tr("backupPageDestination"),
         destination,
         h_flex()
@@ -400,25 +400,25 @@ impl Render for BackupPage {
           )),
         cx,
       ),
-      row(("icons/calendar-clock.svg", Tint::Purple), tr("backupPageSchedule"), self.next_run(), interval, cx),
+      row("icons/calendar-clock.svg", tr("backupPageSchedule"), self.next_run(), interval, cx),
     ];
     let mut options = vec![
       row(
-        ("icons/power.svg", Tint::Orange),
+        "icons/power.svg",
         tr("backupWhenAppQuits2"),
         tr("backupMakeBackupApp"),
         self.flag("backup-quit", tr("backupWhenAppQuits2"), self.settings.on_quit, |s, v| s.on_quit = v, cx),
         cx,
       ),
       row(
-        ("icons/file-pen-line.svg", Tint::Blue),
+        "icons/file-pen-line.svg",
         tr("backupAfterChanges2"),
         tr("backupFewMinutesAfter"),
         self.flag("backup-changes", tr("backupAfterChanges2"), self.settings.after_changes, |s, v| s.after_changes = v, cx),
         cx,
       ),
       row(
-        ("icons/battery-medium.svg", Tint::Yellow),
+        "icons/battery-medium.svg",
         tr("backupNotWhileSaving"),
         tr("backupScheduledBackups"),
         self.flag("backup-power", tr("backupNotWhileSaving"), self.settings.skip_on_battery_saver, |s, v| s.skip_on_battery_saver = v, cx),
@@ -434,12 +434,12 @@ impl Render for BackupPage {
       .into_iter()
       .map(|(id, value, (title, help, low, high), set)| {
         let control = self.stepper(id, value, (low, high), set, cx);
-        row(("icons/layers.svg", Tint::Gray), tr(title), tr(help), control, cx)
+        row("icons/layers.svg", tr(title), tr(help), control, cx)
       })
       .collect();
     options.extend(retention);
     options.push(row(
-      ("icons/bell.svg", Tint::Red),
+      "icons/bell.svg",
       tr("backupPageRemindMe"),
       trf("backupQuietNoticeOnce", &[&self.settings.stale_days]),
       self.flag("backup-remind", tr("backupPageRemindMe"), self.settings.remind, |s, v| s.remind = v, cx),
@@ -447,7 +447,7 @@ impl Render for BackupPage {
     ));
     let size_of = |slot: usize| self.sizes.map_or("measuring…".to_owned(), |sizes| trf("backupPageAbout", &[&(size_label(sizes[slot]))]));
     let mut content = vec![row(
-      ("icons/lock-keyhole.svg", Tint::Orange),
+      "icons/lock-keyhole.svg",
       tr("commonSecrets"),
       tr("backupScheduledBackupsSeal"),
       self.flag("backup-secrets", tr("commonSecrets"), self.settings.include_secrets, |s, v| s.include_secrets = v, cx),
@@ -494,21 +494,21 @@ impl Render for BackupPage {
     }
     content.extend([
       row(
-        ("icons/history.svg", Tint::Purple),
+        "icons/history.svg",
         tr("backupSavedVersions2"),
         trf("backupEarlierVersions", &[&size_of(0)]),
         self.flag("backup-history", tr("backupSavedVersions2"), self.settings.include_history, |s, v| s.include_history = v, cx),
         cx,
       ),
       row(
-        ("icons/file-text.svg", Tint::Cyan),
+        "icons/file-text.svg",
         tr("backupEditorDrafts2"),
         trf("backupUnsavedTextOpen", &[&size_of(1)]),
         self.flag("backup-recovery", tr("backupEditorDrafts2"), self.settings.include_recovery, |s, v| s.include_recovery = v, cx),
         cx,
       ),
       row(
-        ("icons/square-terminal.svg", Tint::Green),
+        "icons/square-terminal.svg",
         tr("backupTerminalLayouts2"),
         trf("backupSavedTabsSplits", &[&size_of(2)]),
         self.flag("backup-terminals", tr("backupTerminalLayouts2"), self.settings.include_terminals, |s, v| s.include_terminals = v, cx),

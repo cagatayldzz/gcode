@@ -68,13 +68,6 @@ impl Workspace {
   /// was on screen before.
   pub(super) fn render_settings_page(&self, menu: AnyElement, body: AnyElement, cx: &mut Context<Self>) -> AnyElement {
     let palette = colors(cx);
-    let close = Button::new("settings-close")
-      .ghost()
-      .small()
-      .icon(IconName::Close)
-      .tooltip(tr("commonClose"))
-      .accessibility_label(tr("windowPartsCloseSettings"))
-      .on_click(cx.listener(|this, _, window, cx| this.close_settings(window, cx)));
     div()
       .id("settings-view")
       .relative()
@@ -84,7 +77,6 @@ impl Workspace {
       .overflow_hidden()
       .bg(crate::theme::surface(palette.background, cx))
       .child(crate::settings::settings_split(menu, body, cx))
-      .child(div().absolute().top_2().right_3().child(close))
       .into_any_element()
   }
 

@@ -58,12 +58,12 @@ where it waits for a second approval that merges it; then it is **Done**. Talk t
 without merging it stands at **Code changed** again. What a turn changed is told by looking at the folder after each tool call
 (`workspace/folder_claims.rs`, `ws-git`'s `claims.rs`): a tool that names its file takes the changes in that file, a command takes all that nobody
 has taken yet. An edit made by hand, or by another conversation's command, while a command runs counts for that command, since nothing tells them apart.
-A conversation that changes code has a branch of its own (`workspace/work_branches.rs`, `ws-git`'s `work_branch.rs`), named after the project's code and the
-next free number, such as `gc-3`: the name is kept for it from its first change and shown on its card, and Git gets the branch with the first commit.
-A conversation that only talks has no branch name; one the user chose is shown from the start.
+A conversation has no branch until the user creates one for it with **Create Branch** in the header's Git menu (`workspace/work_branches.rs`,
+`ws-git`'s `work_branch.rs`); no name is chosen, kept or shown before that. The new branch is made at the checked-out commit without switching to it.
+Committing work that has no branch is refused with a message that says how to create one.
 The panel beside the conversation lists it under *Repository*; a click, or **Edit…** in its menu, changes the name (renaming the Git branch when it
 has commits), and the next message tells the assistant. A name that another branch or conversation has is refused.
-When a turn ends its work is committed there (*Commit each turn to its branch* in Settings → Commits, on by default) and the work waits for approval. From a file
+With *Commit each turn to its branch* (Settings → Commits, off by default) a turn's work is committed there when it ends and waits for approval. From a file
 that several conversations changed only the conversation's own lines are taken. When a change builds on lines the branch does not have, or may hold a
 secret, nothing is committed and a notification offers a dialog, in which such files are committed whole. Without a generated message, the commit is
 named after the changed files; text from the conversation never becomes a commit or pull request message. There are two approvals. **Commit & push** first asks to confirm, listing the files that are still uncommitted, then commits what is left, pushes the branch to `origin` and opens a

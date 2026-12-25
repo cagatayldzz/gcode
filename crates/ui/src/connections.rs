@@ -1,6 +1,6 @@
 //! Connected accounts (GitHub, GitLab, Azure DevOps): the helpers every part of the interface shares, and the list in Settings.
 
-use crate::settings_window::look::{empty, tile, Tint};
+use crate::settings_window::look::{empty, tile};
 use crate::strings::{tr, trf};
 use crate::{
   settings::{keychain_namespace_of, SettingsModel},
@@ -155,7 +155,7 @@ impl AccountsList {
         .rounded_md()
         .border_1()
         .border_color(palette.border)
-        .child(tile(provider_icon(account.provider), Tint::of(account.provider.label()), cx))
+        .child(tile(provider_icon(account.provider), cx))
         .child(
           v_flex()
             .flex_1()
@@ -352,7 +352,7 @@ impl Render for AccountsList {
         ),
       ))
       .children(rows)
-      .when(accounts.is_empty(), |list| list.child(empty(("icons/key-round.svg", Tint::Yellow), tr("connectionsNoAccount"), cx)))
+      .when(accounts.is_empty(), |list| list.child(empty("icons/key-round.svg", tr("connectionsNoAccount"), cx)))
       .children(elsewhere)
   }
 }

@@ -1,7 +1,6 @@
 //! The Appearance page: the color scheme as three small pictures of the window, the themes as cards with a light and a dark ball, the
 //! opacity of the window and the fonts with a preview of each.
 
-use super::look::Tint;
 use super::{card, row, SettingsWindow};
 use crate::components::KeyboardStop as _;
 use crate::strings::tr;
@@ -207,8 +206,7 @@ impl SettingsWindow {
       .child(theme_card_for("theme-carbon", "Carbon".into(), PaletteChoice::Carbon));
 
     // The window: how much of the desktop shows through the window.
-    let interface =
-      card(&palette, vec![row(("icons/blend.svg", Tint::Cyan), tr("commonWindowOpacity"), tr("appearanceLowerLets"), self.opacity_control(cx), cx)]);
+    let interface = card(&palette, vec![row("icons/blend.svg", tr("commonWindowOpacity"), tr("appearanceLowerLets"), self.opacity_control(cx), cx)]);
 
     // The typography: each font with its size, and a preview under it.
     let sample = div()
@@ -224,13 +222,11 @@ impl SettingsWindow {
     let fonts = card(
       &palette,
       vec![
+        v_flex().child(row("icons/type.svg", tr("appearanceInterfaceFont"), tr("appearanceMenusLists"), self.font_picker(cx), cx)).child(sample),
         v_flex()
-          .child(row(("icons/type.svg", Tint::Blue), tr("appearanceInterfaceFont"), tr("appearanceMenusLists"), self.font_picker(cx), cx))
-          .child(sample),
-        v_flex()
-          .child(row(("icons/code.svg", Tint::Purple), tr("appearanceCodeFont"), tr("appearanceDiffsEditor"), self.code_font_picker(cx), cx))
+          .child(row("icons/code.svg", tr("appearanceCodeFont"), tr("appearanceDiffsEditor"), self.code_font_picker(cx), cx))
           .child(row(
-            ("icons/a-large-small.svg", Tint::Orange),
+            "icons/a-large-small.svg",
             tr("appearanceCodeSize"),
             tr("appearanceSizeCode"),
             self.size_control("code-size", DEFAULT_CODE_FONT_SIZE, |preferences| &mut preferences.code_font_size, cx),
@@ -238,7 +234,7 @@ impl SettingsWindow {
           ))
           .child(self.font_preview(cx)),
         row(
-          ("icons/folder-tree.svg", Tint::Green),
+          "icons/folder-tree.svg",
           tr("appearanceExplorerSize"),
           tr("appearanceSizeFile"),
           self.size_control("explorer-size", DEFAULT_EXPLORER_FONT_SIZE, |preferences| &mut preferences.explorer_font_size, cx),

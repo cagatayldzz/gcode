@@ -279,7 +279,6 @@ impl Workspace {
       merge_check: None,
       base_checks: Default::default(),
       merge_checked: None,
-      naming_branches: None,
       remote_work: None,
       remote_task: None,
       remote_finish: None,

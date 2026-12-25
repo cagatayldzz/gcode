@@ -184,7 +184,7 @@ editor as an unsaved edit.
   "preview_editors": true,
   "hide_minimap": false,
   "commit_instructions": null,
-  "branch_after_turn": true,
+  "branch_after_turn": false,
   "merge_after_turn": false,
   "check_updates": true,
   "conventional_commits": false,

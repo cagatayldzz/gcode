@@ -118,6 +118,7 @@ impl Render for Chat {
           .size_full()
           .child(list(self.list.clone(), cx.processor(|this, ix: usize, _, cx| this.render_list_item(ix, cx))).size_full().pt_2()),
       )
+      .children(self.render_outline(cx))
       .children(to_end.map(|button| h_flex().absolute().bottom_2().left_0().right_0().justify_center().child(button)));
     let conversation = v_flex().flex_1().min_w_0().h_full().child(messages).child(
       v_flex()
