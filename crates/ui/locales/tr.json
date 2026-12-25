@@ -311,7 +311,6 @@
   "editQueueWaitingTurn": "{file} için sırasını bekliyor",
   "editQueueHolderChanging": "{holder} onu değiştiriyor. O tur bitince iş kendiliğinden sürer.",
   "headerNewConversation": "Yeni konuşma",
-  "headerConflictsBase": "Tabanıyla çakışıyor",
   "headerToggleThread": "Konu ayrıntılarını aç/kapat",
   "commonToggleTerminal": "Terminal çekmecesini aç/kapat",
   "commonToggleRightPanel": "Sağ paneli aç/kapat",
