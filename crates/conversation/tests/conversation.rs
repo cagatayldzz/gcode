@@ -546,8 +546,8 @@ fn only_a_tool_that_may_change_files_counts_as_changing_them() {
     output: output.map(str::to_string),
     failed: false,
   };
-  let mut conversation = Conversation::default();
-  conversation.items = vec![tool("Read", None), tool("Bash", Some("done"))];
+  // Start with only finished or read-only tools, so nothing counts as changing files yet.
+  let mut conversation = Conversation { items: vec![tool("Read", None), tool("Bash", Some("done"))], ..Default::default() };
   assert!(!conversation.changing_files());
   conversation.items.push(tool("Bash", None));
   assert!(conversation.changing_files());
