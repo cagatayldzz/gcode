@@ -2,7 +2,7 @@
 //! it), and on the right the chosen page as titled cards of rows. A row is a setting's name and description with its control at the
 //! right. It looks like the project settings view and uses the app's own text size.
 
-use crate::components::{segmented, KeyboardStop as _, Segment};
+use crate::components::KeyboardStop as _;
 use crate::menu::MenuButton as _;
 use crate::strings::{tr, trf};
 use crate::{
@@ -37,8 +37,8 @@ use gpui_kit::{
   },
   *,
 };
-use look::{tile, Mark, Tint};
-use std::{path::PathBuf, rc::Rc};
+use look::{tile, Mark};
+use std::path::PathBuf;
 use ws_storage::{FontChoice, Preferences, DEFAULT_TERMINAL_SCROLLBACK, FONT_SIZES, MAX_WINDOW_OPACITY, MIN_WINDOW_OPACITY, TERMINAL_SCROLLBACK};
 
 mod appearance;
@@ -85,12 +85,10 @@ pub(crate) enum Page {
   About,
 }
 
-/// One line of the list on the left. Pages that belong together share a line and are tabs over its content.
+/// One line of the list on the left. Pages that belong together share a line and are listed at the right of its content.
 struct Entry {
   name: &'static str,
   icon: &'static str,
-  /// The hue of its mark, here and beside the title of its pages.
-  tint: Tint,
   pages: &'static [Page],
 }
 
@@ -107,49 +105,43 @@ impl Entry {
 }
 
 /// A line of the list, written short.
-const fn entry(name: &'static str, icon: &'static str, tint: Tint, pages: &'static [Page]) -> Entry {
-  Entry { name, icon, tint, pages }
+const fn entry(name: &'static str, icon: &'static str, pages: &'static [Page]) -> Entry {
+  Entry { name, icon, pages }
 }
 
 /// The headings of the list on the left and the lines under each.
 /// The first group has no heading: it is about the person and their sign-ins. The list is kept short on purpose: a new page joins
-/// the line it belongs to as a tab before it gets a line of its own.
+/// the line it belongs to before it gets a line of its own.
 const SECTIONS: [(&str, &[Entry]); 5] = [
   (
     "",
-    &[
-      entry("Profile", "icons/user-round.svg", Tint::Blue, &[Page::Profile]),
-      entry("Accounts", "icons/key-round.svg", Tint::Yellow, &[Page::AgentAccounts, Page::Accounts]),
-    ],
+    &[entry("Profile", "icons/user-round.svg", &[Page::Profile]), entry("Accounts", "icons/key-round.svg", &[Page::AgentAccounts, Page::Accounts])],
   ),
   (
     ws_product::NAME,
     &[
-      entry("General", "icons/sliders-horizontal.svg", Tint::Gray, &[Page::General, Page::Privacy, Page::Advanced, Page::About]),
-      entry("Appearance", "icons/palette.svg", Tint::Purple, &[Page::Appearance, Page::Layout]),
-      entry("Conversations", "icons/message-square.svg", Tint::Cyan, &[Page::Conversations]),
-      entry("Keyboard shortcuts", "icons/keyboard.svg", Tint::Orange, &[Page::Shortcuts]),
-      entry("Code", "icons/code.svg", Tint::Green, &[Page::Editor, Page::Terminal, Page::LanguageServers, Page::Commits]),
+      entry("General", "icons/sliders-horizontal.svg", &[Page::General, Page::Privacy, Page::Advanced, Page::About]),
+      entry("Appearance", "icons/palette.svg", &[Page::Appearance, Page::Layout]),
+      entry("Conversations", "icons/message-square.svg", &[Page::Conversations]),
+      entry("Keyboard shortcuts", "icons/keyboard.svg", &[Page::Shortcuts]),
+      entry("Code", "icons/code.svg", &[Page::Editor, Page::Terminal, Page::LanguageServers, Page::Commits]),
     ],
   ),
   (
     "Agents",
     &[
-      entry("Agents", "icons/bot.svg", Tint::Blue, &[Page::Agents, Page::Models, Page::Skills]),
-      entry("Usage", "icons/gauge.svg", Tint::Orange, &[Page::Usage]),
-      entry("Connections", "icons/plug.svg", Tint::Cyan, &[Page::Connectors, Page::ComputerUse, Page::AppSnap]),
+      entry("Agents", "icons/bot.svg", &[Page::Agents, Page::Models, Page::Skills]),
+      entry("Usage", "icons/gauge.svg", &[Page::Usage]),
+      entry("Connections", "icons/plug.svg", &[Page::Connectors, Page::ComputerUse, Page::AppSnap]),
     ],
   ),
-  (
-    "Workspace",
-    &[entry("Storage", "icons/hard-drive.svg", Tint::Blue, &[Page::Storage]), entry("Archive", "icons/archive.svg", Tint::Yellow, &[Page::Archive])],
-  ),
+  ("Workspace", &[entry("Storage", "icons/hard-drive.svg", &[Page::Storage]), entry("Archive", "icons/archive.svg", &[Page::Archive])]),
   (
     "System",
     &[
-      entry("Projects", "icons/folder-cog.svg", Tint::Yellow, &[Page::ProjectsFolder]),
-      entry("Security", "icons/shield-check.svg", Tint::Green, &[Page::Secrets, Page::Trust]),
-      entry("Data and profiles", "icons/users.svg", Tint::Purple, &[Page::Profiles, Page::Backup]),
+      entry("Projects", "icons/folder-cog.svg", &[Page::ProjectsFolder]),
+      entry("Security", "icons/shield-check.svg", &[Page::Secrets, Page::Trust]),
+      entry("Data and profiles", "icons/users.svg", &[Page::Profiles, Page::Backup]),
     ],
   ),
 ];
@@ -441,6 +433,7 @@ impl SettingsWindow {
   fn select(&mut self, page: Page, cx: &mut Context<Self>) {
     self.page = page;
     self.view = None;
+    self.scroll.set_offset(Default::default());
     if page == Page::Usage {
       // The window may be the one asking for this page, and then it can only be asked back once it is done.
       let (settings, workspace) = (cx.weak_entity(), self.workspace.clone());
@@ -496,7 +489,7 @@ impl SettingsWindow {
       .cursor_pointer()
       .when(selected, |row| row.bg(palette.explorer_selected))
       .when(!selected, |row| row.hover(|row| row.bg(palette.hover)))
-      .child(tile(entry.icon, entry.tint, cx).size_6().rounded_md())
+      .child(tile(entry.icon, cx).size_6().rounded_md())
       .child(Label::new(tr(entry.name)).text_color(if selected { palette.explorer_selected_text } else { palette.text }))
       .on_click(cx.listener(move |this, _, _, cx| {
         let page = entry.target(&this.query(cx));
@@ -504,16 +497,38 @@ impl SettingsWindow {
       }))
   }
 
-  /// The tabs of the pages that share the shown page's line; a line with one page has none.
-  fn tabs(&self, entry: &'static Entry, cx: &mut Context<Self>) -> Option<Div> {
+  /// The pages that share the shown page's line, as a list down the right of the page: a line runs along it and marks the shown
+  /// one. It stays while the page scrolls; a line with one page has none.
+  fn page_menu(&self, entry: &'static Entry, cx: &mut Context<Self>) -> Option<Div> {
     if entry.pages.len() < 2 {
       return None;
     }
-    let segments = entry.pages.iter().map(|page| Segment { label: page.label(), icon: page.icon() }).collect();
-    let chosen = entry.pages.iter().position(|page| *page == self.page).unwrap_or(0);
-    let settings = cx.entity();
-    let pick = Rc::new(move |position: usize, cx: &mut App| settings.update(cx, |this, cx| this.select(entry.pages[position], cx)));
-    Some(h_flex().flex_wrap().child(segmented("settings-tab", segments, chosen, pick, cx)))
+    let palette = colors(cx);
+    let items: Vec<_> = entry
+      .pages
+      .iter()
+      .map(|&page| {
+        let chosen = page == self.page;
+        div()
+          .id(SharedString::from(format!("settings-tab-{}", page.label())))
+          .test_support()
+          .keyboard_stop(cx)
+          .aria_label(page.label())
+          .pl_4()
+          .pr_2()
+          .py_1p5()
+          // The mark lies over the line of the list.
+          .border_l_2()
+          .border_color(if chosen { palette.text } else { palette.border })
+          .cursor_pointer()
+          .text_color(if chosen { palette.text } else { palette.text_secondary })
+          .when(chosen, |item| item.font_weight(FontWeight::MEDIUM))
+          .hover(|item| item.text_color(palette.text))
+          .child(div().truncate().child(page.label()))
+          .on_click(cx.listener(move |this, _, _, cx| this.select(page, cx)))
+      })
+      .collect();
+    Some(v_flex().flex_none().w_48().h_full().pt_6().pr_4().children(items))
   }
 
   /// Render the settings navigation for the available pages.
@@ -762,9 +777,9 @@ impl SettingsWindow {
     card(
       &palette,
       vec![
-        row(("icons/folder-cog.svg", Tint::Blue), tr("settingsProjectsFolder"), tr("settingsNewCloned"), folder, cx),
+        row("icons/folder-cog.svg", tr("settingsProjectsFolder"), tr("settingsNewCloned"), folder, cx),
         row(
-          ("icons/folder-plus.svg", Tint::Green),
+          "icons/folder-plus.svg",
           tr("settingsAddEvery"),
           tr("settingsAddsEveryGit"),
           Button::new("add-all-projects")
@@ -787,14 +802,14 @@ impl SettingsWindow {
     let info = card(
       &palette,
       vec![
-        plain_row(("icons/tag.svg", Tint::Blue), tr("commonVersion"), value(env!("CARGO_PKG_VERSION").into()), cx),
-        plain_row(("icons/folder.svg", Tint::Yellow), tr("settingsDataFolder"), value(display_path(&ws_storage::data_dir())), cx),
+        plain_row("icons/tag.svg", tr("commonVersion"), value(env!("CARGO_PKG_VERSION").into()), cx),
+        plain_row("icons/folder.svg", tr("settingsDataFolder"), value(display_path(&ws_storage::data_dir())), cx),
       ],
     );
     let launch_check = card(
       &palette,
       vec![row(
-        ("icons/refresh-cw.svg", Tint::Green),
+        "icons/refresh-cw.svg",
         tr("settingsCheckUpdates"),
         trf("settingsAsksGithubApi", &[&ws_product::NAME]),
         Switch::new("check-updates")
@@ -824,11 +839,11 @@ impl SettingsWindow {
       card(
         &palette,
         vec![
-          link(("icons/book-marked.svg", Tint::Purple), "link-repository", tr("commonRepository"), base.clone()),
-          link(("icons/package.svg", Tint::Orange), "link-releases", tr("settingsWindowReleases"), format!("{base}/releases")),
-          link(("icons/circle-dot.svg", Tint::Green), "link-issues", tr("commonIssues"), format!("{base}/issues")),
+          link("icons/book-marked.svg", "link-repository", tr("commonRepository"), base.clone()),
+          link("icons/package.svg", "link-releases", tr("settingsWindowReleases"), format!("{base}/releases")),
+          link("icons/circle-dot.svg", "link-issues", tr("commonIssues"), format!("{base}/issues")),
           plain_row(
-            ("icons/message-square.svg", Tint::Cyan),
+            "icons/message-square.svg",
             tr("settingsReportProblem"),
             Button::new("send-feedback").label(tr("commonSendFeedback")).small().on_click(|_, _, cx| cx.dispatch_action(&crate::SendFeedback)),
             cx,
@@ -873,7 +888,7 @@ pub(crate) fn row(
     .py_3()
     .items_center()
     .justify_between()
-    .children(mark.into().map(|(icon, tint)| tile(icon, tint, cx)))
+    .children(mark.into().map(|icon| tile(icon, cx)))
     .child(
       v_flex()
         .gap_0p5()
@@ -893,7 +908,7 @@ pub(crate) fn plain_row(mark: impl Into<Option<Mark>>, title: &'static str, valu
     .px_4()
     .py_3()
     .items_center()
-    .children(mark.into().map(|(icon, tint)| tile(icon, tint, cx)))
+    .children(mark.into().map(|icon| tile(icon, cx)))
     .child(div().flex_1().min_w_0().child(Label::new(title).text_color(palette.text_secondary)))
     .child(value)
 }
@@ -1024,53 +1039,42 @@ impl SettingsWindow {
       Page::Profile | Page::Models | Page::Skills | Page::Connectors | Page::Storage | Page::Archive => self.made_view(window, cx).into_any_element(),
     };
     let page = self.page;
-    // The title stays over the page; the scrollbar runs the whole height under it.
     let restore = self.restore_defaults(page, cx);
     let entry = entries().find(|entry| entry.pages.contains(&page));
     let title = entry.map_or_else(|| page.label(), |entry| tr(entry.name));
-    let tabs = entry.and_then(|entry| self.tabs(entry, cx));
-    let header = v_flex().flex_none().w_full().items_center().child(
-      h_flex()
-        .w_full()
-        .max_w(PAGE_WIDTH)
-        .px_6()
-        .pt_4()
-        .gap_4()
-        .items_start()
-        .child(
-          v_flex()
-            .flex_1()
-            .min_w_0()
-            .gap_2()
-            .child(
-              h_flex()
-                .gap_3()
-                .items_center()
-                .children(entry.map(|entry| tile(page.icon(), entry.tint, cx)))
-                .child(div().text_xl().font_semibold().child(title)),
-            )
-            .children(tabs)
-            .child(Label::new(page.description()).text_size(FONT_SIZE_SM).text_color(palette.text_secondary)),
-        )
-        .children(restore),
-    );
+    let page_menu = entry.and_then(|entry| self.page_menu(entry, cx));
+    let header = h_flex()
+      .w_full()
+      .gap_4()
+      .items_start()
+      .child(
+        v_flex()
+          .flex_1()
+          .min_w_0()
+          .gap_2()
+          .child(h_flex().gap_3().items_center().children(entry.map(|_| tile(page.icon(), cx))).child(div().text_xl().font_semibold().child(title)))
+          .child(Label::new(page.description()).text_size(FONT_SIZE_SM).text_color(palette.text_secondary)),
+      )
+      .children(restore);
     let scrolling = div()
       .relative()
       .flex_1()
-      .min_h_0()
+      .min_w_0()
+      .h_full()
       .child(
         div()
           .id("settings-body")
           .size_full()
           .overflow_y_scroll()
           .track_scroll(&self.scroll)
-          // A centered column: rows stay easy to read in a wide window.
-          .child(v_flex().w_full().items_center().child(v_flex().w_full().max_w(PAGE_WIDTH).px_6().py_4().child(content))),
+          // A centered column: rows stay easy to read in a wide window. The title is the first thing in it and scrolls away with
+          // the rest.
+          .child(v_flex().w_full().items_center().child(v_flex().w_full().max_w(PAGE_WIDTH).px_6().py_4().gap_4().child(header).child(content))),
       )
       .child(div().absolute().inset_0().child(
         Scrollbar::new(&self.scroll).id("settings-scrollbar").axis(ScrollbarAxis::Vertical).mode(ScrollbarMode::Always).viewport_from_layout(),
       ));
-    let body = v_flex().flex_1().min_w_0().h_full().child(header).child(scrolling);
+    let body = h_flex().flex_1().min_w_0().h_full().child(scrolling).children(page_menu);
     let menu = div().size_full().text_size(FONT_SIZE).child(self.sidebar(cx)).into_any_element();
     (menu, div().size_full().bg(palette.background).text_size(FONT_SIZE).child(body).into_any_element())
   }

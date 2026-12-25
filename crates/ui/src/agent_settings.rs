@@ -2,7 +2,7 @@
 //! command line.
 
 use crate::menu::MenuButton as _;
-use crate::settings_window::look::{tile, Tint};
+use crate::settings_window::look::tile;
 use crate::strings::{tr, trf};
 use crate::{
   assistants::{assistants, configured, Assistant, Choice},
@@ -210,7 +210,7 @@ impl AgentSettings {
   /// The icon, name and state of an agent at the left of its row.
   fn identity(assistant: &Assistant, state: &'static str, default: bool, cx: &App) -> Div {
     let palette = colors(cx);
-    h_flex().gap_3().flex_1().min_w_0().items_center().child(tile("icons/bot.svg", Tint::of(&assistant.id), cx)).child(
+    h_flex().gap_3().flex_1().min_w_0().items_center().child(tile("icons/bot.svg", cx)).child(
       v_flex()
         .min_w_0()
         .child(
@@ -344,7 +344,7 @@ impl AgentSettings {
       .px_4()
       .py_3()
       .child(
-        h_flex().gap_3().items_center().child(tile("icons/shield-check.svg", Tint::Green, cx)).child(
+        h_flex().gap_3().items_center().child(tile("icons/shield-check.svg", cx)).child(
           v_flex()
             .flex_1()
             .min_w_0()
@@ -358,10 +358,10 @@ impl AgentSettings {
     let sessions = card(
       &palette,
       vec![
-        row(("icons/bot.svg", Tint::Blue), tr("agentDefaultAgent"), tr("agentStartsNew"), default_picker, cx),
+        row("icons/bot.svg", tr("agentDefaultAgent"), tr("agentStartsNew"), default_picker, cx),
         mode,
         row(
-          ("icons/map.svg", Tint::Yellow),
+          "icons/map.svg",
           tr("agentStartPlanMode"),
           tr("agentAgentsPlan"),
           Switch::new("agent-plan")
@@ -371,7 +371,7 @@ impl AgentSettings {
           cx,
         ),
         row(
-          ("icons/message-square.svg", Tint::Cyan),
+          "icons/message-square.svg",
           tr("agentStartChat"),
           tr("agentOffRunsEveryAgent"),
           Switch::new("agent-chat")
@@ -407,7 +407,7 @@ impl AgentSettings {
     let enabled = card(
       &palette,
       vec![row(
-        ("icons/power.svg", Tint::Green),
+        "icons/power.svg",
         tr("commonEnabled"),
         tr("agentOffHidesNew"),
         Switch::new("agent-enabled").accessibility_label(tr("commonEnabled")).checked(!provider.disabled).on_click(move |value, _, cx| {
@@ -432,14 +432,14 @@ impl AgentSettings {
       let id = detail.id.clone();
       let pick = self
         .pick("agent-model", &assistant.models, &provider.model, move |agents, value| agents.providers.entry(id.clone()).or_default().model = value);
-      defaults.push(row(("icons/cpu.svg", Tint::Blue), tr("commonModel"), tr("agentNewConversations"), pick, cx));
+      defaults.push(row("icons/cpu.svg", tr("commonModel"), tr("agentNewConversations"), pick, cx));
     }
     if !assistant.efforts.is_empty() {
       let id = detail.id.clone();
       let pick = self.pick("agent-effort", &assistant.efforts, &provider.effort, move |agents, value| {
         agents.providers.entry(id.clone()).or_default().effort = value
       });
-      defaults.push(row(("icons/gauge.svg", Tint::Orange), tr("agentSettingsEffort"), tr("agentHowHardModel"), pick, cx));
+      defaults.push(row("icons/gauge.svg", tr("agentSettingsEffort"), tr("agentHowHardModel"), pick, cx));
     }
     let launch = vec![
       text(1, tr("commonCommand"), tr("agentProgramNameOrPath")),

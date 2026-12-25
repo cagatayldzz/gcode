@@ -6,7 +6,7 @@ use crate::menu::MenuButton as _;
 use crate::strings::{tr, trf};
 use crate::{
   components::soft_input,
-  settings_window::look::{tile, Tint},
+  settings_window::look::tile,
   theme::{colors, FONT_SIZE_SM},
 };
 use gpui_kit::prelude::FluentBuilder as _;
@@ -95,8 +95,8 @@ impl SecretsList {
   pub(super) fn row(&self, item: &ws_hosting::Secret, cx: &mut Context<Self>) -> impl IntoElement {
     let theme = cx.theme().clone();
     let (icon, detail) = match &item.kind {
-      SecretKind::Text => (("icons/key-round.svg", Tint::Orange), tr("commonValue").to_string()),
-      SecretKind::File { file_name } => (("icons/file.svg", Tint::Blue), trf("rowsFileFileName", &[&file_name])),
+      SecretKind::Text => ("icons/key-round.svg", tr("commonValue").to_string()),
+      SecretKind::File { file_name } => ("icons/file.svg", trf("rowsFileFileName", &[&file_name])),
     };
     let (moved, started, ticked) = (item.name.clone(), item.name.clone(), item.name.clone());
     let (categories, current, list) = (self.secrets.categories(), item.category.clone(), cx.entity());
@@ -123,7 +123,7 @@ impl SecretsList {
           .checked(selected)
           .on_click(cx.listener(move |this, checked: &bool, _, cx| this.toggle(&ticked, *checked, cx))),
       )
-      .child(tile(icon.0, icon.1, cx))
+      .child(tile(icon, cx))
       .child(if renaming {
         // The row's own field for the new name, with a button that gives up.
         h_flex()

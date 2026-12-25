@@ -247,7 +247,7 @@ fn the_language_servers_page_lists_every_family_and_saves_a_switched_off_one(cx:
 }
 
 #[gpui_kit::test]
-fn settings_take_the_area_right_of_the_rail_and_close_returns_from_them(cx: &mut TestAppContext) {
+fn settings_take_the_area_right_of_the_rail_and_the_command_returns_from_them(cx: &mut TestAppContext) {
   use gpui_kit::test::{TestEventExt as _, TestQueryExt as _};
 
   let (_data, handle) = open_window_with_project(cx);
@@ -256,14 +256,13 @@ fn settings_take_the_area_right_of_the_rail_and_close_returns_from_them(cx: &mut
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
     // The window keeps its rail and title band; Settings are under the band and right of the rail.
-    let close = window.try_find("settings-close").expect("Settings have a close button").bounds();
-    let title = window.find("title-bar").bounds();
     assert!(window.try_find("code-view").is_some(), "the rail stays");
-    assert!(close.left() > gpui_kit::rems(8.).to_pixels(window.rem_size()), "Settings do not cover the rail: {close:?}");
-    assert!(close.top() > title.bottom(), "Settings sit under the title band: {close:?}");
     // A menu entry is a plain element, so it is found through the label inside it and clicked there.
     let page = gpui_kit::ElementId::from("settings-page-Appearance");
     let entry = window.elements().into_iter().find(|element| element.path().contains(&page)).expect("Appearance is in the menu");
+    let title = window.find("title-bar").bounds();
+    assert!(entry.bounds().left() > gpui_kit::rems(3.).to_pixels(window.rem_size()), "Settings do not cover the rail: {:?}", entry.bounds());
+    assert!(entry.bounds().top() > title.bottom(), "Settings sit under the title band: {:?}", entry.bounds());
     let point = entry.bounds().center();
     window.pointer_move(point, None, cx);
     window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
@@ -273,13 +272,14 @@ fn settings_take_the_area_right_of_the_rail_and_close_returns_from_them(cx: &mut
     for id in ["scheme-system", "scheme-light", "scheme-dark", "theme-own", "theme-github", "theme-carbon"] {
       assert!(window.try_find(id).is_some(), "{id} is a card of the Appearance page");
     }
-    window.click("settings-close", cx);
   })
   .unwrap();
+  // The command that opened them leaves them again.
+  cx.dispatch_action(handle, ws_ui::OpenSettings);
   draw_every_window(cx);
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
-    assert!(window.try_find("settings-close").is_none(), "Close leaves Settings");
+    assert!(window.try_find("custom-colors").is_none(), "Settings are left");
   })
   .unwrap();
 }

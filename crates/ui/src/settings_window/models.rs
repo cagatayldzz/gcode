@@ -1,6 +1,6 @@
 //! The Models page: the model and effort each assistant starts with, a model typed by hand, and the one commit messages use.
 
-use super::look::{letter_tile, Tint};
+use super::look::letter_tile;
 use super::{card, row, section};
 use crate::menu::MenuButton as _;
 use crate::settings::{SettingsModel, Store};
@@ -92,18 +92,12 @@ impl Render for ModelsPage {
       }
       let model = self.pick(format!("model-{}", assistant.id).into(), &assistant.id, &assistant.models, |provider| &mut provider.model, cx);
       let mut rows = vec![
-        row(("icons/cpu.svg", Tint::Blue), tr("commonModel"), tr("agentNewConversations"), model, cx),
-        row(
-          ("icons/pencil.svg", Tint::Gray),
-          tr("modelsOtherName"),
-          tr("modelsOtherNameHint"),
-          div().w_64().child(crate::components::soft_input(input, cx)),
-          cx,
-        ),
+        row("icons/cpu.svg", tr("commonModel"), tr("agentNewConversations"), model, cx),
+        row("icons/pencil.svg", tr("modelsOtherName"), tr("modelsOtherNameHint"), div().w_64().child(crate::components::soft_input(input, cx)), cx),
       ];
       if !assistant.efforts.is_empty() {
         let effort = self.pick(format!("effort-{}", assistant.id).into(), &assistant.id, &assistant.efforts, |provider| &mut provider.effort, cx);
-        rows.push(row(("icons/gauge.svg", Tint::Orange), tr("agentSettingsEffort"), tr("agentHowHardModel"), effort, cx));
+        rows.push(row("icons/gauge.svg", tr("agentSettingsEffort"), tr("agentHowHardModel"), effort, cx));
       }
       page = page.child(
         v_flex()
@@ -127,7 +121,7 @@ impl Render for ModelsPage {
       .on_click(move |_, window, cx| workspace.update(cx, |workspace, cx| workspace.open_commit_settings(window, cx)));
     page.child(section(
       tr("modelsGitText"),
-      card(&palette, vec![row(("icons/git-commit-horizontal.svg", Tint::Green), tr("modelsCommitModel"), tr("modelsCommitModelHint"), change, cx)]),
+      card(&palette, vec![row("icons/git-commit-horizontal.svg", tr("modelsCommitModel"), tr("modelsCommitModelHint"), change, cx)]),
     ))
   }
 }

@@ -1,8 +1,8 @@
 # Settings
 
-Press `⌘,`, or click your profile's mark at the bottom of the rail and choose **Settings**. Choose a page or use the search field to find an option. Changes save and apply immediately. Settings take the place of the rail; the title bar keeps only the window buttons. **Back** at the top of the menu (or `⌘,`) returns, and `⌘F` puts the keyboard in the search.
+Press `⌘,`, or click your profile's mark at the bottom of the rail and choose **Settings**. Choose a page or use the search field to find an option. Changes save and apply immediately. Settings take everything right of the rail; `⌘,` again, or any button of the rail, returns, and `⌘F` puts the keyboard in the search.
 
-| Group | Menu | Tab | Contains |
+| Group | Menu | Page | Contains |
 | --- | --- | --- | --- |
 | (top) | **Profile** | Profile | A year of activity from the session logs on this computer: tokens, streaks and a map of days. |
 | (top) | **Accounts** | Agent accounts | The sign-ins of your agents and the account new conversations use. |

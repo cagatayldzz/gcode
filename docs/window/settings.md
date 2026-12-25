@@ -4,8 +4,8 @@ Settings, project dialogs, assistant updates and the usage figures. Part of the 
 
 **Settings** (`settings_window.rs`). A view in the main area: the title band and the rail stay, and Settings take everything right
 of the rail until they are closed or another view is chosen. Pages in a list at the left with a search, the chosen one at the right as
-headed cards of rows. The list is short: pages that belong together share a line and are tabs over its content (`SECTIONS` in
-`settings_window.rs`). Without a heading: *Profile* and *Accounts* (agent sign-ins, Git accounts). Under the product's name:
+headed cards of rows. The list is short: pages that belong together share a line and are listed down the right of its content (`SECTIONS` in
+`settings_window.rs`). The page's title scrolls with the content; that list stays. Without a heading: *Profile* and *Accounts* (agent sign-ins, Git accounts). Under the product's name:
 *General* (General, Privacy, Advanced, About), *Appearance* (Appearance, Layout), *Conversations*,
 *Keyboard shortcuts* and *Code* (Editor, Terminal, Language servers, Commits). Under *Agents*: *Agents* (Agents, Models, Skills),
 *Usage* and *Connections* (Connectors, Computer use, AppSnap). Under *Workspace*: *Storage* and *Archive*. Under *System*: *Projects*
@@ -25,7 +25,7 @@ question before quitting while an assistant works (`confirm_quit`). *General* ca
 
 General, Appearance, Layout, Conversations, Editor, Terminal, Commits and Advanced offer **Restore defaults** while something differs.
 
-**Agents in Settings.** *Agents* is a line under its own heading; the agent sign-ins and the hosting accounts are the two tabs of
+**Agents in Settings.** *Agents* is a line under its own heading; the agent sign-ins and the hosting accounts are the two pages of
 *Accounts*. Their values are the `agents` object of `preferences.json`, the same in every profile except the automations; added agent sign-ins live in `agent-accounts/<id>` in the data
 directory, handed to the agent as `CLAUDE_CONFIG_DIR` or `CODEX_HOME`. The account choice of a new conversation shows the masked name
 of the person (`Ad*** Lo***`), read from the agent's own sign-in file and never saved. 

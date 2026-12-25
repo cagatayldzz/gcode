@@ -1,6 +1,6 @@
 //! The Profile page: who is using the app and what the assistants' session logs on this computer say was done.
 
-use super::look::{tile, Mark, Tint};
+use super::look::{tile, Mark};
 use super::{card, section};
 use crate::settings::SettingsModel;
 use crate::strings::{tr, trf};
@@ -105,7 +105,7 @@ impl ProfilePage {
       v_flex().gap_0p5().children((0..7).map(|weekday| {
         let day = first + week * 7 + weekday;
         let fill = match figures.days.get(&day) {
-          Some(&tokens) => palette.activity_accent.opacity(0.35 + 0.65 * (tokens as f32 / most as f32)),
+          Some(&tokens) => palette.accent.opacity(0.35 + 0.65 * (tokens as f32 / most as f32)),
           None => palette.surface_alt,
         };
         div().size_2().rounded_xs().when(day <= figures.today, |cell| cell.bg(fill))
@@ -127,7 +127,7 @@ fn figure(mark: Mark, title: &'static str, value: String, cx: &App) -> Div {
     .border_1()
     .border_color(palette.border)
     .bg(palette.surface)
-    .child(tile(mark.0, mark.1, cx))
+    .child(tile(mark, cx))
     .child(div().text_lg().font_semibold().child(value))
     .child(Label::new(title).text_size(FONT_SIZE_SM).text_color(palette.text_secondary))
 }
@@ -145,8 +145,8 @@ impl Render for ProfilePage {
         div()
           .size_16()
           .rounded_full()
-          .bg(linear_gradient(145., linear_color_stop(Tint::Orange.color(cx), 0.), linear_color_stop(Tint::Purple.color(cx), 1.)))
-          .text_color(gpui_kit::white())
+          .bg(palette.accent)
+          .text_color(palette.on_accent)
           .flex()
           .items_center()
           .justify_center()
@@ -165,18 +165,18 @@ impl Render for ProfilePage {
     let totals = h_flex()
       .gap_2()
       .items_stretch()
-      .child(figure(("icons/coins.svg", Tint::Yellow), tr("profileTokens"), crate::usage_window::short(figures.tokens), cx))
-      .child(figure(("icons/trophy.svg", Tint::Purple), tr("profileBusiestDay"), crate::usage_window::short(peak), cx))
-      .child(figure(("icons/messages-square.svg", Tint::Blue), tr("usageWindowSessions"), figures.sessions.to_string(), cx))
-      .child(figure(("icons/flame.svg", Tint::Orange), tr("profileCurrentStreak"), days(current), cx))
-      .child(figure(("icons/medal.svg", Tint::Green), tr("profileLongestStreak"), days(longest), cx));
+      .child(figure("icons/coins.svg", tr("profileTokens"), crate::usage_window::short(figures.tokens), cx))
+      .child(figure("icons/trophy.svg", tr("profileBusiestDay"), crate::usage_window::short(peak), cx))
+      .child(figure("icons/messages-square.svg", tr("usageWindowSessions"), figures.sessions.to_string(), cx))
+      .child(figure("icons/flame.svg", tr("profileCurrentStreak"), days(current), cx))
+      .child(figure("icons/medal.svg", tr("profileLongestStreak"), days(longest), cx));
     let model = figures.model.clone().unwrap_or_else(|| "—".to_string());
     v_flex()
       .gap_8()
       .child(header)
       .child(totals)
       .child(section(tr("commonActivity"), card(&palette, vec![Self::activity(figures, cx)])))
-      .child(card(&palette, vec![super::plain_row(("icons/cpu.svg", Tint::Purple), tr("profileTopModel"), div().child(model), cx)]))
+      .child(card(&palette, vec![super::plain_row("icons/cpu.svg", tr("profileTopModel"), div().child(model), cx)]))
       .child(Label::new(tr("profileFromLogs")).text_size(FONT_SIZE_SM).text_color(muted))
   }
 }
