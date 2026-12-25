@@ -479,8 +479,6 @@ impl Workspace {
     if self.shown_chat.as_ref().is_some_and(|shown| others.contains(shown)) {
       self.show_chat(&keep, window, cx);
     }
-    // The archived threads get a name for whatever they do next.
-    self.keep_branch_names(cx);
     let project = keep.read(cx).conversation.project.clone();
     self.refresh_job_status(&project, cx);
     if let Some(warning) = published.warning {

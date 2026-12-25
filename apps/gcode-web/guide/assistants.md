@@ -24,7 +24,8 @@ it closes that issue.
 **Activity** on the rail lists the threads of every project by status: **Draft**, **Working**, **Needs approval**, **Code changed**,
 **Pull request** and **Done**. The status follows from what happens; you do not set it.
 
-A thread works in the project's folder but has a branch of its own. With **Commit each turn to its branch** (**Settings → Commits**,
+A thread works in the project's folder. It has no branch until you create one with **Git Action → Create Branch**, and its work
+cannot be committed before that. With **Commit each turn to its branch** (**Settings → Commits**,
 off by default), its changes are committed there when a turn ends and wait for you:
 
 1. **Commit & push** pushes the branch and opens a pull request.

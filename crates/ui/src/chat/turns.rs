@@ -16,6 +16,12 @@ use ws_conversation::TurnFile;
 /// must not open with that call's row.
 const ROW_FOLD: usize = usize::MAX / 2;
 
+/// How many of the newest calls an unfolded group lists before the earlier ones are asked for.
+const SHOWN_CALLS: usize = 5;
+
+/// Added to the position of a group, for the fold of its earlier calls; apart from the folds of the group and of its rows.
+const EARLIER_FOLD: usize = usize::MAX / 4;
+
 /// How many changed files the card of a turn lists before the rest is asked for.
 const SHOWN_CHANGES: usize = 3;
 
@@ -525,7 +531,19 @@ impl Chat {
       // One call is already said by the line above, so only what it was asked is left to show, after any thoughts.
       let alone = calls.len() == 1;
       let mut rows: Vec<AnyElement> = Vec::new();
-      for &(index, item) in steps {
+      // A long group lists its newest calls; the earlier ones, with the thoughts between them, stand behind one row.
+      let hidden = calls.len().saturating_sub(SHOWN_CALLS);
+      let mut from = 0;
+      if hidden > 0 {
+        let earlier = self.open_thoughts.contains(&(at + EARLIER_FOLD));
+        if !earlier {
+          let tools = steps.iter().enumerate().filter(|(_, (_, item))| matches!(item, Item::Tool { .. }));
+          from = tools.map(|(position, _)| position).nth(hidden).unwrap_or_default();
+        }
+        let commands = calls[..hidden].iter().all(|call| ToolKind::of(call.1) == ToolKind::Command);
+        rows.push(Self::earlier_calls(at, hidden, commands, earlier, cx));
+      }
+      for &(index, item) in &steps[from..] {
         match item {
           Item::Thought { text } => rows.push(self.render_thought(index, text.clone(), cx)),
           Item::Tool { summary, .. } if alone => rows.push(Self::call_detail(summary.to_string(), cx).into_any_element()),
@@ -539,14 +557,45 @@ impl Chat {
         false => Self::tree(rows, cx),
       }
     });
-    // The line of what runs now is named for the tests.
-    let head = match active {
-      Some(_) => div().id("chat-running").test_support().child(head).into_any_element(),
-      None => head.into_any_element(),
+    // The line is named for the tests: what runs now as such, else by the place of its group.
+    let named = match active {
+      Some(_) => SharedString::from("chat-running"),
+      None => SharedString::from(format!("chat-group-{at}")),
     };
+    let head = div().id(named).test_support().child(head);
     // The details hang under the tile of the line, which itself hangs under the tile of the turn.
     let column = v_flex().child(head).child(v_flex().children(running_detail).children(details));
     Some(Self::hung(column, cx).into_any_element())
+  }
+
+  /// The bordered row over the newest calls of a long group, which shows the `hidden` earlier ones and takes them away again.
+  fn earlier_calls(at: usize, hidden: usize, commands: bool, open: bool, cx: &mut Context<Self>) -> AnyElement {
+    let palette = colors(cx);
+    let words = match (open, commands) {
+      (true, _) => tr("turnsShowFewerSteps").to_string(),
+      (false, true) => trn(hidden, "turnsMoreCommand", "turnsMoreCommands"),
+      (false, false) => trn(hidden, "turnsMoreStep", "turnsMoreSteps"),
+    };
+    let row = h_flex()
+      .id(SharedString::from(format!("chat-earlier-{at}")))
+      .test_support()
+      .keyboard_row(cx)
+      .min_h_6()
+      .px_2()
+      .gap_1p5()
+      .items_center()
+      .border_1()
+      .border_color(palette.border)
+      .rounded_md()
+      .cursor_pointer()
+      .text_size(FONT_SIZE_SM)
+      .text_color(cx.theme().muted_foreground)
+      .hover(|row| row.text_color(palette.text))
+      .child(Icon::new(if open { IconName::ChevronUp } else { IconName::ChevronDown }).size_3())
+      .child(words)
+      .on_click(cx.listener(move |this, _, _, cx| this.toggle_fold(at + EARLIER_FOLD, cx)));
+    // Only as wide as its words.
+    h_flex().pb_1().child(row).into_any_element()
   }
 
   /// One call in the list of a group: what it is for and what it touches, or else the command itself. A click shows all it was asked.
@@ -585,6 +634,7 @@ impl Chat {
     });
     let head = h_flex()
       .id(id.clone())
+      .test_support()
       .group(id.clone())
       .keyboard_row(cx)
       .min_h_6()

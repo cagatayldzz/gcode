@@ -691,18 +691,22 @@ impl Conversation {
     self.branch.as_ref().filter(|branch| !branch.merged)
   }
 
-  /// The branch it is shown with: the one its work was committed to, else the one kept for it. A conversation that only talked has
-  /// none, unless the user named one.
+  /// The branch it is shown with: the one its work was committed to, else the one the user named. A conversation is given no
+  /// branch by itself, so without either it shows none.
   pub fn own_branch(&self) -> Option<&str> {
-    // A name alone is not enough: older saved conversations kept one before they had done any code work.
-    let kept = || self.branch_name.as_deref().filter(|_| self.branch_named || self.worked_on_code());
-    self.branch.as_ref().map(|branch| branch.name.as_str()).or_else(kept)
+    // Older saved conversations kept names the app chose by itself; those are not shown or used.
+    let named = || self.branch_name.as_deref().filter(|_| self.branch_named);
+    self.branch.as_ref().map(|branch| branch.name.as_str()).or_else(named)
   }
 
-  /// Whether it has changed code and no branch name is kept for that work yet.
-  pub fn needs_branch_name(&self) -> bool {
-    // The files are looked at last, since finding them may go through the transcript.
-    self.branch.is_none() && self.branch_name.is_none() && !self.loose_files().is_empty()
+  /// The branch further work can be committed to: the one that still waits, else the one the user named. A merged branch takes
+  /// no more work.
+  pub fn branch_for_work(&self) -> Option<&str> {
+    let named = || {
+      let merged = |name: &str| self.branch.as_ref().is_some_and(|branch| branch.merged && branch.name == name);
+      self.branch_name.as_deref().filter(|name| self.branch_named && !merged(name))
+    };
+    self.open_branch().map(|branch| branch.name.as_str()).or_else(named)
   }
 
   /// The files the assistant wrote, each once, in the order they were first written.

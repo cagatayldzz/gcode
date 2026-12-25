@@ -289,7 +289,7 @@ switching or creating a branch is refused until it can.
 
 ## Branches of threads in the lists
 
-With `branch_after_turn`, off by default, a turn is committed to the thread's branch before the user approves anything. The branch menu, the comparison
+With `branch_after_turn`, off by default, a turn is committed to the branch the user created for the thread before the user approves anything. The branch menu, the comparison
 list and Cherry-pick leave that branch out until its work is pushed or its pull request is open (`Workspace::hidden_branches`). It is
 listed when the user named it or has it checked out, and when turns are merged without asking.
 

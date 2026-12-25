@@ -259,7 +259,7 @@ impl Workspace {
     let open = conversation.open_branch().cloned();
     // A merged branch is done with, so its name is not used again.
     let merged = conversation.branch.as_ref().filter(|branch| branch.merged).map(|branch| branch.name.as_str());
-    let kept = conversation.branch_name.clone().filter(|name| Some(name.as_str()) != merged);
+    let kept = conversation.branch_name.clone().filter(|name| conversation.branch_named && Some(name.as_str()) != merged);
     let target = match open.as_ref().map(|branch| branch.name.clone()).or(kept) {
       Some(name) => name,
       None => {

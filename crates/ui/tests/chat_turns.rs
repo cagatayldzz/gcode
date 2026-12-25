@@ -594,6 +594,8 @@ fn open_with_claimed_change(desk: &mut Desk, assistant: &str, cx: &mut TestAppCo
   conversation.said("earlier");
   conversation.apply(ws_conversation::Event::Finished { milliseconds: 1, window: None, error: None, cost: None });
   conversation.touch(vec![desk.project.join("a.txt")]);
+  // The user asked for a branch; without one nothing is committed.
+  (conversation.branch_name, conversation.branch_named) = (Some("work".into()), true);
   ws_conversation::save(&desk.data.path().join("conversations"), &conversation).unwrap();
   desk.open(cx);
   cx.dispatch_action(desk.handle(), ws_ui::ShowFullTerminal);

@@ -256,3 +256,36 @@ fn measure_the_time_of_a_frame_in_a_long_turn(cx: &mut TestAppContext) {
   times.sort_by(f64::total_cmp);
   println!("{steps} steps: median {:.2} ms, slowest {:.2} ms", times[FRAMES / 2], times[FRAMES - 1]);
 }
+
+/// A group of many commands lists the newest five until the earlier ones are asked for.
+#[gpui_kit::test]
+fn a_long_group_lists_its_newest_calls(cx: &mut TestAppContext) {
+  let mut items = vec![serde_json::json!({ "kind": "user", "text": "Run them", "at": 1 })];
+  for step in 0..8 {
+    items.push(serde_json::json!({ "kind": "tool", "id": format!("t{step}"), "name": "Bash", "summary": "ls", "output": "", "failed": false }));
+  }
+  items.push(serde_json::json!({ "kind": "worked", "milliseconds": 1000 }));
+  let (handle, _data, _turn) = open_items(items, cx);
+  for id in ["chat-work-0", "chat-group-1"] {
+    cx.update_window(handle, |_, window, cx| {
+      window.render_frame(cx);
+      window.click(id, cx);
+    })
+    .unwrap();
+    draw(cx);
+  }
+  // The calls are at the positions 1 to 8, so the first three are left out.
+  for (click, first_shown) in [(false, false), (true, true), (true, false)] {
+    cx.update_window(handle, |_, window, cx| {
+      window.render_frame(cx);
+      if click {
+        window.click("chat-earlier-1", cx);
+        window.render_frame(cx);
+      }
+      assert_eq!(window.try_find("chat-call-1").is_some(), first_shown);
+      assert!(window.try_find("chat-call-4").is_some() && window.try_find("chat-call-8").is_some());
+    })
+    .unwrap();
+    draw(cx);
+  }
+}

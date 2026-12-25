@@ -381,10 +381,9 @@ fn the_git_panel_commits_with_the_message_box(cx: &mut TestAppContext) {
   assert!(git(&["status", "--porcelain"]).is_empty());
 }
 
-/// Conversations of one folder that changed code each keep a branch name of their own, one that only talked keeps none, and the
-/// folder stays on its branch without new ones.
+/// No conversation is given a branch or a branch name by itself, whether it changed code or only talked.
 #[gpui_kit::test]
-fn every_conversation_keeps_a_branch_name_of_its_own(cx: &mut TestAppContext) {
+fn no_conversation_is_given_a_branch_by_itself(cx: &mut TestAppContext) {
   let data = scratch_data_dir();
   let project = data.path().join("project");
   fs::create_dir_all(data.path().join("conversations")).unwrap();
@@ -408,12 +407,11 @@ fn every_conversation_keeps_a_branch_name_of_its_own(cx: &mut TestAppContext) {
   });
   draw_every_window(cx);
   draw_every_window(cx);
-  let mut names: Vec<String> =
-    ws_conversation::load_all(&data.path().join("conversations")).into_iter().filter_map(|saved| saved.branch_name).collect();
-  names.sort();
-  assert_eq!(names, ["pr-1", "pr-2"]);
+  let saved = ws_conversation::load_all(&data.path().join("conversations"));
+  assert_eq!(saved.len(), 3);
+  assert!(saved.iter().all(|saved| saved.branch_name.is_none() && saved.own_branch().is_none()));
   assert_eq!(repository.find_reference("HEAD").unwrap().symbolic_target().ok().flatten(), Some("refs/heads/main"));
-  assert_eq!(repository.branches(None).unwrap().count(), 0, "a kept name makes no branch");
+  assert_eq!(repository.branches(None).unwrap().count(), 0, "nothing makes a branch");
 }
 
 /// The branch of a conversation is renamed from its panel: the name is kept for the first commit and the assistant is to be told.
@@ -428,7 +426,7 @@ fn the_branch_of_a_conversation_is_named_from_its_panel(cx: &mut TestAppContext)
   repository.set_head("refs/heads/main").unwrap();
   fs::write(data.path().join("projects.json"), serde_json::json!({ "projects": [{ "path": project }], "active": project }).to_string()).unwrap();
   let saved = serde_json::json!({
-    "id": "7", "project": project, "folder": project, "title": "Talk", "assistant": "claude", "branch_name": "pr-1", "coded": true,
+    "id": "7", "project": project, "folder": project, "title": "Talk", "assistant": "claude", "branch_name": "pr-1", "branch_named": true,
     "items": [{ "kind": "user", "text": "Talk", "at": 1 }, { "kind": "reply", "text": "Done", "at": 2 }],
   });
   fs::write(data.path().join("conversations/7.json"), saved.to_string()).unwrap();
@@ -785,6 +783,20 @@ fn a_turn_puts_only_its_own_lines_on_its_branch(cx: &mut TestAppContext) {
   let handle = cx.windows()[0];
   cx.dispatch_action(handle, ws_ui::NewThread);
   draw_every_window(cx);
+  // A turn is committed only to a branch the user asked for.
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("composer-branch", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.simulate_input(handle, "work");
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("message-box", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
   cx.simulate_input(handle, "change it");
   draw_every_window(cx);
   cx.simulate_keystrokes(handle, "enter");
@@ -945,8 +957,8 @@ fn an_approved_thread_branch_is_listed(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_named_branch_exists_before_any_work(cx: &mut TestAppContext) {
   use gpui_kit::test::{TestEventExt as _, TestQueryExt as _};
-  // The kept name shows only once the thread has changed code; none of that work is committed yet.
-  let (data, repository, handle) = open_project_with_thread(cx, serde_json::json!({ "branch_name": "pr-1", "coded": true }));
+  // The user named the branch; none of the work is committed yet.
+  let (data, repository, handle) = open_project_with_thread(cx, serde_json::json!({ "branch_name": "pr-1", "branch_named": true }));
   cx.update_window(handle, |_, window, cx| window.click("activity-toggle", cx)).unwrap();
   draw_every_window(cx);
   cx.update_window(handle, |_, window, cx| {
