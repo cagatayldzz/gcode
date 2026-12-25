@@ -88,7 +88,8 @@ impl Chat {
   /// as they can hold a conversation in this project. A running turn stays where it is.
   pub(crate) fn next_selection(&self, cx: &App) -> Option<(Assistant, Option<String>)> {
     let preferences = &self.settings.read(cx).preferences.agents;
-    if self.conversation.working || !preferences.chat {
+    // One held with an assistant this build does not know stays as it is, and starting it says what is wrong.
+    if self.conversation.working || !preferences.chat || self.assistant(cx).is_none() {
       return None;
     }
     let (assistant, account) = chosen(preferences)?;

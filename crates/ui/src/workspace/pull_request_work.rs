@@ -38,6 +38,14 @@ fn request(resolution: &ws_git::Resolution, root: &Path) -> String {
   text
 }
 
+/// What the assistant is asked to do when checks of the pull request of `branch` failed.
+fn checks_request(number: u64, branch: &str, checks: &str) -> String {
+  format!(
+    "These checks of pull request #{number} (`{branch}`) failed: {checks}. Read their logs, find the causes and fix them in the \
+     project. Do not commit or push. The app does that."
+  )
+}
+
 /// What the assistant is asked to do with the uncommitted changes of `root` that are in the way of the base.
 fn base_request(resolution: &ws_git::BaseResolution, root: &Path) -> String {
   let ws_git::BaseResolution { base, folder, marked, .. } = resolution;
@@ -162,6 +170,26 @@ impl Workspace {
         if let Some(chat) = chat.upgrade() {
           workspace.fix_conflicts(chat, window, cx);
         }
+      },
+      window,
+      cx,
+    );
+  }
+
+  /// Says that a pull request was not merged because of failed checks, with a button that has the assistant fix them.
+  pub(super) fn offer_check_fix(&self, chat: Entity<Chat>, number: u64, checks: &[String], window: &mut Window, cx: &mut Context<Self>) {
+    let checks = checks.join(", ");
+    let notification = crate::failure(trf("branchesPullRequest", &[&number, &checks]));
+    let chat = chat.downgrade();
+    self.offer_in(
+      notification,
+      tr("commonFix"),
+      move |_, _, cx| {
+        // The conversation may have been deleted, or its work merged elsewhere, while the notification stood there.
+        let Some(chat) = chat.upgrade() else { return };
+        let Some(branch) = chat.read(cx).conversation.open_branch().map(|branch| branch.name.clone()) else { return };
+        // Sending brings the work back into the folder first, when it was taken out for the merge.
+        chat.update(cx, |chat, cx| chat.send(checks_request(number, &branch, &checks), cx));
       },
       window,
       cx,

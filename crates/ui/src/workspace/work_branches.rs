@@ -22,6 +22,16 @@ const SECRET: &str = "May contain a key, token or password";
 /// How often in a row the assistant is asked by itself to fix conflicts before the user is.
 const AUTOMATIC_FIXES: u8 = 3;
 
+/// How asking for the merge of a pull request ended, when nothing went wrong on the way.
+enum MergeOutcome {
+  /// The pull request is in its base.
+  Merged,
+  /// The branch conflicts with its base.
+  Conflicts,
+  /// The merge was not asked for, since these checks failed.
+  ChecksFailed(Vec<String>),
+}
+
 /// One changed file the dialog offers to commit.
 struct Offer {
   /// Relative to the repository.
@@ -889,7 +899,7 @@ impl Workspace {
         if let Ok(status) = ws_hosting::review_status(&connection, &repository, number) {
           let failed = ws_hosting::failed_checks(&status.checks);
           if !failed.is_empty() {
-            return Err(trf("branchesPullRequest", &[&number, &(failed.join(", "))]));
+            return Ok(MergeOutcome::ChecksFailed(failed.into_iter().map(str::to_string).collect()));
           }
         }
         let refused = ws_hosting::merge_pull_request(&connection, &repository, number, &head).err();
@@ -901,15 +911,20 @@ impl Workspace {
         // The service words a conflict in its own way, so the branches themselves are asked.
         match refused {
           Some(error) if ws_git::remote_conflicts(&folder, &branch, &base).map_or(true, |files| files.is_empty()) => Err(error.to_string()),
-          Some(_) => Ok(false),
+          Some(_) => Ok(MergeOutcome::Conflicts),
           None => {
             clean_up(&folder, &merged_branch, named);
-            Ok(true)
+            Ok(MergeOutcome::Merged)
           }
         }
       },
-      move |this, merged, window, cx| {
-        if !merged {
+      move |this, outcome, window, cx| {
+        // Failed checks are the assistant's to fix when the user asks for it.
+        if let MergeOutcome::ChecksFailed(checks) = &outcome {
+          this.offer_check_fix(chat, number, checks, window, cx);
+          return;
+        }
+        if matches!(outcome, MergeOutcome::Conflicts) {
           // Merging by itself hands the conflicts to the assistant, a few times before the user is asked.
           if this.merges_by_itself(cx) && chat.read(cx).fixes < AUTOMATIC_FIXES {
             chat.update(cx, |chat, _| chat.fixes += 1);
