@@ -93,6 +93,7 @@ compiles every package of the workspace with its tests and benchmarks on each pl
 | `workspace/editor_commands.rs` | the editing commands, passed on to the focused editor |
 | `model_card.rs`, `model_catalog.rs`, `model_discovery.rs` | the model picker, the model lists that were read, the background run that asks the assistants |
 | `workspace/drawer.rs`, `browser_pane.rs` | the drawer under a conversation and the panel at its right: their tabs, shells and pages |
+| `workspace/side_panel.rs` | what each conversation's and draft's right panel holds, handed on or released with it |
 | `workspace/projects.rs` | the project list, background refresh |
 | `workspace/lifecycle.rs`, `project_state.rs` | switching projects: what is kept on leaving and restored on entering |
 | `workspace/entries.rs` | explorer entries: new file/folder, name prompts (`ask_name`) |
@@ -242,8 +243,10 @@ that file. The cost shown in a conversation is only what the program reports.
 
 ## Benchmarks and budgets
 
-A conversation draws only the turns in sight (`chat.rs`, a `list` with an item per turn). `cargo test --release -p ws-ui --test
-chat_frames -- --ignored --nocapture` prints the time of a frame and of one save for a conversation of `CHAT_TURNS` turns (500 by default).
+A conversation draws only what is in sight (`chat.rs`, a `list` with an item for each block of a turn, such as the message, a
+group of steps or the answer; `chat/rows.rs`), so a turn of hundreds of steps costs no more per frame than a short one.
+`cargo test --release -p ws-ui --test chat_frames -- --ignored --nocapture` prints the time of a frame and of one save for a
+conversation of `CHAT_TURNS` turns (500 by default), and of a frame in one turn of `CHAT_STEPS` steps (200 by default).
 Progress saves made while a reply streams run in the background (`chat/saving.rs`).
 
 `bun run benchmark` prints `case,samples,median_us,p95_us` for the editor and Explorer paths (`crates/ui/benches/performance.rs`;

@@ -11593,13 +11593,6 @@ name = "ws-product"
 version = "0.1.0"
 
 [[package]]
-name = "ws-release-sign"
-version = "0.1.0"
-dependencies = [
- "ws-updater",
-]
-
-[[package]]
 name = "ws-runtime"
 version = "0.1.0"
 dependencies = [
@@ -11607,14 +11600,6 @@ dependencies = [
  "rustix 1.1.6",
  "serde_json",
  "tempfile",
-]
-
-[[package]]
-name = "ws-session-host"
-version = "0.1.0"
-dependencies = [
- "tempfile",
- "ws-runtime",
 ]
 
 [[package]]

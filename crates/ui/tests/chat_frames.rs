@@ -23,16 +23,6 @@ fn draw(cx: &mut TestAppContext) {
 
 /// Opens the window on a saved conversation of `turns` turns, in a scratch data directory held until the guard is dropped.
 fn open_conversation(turns: usize, cx: &mut TestAppContext) -> (AnyWindowHandle, tempfile::TempDir, MutexGuard<'static, ()>) {
-  // The data directory is named by a variable of the whole process, so the tests take turns.
-  static TURN: Mutex<()> = Mutex::new(());
-  let turn = TURN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-  let data = tempfile::tempdir().unwrap();
-  std::env::set_var(ws_product::env_name("DATA_DIR"), data.path());
-  ws_storage::Preferences { welcome_shown: true, ..Default::default() }.save(&data.path().join("preferences.json")).unwrap();
-  let project = data.path().join("project");
-  fs::create_dir_all(&project).unwrap();
-  fs::create_dir_all(data.path().join("conversations")).unwrap();
-  fs::write(data.path().join("projects.json"), serde_json::json!({ "projects": [{ "path": project }], "active": project }).to_string()).unwrap();
   let items: Vec<_> = (0..turns)
     .flat_map(|turn| {
       [
@@ -43,6 +33,21 @@ fn open_conversation(turns: usize, cx: &mut TestAppContext) -> (AnyWindowHandle,
       ]
     })
     .collect();
+  open_items(items, cx)
+}
+
+/// Opens the window on a saved conversation with these entries, as [`open_conversation`] does.
+fn open_items(items: Vec<serde_json::Value>, cx: &mut TestAppContext) -> (AnyWindowHandle, tempfile::TempDir, MutexGuard<'static, ()>) {
+  // The data directory is named by a variable of the whole process, so the tests take turns.
+  static TURN: Mutex<()> = Mutex::new(());
+  let turn = TURN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+  let data = tempfile::tempdir().unwrap();
+  std::env::set_var(ws_product::env_name("DATA_DIR"), data.path());
+  ws_storage::Preferences { welcome_shown: true, ..Default::default() }.save(&data.path().join("preferences.json")).unwrap();
+  let project = data.path().join("project");
+  fs::create_dir_all(&project).unwrap();
+  fs::create_dir_all(data.path().join("conversations")).unwrap();
+  fs::write(data.path().join("projects.json"), serde_json::json!({ "projects": [{ "path": project }], "active": project }).to_string()).unwrap();
   let saved = serde_json::json!({
     "id": "8", "project": project, "folder": project, "title": "A long one", "assistant": "claude", "status": "done", "items": items,
   });
@@ -193,4 +198,61 @@ fn measure_the_time_of_a_key_press(cx: &mut TestAppContext) {
     .collect();
   times.sort();
   println!("{turns} turns: a key press median {:.2?}, slowest {:.2?}", times[times.len() / 2], times[times.len() - 1]);
+}
+
+/// One turn in which the assistant did `steps` things: each a thought, a tool call and a few words.
+fn long_turn(steps: usize) -> Vec<serde_json::Value> {
+  let mut items = vec![serde_json::json!({ "kind": "user", "text": "Do a long task", "at": 1 })];
+  for step in 0..steps {
+    items.push(serde_json::json!({ "kind": "thought", "text": "Looking at the next part." }));
+    items.push(serde_json::json!({ "kind": "tool", "id": format!("t{step}"), "name": "Read", "summary": "a.rs", "output": "", "failed": false }));
+    items.push(serde_json::json!({ "kind": "reply", "text": format!("Step {step} has **words**, `code` and a list.\n\n- one\n- two"), "at": 2 }));
+  }
+  items.push(serde_json::json!({ "kind": "worked", "milliseconds": 1000 }));
+  items
+}
+
+/// A turn of hundreds of steps is not built whole: unfolded, only the steps in sight are.
+#[gpui_kit::test]
+fn only_the_steps_in_sight_of_a_long_turn_are_drawn(cx: &mut TestAppContext) {
+  let (handle, _data, _turn) = open_items(long_turn(200), cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("chat-work-0", cx);
+  })
+  .unwrap();
+  draw(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("chat-reply-3-menu").is_some(), "the first step is drawn");
+    assert!(window.try_find("chat-reply-300-menu").is_none(), "a step far below is not");
+  })
+  .unwrap();
+}
+
+/// Prints the time of a frame while the work of one long turn is unfolded. Run as the frame measurement above, with `CHAT_STEPS`.
+#[gpui_kit::test]
+#[ignore = "a measurement, not a check"]
+fn measure_the_time_of_a_frame_in_a_long_turn(cx: &mut TestAppContext) {
+  let steps = std::env::var("CHAT_STEPS").ok().and_then(|steps| steps.parse().ok()).unwrap_or(200);
+  let (handle, _data, _turn) = open_items(long_turn(steps), cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("chat-work-0", cx);
+  })
+  .unwrap();
+  draw(cx);
+  let mut times: Vec<f64> = (0..FRAMES)
+    .map(|_| {
+      cx.update_window(handle, |_, window, cx| {
+        window.refresh();
+        let start = Instant::now();
+        drop(window.draw(cx));
+        start.elapsed().as_secs_f64() * 1_000.
+      })
+      .unwrap()
+    })
+    .collect();
+  times.sort_by(f64::total_cmp);
+  println!("{steps} steps: median {:.2} ms, slowest {:.2} ms", times[FRAMES / 2], times[FRAMES - 1]);
 }
