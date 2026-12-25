@@ -26,7 +26,7 @@ impl Workspace {
 
   /// The branch menu: the branches in sections (favorites, default, recent, others), and the pull requests when a connected
   /// account serves the repository. It floats over the window like the project menu, rounded, right under the branch button's slot
-  /// in the Git bar or in the title band, whichever was clicked; a click outside it, or Escape, closes it. It belongs to no popover, so nothing else decides where it goes: the
+  /// in the Git bar; a click outside it, or Escape, closes it. It belongs to no popover, so nothing else decides where it goes: the
   /// position comes from the slot's measured bounds.
   pub(super) fn render_branch_menu(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
     if !self.branch_menu_open {
@@ -35,7 +35,7 @@ impl Workspace {
     let workspace = cx.entity();
     let current = SharedString::from(self.git.as_ref()?.branch.to_string());
     let root = self.projects.active.as_ref()?;
-    let slot = if self.branch_menu_from_title { &self.title_branch_bounds } else { &self.branch_trigger_bounds }.get();
+    let slot = self.branch_trigger_bounds.get();
     let theme = cx.theme().clone();
     let panel = {
       let theme = cx.theme().clone();

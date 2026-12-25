@@ -19,7 +19,6 @@ mod selection;
 mod session;
 mod setup;
 mod stall;
-mod summary;
 mod tasks;
 mod turns;
 mod view;
@@ -30,7 +29,7 @@ use crate::mentions::{readable_title, split_attachments};
 use crate::{
   activity_state::age,
   assistants::{configured_one, named, Assistant},
-  message_box::{attach_button, message_card_with},
+  message_box::message_card_with,
   model_card::{options_button, options_card, AgentModels, CardAction, CardView, OnAction, Options},
   settings::SettingsModel,
   theme::{colors, FONT_SIZE, FONT_SIZE_SM},
@@ -43,7 +42,6 @@ use gpui_kit::{
     input::{Copy, Cut, Enter, Escape, InputEvent, InputState, MoveDown, MoveUp, Paste, SelectAll, Textarea, TextareaState},
     label::Label,
     menu::PopupMenuItem,
-    progress::Progress,
     scroll::{Scrollbar, ScrollbarAxis, ScrollbarMode},
     tooltip::Tooltip,
     v_flex, ActiveTheme as _, Disableable as _, Icon, IconName, Selectable as _, Sizable as _, WindowExt as _,
@@ -62,10 +60,19 @@ use ws_conversation::{
   Process, Protocol, Request, Start, StreamJsonProtocol, PLAN_TOOL, QUESTION_TOOL,
 };
 
+/// What was picked in the card while it could not be applied yet; it is taken up with the next message.
+#[derive(Default)]
+struct Picked {
+  /// The assistant and its model; `None` inside is the assistant's default.
+  model: Option<(String, Option<String>)>,
+  effort: Option<Option<String>>,
+  mode: Option<Option<String>>,
+}
+
 /// What the workspace does for a conversation.
 pub(crate) enum ChatEvent {
-  /// A row of the project card was used.
-  Card(crate::components::CardRequest),
+  /// The user picked a model of another assistant, which the app goes on with.
+  UseAssistant(String),
   /// A message was written while another running app drives the conversation; it was not added to it. The text is empty when it
   /// is still in the box.
   Elsewhere(String),
@@ -213,13 +220,11 @@ pub(crate) struct Chat {
   stop: Stop,
   /// The options picked for the questions of a request, by request and question.
   picks: HashSet<(String, usize, usize)>,
-  /// How tall the message box was when it was last drawn, for the room the messages leave it.
-  box_height: std::rc::Rc<std::cell::Cell<Pixels>>,
-  /// The width of the view under the header, which decides whether the details stand beside the messages.
-  card_room: crate::components::CardRoom,
   /// How often the program had been updated when the running process was started.
   program_version: u64,
   options_open: bool,
+  /// The choices of the card that wait for the next message.
+  picked: Picked,
   /// What is open inside that card.
   card: CardView,
   /// The field that filters the models in the card of the model button.
@@ -240,11 +245,6 @@ pub(crate) struct Chat {
   cites: Vec<cite::Cite>,
   /// The lines added and removed by the conversation's work, which the workspace counts while the conversation is shown.
   pub(crate) changed_lines: Option<(usize, usize)>,
-  /// The project's actions and local servers, as the window hands them over for the card.
-  pub(crate) actions: Vec<ws_storage::ProjectAction>,
-  /// How many of `actions`, from the front, the user saved: the others come from the project's `tasks.json`.
-  pub(crate) saved_actions: usize,
-  pub(crate) servers: Vec<ws_process::Server>,
   /// The id of the copy button that was just pressed, which shows a check until `copied_reset` puts the copy icon back.
   copied: Option<SharedString>,
   copied_reset: Option<Task<()>>,
@@ -276,8 +276,6 @@ pub(crate) struct Chat {
   pub(crate) move_waits: bool,
   /// How often in a row the app asked for such a fix by itself, so that one which never succeeds reaches the user.
   pub(crate) fixes: u8,
-  outputs_open: bool,
-  sources_all: bool,
   /// Counts the processes, so that the end of a replaced one is not taken for the end of the current one.
   generation: u64,
   /// What its turns changed that is not on its branch yet.
@@ -355,11 +353,6 @@ fn model_name(reported: &str) -> String {
 }
 
 impl Chat {
-  /// Whether the thread details are open. The choice is the profile's, so every conversation follows it.
-  pub(crate) fn summary_open(&self, cx: &App) -> bool {
-    self.settings.read(cx).preferences.thread_details
-  }
-
   /// The keyboard goes to the message box.
   pub fn focus(&self, window: &mut Window, cx: &mut App) {
     self.input.read(cx).focus_handle(cx).focus(window, cx);
@@ -433,7 +426,7 @@ impl Chat {
       cx.notify();
     } else {
       // The user's message goes to what is chosen for the app, which may not be where the conversation was held so far.
-      self.adopt_selection(cx);
+      self.take_up_choices(cx);
       self.send(message, cx);
     }
   }
@@ -451,38 +444,99 @@ impl Chat {
   /// Applies what was done in the card of the model. A new model, reasoning or mode takes effect with the next message, which starts a
   /// process that goes on with the same session.
   fn card_action(&mut self, action: CardAction, cx: &mut Context<Self>) {
-    // A choice made in the card is about the assistant the card shows, so the conversation moves there first.
-    if matches!(action, CardAction::Model { .. } | CardAction::Effort(_) | CardAction::Mode(_)) {
-      self.adopt_selection(cx);
-    }
     match action {
       CardAction::Show(tab) => self.card.tab = Some(tab),
-      CardAction::Permissions(open) => self.card.permissions_open = open,
+      CardAction::Open(section) => self.card.section = Some(section),
       CardAction::ShowMore => self.card.more = true,
       // The workspace keeps the preferences.
       CardAction::Favorite(key) => cx.emit(ChatEvent::Favorite(key)),
-      CardAction::Model { name, .. } => {
-        // A level the new model does not take goes back to the default.
-        let levels = self.assistant(cx).and_then(|assistant| {
-          let model = assistant.models.iter().find(|model| Some(&model.name) == name.as_ref())?;
-          Some(model.levels.clone())
-        });
-        self.choose(
-          |conversation| {
-            conversation.model = name;
-            if levels.is_some_and(|levels| !levels.is_empty() && conversation.effort.as_ref().is_some_and(|effort| !levels.contains(effort))) {
-              conversation.effort = None;
-            }
-          },
-          cx,
-        )
+      CardAction::Model { agent, name } => self.pick_model(agent, name, cx),
+      CardAction::Effort(name) => {
+        if self.waits_for_next_turn(cx) {
+          self.picked.effort = Some(name);
+        } else {
+          self.adopt_selection(cx);
+          self.choose(|conversation| conversation.effort = name, cx);
+        }
       }
-      CardAction::Effort(name) => self.choose(|conversation| conversation.effort = name, cx),
-      CardAction::Mode(name) => self.choose(|conversation| conversation.mode = name, cx),
+      CardAction::Mode(name) => {
+        if self.waits_for_next_turn(cx) {
+          self.picked.mode = Some(name);
+        } else {
+          self.adopt_selection(cx);
+          self.choose(|conversation| conversation.mode = name, cx);
+        }
+      }
       // The assistant of a conversation follows the choice made for the app, so its card does not offer this.
       CardAction::AddAgent => {}
     }
     cx.notify();
+  }
+
+  /// The assistant the next message goes to: the one chosen for the app when the conversation moves there, else its own.
+  fn next_agent(&self, cx: &App) -> String {
+    self.next_selection(cx).map_or_else(|| self.conversation.assistant.clone(), |(next, _)| next.id)
+  }
+
+  /// Whether a choice has to be kept for the next message: the running turn keeps what it started with, and another assistant takes
+  /// its own choices only once the conversation has moved to it.
+  fn waits_for_next_turn(&self, cx: &App) -> bool {
+    self.conversation.working || self.next_agent(cx) != self.conversation.assistant
+  }
+
+  /// Chooses a model in the card. One of another assistant makes that assistant the app's choice, so that the conversation moves to
+  /// it with the next message, taking along what was said and done so far.
+  fn pick_model(&mut self, agent: String, name: Option<String>, cx: &mut Context<Self>) {
+    let switches = agent != self.next_agent(cx);
+    if switches {
+      // Reasoning and modes belong to one assistant, so what was picked for the other one goes.
+      self.picked = Picked::default();
+      cx.emit(ChatEvent::UseAssistant(agent.clone()));
+    }
+    if switches || self.waits_for_next_turn(cx) {
+      self.picked.model = Some((agent, name));
+    } else {
+      self.adopt_selection(cx);
+      self.apply_model(name, cx);
+    }
+  }
+
+  /// Gives the conversation a model of its own assistant.
+  fn apply_model(&mut self, name: Option<String>, cx: &mut Context<Self>) {
+    // A level the new model does not take goes back to the default.
+    let levels = self.assistant(cx).and_then(|assistant| {
+      let model = assistant.models.iter().find(|model| Some(&model.name) == name.as_ref())?;
+      Some(model.levels.clone())
+    });
+    self.choose(
+      |conversation| {
+        conversation.model = name;
+        if levels.is_some_and(|levels| !levels.is_empty() && conversation.effort.as_ref().is_some_and(|effort| !levels.contains(effort))) {
+          conversation.effort = None;
+        }
+      },
+      cx,
+    )
+  }
+
+  /// Takes up what the user chose since the last turn, before a message of theirs starts the next one: the assistant and account,
+  /// and then what was picked in the card meanwhile. A running turn is left as it is.
+  pub(crate) fn take_up_choices(&mut self, cx: &mut Context<Self>) {
+    if self.conversation.working {
+      return;
+    }
+    self.adopt_selection(cx);
+    let Picked { model, effort, mode } = std::mem::take(&mut self.picked);
+    // A model of an assistant the conversation could not move to is not one of this assistant's.
+    if let Some((_, name)) = model.filter(|(agent, _)| *agent == self.conversation.assistant) {
+      self.apply_model(name, cx);
+    }
+    if let Some(effort) = effort {
+      self.choose(|conversation| conversation.effort = effort, cx);
+    }
+    if let Some(mode) = mode {
+      self.choose(|conversation| conversation.mode = mode, cx);
+    }
   }
 
   /// Changes a choice of the conversation and drops the process that was started with the old one.

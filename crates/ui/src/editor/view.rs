@@ -3,7 +3,7 @@
 use super::preview_types::{ImagePreview, PreviewFormat};
 use super::{is_markdown, EditorPanel};
 use crate::markdown_safety;
-use crate::strings::{tr, trf};
+use crate::strings::{tr, trf, trn};
 use crate::structured_view::StructuredView;
 use crate::syntax::language_for;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -44,21 +44,25 @@ impl EditorPanel {
     })
   }
 
-  /// The cursor, indentation, encoding, line endings and language of the file in front, at the right of the path above it.
+  /// The row under the file in front: the cursor, which opens *Go to Line*, and the problem count at the left; the number of lines,
+  /// the encoding and the line endings at the right. `None` when the tab is not a text file.
   pub(super) fn render_file_facts(&self, cx: &mut Context<Self>) -> Option<Div> {
     let facts = self.file_facts(cx)?;
-    let indentation = format!("{}: {}", if facts.hard_tabs { tr("viewTabSize") } else { tr("viewSpaces") }, facts.tab_size);
+    let palette = crate::theme::colors(cx);
+    let lines = trn(facts.lines, "viewCountLine", "viewCountLines");
+    let endings = if facts.crlf { "CRLF" } else { "LF" };
     Some(
       gpui_kit::component::h_flex()
         .flex_none()
-        .h_6()
-        .pr_3()
+        .w_full()
+        .h_7()
+        .px_2()
         .gap_3()
         .items_center()
+        .border_t_1()
+        .border_color(palette.border)
         .text_xs()
         .text_color(cx.theme().muted_foreground)
-        // Errors and warnings of the open files, only while there are some.
-        .children(self.render_problem_count())
         .child(
           Button::new("file-position")
             .ghost()
@@ -68,11 +72,32 @@ impl EditorPanel {
             .tooltip(tr("viewGoToLine"))
             .on_click(|_, window, cx| window.dispatch_action(Box::new(crate::GoToLine), cx)),
         )
-        .child(indentation)
-        .child("UTF-8")
-        .child(if facts.crlf { "CRLF" } else { "LF" })
-        .child(facts.language),
+        // Errors and warnings of the open files, only while there are some.
+        .children(self.render_problem_count())
+        .child(div().flex_1())
+        .child(div().pr_1().child(format!("{lines} \u{b7} UTF-8 \u{b7} {endings}"))),
     )
+  }
+
+  /// The switch at the end of the path row that wraps the long lines of the file in front; `None` for a file without an editor.
+  pub(super) fn render_wrap_switch(&self, path: &Path, cx: &mut Context<Self>) -> Option<Div> {
+    let state = self.files.get(path)?.state.clone();
+    let wrapped = is_markdown(path) != self.wrap_switched.contains(path);
+    let path = path.to_path_buf();
+    let button = Button::new("file-wrap")
+      .ghost()
+      .xsmall()
+      .cursor_pointer()
+      .label(tr("sideDiffWrap"))
+      .when(wrapped, |button| button.bg(crate::theme::colors(cx).selected))
+      .on_click(cx.listener(move |this, _, window, cx| {
+        if !this.wrap_switched.remove(&path) {
+          this.wrap_switched.insert(path.clone());
+        }
+        state.update(cx, |state, cx| state.set_soft_wrap(!wrapped, window, cx));
+        cx.notify();
+      }));
+    Some(div().flex_none().pr_2().child(button))
   }
 
   /// The Markdown editor with the formatted text beside the source while the Preview switch is on. The switch itself goes on the breadcrumb row.
@@ -353,8 +378,9 @@ impl Render for EditorPanel {
         .child(div().flex_1().min_w_0().child(self.render_breadcrumb(&path, cx)))
         .children(toggle.take().map(|switch| div().flex_none().px_2().child(switch)))
         .children(controls)
-        .children(self.render_file_facts(cx))
+        .children(self.render_wrap_switch(&path, cx))
     });
+    let facts = if self.report_active { None } else { self.render_file_facts(cx) };
     let git_preview = self.active_file().map(Path::to_owned).and_then(|path| self.render_git_preview(&path, cx));
     let tabs = (!self.tabs_above && (self.empty_strip || !self.tabs.items.is_empty() || self.search_report.is_some())).then(|| self.render_tabs(cx));
     v_flex()
@@ -371,6 +397,7 @@ impl Render for EditorPanel {
       .children(breadcrumb)
       .children(git_preview)
       .child(div().relative().flex_1().min_h_0().child(content))
+      .children(facts)
       .when_some(hidden, |this, state| {
         this.child(
           div()

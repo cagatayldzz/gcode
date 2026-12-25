@@ -281,9 +281,20 @@ fn open_project_with_threads(
 
 /// Whether the branch menu offers `name`.
 fn branch_is_listed(cx: &mut TestAppContext, handle: gpui_kit::AnyWindowHandle, name: &str) -> bool {
+  // The menu opens from the Git tab's branch button. A thread on screen covers the tab, so the window goes to the code first.
+  for button in ["code-view", "git-view"] {
+    cx.update_window(handle, |_, window, cx| {
+      window.render_frame(cx);
+      if window.try_find("branch-trigger").is_none() {
+        window.click(button, cx);
+      }
+    })
+    .unwrap();
+    draw_every_window(cx);
+  }
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
-    window.click("title-branch", cx);
+    window.click("branch-trigger", cx);
   })
   .unwrap();
   draw_every_window(cx);
@@ -295,8 +306,8 @@ fn branch_is_listed(cx: &mut TestAppContext, handle: gpui_kit::AnyWindowHandle, 
   .unwrap()
 }
 
-/// Opens the side card of the saved conversation of `open_project_with_thread`.
-fn open_side_card(cx: &mut TestAppContext, handle: gpui_kit::AnyWindowHandle) {
+/// Opens the thread of the column, so that its conversation and the footer under it are drawn.
+fn open_thread(cx: &mut TestAppContext, handle: gpui_kit::AnyWindowHandle) {
   use gpui_kit::test::{TestEventExt as _, TestQueryExt as _};
   cx.update_window(handle, |_, window, cx| window.click("activity-toggle", cx)).unwrap();
   draw_every_window(cx);
@@ -311,11 +322,5 @@ fn open_side_card(cx: &mut TestAppContext, handle: gpui_kit::AnyWindowHandle) {
   .unwrap();
   draw_every_window(cx);
   cx.executor().advance_clock(std::time::Duration::from_millis(500));
-  draw_every_window(cx);
-  cx.update_window(handle, |_, window, cx| {
-    window.render_frame(cx);
-    window.click("chat-card-button", cx);
-  })
-  .unwrap();
   draw_every_window(cx);
 }

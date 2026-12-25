@@ -16,7 +16,7 @@ use gpui_kit::{
 use std::{path::Path, path::PathBuf};
 
 impl EditorPanel {
-  /// The path of the open file, a folder per step, under the tabs.
+  /// The path of the open file under the tabs: its icon, the folders in a quiet color and the name set apart from them.
   pub(super) fn render_breadcrumb(&self, path: &Path, cx: &mut Context<Self>) -> impl IntoElement {
     let muted = cx.theme().muted_foreground;
     let relative = self.root.as_deref().and_then(|root| path.strip_prefix(root).ok()).unwrap_or(path);
@@ -28,7 +28,7 @@ impl EditorPanel {
       .id("breadcrumb")
       .flex_none()
       .h_6()
-      // The steps are buttons with a padding of their own; with it, the first icon stands under the icon of the first tab.
+      // The icon stands under the icon of the first tab.
       .pl_3()
       .pr_4()
       .gap_1()
@@ -37,10 +37,14 @@ impl EditorPanel {
       .whitespace_nowrap()
       .text_size(crate::theme::FONT_SIZE_SM)
       .text_color(muted);
+    row = row.child(crate::file_icons::render(path, cx));
     for (index, part) in parts.into_iter().enumerate() {
       shown.push(part);
-      if index > 0 {
+      // The folders are parted by a small mark; a wider arrow leads to the file itself.
+      if index == last && index > 0 {
         row = row.child(Icon::new(IconName::ChevronRight).size_3());
+      } else if index > 0 {
+        row = row.child(div().child("›"));
       }
       let target = shown.clone();
       let name = part.as_os_str().to_string_lossy().into_owned();
@@ -50,9 +54,9 @@ impl EditorPanel {
         .tooltip(tr("tabStripShowInExplorer"))
         .on_click(cx.listener(move |_, _, _, cx| cx.emit(BreadcrumbClicked(target.clone()))));
       row = row.child(if index == last {
-        step.child(gpui_kit::component::h_flex().gap_1().items_center().child(crate::file_icons::render(path, cx)).child(name))
+        step.child(div().font_weight(FontWeight::SEMIBOLD).text_color(cx.theme().foreground).child(name))
       } else {
-        step.label(name)
+        step.child(div().text_color(muted).child(name))
       });
     }
     row

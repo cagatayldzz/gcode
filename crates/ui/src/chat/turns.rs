@@ -11,6 +11,10 @@ use crate::strings::{tr, trf, trn};
 use crate::tool_steps::{self, ToolKind};
 use ws_conversation::TurnFile;
 
+/// Added to the position of a call, for the fold of its row in a list: a group is folded under the position of its first call, which
+/// must not open with that call's row.
+const ROW_FOLD: usize = usize::MAX / 2;
+
 /// How many changed files the card of a turn lists before the rest is asked for.
 const SHOWN_CHANGES: usize = 3;
 
@@ -133,15 +137,11 @@ impl Chat {
           Some(Item::User { at, .. }) => *at,
           _ => 0,
         };
-        let replied = items.iter().rev().find_map(|item| match item {
-          Item::Reply { at, .. } => Some(*at),
-          _ => None,
-        });
         let took = items.iter().find_map(|item| match item {
           Item::Worked { milliseconds } => Some(*milliseconds / 1000),
           _ => None,
         });
-        Some(self.render_work(start, asked_at, replied.unwrap_or_default(), took, working, folds, cx))
+        Some(self.render_work(start, asked_at, took, working, folds, cx))
       }
       Part::Steps(first) => {
         // The group goes on up to the next thing that is said.
@@ -164,7 +164,7 @@ impl Chat {
         _ => None,
       },
       Part::Writing => Some(Self::markdown(format!("chat-writing-{start}"), self.conversation.writing.clone(), cx).into_any_element()),
-      Part::Thinking => Some(self.render_thinking()),
+      Part::Thinking => Some(self.render_thinking(cx)),
       Part::Answer => Some(self.render_answer(start, items, last, cx)),
       Part::Changes => self.render_changes(start, items, last, cx),
       // Built by the list itself, as it is no block of a turn.
@@ -318,24 +318,49 @@ impl Chat {
       .into_any_element()
   }
 
-  /// A quiet line that can be unfolded: a mark, words and, when pointed at, a fill. The caller says what a click does.
-  fn fold_line(id: SharedString, icon: &'static str, cx: &App) -> Stateful<Div> {
+  /// The small square that leads a line of the work. It holds `mark`, which gives way to an arrow while the line `group` is pointed
+  /// at or unfolded; `open` is `None` for a line that cannot be unfolded.
+  fn work_tile(group: SharedString, mark: AnyElement, open: Option<bool>, fill: Hsla) -> Div {
+    let tile = div().relative().size_5().flex_none().rounded_md().bg(fill);
+    let face = || h_flex().absolute().inset_0().items_center().justify_center();
+    let Some(open) = open else { return tile.child(face().child(mark)) };
+    let arrow = Icon::new(if open { IconName::ChevronDown } else { IconName::ChevronRight }).size_3();
+    // Both lie in the same place, so that pointing at the line moves nothing.
+    tile
+      .child(face().when(open, |face| face.opacity(0.)).group_hover(group.clone(), |face| face.opacity(0.)).child(mark))
+      .child(face().when(!open, |face| face.opacity(0.)).group_hover(group, |face| face.opacity(1.)).child(arrow))
+  }
+
+  /// The line that ties what hangs under a tile to it: down from the middle of the tile and around the corner.
+  fn hung(below: impl IntoElement, cx: &App) -> Div {
+    h_flex()
+      .w_full()
+      .items_start()
+      .child(div().flex_none().ml(rems(0.625)).mr_2().w_2p5().h_3().border_l_1().border_b_1().rounded_bl_md().border_color(colors(cx).border))
+      .child(div().flex_1().min_w_0().child(below))
+  }
+
+  /// A quiet line of the work that can be unfolded: its tile and words. The caller says what a click does.
+  fn fold_line(id: SharedString, mark: AnyElement, open: bool, cx: &App) -> Stateful<Div> {
     let palette = colors(cx);
     h_flex()
-      .id(id)
+      .id(id.clone())
+      .group(id.clone())
       .keyboard_row(cx)
       .min_h_6()
-      // Pulled out by its own padding, so that its mark lines up with the answer and the fill reaches past it.
-      .px_1p5()
-      .ml(rems(-0.375))
       .gap_2()
       .items_center()
       .rounded_md()
       .cursor_pointer()
-      .hover(|row| row.bg(palette.hover))
       .text_size(FONT_SIZE_SM)
       .text_color(cx.theme().muted_foreground)
-      .child(Icon::empty().path(icon).size_3p5().flex_none())
+      .hover(|row| row.text_color(palette.text))
+      .child(Self::work_tile(id, mark, Some(open), palette.surface_alt))
+  }
+
+  /// What a call was asked, set in the code font under its line.
+  fn call_detail(text: String, cx: &App) -> Div {
+    div().pl_1().pt_1().font_family(cx.theme().mono_font_family.clone()).text_size(FONT_SIZE_SM).text_color(cx.theme().muted_foreground).child(text)
   }
 
   /// Folds or unfolds the group or thought at `at`.
@@ -355,23 +380,32 @@ impl Chat {
     // The preview is plain text, so the marks of a heading or of bold words are left out.
     let first = text.lines().find(|line| !line.trim().is_empty()).unwrap_or_default();
     let preview = first.trim_start_matches(['#', ' ']).replace("**", "");
-    let head = Self::fold_line(SharedString::from(format!("chat-thought-{at}")), "icons/brain.svg", cx)
+    let mark = Icon::empty().path("icons/brain.svg").size_3().into_any_element();
+    let head = Self::fold_line(SharedString::from(format!("chat-thought-{at}")), mark, open, cx)
       .aria_label(tr("turnsThought"))
       .child(div().flex_1().min_w_0().truncate().child(if open { tr("turnsThought").to_string() } else { preview }))
       .on_click(cx.listener(move |this, _, _, cx| this.toggle_fold(at, cx)));
     v_flex()
       .gap_1()
       .child(head)
-      .when(open, |column| column.child(div().pl(rems(1.375)).text_size(FONT_SIZE_SM).text_color(muted).child(text)))
+      .when(open, |column| column.child(div().pl_7().text_size(FONT_SIZE_SM).text_color(muted).child(text)))
       .into_any_element()
   }
 
   /// The line at the end of running work while no tool runs and nothing is being written. A thought that arrives under a
   /// title of its own, a line in bold, names what is being thought about; the rest of it is not shown while it arrives.
-  fn render_thinking(&self) -> AnyElement {
+  fn render_thinking(&self, cx: &App) -> AnyElement {
     let title = self.conversation.pondering.lines().rev().find_map(|line| line.trim().strip_prefix("**")?.strip_suffix("**"));
     let words = title.map_or_else(|| tr("commonThinking").to_string(), str::to_string);
-    h_flex().min_h_6().items_center().text_size(FONT_SIZE_SM).child(working_text(words)).into_any_element()
+    let dots = thinking_dots("chat-thinking-dots", cx.theme().muted_foreground).into_any_element();
+    let line = h_flex()
+      .min_h_6()
+      .gap_2()
+      .items_center()
+      .text_size(FONT_SIZE_SM)
+      .child(Self::work_tile("chat-thinking".into(), dots, None, colors(cx).surface_alt))
+      .child(working_text(words));
+    Self::hung(line, cx).into_any_element()
   }
 
   /// The words of one tool call. What the assistant said a command is for stands alone; else a verb says what was done, followed
@@ -416,7 +450,7 @@ impl Chat {
             let _ = chat.update(cx, |chat, cx| {
               // Asking again is sending, so the list goes to where the new turn is.
               chat.stick_to_end();
-              chat.adopt_selection(cx);
+              chat.take_up_choices(cx);
               chat.send(message.clone(), cx)
             });
           })
@@ -441,7 +475,7 @@ impl Chat {
     let danger = cx.theme().danger;
     // The first tool names the group, so that what is unfolded stays so while more steps arrive.
     let at = steps.iter().find(|(_, item)| matches!(item, Item::Tool { .. }))?.0;
-    let open = self.open_thoughts.contains(&at);
+    let toggled = self.open_thoughts.contains(&at);
     let calls: Vec<(&str, &str, &str, bool)> = steps
       .iter()
       .filter_map(|(_, item)| match item {
@@ -455,30 +489,52 @@ impl Chat {
     });
     let failed = calls.iter().filter(|call| call.3).count();
     let id = SharedString::from(format!("chat-tools-{at}"));
-    // The arrow only shows when the line is pointed at or unfolded.
-    let chevron = div()
-      .flex_none()
-      .when(!open, |arrow| arrow.opacity(0.).group_hover(id.clone(), |arrow| arrow.opacity(1.)))
-      .child(Icon::new(if open { IconName::ChevronDown } else { IconName::ChevronRight }).size_3());
+    // Several calls of the group the turn is at are listed as they come, until the user folds them. Between two calls none runs, so
+    // this goes by the place of the group and not by what runs, which would make the list come and go.
+    let live = calls.len() > 1 && self.conversation.working && steps.last().is_some_and(|(last, _)| last + 1 >= self.conversation.items.len());
+    let open = toggled != live;
+    let icon = |path: &'static str| Icon::empty().path(path).size_3().into_any_element();
+    let phrase = |name: &str, running: bool| {
+      let words = tool_steps::phrase(name, running);
+      div().min_w_0().truncate().map(|line| match running {
+        true => line.child(working_text(words)),
+        false => line.child(words),
+      })
+    };
     let head = match (active, calls.as_slice()) {
-      (Some((call, name, summary)), _) => Self::fold_line(id.clone(), ToolKind::of(name).icon(), cx)
-        .aria_label(trf("turnsSummary", &[&(tool_steps::verb(name, true)), &summary]))
-        .child(self.tool_words(call, name, summary, true).flex_initial()),
-      (None, &[(call, name, summary, _)]) => Self::fold_line(id.clone(), ToolKind::of(name).icon(), cx)
+      _ if live => {
+        let dots = thinking_dots("chat-step-dots", muted).into_any_element();
+        let words = match calls.iter().all(|call| ToolKind::of(call.1) == ToolKind::Command) {
+          true => trf("turnsRunningCommands", &[&calls.len()]),
+          false => trf("turnsRunningSteps", &[&calls.len()]),
+        };
+        Self::fold_line(id.clone(), dots, open, cx).aria_label(words.clone()).child(working_text(words))
+      }
+      (Some((_, name, summary)), _) => {
+        // The dots say that it is still at work.
+        let dots = thinking_dots("chat-step-dots", muted).into_any_element();
+        Self::fold_line(id.clone(), dots, open, cx)
+          .aria_label(trf("turnsSummary", &[&(tool_steps::verb(name, true)), &summary]))
+          .child(phrase(name, true))
+      }
+      (None, &[(_, name, summary, _)]) => Self::fold_line(id.clone(), icon(ToolKind::of(name).icon()), open, cx)
         .aria_label(trf("turnsSummary", &[&(tool_steps::verb(name, false)), &summary]))
-        .child(self.tool_words(call, name, summary, false).flex_initial())
+        .child(phrase(name, false))
         .when(failed > 0, |row| row.child(div().flex_none().text_color(danger).child(tr("commonFailed")))),
       (None, _) => {
-        let (icon, words) = tool_steps::group(&calls.iter().map(|call| (call.1, call.2)).collect::<Vec<_>>());
-        Self::fold_line(id.clone(), icon, cx)
+        let (mark, words) = tool_steps::group(&calls.iter().map(|call| (call.1, call.2)).collect::<Vec<_>>());
+        Self::fold_line(id.clone(), icon(mark), open, cx)
           .aria_label(words.clone())
           .child(div().min_w_0().truncate().child(words))
           .when(failed > 0, |row| row.child(div().flex_none().text_color(danger).child(trf("turnsFailedFailed", &[&failed]))))
       }
     }
-    .group(id.clone())
-    .child(chevron)
     .on_click(cx.listener(move |this, _, _, cx| this.toggle_fold(at, cx)));
+    // What runs now shows what it was asked without being unfolded, on one line.
+    let running_detail = active.filter(|_| !open).and_then(|(_, name, summary)| {
+      let target = tool_steps::target(name, summary.lines().next().unwrap_or_default(), &self.conversation.folder);
+      (!target.is_empty()).then(|| Self::hung(Self::call_detail(target, cx).truncate(), cx))
+    });
     let details = open.then(|| {
       // One call is already said by the line above, so only what it was asked is left to show, after any thoughts.
       let alone = calls.len() == 1;
@@ -486,40 +542,100 @@ impl Chat {
       for &(index, item) in steps {
         match item {
           Item::Thought { text } => rows.push(self.render_thought(index, text.clone(), cx)),
-          Item::Tool { summary, .. } if alone => rows.push(
-            div()
-              .px_2p5()
-              .py_1()
-              .rounded_md()
-              .bg(cx.theme().foreground.opacity(0.05))
-              .font_family(cx.theme().mono_font_family.clone())
-              .text_size(FONT_SIZE_SM)
-              .text_color(muted)
-              .child(summary.to_string())
-              .into_any_element(),
-          ),
-          Item::Tool { id, name, summary, failed, .. } => rows.push(
-            h_flex()
-              .min_h_6()
-              .gap_2()
-              .items_center()
-              .text_size(FONT_SIZE_SM)
-              .text_color(if *failed { danger } else { muted })
-              .child(Icon::empty().path(ToolKind::of(name).icon()).size_3().flex_none())
-              .child(self.tool_words(id, name, summary, running == Some(index)))
-              .into_any_element(),
-          ),
+          Item::Tool { summary, .. } if alone => rows.push(Self::call_detail(summary.to_string(), cx).into_any_element()),
+          Item::Tool { id, name, summary, failed, .. } => rows.push(self.render_call(index, id, name, summary, *failed, running == Some(index), cx)),
           _ => {}
         }
       }
-      v_flex().pl(rems(1.375)).children(rows)
+      // One call has one thing under it; several hang from a line of their own, each by its own corner.
+      match alone {
+        true => Self::hung(v_flex().gap_1().children(rows), cx),
+        false => Self::tree(rows, cx),
+      }
     });
     // The line of what runs now is named for the tests.
     let head = match active {
       Some(_) => div().id("chat-running").test_support().child(head).into_any_element(),
       None => head.into_any_element(),
     };
-    Some(v_flex().gap_1().child(head).children(details).into_any_element())
+    // The details hang under the tile of the line, which itself hangs under the tile of the turn.
+    let column = v_flex().child(head).child(v_flex().children(running_detail).children(details));
+    Some(Self::hung(column, cx).into_any_element())
+  }
+
+  /// One call in the list of a group: what it is for and what it touches, or else the command itself. A click shows all it was asked.
+  #[allow(clippy::too_many_arguments)]
+  fn render_call(&self, at: usize, call: &str, name: &str, summary: &str, failed: bool, running: bool, cx: &mut Context<Self>) -> AnyElement {
+    let palette = colors(cx);
+    let muted = cx.theme().muted_foreground;
+    let key = at + ROW_FOLD;
+    let open = self.open_thoughts.contains(&key);
+    let id = SharedString::from(format!("chat-call-{at}"));
+    // A command nobody described speaks for itself, in the code font.
+    let bare = ToolKind::of(name) == ToolKind::Command && !self.conversation.about.contains_key(call);
+    let words = match bare {
+      true => div().min_w_0().truncate().font_family(cx.theme().mono_font_family.clone()).child(tool_steps::target(
+        name,
+        summary.lines().next().unwrap_or_default(),
+        &self.conversation.folder,
+      )),
+      false => self.tool_words(call, name, summary, running).flex_initial(),
+    };
+    let chips = if bare { Vec::new() } else { tool_steps::chips(name, summary) };
+    let chips = chips.into_iter().map(|chip| {
+      let file = chip.contains('.').then(|| crate::file_icons::render(Path::new(&chip), cx));
+      h_flex()
+        .flex_none()
+        .max_w_32()
+        .gap_1()
+        .px_1p5()
+        .items_center()
+        .rounded_md()
+        .bg(palette.surface_alt)
+        .font_family(cx.theme().mono_font_family.clone())
+        .text_xs()
+        .children(file)
+        .child(div().min_w_0().truncate().child(chip))
+    });
+    let head = h_flex()
+      .id(id.clone())
+      .group(id.clone())
+      .keyboard_row(cx)
+      .min_h_6()
+      .gap_2()
+      .items_center()
+      .rounded_md()
+      .cursor_pointer()
+      .text_size(FONT_SIZE_SM)
+      .text_color(if failed { cx.theme().danger } else { muted })
+      .hover(|row| row.text_color(palette.text))
+      .child(words)
+      .children(chips)
+      .child(div().flex_1())
+      // A described call always shows that there is more; the bare command only under the pointer.
+      .child(
+        div()
+          .flex_none()
+          .when(bare && !open, |arrow| arrow.opacity(0.).group_hover(id, |arrow| arrow.opacity(1.)))
+          .child(Icon::new(if open { IconName::ChevronDown } else { IconName::ChevronRight }).size_3()),
+      )
+      .on_click(cx.listener(move |this, _, _, cx| this.toggle_fold(key, cx)));
+    v_flex().child(head).when(open, |column| column.child(Self::call_detail(summary.to_string(), cx))).into_any_element()
+  }
+
+  /// Rows hung from one line: each is tied to it by a corner, and the line goes on past all but the last.
+  fn tree(rows: Vec<AnyElement>, cx: &App) -> Div {
+    let line = colors(cx).border;
+    let last = rows.len().saturating_sub(1);
+    v_flex().w_full().children(rows.into_iter().enumerate().map(|(at, row)| {
+      let corner = div().flex_none().w_full().h_3().border_l_1().border_b_1().rounded_bl_md().border_color(line);
+      let rest = div().flex_1().w_full().when(at < last, |rest| rest.border_l_1().border_color(line));
+      h_flex()
+        .w_full()
+        .items_stretch()
+        .child(v_flex().flex_none().ml(rems(0.625)).mr_2().w_2p5().child(corner).child(rest))
+        .child(div().flex_1().min_w_0().child(row))
+    }))
   }
 
   /// Folds or unfolds the work of the turn that starts at `turn`.
@@ -533,50 +649,51 @@ impl Chat {
     cx.notify();
   }
 
-  /// The line over the work of a turn, ruled off below: how long it has been working, or how long it worked, which unfolds what it
-  /// did on the way.
-  #[allow(clippy::too_many_arguments)]
-  pub(super) fn render_work(
-    &self,
-    turn: usize,
-    asked_at: u64,
-    replied_at: u64,
-    took: Option<u64>,
-    working: bool,
-    folds: bool,
-    cx: &mut Context<Self>,
-  ) -> AnyElement {
-    let palette = colors(cx);
+  /// The line over the work of a turn: the assistant's logo, its model and how long it has been working, or how long it worked,
+  /// which unfolds what it did on the way.
+  fn render_work(&self, turn: usize, asked_at: u64, took: Option<u64>, working: bool, folds: bool, cx: &mut Context<Self>) -> AnyElement {
     let muted = cx.theme().muted_foreground;
-    let open = self.open_turns.contains(&turn);
+    let assistant = self.assistant(cx);
+    let logo = assistant.as_ref().and_then(|assistant| assistant.icon.clone());
+    // Until the assistant has said which model answers, its own name stands in.
+    let model = Some(model_name(&self.conversation.reported_model))
+      .filter(|model| !model.is_empty())
+      .or_else(|| assistant.map(|assistant| assistant.name.clone()))
+      .unwrap_or_else(|| tr("sessionAssistant").to_string());
     let title = match (working, took) {
-      (true, _) => trf("turnsWorkingForS", &[&now().saturating_sub(asked_at)]),
-      (false, Some(seconds)) => trf("turnsWorkedForSecondsS", &[&seconds]),
-      (false, None) => tr("commonStopped").to_string(),
+      (true, _) => trf("turnsModelWorking", &[&model, &now().saturating_sub(asked_at)]),
+      (false, Some(seconds)) => trf("turnsModelWorked", &[&model, &seconds]),
+      (false, None) => trf("turnsModelStopped", &[&model]),
     };
-    let header = h_flex()
-      .id(SharedString::from(format!("chat-work-{turn}")))
+    let unfolds = !working && folds;
+    let id = SharedString::from(format!("chat-work-{turn}"));
+    let mark = crate::model_card::agent_icon(logo.as_deref(), cx).size_3().into_any_element();
+    let arrow = unfolds.then(|| self.open_turns.contains(&turn));
+    h_flex()
+      .id(id.clone())
+      .group(id.clone())
       .test_support()
-      .h_8()
-      .gap_1()
+      .min_h_6()
+      .gap_2()
       .items_center()
-      .border_b_1()
-      .border_color(palette.border)
       .text_size(FONT_SIZE_SM)
       .text_color(muted)
-      .child(title.clone())
-      .when(!working && folds, |row| {
+      .child(Self::work_tile(id, mark, arrow, cx.theme().warning.opacity(0.2)))
+      .child(match working {
+        true => working_text(title.clone()).into_any_element(),
+        false => div().min_w_0().truncate().child(title.clone()).into_any_element(),
+      })
+      .when(unfolds, |row| {
+        let text = colors(cx).text;
         row
           .keyboard_row(cx)
           .aria_label(title)
-          .child(Icon::new(if open { IconName::ChevronDown } else { IconName::ChevronRight }).size_3().flex_none())
+          .rounded_md()
           .cursor_pointer()
-          .hover(|row| row.text_color(palette.text))
+          .hover(|row| row.text_color(text))
           .on_click(cx.listener(move |this, _, _, cx| this.toggle_turn(turn, cx)))
       })
-      .child(div().flex_1())
-      .children((!working && replied_at > 0).then(|| div().text_xs().child(said_at(replied_at).0)));
-    header.into_any_element()
+      .into_any_element()
   }
 
   /// Replying puts the quoted words above the box; the next message quotes them.

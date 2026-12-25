@@ -153,9 +153,11 @@ impl Workspace {
       ChatEvent::FixConflicts => this.fix_conflicts(chat.clone(), window, cx),
       ChatEvent::ReviewMove => this.review_move(window, cx),
       ChatEvent::Favorite(key) => this.toggle_favorite_model(key.clone(), cx),
-      ChatEvent::Card(request) => {
-        let project = chat.read(cx).conversation.project.clone();
-        this.card_request(project, *request, window, cx);
+      ChatEvent::UseAssistant(agent) => {
+        // It goes on with the account that assistant was last used with.
+        let account = this.settings.read(cx).preferences.agents.selected_account(agent).map(|account| account.id.clone());
+        this.choose_for_app(agent.clone(), account, cx);
+        chat.update(cx, |_, cx| cx.notify());
       }
       ChatEvent::ToggleSide => {
         this.set_side_open(!this.side_open(cx), cx);

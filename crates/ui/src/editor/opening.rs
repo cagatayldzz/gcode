@@ -254,6 +254,8 @@ impl EditorPanel {
     let language = language_for(path);
     let preferences = self.editor_preferences(path);
     let crlf = text.contains("\r\n");
+    // Prose wraps and code does not, unless the user switched it for this file.
+    let wrapped = (language == "markdown") != self.wrap_switched.contains(path);
     let bytes = text.len();
     // The colors of a line-based language are worked out here, before the editor exists, and the editor only reads them.
     let highlights = Language::from_name(language).map(|language| (language, Arc::new(Highlights::compute(language, &text))));
@@ -265,7 +267,7 @@ impl EditorPanel {
         .tab_size(project_tab_size(preferences))
         .default_value(text);
       // Code scrolls sideways when a line is long, as on GitHub; prose (Markdown) wraps at the edge of the editor.
-      state.set_soft_wrap(language == "markdown", window, cx);
+      state.set_soft_wrap(wrapped, window, cx);
       // The editor's scrollbars (vertical, and horizontal for long lines) stay visible instead of fading out when the file is not scrolling.
       let editor = cx.entity().downgrade();
       state.set_scrollbar_renderer(Some(Rc::new(move |context, _, cx| folding::scrollbar(&editor, context, cx))));

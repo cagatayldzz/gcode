@@ -1,4 +1,4 @@
-//! The usage window: how much of their limits the assistants have taken, and what the session logs of this computer say was used and
+//! The Usage settings page: how much of their limits the assistants have taken, and what the session logs of this computer say was used and
 //! would cost at list prices.
 
 use crate::agent_accounts::Key;
@@ -11,7 +11,6 @@ use gpui_kit::{
   component::{
     button::{Button, ButtonVariants as _},
     h_flex,
-    scroll::ScrollableElement as _,
     spinner::Spinner,
     tooltip::Tooltip,
     v_flex, ActiveTheme as _, Icon, Sizable as _,
@@ -55,7 +54,7 @@ pub(crate) enum Answer {
   Said(Usage),
 }
 
-/// What the window shows.
+/// What the page shows.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Page {
   Limits,
@@ -70,7 +69,7 @@ pub(crate) fn own_homes() -> Vec<(Agent, PathBuf)> {
   PROVIDERS.iter().filter_map(|provider| provider.logs().map(|logs| (Agent(provider.id()), folder(logs.variable, logs.home)))).collect()
 }
 
-/// The content of the usage window.
+/// The content of the Usage settings page.
 pub(crate) struct UsageView {
   workspace: Entity<Workspace>,
   assistants: Vec<Assistant>,
@@ -100,7 +99,7 @@ impl UsageView {
     logs: Arc<Mutex<Cache>>,
     cx: &mut Context<Self>,
   ) -> Self {
-    // New answers about the limits show while the window is open.
+    // New answers about the limits show while the page is open.
     let heard = cx.observe(&workspace, |this, workspace, cx| {
       this.limits = workspace.read(cx).usage_answers(cx);
       cx.notify();
@@ -599,20 +598,13 @@ impl UsageView {
 }
 
 impl Render for UsageView {
-  /// The toolbar, and under it the chosen page, which scrolls.
+  /// The toolbar, and under it the chosen page. The settings page around it does the scrolling.
   fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let page = match self.page {
       Page::Limits => self.limits_page(cx),
       Page::Cost | Page::Tokens => self.figures_page(cx),
     };
-    // The view fills the dialog. The toolbar stays in place and the page under it scrolls when it is longer than the dialog.
-    // The scrolling area reaches over the dialog's right padding, so its bar is at the dialog's edge and not over the figures.
-    v_flex()
-      .flex_1()
-      .min_h_0()
-      .gap_4()
-      .child(self.toolbar(cx))
-      .child(div().flex_1().min_h_0().mr_neg_6().child(div().size_full().overflow_y_scrollbar().child(div().pr_6().child(page))))
+    v_flex().w_full().gap_4().child(self.toolbar(cx)).child(page)
   }
 }
 

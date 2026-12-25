@@ -51,13 +51,12 @@ fn a_thread_card_opens_its_conversation(cx: &mut TestAppContext) {
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
     assert!(drawn(window, "chat-view"), "the conversation is shown");
-    window.click("chat-card-button", cx);
   })
   .unwrap();
   draw_every_window(cx);
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
-    assert!(window.try_find("card-action-check").is_some(), "the card lists the commands of the conversation's project");
+    assert!(window.try_find("footer-action").is_some(), "the footer offers the commands of the conversation's project");
   })
   .unwrap();
 }
@@ -232,7 +231,7 @@ fn a_saved_conversation_opens_from_the_thread_list(cx: &mut TestAppContext) {
     assert!(window.try_find("chat-send").is_some(), "the box for the next message");
     // The conversation's title bar has no button for a new one: the list of threads has it.
     assert!(window.try_find("chat-new").is_none());
-    assert!(window.try_find("chat-card-button").is_some());
+    assert!(window.try_find("chat-side-button").is_some());
   })
   .unwrap();
 
@@ -270,7 +269,6 @@ fn the_session_column_filters_by_project_and_starts_a_thread(cx: &mut TestAppCon
     window.render_frame(cx);
     assert!(window.try_find("navigator-projects-filter").is_some(), "the project filter is in the header");
     assert!(window.try_find("navigator-status-filter").is_some(), "the status filter is beside it");
-    assert!(window.try_find("usage-open").is_some(), "the usage card is in the header");
     assert!(window.try_find("threads-empty-new").is_some(), "an empty column offers to start a thread");
     window.click("threads-add", cx);
   })
@@ -293,9 +291,9 @@ fn the_session_column_filters_by_project_and_starts_a_thread(cx: &mut TestAppCon
   assert!(!data.path().join("threads").exists());
 }
 
-/// The thread column shows how much of the default agent's 5-hour limit is used, as it changes.
+/// The footer shows how much of the default agent's 5-hour limit is used, as it changes.
 #[gpui_kit::test]
-fn the_session_column_shows_the_five_hour_limit(cx: &mut TestAppContext) {
+fn the_footer_shows_the_five_hour_limit(cx: &mut TestAppContext) {
   let data = scratch_data_dir();
   // The stand-in reads the share from the file beside it, so it is copied to where the test can write.
   let program = data.path().join("claude_usage.sh");
@@ -315,7 +313,8 @@ fn the_session_column_shows_the_five_hour_limit(cx: &mut TestAppContext) {
   });
   draw_every_window(cx);
   let handle = cx.windows()[0];
-  cx.update_window(handle, |_, window, cx| window.click("activity-toggle", cx)).unwrap();
+  cx.dispatch_action(handle, ws_ui::NewThread);
+  draw_every_window(cx);
   for used in ["49", "75"] {
     fs::write(data.path().join("used"), used).unwrap();
     // Longer than the time between two questions, so the agent is asked again.
@@ -323,17 +322,16 @@ fn the_session_column_shows_the_five_hour_limit(cx: &mut TestAppContext) {
     draw_every_window(cx);
     cx.update_window(handle, |_, window, cx| {
       window.render_frame(cx);
-      let said = window.find("usage-open").value().map(ToString::to_string).unwrap_or_default();
-      assert!(said.contains(&format!("5h {used}%")), "the card says {used}%: {said}");
+      let said = window.find("footer-usage-said").value().map(ToString::to_string).unwrap_or_default();
+      assert!(said.starts_with(&format!("{used}%")), "the footer says {used}%: {said}");
     })
     .unwrap();
   }
 }
 
-/// The usage row keeps the account chosen for the app while a conversation on another one is read, and that conversation's card
-/// names its own.
+/// A conversation read on an account other than the chosen one says where its next message goes.
 #[gpui_kit::test]
-fn the_usage_row_stays_on_the_chosen_account(cx: &mut TestAppContext) {
+fn a_conversation_on_another_account_says_where_it_goes_on(cx: &mut TestAppContext) {
   use gpui_kit::test::{TestEventExt as _, TestQueryExt as _};
 
   let data = scratch_data_dir();
@@ -375,25 +373,34 @@ fn the_usage_row_stays_on_the_chosen_account(cx: &mut TestAppContext) {
   draw_every_window(cx);
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
-    window.click("chat-card-button", cx);
-  })
-  .unwrap();
-  draw_every_window(cx);
-  cx.update_window(handle, |_, window, cx| {
-    window.render_frame(cx);
-    let account = window.find("session-account").value().map(ToString::to_string).unwrap_or_default();
-    assert_eq!(account, "Account 2", "the card of the conversation names its account");
-    let said = window.find("usage-open").value().map(ToString::to_string).unwrap_or_default();
-    assert!(!said.contains("Account 2"), "the row stays on the chosen account: {said}");
     // The next message leaves the other account, which the box says before anything is sent.
     assert!(window.try_find("chat-continues").is_some(), "the box says where the next message goes");
   })
   .unwrap();
 }
 
-/// The usage window says that an assistant gave no figures, and shows them once it does.
+/// Opens the settings on their Usage page and draws it.
+fn open_usage_page(handle: gpui_kit::AnyWindowHandle, cx: &mut TestAppContext) {
+  use gpui_kit::test::{TestEventExt as _, TestQueryExt as _};
+
+  cx.dispatch_action(handle, ws_ui::OpenSettings);
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    // A menu entry is a plain element, so it is found through the label inside it and clicked there.
+    let page = gpui_kit::ElementId::from("settings-page-Usage");
+    let point = window.elements().into_iter().find(|element| element.path().contains(&page)).expect("Usage is in the menu").bounds().center();
+    window.pointer_move(point, None, cx);
+    window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
+    window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+}
+
+/// The Usage page of the settings says that an assistant gave no figures, and shows them once it does.
 #[gpui_kit::test]
-fn the_usage_window_explains_missing_limits(cx: &mut TestAppContext) {
+fn the_usage_page_explains_missing_limits(cx: &mut TestAppContext) {
   let data = scratch_data_dir();
   let program = data.path().join("claude_usage.sh");
   fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/claude_usage.sh"), &program).unwrap();
@@ -413,14 +420,7 @@ fn the_usage_window_explains_missing_limits(cx: &mut TestAppContext) {
   });
   draw_every_window(cx);
   let handle = cx.windows()[0];
-  cx.update_window(handle, |_, window, cx| window.click("activity-toggle", cx)).unwrap();
-  draw_every_window(cx);
-  cx.update_window(handle, |_, window, cx| {
-    window.render_frame(cx);
-    window.click("usage-open", cx);
-  })
-  .unwrap();
-  draw_every_window(cx);
+  open_usage_page(handle, cx);
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
     assert!(window.try_find("limit-silent-claude").is_some(), "the card says that there are no figures");
@@ -436,9 +436,9 @@ fn the_usage_window_explains_missing_limits(cx: &mut TestAppContext) {
   .unwrap();
 }
 
-/// The usage window tells about every account, also with the update checks and so the questions by itself turned off.
+/// The Usage page tells about every account, also with the update checks and so the questions by itself turned off.
 #[gpui_kit::test]
-fn the_usage_window_lists_every_account(cx: &mut TestAppContext) {
+fn the_usage_page_lists_every_account(cx: &mut TestAppContext) {
   let data = scratch_data_dir();
   let program = data.path().join("claude_usage.sh");
   fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/claude_usage.sh"), &program).unwrap();
@@ -459,14 +459,7 @@ fn the_usage_window_lists_every_account(cx: &mut TestAppContext) {
   });
   draw_every_window(cx);
   let handle = cx.windows()[0];
-  cx.update_window(handle, |_, window, cx| window.click("activity-toggle", cx)).unwrap();
-  draw_every_window(cx);
-  cx.update_window(handle, |_, window, cx| {
-    window.render_frame(cx);
-    window.click("usage-open", cx);
-  })
-  .unwrap();
-  draw_every_window(cx);
+  open_usage_page(handle, cx);
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
     assert!(window.try_find("limit-silent-claude").is_some(), "the card of the own sign-in was asked");
@@ -494,67 +487,6 @@ fn the_usage_window_lists_every_account(cx: &mut TestAppContext) {
   .unwrap();
 }
 
-/// The attached pictures fill the width of the card in rows of four, and the button under them is exactly as wide.
-#[gpui_kit::test]
-fn the_pictures_of_a_conversation_and_their_button_share_both_edges(cx: &mut TestAppContext) {
-  use gpui_kit::test::{TestEventExt as _, TestQueryExt as _};
-
-  let data = scratch_data_dir();
-  let project = data.path().join("project");
-  fs::create_dir_all(data.path().join("conversations")).unwrap();
-  fs::create_dir_all(&project).unwrap();
-  // One more than the card shows at first, so that it offers the rest.
-  let names: Vec<String> = (1..=9).map(|number| format!("{number}.png")).collect();
-  for name in &names {
-    fs::write(project.join(name), "").unwrap();
-  }
-  fs::write(data.path().join("projects.json"), serde_json::json!({ "projects": [{ "path": project }], "active": project }).to_string()).unwrap();
-  let text = names.iter().map(|name| format!("@{name}")).collect::<Vec<_>>().join(" ");
-  let saved = serde_json::json!({
-    "id": "7", "project": project, "folder": project, "title": "Pictures", "assistant": "claude",
-    "items": [{ "kind": "user", "text": text, "at": 1 }, { "kind": "reply", "text": "Seen", "at": 2 }],
-  });
-  fs::write(data.path().join("conversations/7.json"), saved.to_string()).unwrap();
-  allow_shell_threads(cx);
-  cx.update(|cx| {
-    gpui_kit::init(cx);
-    ws_ui::init(cx);
-    ws_ui::open_window(Profile::default_profile(), cx);
-  });
-  draw_every_window(cx);
-  let handle = cx.windows()[0];
-  cx.update_window(handle, |_, window, cx| window.click("activity-toggle", cx)).unwrap();
-  draw_every_window(cx);
-  cx.update_window(handle, |_, window, cx| {
-    window.render_frame(cx);
-    let row = window.elements().into_iter().find(|element| format!("{:?}", element.path()).contains("nav-session-chat-")).expect("the row");
-    let point = row.bounds().center();
-    window.pointer_move(point, None, cx);
-    window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
-    window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
-  })
-  .unwrap();
-  draw_every_window(cx);
-  cx.executor().advance_clock(std::time::Duration::from_millis(500));
-  draw_every_window(cx);
-  cx.update_window(handle, |_, window, cx| {
-    window.render_frame(cx);
-    window.click("chat-card-button", cx);
-  })
-  .unwrap();
-  draw_every_window(cx);
-  cx.update_window(handle, |_, window, cx| {
-    window.render_frame(cx);
-    let tile = |name: &str| window.find(gpui_kit::SharedString::from(format!("source:{}", project.join(name).display()))).bounds();
-    let (first, fourth, fifth, button) = (tile("1.png"), tile("4.png"), tile("5.png"), window.find("summary-all").bounds());
-    let near = |one: gpui_kit::Pixels, other: gpui_kit::Pixels| (f32::from(one) - f32::from(other)).abs() < 1.;
-    assert!(near(first.top(), fourth.top()) && fifth.top() > first.bottom(), "four stand in a row");
-    assert!(near(first.size.width, first.size.height), "a picture is square: {first:?}");
-    assert!(near(first.left(), button.left()) && near(fourth.right(), button.right()), "{first:?} to {fourth:?} over {button:?}");
-  })
-  .unwrap();
-}
-
 /// The new conversation window draws, its model card opens, and a star put on a model is kept in the preferences.
 #[gpui_kit::test]
 fn the_model_card_of_a_new_conversation_stars_a_model(cx: &mut TestAppContext) {
@@ -562,7 +494,7 @@ fn the_model_card_of_a_new_conversation_stars_a_model(cx: &mut TestAppContext) {
   cx.dispatch_action(handle, ws_ui::NewThread);
   draw_every_window(cx);
   // Each click changes what the next frame shows, so every step draws before it clicks.
-  for id in ["composer-model", "pick-star-claude/Opus", "pick-tab-favorites", "pick-mode-button", "pick-mode-Full"] {
+  for id in ["composer-model", "pick-section-model", "pick-star-claude/Opus", "pick-tab-favorites"] {
     cx.update_window(handle, |_, window, cx| {
       window.render_frame(cx);
       window.click(id, cx);
@@ -576,6 +508,17 @@ fn the_model_card_of_a_new_conversation_stars_a_model(cx: &mut TestAppContext) {
     assert!(window.try_find("pick-star-claude/Sonnet").is_none());
   })
   .unwrap();
+  // The permissions are a button of their own, beside the model's.
+  cx.simulate_keystrokes(handle, "escape");
+  draw_every_window(cx);
+  for id in ["composer-permissions", "pick-mode-Full"] {
+    cx.update_window(handle, |_, window, cx| {
+      window.render_frame(cx);
+      window.click(id, cx);
+    })
+    .unwrap();
+    draw_every_window(cx);
+  }
   let saved: serde_json::Value = serde_json::from_str(&fs::read_to_string(data.path().join("preferences.json")).unwrap()).unwrap();
   let favorites = saved.pointer("/agents/favorites").or_else(|| saved.pointer("/data/agents/favorites"));
   assert_eq!(favorites, Some(&serde_json::json!(["claude/Opus"])), "{saved}");
@@ -1497,7 +1440,47 @@ fn a_file_changed_by_a_command_opens_its_diff_from_the_turn(cx: &mut TestAppCont
   // What the conversation did not change itself is not listed beside it.
   cx.update_window(handle, |_, window, _| {
     let listed = |file: &'static str| window.try_find(gpui_kit::ElementId::from(file)).is_some();
-    assert!(listed("side-diff-unstaged-notes.txt") && !listed("side-diff-unstaged-other.txt"));
+    assert!(listed("side-diff-file-notes.txt") && !listed("side-diff-file-other.txt"));
+  })
+  .unwrap();
+}
+
+/// The band under a new conversation opens the limits of the account and the terminal drawer.
+#[gpui_kit::test]
+fn the_footer_opens_the_usage_and_the_terminal(cx: &mut TestAppContext) {
+  let (_data, handle) = open_window_with_project_trust(cx, true);
+  allow_shell_threads(cx);
+  cx.dispatch_action(handle, ws_ui::NewThread);
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("footer-action").is_some(), "the actions are offered");
+    window.click("footer-usage", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("footer-usage-account", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("footer-account-builtin").is_some(), "the accounts are listed");
+  })
+  .unwrap();
+  cx.simulate_keystrokes(handle, "escape");
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("footer-terminal", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("drawer-close").is_some(), "the drawer opens");
   })
   .unwrap();
 }

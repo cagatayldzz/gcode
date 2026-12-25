@@ -37,12 +37,12 @@ fn changed_lines(folder: &Path, own: &[PathBuf]) -> Option<(usize, usize)> {
 
 impl Workspace {
   /// The conversation whose card can be on screen.
-  fn card_chat(&self) -> Option<Entity<Chat>> {
+  pub(super) fn card_chat(&self) -> Option<Entity<Chat>> {
     self.shown_chat.clone()
   }
 
   /// The project of the card on screen: that of the conversation, or of the one being written.
-  fn card_project(&self, cx: &App) -> Option<PathBuf> {
+  pub(super) fn card_project(&self, cx: &App) -> Option<PathBuf> {
     match (self.card_chat(), &self.composer) {
       (Some(chat), _) => Some(chat.read(cx).conversation.project.clone()),
       (None, Some(composer)) => Some(composer.project.clone()),
@@ -51,27 +51,13 @@ impl Workspace {
     .filter(|project| self.projects.projects.iter().any(|entry| entry.path == *project))
   }
 
-  /// Hands the open conversation the actions and servers its card lists.
+  /// Reads the actions of the project the footer is about, and draws the footer again.
   pub(super) fn sync_card(&mut self, cx: &mut Context<Self>) {
-    let Some(chat) = self.card_chat() else { return };
-    let project = self.card_project(cx);
-    // The file may have changed since the card was last filled.
-    if let Some(project) = project.clone() {
+    // The file may have changed since the actions were last read.
+    if let Some(project) = self.card_project(cx) {
       self.read_shared_actions(project, cx);
     }
-    let (actions, saved) = project.map_or_else(Default::default, |project| self.actions_of(&project));
-    let servers = self.servers.clone();
-    let entry = self.card_project(cx).and_then(|path| self.projects.projects.iter().find(|entry| entry.path == path)).cloned();
-    chat.update(cx, |chat, cx| {
-      if chat.project != entry {
-        chat.project = entry;
-        cx.notify();
-      }
-      if chat.actions != actions || chat.saved_actions != saved || chat.servers != servers {
-        (chat.actions, chat.saved_actions, chat.servers) = (actions, saved, servers);
-        cx.notify();
-      }
-    });
+    cx.notify();
   }
 
   /// Keeps looking for the local servers of the project whose card is on screen. The look itself is off the interface thread.

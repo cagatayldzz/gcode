@@ -68,15 +68,20 @@ struct Chosen {
 
 /// What a commit message is written with: the generator's settings and its instructions. It deliberately knows nothing of the
 /// conversation, so that no title or message of the user's can become text of the repository.
-struct MessageWriter {
+pub(super) struct MessageWriter {
   config: ws_commitgen::Config,
   instructions: String,
 }
 
 impl MessageWriter {
+  /// A writer with the user's own instructions, or the usual ones.
+  pub(super) fn new(config: ws_commitgen::Config, instructions: Option<String>) -> Self {
+    Self { config, instructions: instructions.unwrap_or_else(|| DEFAULT_INSTRUCTIONS.to_string()) }
+  }
+
   /// The summary and description for these changes. Without a key, or when the service fails, they are made from the changed files,
   /// since a commit nobody waits for should not depend on a service.
-  fn write(mut self, store: &impl ws_hosting::TokenStore, diff: &str) -> (String, String) {
+  pub(super) fn write(mut self, store: &impl ws_hosting::TokenStore, diff: &str) -> (String, String) {
     // Reading the key starts a system program, so this belongs off the interface thread.
     let generated = (!self.config.needs_api_key()).then(|| {
       self.config.resolve_api_key(store);
@@ -672,7 +677,7 @@ impl Workspace {
           if commits > 0 { trf("branchesAlreadyBranch", &[&(trn(commits, "commonCommit", "commonCommits")), &branch]) } else { String::new() };
         // A turn's work is usually on the branch by now, so there may be no file left to tick.
         let description = if offers.is_empty() {
-          trf("branchesBranchPushed", &[&branch, &base])
+          trf("branchesPushOpenRequest", &[&branch, &base])
         } else {
           trf("branchesTickedFilesCommitted", &[&branch, &sent, &branch, &along, &base])
         };

@@ -52,18 +52,15 @@ impl Chat {
           .child(div().min_w_0().truncate().font_weight(FontWeight::SEMIBOLD).child(title))
           .when(self.conversation.working, |row| row.child(thinking_dots("chat-title-thinking", cx.theme().primary))),
       )
-      // Outside a repository there is nothing to compare, so there is nothing to open.
-      .children(self.checked_out.is_some().then(|| self.changes_button(cx)))
   }
 
-  /// The button at the end of the header that opens the changes, with how many lines the conversation's work added and removed.
+  /// The button of the title band that opens the changes, with how many lines the conversation's work added and removed.
   fn changes_button(&self, cx: &mut Context<Self>) -> Button {
     let palette = colors(cx);
     Button::new("chat-changes")
       .ghost()
       .small()
       .flex_none()
-      .ml_auto()
       .cursor_pointer()
       .icon(Icon::empty().path("icons/file-diff.svg").size_4().text_color(cx.theme().muted_foreground))
       .label(tr("commonChanges"))
@@ -80,28 +77,14 @@ impl Chat {
       .on_click(cx.listener(|_, _, _, cx| cx.emit(ChatEvent::Review)))
   }
 
-  /// Opens and closes the thread details at the right: actions, repository, the session and its context.
-  fn details_switch(&self, cx: &mut Context<Self>) -> Button {
-    layout_switch("chat-card-button", "icons/layout-list.svg", self.summary_open(cx), tr("headerToggleThread")).on_click(cx.listener(
-      |this, _, _, cx| {
-        // The choice goes to the settings, which saves it and redraws every window that shows them.
-        let open = !this.summary_open(cx);
-        this.settings.update(cx, |model, cx| {
-          model.preferences.thread_details = open;
-          cx.notify();
-        });
-        cx.notify();
-      },
-    ))
-  }
-
-  /// The switches of the thread details, the terminal drawer and the panel at the right, which the window shows at the end of its
-  /// title band.
+  /// The button of the changes and the switches of the terminal drawer and the panel at the right, which the window shows at the
+  /// end of its title band.
   pub(crate) fn layout_buttons(&self, drawer_open: bool, side_open: bool, cx: &mut Context<Self>) -> impl IntoElement {
     h_flex()
       .gap_1()
       .items_center()
-      .child(self.details_switch(cx))
+      // Outside a repository there is nothing to compare, so there is nothing to open.
+      .children(self.checked_out.is_some().then(|| self.changes_button(cx)))
       .child(
         layout_switch("chat-terminal-button", "icons/panel-bottom.svg", drawer_open, tr("commonToggleTerminal"))
           .on_click(cx.listener(|_, _, _, cx| cx.emit(ChatEvent::ToggleDrawer))),

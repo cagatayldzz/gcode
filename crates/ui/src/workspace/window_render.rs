@@ -223,10 +223,23 @@ impl Render for Workspace {
                 // The terminal drawer is under the conversation, with a line between them.
                 let drawer = self.drawer_open;
                 let above = self.render_chat_with_side(chat, window.rem_size(), cx);
-                div().flex_1().min_w_0().h_full().child(self.with_terminal_drawer(above, drawer, window.rem_size(), cx)).into_any_element()
+                let shown = self.with_terminal_drawer(above, drawer, window.rem_size(), cx);
+                v_flex()
+                  .flex_1()
+                  .min_w_0()
+                  .h_full()
+                  .child(div().flex_1().min_h_0().w_full().child(shown))
+                  .child(self.render_status_footer(cx))
+                  .into_any_element()
               } else if self.composer.is_some() {
                 let composer = self.render_composer_with_panels(window, cx);
-                div().flex_1().min_w_0().h_full().child(composer).into_any_element()
+                v_flex()
+                  .flex_1()
+                  .min_w_0()
+                  .h_full()
+                  .child(div().flex_1().min_h_0().w_full().child(composer))
+                  .child(self.render_status_footer(cx))
+                  .into_any_element()
               } else if let Some(page) = self.automations_page.clone().filter(|_| self.automations_open) {
                 div().flex_1().min_w_0().h_full().child(page).into_any_element()
               } else {

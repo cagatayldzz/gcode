@@ -77,7 +77,7 @@ impl Chat {
           .map(|column| match previous {
             None => column.pt_3(),
             Some(previous) if previous.start != row.start => column.pt_6(),
-            Some(previous) if previous.is_line() && row.is_line() => column.pt_1(),
+            Some(previous) if (previous.is_line() || matches!(previous.part, super::rows::Part::Work { .. })) && row.is_line() => column.pt_1(),
             Some(_) => column.pt_4(),
           })
           .child(block),
@@ -92,62 +92,44 @@ impl Render for Chat {
   fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     self.sync_list();
     let column = || v_flex().flex_none().w_full().max_w(rems(48.)).px_6();
-    // In a narrow view the details give way to the messages; the user's choice to show them stays.
-    let summary = (self.summary_open(cx) && self.card_room.fits(window.rem_size())).then(|| self.render_summary(cx));
-    // The messages run under the message box, which floats over them on a see-through card; room is left at their end so that the
-    // last one can be read.
-    // The box grows with its text and pictures, so the room follows its height as it was last drawn, with a gap above and below.
-    let room = rems(11.).to_pixels(window.rem_size()).max(self.box_height.get() + rems(3.5).to_pixels(window.rem_size()));
-    let (drawn, view) = (self.box_height.clone(), cx.entity().downgrade());
-    let message_box = column().child(self.render_box(window, cx)).on_children_prepainted(move |bounds, window, cx| {
-      let Some(height) = bounds.first().map(|bounds| bounds.size.height) else { return };
-      // Drawn once more with the new room; the same height again asks for nothing.
-      if drawn.replace(height) != height {
-        let view = view.clone();
-        window.defer(cx, move |_, cx| {
-          let _ = view.update(cx, |_, cx| cx.notify());
-        });
-      }
-    });
     let at_end = self.distance_to_end() < rems(2.).to_pixels(FONT_SIZE);
     let to_end = (!at_end && !self.list.is_following_tail()).then(|| {
       Button::new("chat-scroll-end")
         .cursor_pointer()
-        .small()
-        .rounded_md()
+        .size_8()
+        .rounded_full()
         .outline()
         .icon(Icon::empty().path("icons/chevron-down.svg"))
-        .label(tr("viewScrollToEnd"))
+        .tooltip(tr("viewScrollToEnd"))
+        .accessibility_label(tr("viewScrollToEnd"))
         .on_click(cx.listener(|this, _, _, cx| this.glide_to_end(cx)))
     });
     // The button stands over the messages, so it has a solid ground of its own: the window's surface may be see-through.
-    let to_end = to_end.map(|button| div().rounded_md().shadow_md().bg(crate::theme::modal_fill().unwrap_or(cx.theme().popover)).child(button));
-    let conversation = v_flex().flex_1().min_w_0().h_full().child(
-      div()
-        .relative()
-        .flex_1()
-        .min_h_0()
-        .child(
-          div()
-            .id("chat-messages")
-            .size_full()
-            .child(list(self.list.clone(), cx.processor(|this, ix: usize, _, cx| this.render_list_item(ix, cx))).size_full().pt_2().pb(room)),
-        )
-        .child(
-          v_flex()
-            .absolute()
-            .bottom_0()
-            .left_0()
-            .right_0()
-            .items_center()
-            .gap_2()
-            .pb_6()
-            .children(to_end)
-            .children(self.render_base_state(cx).into_iter().map(|strip| column().child(strip)))
-            .child(message_box),
-        ),
+    let to_end = to_end.map(|button| div().rounded_full().shadow_md().bg(crate::theme::modal_fill().unwrap_or(cx.theme().popover)).child(button));
+    // The messages end where the message box begins: they never show through or below it, on a see-through window too. Only the
+    // button back to the end stands over them.
+    let messages = div()
+      .relative()
+      .flex_1()
+      .min_h_0()
+      .child(
+        div()
+          .id("chat-messages")
+          .size_full()
+          .child(list(self.list.clone(), cx.processor(|this, ix: usize, _, cx| this.render_list_item(ix, cx))).size_full().pt_2()),
+      )
+      .children(to_end.map(|button| h_flex().absolute().bottom_2().left_0().right_0().justify_center().child(button)));
+    let conversation = v_flex().flex_1().min_w_0().h_full().child(messages).child(
+      v_flex()
+        .flex_none()
+        .items_center()
+        .gap_2()
+        .pt_2()
+        .pb_6()
+        .children(self.render_base_state(cx).into_iter().map(|strip| column().child(strip)))
+        .child(column().child(self.render_box(window, cx))),
     );
-    // The header runs over the whole width; the details are a column beside the messages, under the header's button.
+    // The header runs over the whole width.
     v_flex()
       .id("chat-view")
       .size_full()
@@ -160,16 +142,8 @@ impl Render for Chat {
           .relative()
           .flex_1()
           .min_h_0()
-          .on_children_prepainted({
-            let (room, view) = (self.card_room.clone(), cx.entity().downgrade());
-            move |bounds, window, cx| {
-              if let Some(row) = bounds.first() {
-                room.measured(row.size.width, &view, window, cx);
-              }
-            }
-          })
-          .child(h_flex().flex_1().min_w_0().h_full().child(conversation).children(summary))
-          // The scrollbar over the right edge of the view, beyond the details when they are open: shown while the messages scroll,
+          .child(conversation)
+          // The scrollbar over the right edge of the view: shown while the messages scroll,
           // faded out when they rest.
           .child(div().absolute().inset_0().child(
             Scrollbar::new(&self.list).id("chat-scrollbar").axis(ScrollbarAxis::Vertical).mode(ScrollbarMode::Scrolling).viewport_from_layout(),

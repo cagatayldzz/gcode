@@ -414,7 +414,9 @@ fn a_window_with_a_project_starts_and_draws_within_the_startup_budget(cx: &mut T
 /// The panel at the right has a diff and a code view of its own, each in a tab that closes.
 #[gpui_kit::test]
 fn the_right_panel_opens_its_own_diff_and_code_views(cx: &mut TestAppContext) {
-  let (_data, handle) = open_window_with_project_trust(cx, true);
+  use gpui_kit::test::TestQueryExt as _;
+  let (data, handle) = open_window_with_project_trust(cx, true);
+  fs::write(data.path().join("project/notes.txt"), "text\n").expect("write a file");
   cx.dispatch_action(handle, ws_ui::NewThread);
   draw_every_window(cx);
   // Each click changes what the next frame shows, so every step draws before the next one.
@@ -440,6 +442,29 @@ fn the_right_panel_opens_its_own_diff_and_code_views(cx: &mut TestAppContext) {
     assert!(window.try_find("side-code-close").is_some() && window.try_find("side-diff-close").is_none());
   })
   .unwrap();
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("side-code-collapse").is_some(), "the code view is the project's folder tree");
+  })
+  .unwrap();
+  // A file of the tree opens in the column beside the panel, with a tab of its own.
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    let row = window.elements().into_iter().find(|element| format!("{:?}", element.path()).contains("notes.txt")).expect("the file in the tree");
+    let point = row.bounds().center();
+    use gpui_kit::test::TestEventExt as _;
+    window.pointer_move(point, None, cx);
+    window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
+    window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    let opened = window.elements().into_iter().any(|element| format!("{:?}", element.path()).contains("composer-side-file-split"));
+    assert!(opened, "the file has a column of its own");
+  })
+  .unwrap();
   press(cx, "side-code-close");
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
@@ -451,7 +476,6 @@ fn the_right_panel_opens_its_own_diff_and_code_views(cx: &mut TestAppContext) {
 /// The diff of the right panel shows nothing until a file is clicked, and clicking that file again closes it.
 #[gpui_kit::test]
 fn the_side_diff_shows_a_file_only_while_it_is_chosen(cx: &mut TestAppContext) {
-  use gpui_kit::test::{TestEventExt as _, TestQueryExt as _};
   let (data, handle) = open_window_with_project_trust(cx, true);
   let project = data.path().join("project");
   git2::Repository::init(&project).expect("create the repository");
@@ -466,20 +490,7 @@ fn the_side_diff_shows_a_file_only_while_it_is_chosen(cx: &mut TestAppContext) {
     .unwrap();
     draw_every_window(cx);
   };
-  // The row is a plain element, so it is found through its stage button and clicked well to the left of it.
-  let click_row = |cx: &mut TestAppContext| {
-    cx.update_window(handle, |_, window, cx| {
-      window.render_frame(cx);
-      let button = gpui_kit::ElementId::from("side-diff-move-unstaged-note.txt");
-      let mut point = window.elements().into_iter().find(|element| element.path().contains(&button)).expect("the changed file").bounds().center();
-      point.x -= gpui_kit::px(80.);
-      window.pointer_move(point, None, cx);
-      window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
-      window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
-    })
-    .unwrap();
-    draw_every_window(cx);
-  };
+  let click_row = |cx: &mut TestAppContext| press(cx, "side-diff-file-note.txt");
   // The button of the diff's header is there exactly while a diff is shown.
   let shown = |cx: &mut TestAppContext| {
     cx.update_window(handle, |_, window, cx| {

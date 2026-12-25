@@ -264,8 +264,6 @@ pub struct Preferences {
   pub conventional_commits: bool,
   /// The width the user gave the left column, in pixels, the same in every view of the rail; `None` is the built-in width.
   pub sidebar_width: Option<u32>,
-  /// The thread details are open; one choice for every conversation.
-  pub thread_details: bool,
   /// The projects (their canonical folders) whose language servers the user approved: a server can run code from the project, so each
   /// project is approved once, and this list is how it is remembered.
   pub language_projects: Vec<PathBuf>,
@@ -325,7 +323,6 @@ impl Default for Preferences {
       terminal_scrollback: DEFAULT_TERMINAL_SCROLLBACK,
       conventional_commits: false,
       sidebar_width: None,
-      thread_details: false,
       language_projects: Vec::new(),
       agent_environment: Vec::new(),
       enabled_language_servers: Vec::new(),
@@ -419,7 +416,6 @@ impl Preferences {
         .and_then(Value::as_u64)
         .map_or(DEFAULT_TERMINAL_SCROLLBACK, |lines| lines.clamp(*TERMINAL_SCROLLBACK.start() as u64, *TERMINAL_SCROLLBACK.end() as u64) as u32),
       conventional_commits: root.get("conventional_commits").and_then(Value::as_bool).unwrap_or(false),
-      thread_details: root.get("thread_details").and_then(Value::as_bool).unwrap_or(false),
       sidebar_width: root.get("sidebar_width").and_then(Value::as_u64).and_then(|width| u32::try_from(width).ok()),
       language_projects: strings(root.get("language_projects")).into_iter().map(PathBuf::from).collect(),
       agent_environment: strings(root.get("agent_environment")),
@@ -470,7 +466,6 @@ impl Preferences {
       "conventional_commits": self.conventional_commits,
       "terminal_scrollback": self.terminal_scrollback,
       "sidebar_width": self.sidebar_width,
-      "thread_details": self.thread_details,
       "language_projects": self.language_projects.iter().map(|path| path.to_string_lossy()).collect::<Vec<_>>(),
       "agent_environment": self.agent_environment,
       "shell_integration": self.shell_integration,

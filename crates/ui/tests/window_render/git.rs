@@ -163,13 +163,13 @@ fn the_open_history_branch_picker_updates_after_a_checkout(cx: &mut TestAppConte
   })
   .unwrap();
   draw_every_window(cx);
-  // The title band's branch button opens the same menu: close the Git bar's one and open it from there.
+  // Escape closes the menu, and the button opens it again.
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
     window.press("escape", cx);
     window.render_frame(cx);
     assert!(window.try_find("branch-topic").is_none(), "Escape closed the menu");
-    window.click("title-branch", cx);
+    window.click("branch-trigger", cx);
   })
   .unwrap();
   draw_every_window(cx);
@@ -456,13 +456,7 @@ fn the_branch_of_a_conversation_is_named_from_its_panel(cx: &mut TestAppContext)
   draw_every_window(cx);
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
-    window.click("chat-card-button", cx);
-  })
-  .unwrap();
-  draw_every_window(cx);
-  cx.update_window(handle, |_, window, cx| {
-    window.render_frame(cx);
-    window.click("summary-own-branch", cx);
+    window.click("footer-own-branch", cx);
   })
   .unwrap();
   draw_every_window(cx);
@@ -545,17 +539,12 @@ fn pushed_work_is_merged_once_the_remote_has_it(cx: &mut TestAppContext) {
   // The card says how many lines are uncommitted as soon as it opens.
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
-    window.click("chat-card-button", cx);
-  })
-  .unwrap();
-  draw_every_window(cx);
-  cx.update_window(handle, |_, window, cx| {
-    window.render_frame(cx);
     assert!(window.try_find("chat-changed-lines").is_some(), "the changed lines are counted");
-    window.click("chat-approve", cx);
+    window.click("footer-git", cx);
   })
   .unwrap();
   draw_every_window(cx);
+  press(cx, handle, &["up", "up", "enter"]);
   cx.update_window(handle, |_, window, cx| assert!(window.has_active_dialog(cx), "the push is confirmed first")).unwrap();
   assert!(git(&["ls-remote", "origin", "refs/heads/pr-1"]).is_empty(), "nothing is sent before the answer");
   cx.simulate_keystrokes(handle, "enter");
@@ -567,7 +556,7 @@ fn pushed_work_is_merged_once_the_remote_has_it(cx: &mut TestAppContext) {
   assert_eq!(load().board_status(), ws_conversation::Status::PullRequest);
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
-    assert!(window.try_find("chat-approve").is_some(), "the pull request still waits for the user");
+    assert!(window.try_find("footer-git").is_some(), "the menu of the steps stays for the pull request");
   })
   .unwrap();
 
@@ -737,16 +726,11 @@ fn a_merge_approved_in_the_app_moves_the_base_forward(cx: &mut TestAppContext) {
   assert_eq!(git(&["show", "main:a.txt"]), "one");
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
-    window.click("chat-card-button", cx);
+    window.click("footer-git", cx);
   })
   .unwrap();
   draw_every_window(cx);
-  cx.update_window(handle, |_, window, cx| {
-    window.render_frame(cx);
-    window.click("chat-approve", cx);
-  })
-  .unwrap();
-  draw_every_window(cx);
+  press(cx, handle, &["up", "enter"]);
   assert_eq!(ws_conversation::load_all(&data.path().join("conversations"))[0].board_status(), ws_conversation::Status::Done);
   assert_eq!(git(&["rev-parse", "main"]), git(&["rev-parse", "origin/main"]));
   assert_eq!(fs::read_to_string(project.join("a.txt")).unwrap(), "two\n");
@@ -820,16 +804,11 @@ fn a_turn_puts_only_its_own_lines_on_its_branch(cx: &mut TestAppContext) {
   draw_every_window(cx);
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
-    window.click("chat-card-button", cx);
+    window.click("footer-git", cx);
   })
   .unwrap();
   draw_every_window(cx);
-  cx.update_window(handle, |_, window, cx| {
-    window.render_frame(cx);
-    window.click("chat-approve", cx);
-  })
-  .unwrap();
-  draw_every_window(cx);
+  press(cx, handle, &["up", "up", "enter"]);
   cx.update_window(handle, |_, window, cx| assert!(window.has_active_dialog(cx))).unwrap();
   cx.simulate_keystrokes(handle, "enter");
   draw_every_window(cx);
@@ -982,16 +961,10 @@ fn a_named_branch_exists_before_any_work(cx: &mut TestAppContext) {
   draw_every_window(cx);
   cx.executor().advance_clock(std::time::Duration::from_millis(500));
   draw_every_window(cx);
-  cx.update_window(handle, |_, window, cx| {
-    window.render_frame(cx);
-    window.click("chat-card-button", cx);
-  })
-  .unwrap();
-  draw_every_window(cx);
   for name in ["1 1 3 6 4", "4 2"] {
     cx.update_window(handle, |_, window, cx| {
       window.render_frame(cx);
-      window.click("summary-own-branch", cx);
+      window.click("footer-own-branch", cx);
     })
     .unwrap();
     draw_every_window(cx);
@@ -1007,30 +980,15 @@ fn a_named_branch_exists_before_any_work(cx: &mut TestAppContext) {
   assert_eq!(saved["branch_named"], true);
 }
 
-/// A thread that started from the checked-out branch has one branch row.
+/// The footer names the branch the thread's work goes to.
 #[gpui_kit::test]
-fn the_side_card_shows_one_branch_row_for_a_thread(cx: &mut TestAppContext) {
+fn the_footer_names_the_branch_of_a_thread(cx: &mut TestAppContext) {
   let thread = serde_json::json!({ "branch": { "name": "pr-1", "base": "main" }, "branch_name": "pr-1" });
   let (_data, _repository, handle) = open_project_with_thread(cx, thread);
-  open_side_card(cx, handle);
+  open_thread(cx, handle);
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
-    assert!(window.try_find("summary-own-branch").is_some());
-    assert!(window.try_find("summary-branch").is_none(), "the checked-out branch is the base the row names");
-  })
-  .unwrap();
-}
-
-/// With another branch checked out than the thread started from, that one is shown apart.
-#[gpui_kit::test]
-fn the_side_card_shows_another_checked_out_branch_apart(cx: &mut TestAppContext) {
-  let thread = serde_json::json!({ "branch": { "name": "pr-1", "base": "develop" }, "branch_name": "pr-1" });
-  let (_data, _repository, handle) = open_project_with_thread(cx, thread);
-  open_side_card(cx, handle);
-  cx.update_window(handle, |_, window, cx| {
-    window.render_frame(cx);
-    assert!(window.try_find("summary-own-branch").is_some());
-    assert!(window.try_find("summary-branch").is_some());
+    assert!(window.try_find("footer-own-branch").is_some());
   })
   .unwrap();
 }
@@ -1313,9 +1271,9 @@ fn click(cx: &mut TestAppContext, handle: gpui_kit::AnyWindowHandle, id: &'stati
   draw_every_window(cx);
 }
 
-/// Names the branch of the thread on screen "ticket" in its side card.
+/// Names the branch of the thread on screen "ticket" from the footer.
 fn name_the_branch_ticket(cx: &mut TestAppContext, handle: gpui_kit::AnyWindowHandle) {
-  click(cx, handle, "summary-own-branch");
+  click(cx, handle, "footer-own-branch");
   cx.simulate_keystrokes(handle, "cmd-a t i c k e t enter");
   draw_every_window(cx);
   draw_until(cx, "the move was not offered", |cx| found(cx, handle, "move-confirm"));
@@ -1333,7 +1291,7 @@ fn work_moves_to_the_branch_of_another_thread_and_the_threads_are_joined(cx: &mu
   let (data, repository, handle) = open_project_with_threads(cx, thread, &[other]);
   branch_with_file(&repository, "pr-1", "made.txt", "work\n");
   branch_with_file(&repository, "ticket", "there.txt", "ticket\n");
-  open_side_card(cx, handle);
+  open_thread(cx, handle);
   let saved = |id: &str| -> serde_json::Value { saved_document(data.path(), id) };
 
   name_the_branch_ticket(cx, handle);
@@ -1362,7 +1320,7 @@ fn a_move_with_conflicts_waits_until_they_are_resolved(cx: &mut TestAppContext) 
   let project = data.path().join("project");
   branch_with_file(&repository, "pr-1", "made.txt", "work\n");
   branch_with_file(&repository, "ticket", "made.txt", "ticket\n");
-  open_side_card(cx, handle);
+  open_thread(cx, handle);
   let saved = || -> serde_json::Value { saved_document(data.path(), "7") };
   let copy = project.join(".merge-conflicts/move-ticket/made.txt");
 
@@ -1486,14 +1444,13 @@ fn card_of_an_untouched_conversation_counts_no_lines_of_others(cx: &mut TestAppC
   draw_every_window(cx);
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
-    window.click("chat-card-button", cx);
   })
   .unwrap();
   cx.executor().advance_clock(std::time::Duration::from_secs(4));
   draw_every_window(cx);
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
-    assert!(window.try_find("summary-branch").is_some(), "the card is open and its repository was read");
+    assert!(window.try_find("footer-git").is_some(), "the repository was read");
     assert!(window.try_find("chat-changed-lines").is_none(), "the other work is not counted");
   })
   .unwrap();

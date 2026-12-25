@@ -65,7 +65,7 @@ impl Workspace {
   }
 
   /// Collect folders that contain working-tree changes once for the Explorer.
-  fn explorer_changed_folders(&self) -> HashSet<PathBuf> {
+  pub(super) fn explorer_changed_folders(&self) -> HashSet<PathBuf> {
     let mut folders = HashSet::new();
     let roots = self.window_roots();
     for path in self.file_status.keys() {

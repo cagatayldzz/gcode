@@ -406,3 +406,35 @@ fn the_sections_of_the_backup_page_open_and_close(cx: &mut TestAppContext) {
   })
   .unwrap();
 }
+
+/// The Git accounts page offers what other profiles have connected.
+#[gpui_kit::test]
+fn the_git_accounts_page_offers_the_accounts_of_other_profiles(cx: &mut TestAppContext) {
+  use gpui_kit::test::{TestEventExt as _, TestQueryExt as _};
+
+  let (data, handle) = open_window_with_project(cx);
+  let other = data.path().join("profiles/work");
+  fs::create_dir_all(&other).unwrap();
+  let profiles = serde_json::json!({ "profiles": [{ "id": "default", "name": "Default" }, { "id": "work", "name": "Work" }], "last": "default" });
+  fs::write(data.path().join("profiles.json"), profiles.to_string()).unwrap();
+  let accounts = serde_json::json!({ "accounts": [{ "provider": "github", "host": "github.com", "username": "octo" }] });
+  fs::write(other.join("accounts.json"), accounts.to_string()).unwrap();
+  cx.dispatch_action(handle, ws_ui::OpenSettings);
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    let page = gpui_kit::ElementId::from("settings-page-Git accounts");
+    let point = window.elements().into_iter().find(|element| element.path().contains(&page)).expect("the page is in the menu").bounds().center();
+    window.pointer_move(point, None, cx);
+    window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
+    window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("account-import-github:github.com:octo").is_some(), "the other profile's account is offered");
+    assert!(window.try_find("account-import-all").is_none(), "one account needs no button for all");
+  })
+  .unwrap();
+}

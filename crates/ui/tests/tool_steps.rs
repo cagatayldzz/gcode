@@ -1,7 +1,7 @@
 //! How the transcript names and sums up the assistant's tool calls.
 
 use std::path::Path;
-use ws_ui::tool_steps::{group, target, verb, ToolKind};
+use ws_ui::tool_steps::{chips, group, target, verb, ToolKind};
 
 /// Calls of several kinds are counted per kind, in the order the kinds first appeared.
 #[test]
@@ -25,4 +25,11 @@ fn one_call_names_its_target() {
   assert_eq!(target("Edit", "/p/src/a.rs", Path::new("/p")), "src/a.rs");
   assert_eq!(target("Bash", "git   status", Path::new("/p")), "git status");
   assert_eq!(target("Custom", "{\"a\":1}", Path::new("/p")), "");
+}
+
+#[test]
+fn a_command_is_marked_with_the_files_it_names_and_its_program() {
+  assert_eq!(chips("Bash", "cat docs/index.md src/lib.rs *.rs"), ["index.md", "lib.rs", "cat"]);
+  assert_eq!(chips("Bash", "RUST_LOG=info cargo test"), ["cargo"]);
+  assert_eq!(chips("Read", "/project/src/lib.rs"), ["lib.rs"]);
 }

@@ -21,28 +21,38 @@ assistant's own session. An assistant without that protocol runs in a terminal a
 A message of the user has copy and edit (back into the box); an answer has copy and ask again. While the assistant works, pulsing dots stand beside the
 title. A conversation opens on its newest message and stays at the end while it grows, until the reader scrolls back (`chat/follow.rs`).
 The header shows the status, the project and the title, over the
-whole width. The git steps of the work are in the thread details, under the branch (`chat/git_actions.rs`). Text selected in an answer offers **Cite**, with an optional comment; the quotes
+whole width. The git steps of the work are in the footer (`chat/git_actions.rs`). Text selected in an answer offers **Cite**, with an optional comment; the quotes
 wait above the message box and are sent before the text (`chat/selection.rs`, `chat/cite.rs`). A summary of the assistant's thinking shows where it happened, folded once finished. A thread's right-click menu copies its id;
 a message that names that id takes the other conversation's transcript along (`ws-conversation`, `reference.rs`). With two or more messages, short lines at the right edge stand for them: hovering shows the message and a click scrolls to it. The message
 box is the one of the new conversation (`message_box.rs`): it grows with its text up to eight lines, then scrolls. A paste longer than that shows as a mark such as
 `[Pasted text #1 +561 lines]` (`pasted.rs`), so the box never lays all of it out; sending puts the text back, and a draft keeps it.
 
-**Changes button** (`chat/header.rs`). At the right end of the header, in a repository: it opens the diff and shows the lines the
+**Changes button** (`chat/header.rs`). In the title band, left of the drawer and panel switches, in a repository: it opens the diff and shows the lines the
 conversation's work added and removed, counted while the conversation is on screen.
 
-**Summary of a conversation** (`chat/summary.rs`). *Toggle thread details*, beside the drawer and panel switches (in the header when the
-conversation is in the drawer), opens a panel beside the transcript. Open or closed is one saved choice for all conversations of a
-profile (`thread_details` in the preferences). The panel holds the project's actions, the assistant and
-its model, one-line meters for the context and the account's 5-hour and weekly limits, the project's branch, the git row, the files the
-assistant wrote and the files attached with `@` (pictures as thumbnails that open large). The panel scrolls
-as a whole when it is taller than the conversation, so it never runs over the terminal below.
+**Footer** (`workspace/status_footer.rs`). A band under a conversation and a new one, below the terminal drawer. At the left the
+account's 5-hour and weekly limits, with a refresh button; a click opens the limits and, one step further, the assistant's accounts
+to choose, add or manage. At the right, in a conversation, its branch (a click renames it) and **Git Action**, whose menu opens right above it with every git step (**Commit**, **Pull**, **Commit &
+push**, **Push to branch…**, **Create pull request**, **Create Branch**, and **Merge pull request** once there is a request; a step
+that cannot be taken is greyed out), with **Fix conflicts** before it while a pull request conflicts with its base;
+then the project's local servers while there are any, the
+delegated tasks, the last run project action with a menu to run, change, delete and add actions, and the switch of the terminal
+drawer. A new conversation names the branch its work goes to in the row under the message box.
 
-The git row names the next approval (**Commit & push**, **Open pull request** or **Merge pull request**) and is greyed out while
-nothing waits. The arrow beside it opens **Git actions**: Commit (to the conversation's branch, nothing is sent), Pull, Commit &
-push, Create pull request and Create Branch. A pull request that conflicts with its base adds a **Fix conflicts** row above it.
+**Message box** (`message_box.rs`, `model_card.rs`). At the left the plus button (files, a folder, plan mode), the model button, whose
+menu opens the reasoning levels or the models beside it, and the permissions button; at the right the send button, which says *Send*
+once something is written. Under the box: the folder when it is not the project's, its branch and, in a conversation, a ring for the context.
+The model menu of a conversation lists every assistant that can hold one, also while a turn runs: what is picked then starts with
+the next message. A model of another assistant makes it the app's choice; the next session is told what was said and done so far
+(`Conversation::hand_to`), so it can go on with unfinished work.
+
+**Changes in the panel** (`side_diff.rs`). The branch, a message box (an empty one gets a generated message), *Commit & push N
+files* (confirmed in a dialog; *Commit* alone is in its menu), a filter, and the changed files, each with a box that puts it in the
+commit, its added and removed lines and the letter of its change. A click on a row opens the file's diff in a column at the right of
+the list, with the steps through its changes and line wrapping.
 
 **Chat parity.** The conversation view is a face on the assistant program: its commands come from the program itself, its
-questions and plans are answered in the transcript, and messages written while it works are queued. A turn that prints
+questions and plans are answered in the transcript, and messages written while it works are queued: they go one at a time from the top, each after the turn before it has ended. A turn that prints
 nothing for five minutes shows a card naming its running step, with *Keep waiting* and *Stop and continue*; a notification
 says so too, also as a system notification (macOS) while the window is in the background.
 
@@ -51,8 +61,10 @@ show what can be opened in them as a row of small tiles. The pane beside a conve
 (`components::surface_column`).
 
 **Conversation.** The header is one path: the project and the title. A new conversation is named by its first line until Claude
-Code has written a short title (`workspace/chat_titles.rs`). Each turn has a line over its work, "Working for…" and then "Worked
-for…", which folds what happened on the way; the last reply stays under it. Tools used one after the other are one group.
+Code has written a short title (`workspace/chat_titles.rs`). Each turn has a line over its work, the assistant's logo and
+"*model* working for…" and then "*model* worked for…", which folds what happened on the way; the last reply stays under it. The steps hang
+from that line, each with a tile that turns into an arrow under the pointer; the running one shows what it was asked under it. The calls
+of the group a turn is at are listed as they come, each with what it is for and marks of the files and program it touches. Tools used one after the other are one group.
 A finished turn that
 changed files ends with a card of them and their line counts, whether a writing tool or a command changed them; a row opens the
 file's diff in the panel at the right, or the file itself once it has no changes left.

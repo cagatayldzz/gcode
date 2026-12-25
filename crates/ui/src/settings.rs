@@ -66,6 +66,14 @@ pub(crate) struct SettingsRegistry {
 
 impl Global for SettingsRegistry {}
 
+/// Where a profile's account tokens are kept. Simulator accounts have a namespace of their own, as their files do.
+pub(crate) fn keychain_namespace_of(profile: &Profile, cx: &App) -> Option<String> {
+  match ws_simulations::is_active(cx) {
+    true => Some(format!("simulator:{}:{}", ws_storage::data_dir().display(), profile.id)),
+    false => profile.keychain_namespace(),
+  }
+}
+
 /// The model of a profile, loaded from its files the first time a window shows the profile.
 pub(crate) fn settings_for(profile: &Profile, cx: &mut App) -> Entity<SettingsModel> {
   if let Some(model) = cx.try_global::<SettingsRegistry>().and_then(|registry| registry.models.get(&profile.id)) {
@@ -90,10 +98,8 @@ pub(crate) fn settings_for(profile: &Profile, cx: &mut App) -> Entity<SettingsMo
       })
       .detach();
   }
-  // Keep simulator accounts in a separate keychain namespace as well as separate files.
   let simulated = ws_simulations::is_active(cx);
-  let keychain_namespace =
-    if simulated { Some(format!("simulator:{}:{}", ws_storage::data_dir().display(), profile.id)) } else { profile.keychain_namespace() };
+  let keychain_namespace = keychain_namespace_of(profile, cx);
   // Approvals of language servers given before workspace trust existed become trust, so that nobody is asked again.
   if let Err(error) = ws_storage::migrate_language_approvals(&profile.preferences_path(), &profile.trust_path()) {
     crate::failures::report(trf("settingsMoveLanguageFailed", &[&error]), cx);

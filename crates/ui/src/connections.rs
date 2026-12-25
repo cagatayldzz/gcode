@@ -2,7 +2,7 @@
 
 use crate::strings::{tr, trf};
 use crate::{
-  settings::SettingsModel,
+  settings::{keychain_namespace_of, SettingsModel},
   theme::{colors, FONT_SIZE_SM},
   workspace::Workspace,
 };
@@ -12,12 +12,13 @@ use gpui_kit::{
     button::{Button, ButtonVariants as _},
     h_flex,
     label::Label,
-    v_flex, ActiveTheme as _, Disableable as _, Icon, Sizable as _,
+    v_flex, ActiveTheme as _, Disableable as _, Icon, Sizable as _, WindowExt as _,
   },
   *,
 };
 use std::{collections::HashSet, path::Path};
-use ws_hosting::{Account, Accounts, Capability, Provider};
+use ws_hosting::{copy_token, Account, Accounts, Capability, KeychainStore, Provider};
+use ws_storage::{Profile, ProfileList};
 
 /// The icon of a hosting service.
 pub(crate) fn provider_icon(provider: Provider) -> &'static str {
@@ -51,6 +52,11 @@ pub(crate) struct AccountsList {
   workspace: Entity<Workspace>,
   /// Keys of the accounts whose permissions are shown under their row.
   expanded: HashSet<String>,
+  /// The accounts connected in the other profiles, each with the first profile that has it.
+  elsewhere: Vec<(Profile, Account)>,
+  /// An import runs, which has to end before another starts.
+  importing: bool,
+  _read: Task<()>,
   _observe: Subscription,
 }
 
@@ -59,8 +65,126 @@ impl AccountsList {
   pub fn new(model: Entity<SettingsModel>, workspace: Entity<Workspace>, cx: &mut Context<Self>) -> Self {
     // The list changes when an account is connected or removed in any window of the profile.
     let observe = cx.observe(&model, |_, _, cx| cx.notify());
-    Self { model, workspace, expanded: HashSet::new(), _observe: observe }
+    // The other profiles' files are read once, off the interface thread, each time the settings open.
+    let own = model.read(cx).profile.id.clone();
+    let work = cx.background_executor().spawn(async move { accounts_elsewhere(&own) });
+    let read = cx.spawn(async move |this, cx| {
+      let found = work.await;
+      let _ = this.update(cx, |this, cx| {
+        this.elsewhere = found;
+        cx.notify();
+      });
+    });
+    Self { model, workspace, expanded: HashSet::new(), elsewhere: Vec::new(), importing: false, _read: read, _observe: observe }
   }
+
+  /// Connects accounts of other profiles here too: each token is copied to this profile's Keychain entries, then the account is
+  /// listed. The other profile keeps its own.
+  fn import(&mut self, accounts: Vec<(Profile, Account)>, window: &mut Window, cx: &mut Context<Self>) {
+    if std::mem::replace(&mut self.importing, true) {
+      return;
+    }
+    let to = self.model.read(cx).accounts.keychain();
+    let wanted: Vec<(KeychainStore, Account)> =
+      accounts.into_iter().map(|(profile, account)| (KeychainStore::new(keychain_namespace_of(&profile, cx)), account)).collect();
+    // The Keychain is reached through a system program, so the tokens are copied in the background.
+    let work = cx.background_executor().spawn(async move {
+      wanted
+        .into_iter()
+        .map(|(from, account)| {
+          let copied = copy_token(&account.key(), &from, &to);
+          (account, copied)
+        })
+        .collect::<Vec<_>>()
+    });
+    cx.spawn_in(window, async move |this, cx| {
+      let results = work.await;
+      let _ = this.update_in(cx, |this, window, cx| {
+        this.importing = false;
+        for (account, copied) in results {
+          match copied {
+            Ok(()) => this.model.update(cx, |model, cx| {
+              model.accounts.add(account);
+              if let Err(error) = model.accounts.save(&model.profile.accounts_path()) {
+                crate::failures::save_failed(tr("commonTheAccounts"), error, cx);
+              }
+              cx.notify();
+            }),
+            Err(error) => window.push_notification(crate::failure(trf("connectionsImportFailed", &[&describe(&account), &error])), cx),
+          }
+        }
+        cx.notify();
+      });
+    })
+    .detach();
+  }
+
+  /// The accounts of other profiles that this one does not have, each with a button that brings it over.
+  fn render_elsewhere(&self, connected: &[Account], cx: &mut Context<Self>) -> Option<Div> {
+    let theme = cx.theme().clone();
+    let palette = colors(cx);
+    let offered: Vec<(Profile, Account)> =
+      self.elsewhere.iter().filter(|(_, account)| !connected.iter().any(|own| own.key() == account.key())).cloned().collect();
+    if offered.is_empty() {
+      return None;
+    }
+    let every = (offered.len() > 1).then(|| {
+      let offered = offered.clone();
+      Button::new("account-import-all")
+        .label(tr("connectionsImportAll"))
+        .small()
+        .outline()
+        .disabled(self.importing)
+        .on_click(cx.listener(move |this, _, window, cx| this.import(offered.clone(), window, cx)))
+    });
+    let heading = h_flex()
+      .pt_4()
+      .gap_2()
+      .items_center()
+      .child(div().flex_1().child(Label::new(tr("connectionsOtherProfiles")).font_weight(FontWeight::SEMIBOLD)))
+      .children(every);
+    let rows = offered.into_iter().map(|(profile, account)| {
+      let key = account.key();
+      let from = trf("connectionsInProfile", &[&account.label(), &profile.name]);
+      h_flex()
+        .gap_3()
+        .px_3()
+        .py_2()
+        .items_center()
+        .rounded_md()
+        .border_1()
+        .border_color(palette.border)
+        .child(Icon::empty().path(provider_icon(account.provider)).size_5().text_color(theme.muted_foreground))
+        .child(
+          v_flex()
+            .flex_1()
+            .min_w_0()
+            .child(Label::new(account.provider.label()).font_weight(FontWeight::SEMIBOLD))
+            .child(Label::new(from).text_size(FONT_SIZE_SM).text_color(theme.muted_foreground)),
+        )
+        .child(
+          Button::new(SharedString::from(format!("account-import-{key}")))
+            .label(tr("commonImport"))
+            .small()
+            .outline()
+            .disabled(self.importing)
+            .on_click(cx.listener(move |this, _, window, cx| this.import(vec![(profile.clone(), account.clone())], window, cx))),
+        )
+    });
+    Some(v_flex().gap_2().child(heading).children(rows))
+  }
+}
+
+/// The accounts every profile but `own` has connected, without repeats.
+fn accounts_elsewhere(own: &str) -> Vec<(Profile, Account)> {
+  let mut seen = HashSet::new();
+  ProfileList::load(&ProfileList::default_path())
+    .profiles
+    .into_iter()
+    .filter(|profile| profile.id != own)
+    .flat_map(|profile| Accounts::load(&profile.accounts_path()).items.into_iter().map(move |account| (profile.clone(), account)))
+    .filter(|(_, account)| seen.insert(account.key()))
+    .collect()
 }
 
 impl Render for AccountsList {
@@ -72,6 +196,8 @@ impl Render for AccountsList {
       let shared = self.model.read(cx);
       (shared.accounts.items.clone(), shared.rechecking.clone())
     };
+    // Built first: the rows below hold the context until they are drawn.
+    let elsewhere = self.render_elsewhere(&accounts, cx);
     let rows = accounts.iter().map(|account| {
       let key = account.key();
       let checking = rechecking.contains(&key);
@@ -224,6 +350,7 @@ impl Render for AccountsList {
       ))
       .children(rows)
       .when(accounts.is_empty(), |list| list.child(Label::new(tr("connectionsNoAccount")).text_size(FONT_SIZE_SM).text_color(theme.muted_foreground)))
+      .children(elsewhere)
   }
 }
 

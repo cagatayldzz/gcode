@@ -1,10 +1,10 @@
-//! The part of the thread details about delegated tasks: handing one out, how each stands and stopping them.
+//! What the footer lists about delegated tasks: handing one out, how each stands and stopping them.
 
 use super::*;
 use crate::components::status_mark;
 use crate::strings::tr;
 
-/// One related conversation as the details list it.
+/// One related conversation as the list shows it.
 #[derive(Clone, PartialEq)]
 pub(crate) struct TaskRow {
   pub id: String,
@@ -23,6 +23,11 @@ impl Chat {
       (self.tasks, self.task_parent) = (tasks, parent);
       cx.notify();
     }
+  }
+
+  /// How many tasks were handed out from here, for the button that lists them.
+  pub(crate) fn task_count(&self) -> usize {
+    self.tasks.len()
   }
 
   /// One row that opens a related conversation.
@@ -45,10 +50,10 @@ impl Chat {
   }
 
   /// The tasks handed out from here with what can be done about them, or where this task came from.
-  pub(super) fn render_tasks(&self, cx: &mut Context<Self>) -> Div {
+  pub(crate) fn render_tasks(&self, cx: &mut Context<Self>) -> Div {
     let muted = cx.theme().muted_foreground;
     let heading = |title: &'static str| h_flex().px_2().h_8().items_center().child(Label::new(title).flex_1().text_color(muted));
-    let section = v_flex().p_1p5().border_t_1().border_color(colors(cx).border);
+    let section = v_flex().w(rems(17.)).p_1p5();
     // A task hands out none of its own, which keeps the number of assistants at work bounded.
     if let Some(parent) = &self.task_parent {
       return section.child(heading(tr("tasksDelegatedFrom"))).child(Self::task_row("task-parent", parent, cx));

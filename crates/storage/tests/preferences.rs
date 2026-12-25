@@ -41,7 +41,6 @@ fn preferences_survive_a_save_and_load() {
     conventional_commits: true,
     terminal_scrollback: 5_000,
     sidebar_width: Some(412),
-    thread_details: true,
     language_projects: vec![PathBuf::from("/work/app")],
     agent_environment: vec!["EXAMPLE_API_KEY".into()],
     enabled_language_servers: vec!["python".into()],

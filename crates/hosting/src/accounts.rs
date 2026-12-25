@@ -359,6 +359,12 @@ impl TokenStore for MemoryStore {
   }
 }
 
+/// Gives `to` the token `from` holds under `key`, so that an account connected in one profile works in another without a new one.
+pub fn copy_token(key: &str, from: &dyn TokenStore, to: &dyn TokenStore) -> Result<(), String> {
+  let token = from.get(key).ok_or_else(|| "No token is stored for this account. Connect it again instead.".to_string())?;
+  to.set(key, &token)
+}
+
 /// An account with its token: what a request to the service needs.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Connection {

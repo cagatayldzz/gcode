@@ -83,7 +83,7 @@ fn an_action_can_open_its_terminal_at_the_right(cx: &mut TestAppContext) {
   draw_every_window(cx);
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
-    window.click("card-action-hello", cx);
+    window.click("footer-action", cx);
   })
   .unwrap();
   draw_every_window(cx);
@@ -95,20 +95,16 @@ fn an_action_can_open_its_terminal_at_the_right(cx: &mut TestAppContext) {
   .unwrap();
 }
 
-/// The card lists the commands of the project's `tasks.json` after the user's own, and one saved under the same name replaces the
-/// file's.
+/// The footer offers the commands of the project's `tasks.json`, also when the user has saved none of their own.
 #[gpui_kit::test]
-fn the_card_lists_the_commands_of_the_project_file(cx: &mut TestAppContext) {
-  let actions = serde_json::json!([{ "name": "hello", "command": "echo hello" }]);
-  let (data, handle) = open_window_with_actions(cx, true, serde_json::json!([]), actions);
-  write_tasks(&data.path().join("project"), &[("hello", "echo other"), ("check", "echo check")]);
+fn the_footer_runs_a_command_of_the_project_file(cx: &mut TestAppContext) {
+  let (data, handle) = open_window_with_actions(cx, true, serde_json::json!([]), serde_json::json!([]));
+  write_tasks(&data.path().join("project"), &[("check", "echo check")]);
   cx.dispatch_action(handle, ws_ui::NewThread);
   draw_every_window(cx);
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
-    let left = |id: &'static str| window.find(id).bounds().left();
-    assert!(left("card-action-hello") < left("card-action-check"), "the saved action is first");
-    window.click("card-action-check", cx);
+    window.click("footer-action", cx);
   })
   .unwrap();
   draw_every_window(cx);

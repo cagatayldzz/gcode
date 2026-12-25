@@ -2,8 +2,9 @@
 
 use super::*;
 use crate::attachment_marks::Kind;
-use crate::strings::tr;
-use gpui_kit::component::input::InlineTokenHoverEvent;
+use crate::model_card::{CardAction, OnAction};
+use crate::strings::{tr, trf};
+use gpui_kit::component::{input::InlineTokenHoverEvent, progress::ProgressCircle};
 
 impl Chat {
   /// Puts a file or folder above the text, once, and types its mark where the cursor is.
@@ -309,13 +310,32 @@ impl Chat {
     };
     // The chat is told what to attach through its handle, so that the files become chips and not text.
     let chat = cx.entity().downgrade();
-    let attach = attach_button(
+    let options = self.options(cx);
+    // Plan mode is offered where the assistant has one.
+    let plan = options.as_ref().and_then(|options| crate::assistants::named(&options.modes, "Plan").map(|_| options.mode.as_deref() == Some("Plan")));
+    let planning = cx.entity().downgrade();
+    let add = crate::message_box::plus_button(
       "chat-attach",
+      plan,
       move |directories, window, cx| {
         let _ = chat.update(cx, |chat, cx| chat.pick_attachments(directories, window, cx));
       },
+      move |on, _, cx| {
+        let _ = planning.update(cx, |chat, cx| {
+          // Turning it off goes back to the mode chosen in the settings.
+          let usual = chat.settings.read(cx).preferences.agents.mode.clone();
+          let mode = if on { Some("Plan".to_string()) } else { Some(usual).filter(|mode| mode != "Plan") };
+          chat.card_action(CardAction::Mode(mode), cx);
+        });
+      },
       cx,
     );
+    let permissions = options.filter(|options| !options.modes.is_empty()).map(|options| {
+      let chat = cx.entity();
+      let on_action: OnAction = Rc::new(move |action, _, cx| chat.update(cx, |chat, cx| chat.card_action(action, cx)));
+      crate::model_card::permissions_button("chat-permissions", options, on_action, cx)
+    });
+    let left = h_flex().gap_1p5().items_center().child(add).children(self.model_button(cx)).children(permissions);
     let pasting = cx.entity().downgrade();
     let on_paste = move |clipboard: &ClipboardItem, window: &mut Window, cx: &mut App| {
       let folded = pasting.update(cx, |chat, cx| {
@@ -334,10 +354,10 @@ impl Chat {
         cx.notify();
       });
     };
-    // What waits to be sent once the assistant is done, each of which can be taken back. While no turn runs, the queue did not go on
-    // by itself, so each message can also be sent from here. While one does, a message can cut in instead of waiting for its end.
+    // What waits to be sent once the assistant is done, each of which can be taken back. The messages go one at a time from the top,
+    // each after the turn before it, so none can cut in ahead. While no turn runs, the queue did not go on by itself, and the top
+    // message can be sent from here to set it going again.
     let held = !self.conversation.working;
-    let interjects = self.can_interject();
     let later = self.later.iter().enumerate().map(|(at, message)| {
       let cancel = Button::new(("chat-unqueue", at)).tooltip(tr("composerRemoveQueue")).on_click(cx.listener(move |this, _, _, cx| {
         if at < this.later.len() {
@@ -345,24 +365,13 @@ impl Chat {
         }
         cx.notify();
       }));
-      let send = if held {
-        Some(
-          Button::new(("chat-send-held", at))
-            .ghost()
-            .xsmall()
-            .label(tr("commonSend"))
-            .on_click(cx.listener(move |this, _, _, cx| this.send_held(at, cx))),
-        )
-      } else {
-        interjects.then(|| {
-          Button::new(("chat-send-now", at))
-            .ghost()
-            .xsmall()
-            .icon(Icon::new(IconName::ArrowUp).text_color(cx.theme().muted_foreground))
-            .tooltip(tr("composerSendNow"))
-            .on_click(cx.listener(move |this, _, _, cx| this.send_now(at, cx)))
-        })
-      };
+      let send = (held && at == 0).then(|| {
+        Button::new(("chat-send-held", at))
+          .ghost()
+          .xsmall()
+          .label(tr("commonSend"))
+          .on_click(cx.listener(move |this, _, _, cx| this.send_held(at, cx)))
+      });
       // Only the uppermost strip is rounded, so that the stack reads as one piece with the box.
       box_strip("icons/clock.svg", if held { tr("composerHeld") } else { tr("commonQueued") }, message, send, cancel, at == 0, cx)
     });
@@ -375,7 +384,6 @@ impl Chat {
       }));
       box_strip("icons/reply.svg", tr("composerReplyingTo"), text, None, cancel, later.is_empty(), cx)
     });
-    let send = h_flex().gap_1().items_center().child(send);
     // See-through, so that the messages show under it.
     v_flex()
       .relative()
@@ -417,8 +425,8 @@ impl Chat {
         message_card_with(
           self.render_attachments(cx),
           &self.input,
-          attach,
-          h_flex().gap_1().items_center().children(self.continues_on(cx)).children(self.model_button(cx)).child(send),
+          left,
+          h_flex().gap_1().items_center().children(self.continues_on(cx)).child(send),
           on_paste,
           on_mark_hover,
           window,
@@ -428,6 +436,45 @@ impl Chat {
         // through it.
         .bg(Hsla { a: 1., ..cx.theme().background }),
       )
+      .child(self.render_box_places(cx))
+  }
+
+  /// The row under the box: a folder other than the project's, the branch, and how much of the model's context is taken.
+  fn render_box_places(&self, cx: &mut Context<Self>) -> Div {
+    let muted = cx.theme().muted_foreground;
+    let place = |icon: &'static str, words: SharedString| {
+      h_flex().gap_1p5().min_w_0().items_center().child(Icon::empty().path(icon).size_3p5().flex_none()).child(div().truncate().child(words))
+    };
+    // The project's own folder goes without saying; only work somewhere else names its folder.
+    let folder = (self.conversation.folder != self.conversation.project)
+      .then(|| self.conversation.folder.file_name().map(|name| SharedString::from(name.to_string_lossy().into_owned())))
+      .flatten();
+    let branch = self.conversation.own_branch().map(|name| SharedString::from(name.to_owned())).or_else(|| self.checked_out.clone());
+    // Outside a repository there is no branch for the work, whatever name was kept.
+    let branch = branch.filter(|_| self.checked_out.is_some());
+    let (used, window) = (self.conversation.context_used, self.conversation.context_window);
+    let context = (window > 0).then(|| {
+      let percent = (used.saturating_mul(100) / window).min(100);
+      let detail = SharedString::from(trf("composerContextUsed", &[&percent, &super::session::thousands(used), &super::session::thousands(window)]));
+      div()
+        .id("chat-context-ring")
+        .test_support()
+        .flex_none()
+        .child(ProgressCircle::new("chat-context").value(percent as f32).size_4())
+        .tooltip(move |window, cx| Tooltip::new(detail.clone()).build(window, cx))
+    });
+    h_flex()
+      .w_full()
+      .px_2()
+      .pt_1p5()
+      .gap_3()
+      .items_center()
+      .text_size(crate::theme::FONT_SIZE_SM)
+      .text_color(muted)
+      .children(folder.map(|folder| place("icons/folder.svg", folder)))
+      .children(branch.map(|branch| place("icons/git-branch.svg", branch)))
+      .child(div().flex_1())
+      .children(context)
   }
 }
 

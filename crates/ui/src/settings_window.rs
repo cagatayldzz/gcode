@@ -19,6 +19,7 @@ use crate::{
   theme::{colors, Colors, FONT_SIZE, FONT_SIZE_SM},
   trust_list::TrustList,
   updates::UpdatePanel,
+  usage_window::UsageView,
   workspace::Workspace,
 };
 use gpui_kit::prelude::FluentBuilder as _;
@@ -57,6 +58,7 @@ pub(crate) enum Page {
   Commits,
   Accounts,
   Agents,
+  Usage,
   AgentAccounts,
   ProjectsFolder,
   Secrets,
@@ -74,7 +76,7 @@ const SECTIONS: [(&str, &[Page]); 6] = [
   ("Application", &[Page::General, Page::Appearance, Page::Shortcuts]),
   ("Code", &[Page::Editor, Page::Terminal, Page::LanguageServers]),
   ("Git", &[Page::Commits, Page::Accounts]),
-  ("Agents", &[Page::Agents, Page::AgentAccounts]),
+  ("Agents", &[Page::Agents, Page::Usage, Page::AgentAccounts]),
   ("Projects", &[Page::ProjectsFolder, Page::Secrets, Page::Trust]),
   ("System", &[Page::Profiles, Page::Backup, Page::Experimental, Page::About]),
 ];
@@ -104,6 +106,7 @@ impl Page {
       Self::Profiles => "Profiles",
       Self::Accounts => "Git accounts",
       Self::Agents => "Agents",
+      Self::Usage => "Usage",
       Self::AgentAccounts => "Agent accounts",
       Self::Secrets => "Secrets",
       Self::Trust => "Trust",
@@ -127,6 +130,7 @@ impl Page {
       Self::Profiles => "icons/users.svg",
       Self::Accounts => "icons/key-round.svg",
       Self::Agents => "icons/bot.svg",
+      Self::Usage => "icons/gauge.svg",
       Self::AgentAccounts => "icons/shield.svg",
       Self::Secrets => "icons/lock-keyhole.svg",
       Self::Trust => "icons/shield-check.svg",
@@ -149,6 +153,7 @@ impl Page {
       Self::ProjectsFolder => tr("settingsWhereNewCloned").into(),
       Self::Profiles => tr("settingsEachProfile").into(),
       Self::Agents => tr("settingsCodingAgents").into(),
+      Self::Usage => tr("settingsHowMuchUsed").into(),
       Self::AgentAccounts => tr("settingsSignInsAgents").into(),
       Self::Accounts => trf("settingsConnectedAccount", &[&ws_product::NAME]),
       Self::Secrets => tr("settingsPasswordsKeys").into(),
@@ -172,6 +177,7 @@ impl Page {
       Self::ProjectsFolder => "folder directory location path clone new create add all repositories change reset disk space size storage clean cleanup target node_modules build cache free",
       Self::Profiles => "profile window accounts separate",
       Self::Agents => "agent assistant claude codex opencode model effort permission mode plan chat command provider default",
+      Self::Usage => "usage limits five hour week cost price spend tokens sessions statistics",
       Self::AgentAccounts => "agent account sign in out login usage limit",
       Self::Accounts => "github gitlab azure devops token keychain connect pull request permission",
       Self::Secrets => {
@@ -208,6 +214,8 @@ pub(crate) struct SettingsWindow {
   /// The agent pages are made when first shown: making them runs the agents' programs.
   agents: Option<Entity<AgentSettings>>,
   agent_accounts: Option<Entity<AgentAccountsPage>>,
+  /// Made anew each time the page is chosen, so that it asks for current figures.
+  usage: Option<Entity<UsageView>>,
   /// Made when first shown: it needs a window for its search field.
   shortcuts: Option<Entity<shortcuts::ShortcutList>>,
   search: Entity<InputState>,
@@ -254,16 +262,17 @@ impl SettingsWindow {
         // Enter opens the first page that matches.
         InputEvent::PressEnter { .. } => {
           let query = this.query(cx);
-          if let Some(page) = SECTIONS.iter().flat_map(|(_, pages)| pages.iter()).copied().find(|page| page.matches(&query)) {
-            this.page = page;
+          match SECTIONS.iter().flat_map(|(_, pages)| pages.iter()).copied().find(|page| page.matches(&query)) {
+            Some(page) => this.select(page, cx),
+            None => cx.notify(),
           }
-          cx.notify();
         }
         _ => {}
       }),
     ];
-    Self {
-      page: Page::named(page),
+    let page = Page::named(page);
+    let mut settings = Self {
+      page,
       store: Store(model),
       workspace,
       fallback_dir,
@@ -277,6 +286,7 @@ impl SettingsWindow {
       language_servers,
       agents: None,
       agent_accounts: None,
+      usage: None,
       shortcuts: None,
       search: {
         // The search field has the keyboard when Settings opens, so pages can be chosen without the mouse.
@@ -286,12 +296,30 @@ impl SettingsWindow {
       scroll: ScrollHandle::new(),
       opacity,
       _subscriptions: subscriptions,
-    }
+    };
+    settings.select(page, cx);
+    settings
   }
 
   /// Shows the page a caller names, when the window is already open.
   pub(crate) fn show_page(&mut self, name: &str, cx: &mut Context<Self>) {
-    self.page = Page::named(name);
+    self.select(Page::named(name), cx);
+  }
+
+  /// Shows `page`, and gets what it needs from the application's window.
+  fn select(&mut self, page: Page, cx: &mut Context<Self>) {
+    self.page = page;
+    if page == Page::Usage {
+      // The window may be the one asking for this page, and then it can only be asked back once it is done.
+      let (settings, workspace) = (cx.weak_entity(), self.workspace.clone());
+      cx.defer(move |cx| {
+        let view = workspace.update(cx, |workspace, cx| workspace.usage_view(cx));
+        let _ = settings.update(cx, |settings, cx| {
+          settings.usage = Some(view);
+          cx.notify();
+        });
+      });
+    }
     cx.notify();
   }
 
@@ -316,8 +344,7 @@ impl SettingsWindow {
       Some(index) => (index + if forward { 1 } else { pages.len() - 1 }) % pages.len(),
       None => 0,
     };
-    self.page = pages[next];
-    cx.notify();
+    self.select(pages[next], cx);
   }
 
   /// One entry of the list on the left.
@@ -340,10 +367,7 @@ impl SettingsWindow {
       .when(!selected, |row| row.hover(|row| row.bg(palette.hover)))
       .child(Icon::empty().path(page.icon()).size_4().text_color(tint))
       .child(Label::new(page.label()).text_color(if selected { palette.explorer_selected_text } else { palette.text }))
-      .on_click(cx.listener(move |this, _, _, cx| {
-        this.page = page;
-        cx.notify();
-      }))
+      .on_click(cx.listener(move |this, _, _, cx| this.select(page, cx)))
   }
 
   /// Render the settings navigation for the available pages.
@@ -800,6 +824,8 @@ impl SettingsWindow {
         let (model, workspace) = (self.store.0.clone(), self.workspace.clone());
         self.agent_accounts.get_or_insert_with(|| cx.new(|cx| AgentAccountsPage::new(model, workspace, cx))).clone().into_any_element()
       }
+      // Empty for the one frame until the view is made.
+      Page::Usage => self.usage.clone().map_or_else(|| div().into_any_element(), IntoElement::into_any_element),
       Page::Shortcuts => self.shortcuts.get_or_insert_with(|| cx.new(|cx| shortcuts::ShortcutList::new(window, cx))).clone().into_any_element(),
       Page::General => self.general(cx).into_any_element(),
       Page::Appearance => self.appearance(cx).into_any_element(),
