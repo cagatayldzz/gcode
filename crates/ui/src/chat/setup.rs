@@ -72,6 +72,7 @@ impl Chat {
       task_parent: None,
       store,
       settings,
+      assistants_off: Vec::new(),
       process: None,
       relay: None,
       position: 0,

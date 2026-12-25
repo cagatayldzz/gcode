@@ -406,13 +406,15 @@ impl Chat {
     if ours || !self.queued.is_empty() || current.pushing || saved.updated < current.updated {
       return;
     }
+    // Whether it was read is this app's to say, and alone is no change that should end the assistant.
+    saved.unseen = current.unseen;
     if serde_json::to_value(&saved).ok() == serde_json::to_value(current).ok() {
       return;
     }
     // An idle assistant of this app knows nothing of what was said elsewhere; the next message resumes the session anew.
     self.end_process();
     let current = &self.conversation;
-    (saved.unseen, saved.working) = (current.unseen, current.working);
+    saved.working = current.working;
     (saved.limits, saved.limits_at) = (current.limits, current.limits_at);
     self.unclear = saved.loose_files();
     self.turn_parts = Default::default();

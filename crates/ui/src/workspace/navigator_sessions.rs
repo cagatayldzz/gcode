@@ -412,8 +412,11 @@ impl Workspace {
       SessionState::NeedsYou => Icon::empty().path("icons/circle-alert.svg").size_4().text_color(cx.theme().warning).into_any_element(),
       SessionState::Done | SessionState::Idle => crate::components::status_icon(status, conflicted, logo.as_deref(), cx).size_4().into_any_element(),
     };
-    // The end of the title's line says only what asks for attention: that it was not started yet, that its work was discarded, or that
-    // it waits for the user. How long ago it did anything is told by the headings and the card with the details.
+    // Work that ended and was not looked at yet is marked with a blue dot.
+    let unread = state == SessionState::Done;
+    let unread_tint = cx.theme().blue;
+    // The end of the title's line says only what asks for attention: that it was not started yet, that its work was discarded, that
+    // it waits for the user, or that its answer is unread. How long ago it did anything is told by the headings and the card with the details.
     let discarded = matches!(&target, Target::Chat(chat) if chat.read(cx).conversation.discarded);
     let (corner, corner_tint): (Option<SharedString>, Hsla) = match status {
       _ if matches!(target, Target::Draft(_)) => (Some(Status::Draft.title().into()), muted),
@@ -421,7 +424,11 @@ impl Workspace {
       // The word takes the color of the status, which tells changed code, a pull request and finished work apart. A permission
       // question takes that of the warning at the start of the row, since the status's own is the color of plain text.
       Status::Approval if awaits => (Some(tr("commonReview").into()), cx.theme().warning),
-      _ if awaits => (Some(tr("commonReview").into()), crate::components::status_look(status, conflicted, cx).1),
+      // A finished terminal waits to be looked at too, but has nothing to review.
+      _ if awaits && !(unread && matches!(target, Target::Terminal { .. })) => {
+        (Some(tr("commonReview").into()), crate::components::status_look(status, conflicted, cx).1)
+      }
+      _ if unread => (Some(tr("navUnread").into()), unread_tint),
       _ => (None, muted),
     };
     // The icons of the second line: a folder, or a speech bubble for a conversation without a project.
@@ -602,6 +609,8 @@ impl Workspace {
               .child(div().size_4().flex().flex_none().items_center().justify_center().child(mark))
               .child(div().flex_1().min_w_0().truncate().font_weight(FontWeight::MEDIUM).child(title))
               .when(pinned, |line| line.child(div().id("session-pinned").test_support().flex_none().child(small_icon("icons/pin.svg", muted))))
+              // The dot stands before whichever word the line ends with, so that an unread card to review is told apart as well.
+              .when(unread, |line| line.child(div().id("session-unread").test_support().flex_none().size_2().rounded_full().bg(unread_tint)))
               .children(corner.map(|corner| div().flex_none().text_xs().text_color(corner_tint).child(corner))),
           )
           // Under it the project and the pull request at the left, and the branch at the right edge.

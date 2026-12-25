@@ -303,8 +303,8 @@ pub struct Conversation {
   /// When `limits` were reported, in seconds since 1970; of several conversations on one account the newest report counts.
   #[serde(skip)]
   pub limits_at: u64,
-  /// A turn ended and nobody has looked since.
-  #[serde(skip)]
+  /// A turn ended and nobody has looked since. Saved, so that an answer is still marked as unread after a restart.
+  #[serde(skip_serializing_if = "std::ops::Not::not")]
   pub unseen: bool,
 }
 
