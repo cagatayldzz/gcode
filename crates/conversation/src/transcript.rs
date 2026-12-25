@@ -34,32 +34,37 @@ pub enum Status {
 
 // The statuses in their order and with their names.
 impl Status {
-  /// Every status, in the order a conversation goes through them.
-  pub const ALL: [Self; 7] = [Self::Draft, Self::Working, Self::Approval, Self::Changed, Self::PullRequest, Self::Done, Self::Chat];
+  /// The statuses the user is told apart and can filter by, in the order a conversation goes through them.
+  pub const SHOWN: [Self; 3] = [Self::Working, Self::Approval, Self::Done];
+
+  /// The status as the user is told it. The finer ones decide what can be done next: whatever waits for the user needs their
+  /// approval, and talk that changed no code is done. A draft stays apart, since nothing was sent yet.
+  pub fn shown(self) -> Self {
+    match self {
+      Self::Draft => Self::Draft,
+      Self::Working => Self::Working,
+      Self::Approval | Self::Changed | Self::PullRequest => Self::Approval,
+      Self::Done | Self::Chat => Self::Done,
+    }
+  }
 
   /// The name shown to the user.
   pub fn title(self) -> &'static str {
-    match self {
+    match self.shown() {
       Self::Draft => "Draft",
       Self::Working => "Working",
-      Self::Approval => "Needs approval",
-      Self::Changed => "Code changed",
-      Self::PullRequest => "Pull request",
       Self::Done => "Done",
-      Self::Chat => "Chat",
+      _ => "Needs approval",
     }
   }
 
   /// One sentence on what the status means, for where only its icon is shown.
   pub fn description(self) -> &'static str {
-    match self {
+    match self.shown() {
       Self::Draft => "Nothing was sent yet.",
       Self::Working => "The assistant is at work.",
-      Self::Approval => "The assistant waits for your permission to go on.",
-      Self::Changed => "The code changed and waits for your approval.",
-      Self::PullRequest => "The work is pushed and waits to be merged.",
       Self::Done => "The work is finished. A new message starts it again.",
-      Self::Chat => "Only talk: no code was changed.",
+      _ => "It waits for your approval.",
     }
   }
 
