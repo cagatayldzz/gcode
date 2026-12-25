@@ -13,9 +13,12 @@ window, so they work while the second group is not drawn.
 **+** (terminal or browser; no devices here), maximize and close (the right panel's row ends the same way), then the tab on screen or the picker. Opening the drawer starts no shell,
 and opening a project starts one only when terminals are on screen. A shell is drawn with the window's background color.
 
-Whether the drawer and the right panel are open (or the panel maximized) is the window's, not a conversation's: every conversation,
-also a new one, shows the same. An open drawer follows the conversation on screen into its project, so its shells are that
-project's.
+Whether the drawer is open is the window's: every conversation, also a new one, shows the same. An open drawer follows the
+conversation on screen into its project, so its shells are that project's.
+
+The right panel is each conversation's own (`workspace/side_panel.rs`): whether it is open or maximized, its shells, pages, devices
+tab and views, and the one on screen. So is that of each draft; a new thread starts with it closed, and sending the first message
+hands it to the conversation. It is kept while the window is open and released with its conversation or draft.
 
 **Browser** (`browser.rs`, `workspace/browser_pane.rs`). In the right panel, the drawer and the second editor group, on macOS: the system's WebKit view as a native child
 of the window, so it is hidden whenever a dialog or another page is shown, and it starts a little inside the panel so that the
@@ -26,7 +29,7 @@ that the window's focus leaves whatever field had it; cut, copy, paste and selec
 **Edit** menu.
 
 **Panel tabs.** The right panel has one row of tabs: one for each of its shells and pages, one for the devices, and one each for
-**Diff** and **Code** (`workspace/side_views.rs`). Those two are the panel's own, one per project: the working tree's changes, and
+**Diff** and **Code** (`workspace/side_views.rs`). Those two are the panel's own, one per conversation and project: the working tree's changes, and
 a read-only editor with a file search. The main area is not changed by them. **+** opens
 another terminal, page, device or view beside them and closes nothing. Its shells belong to the project in view and are not those of the
 drawer; a page is a tab of the panel, the drawer or the second editor group,
