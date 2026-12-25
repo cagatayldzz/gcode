@@ -145,7 +145,7 @@ impl Workspace {
           v_flex()
             .flex_1()
             .gap_2()
-            .child(zone("dock-full", tr("layoutFullArea"), TerminalPlace::Full, cx).flex_1())
+            .child(zone("dock-full", tr("commonFullArea"), TerminalPlace::Full, cx).flex_1())
             .child(zone("dock-below", tr("layoutBelowTheEditor"), TerminalPlace::Bottom, cx).h_32()),
         )
         .child(zone("dock-beside", tr("layoutRightOfTheEditor"), TerminalPlace::Right, cx).w_64())

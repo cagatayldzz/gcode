@@ -160,6 +160,7 @@ mod stall_alert;
 mod terminals;
 mod thread_selection;
 // The card under the list of sessions that offers newer assistant programs.
+mod settings_actions;
 mod status_footer;
 mod tool_servers;
 mod tool_update_card;

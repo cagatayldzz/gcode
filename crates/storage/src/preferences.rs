@@ -282,6 +282,12 @@ pub struct Preferences {
   pub command_finished_notice: bool,
   /// Archive a finished conversation once it has been left alone for an hour.
   pub archive_done_chats: bool,
+  /// Leave the steps of a finished turn unfolded instead of closing them under one line.
+  pub expand_tool_steps: bool,
+  /// Leave out the band under a conversation with the account's limits and the Git and project actions.
+  pub hide_status_footer: bool,
+  /// Ask before quitting while an assistant is working.
+  pub confirm_quit: bool,
   /// Keep the commands of terminals running while the app is closed, where the session host is available.
   pub persistent_terminals: bool,
   /// The palette commands the user starred, by their English title.
@@ -331,6 +337,9 @@ impl Default for Preferences {
       shell_integration: true,
       command_finished_notice: true,
       archive_done_chats: false,
+      expand_tool_steps: false,
+      hide_status_footer: false,
+      confirm_quit: true,
       persistent_terminals: true,
       favorite_commands: Vec::new(),
       theme_colors: Default::default(),
@@ -422,6 +431,9 @@ impl Preferences {
       shell_integration: root.get("shell_integration").and_then(Value::as_bool).unwrap_or(true),
       command_finished_notice: root.get("command_finished_notice").and_then(Value::as_bool).unwrap_or(true),
       archive_done_chats: root.get("archive_done_chats").and_then(Value::as_bool).unwrap_or(false),
+      expand_tool_steps: root.get("expand_tool_steps").and_then(Value::as_bool).unwrap_or(false),
+      hide_status_footer: root.get("hide_status_footer").and_then(Value::as_bool).unwrap_or(false),
+      confirm_quit: root.get("confirm_quit").and_then(Value::as_bool).unwrap_or(true),
       persistent_terminals: root.get("persistent_terminals").and_then(Value::as_bool).unwrap_or(true),
       theme_colors: crate::theme_colors::valid_colors(root.get("theme_colors")),
       sidebar_hidden: root.get("sidebar_hidden").and_then(Value::as_bool).unwrap_or(false),
@@ -471,6 +483,9 @@ impl Preferences {
       "shell_integration": self.shell_integration,
       "command_finished_notice": self.command_finished_notice,
       "archive_done_chats": self.archive_done_chats,
+      "expand_tool_steps": self.expand_tool_steps,
+      "hide_status_footer": self.hide_status_footer,
+      "confirm_quit": self.confirm_quit,
       "persistent_terminals": self.persistent_terminals,
       "favorite_commands": self.favorite_commands,
       "theme_colors": self.theme_colors,

@@ -53,14 +53,14 @@ pub(super) fn running_tool(items: &[Item], start: usize) -> Option<usize> {
 
 impl Chat {
   /// The items of the list as the transcript is now. Only positions are noted and nothing is copied, since this runs on every frame.
-  fn rows(&self) -> Vec<Row> {
+  fn rows(&self, cx: &App) -> Vec<Row> {
     let items = &self.conversation.items;
     let mut rows = Vec::new();
     let mut start = 0;
     while start < items.len() {
       // A turn runs up to the next message of the user.
       let end = items[start + 1..].iter().position(|item| matches!(item, Item::User { .. })).map_or(items.len(), |next| start + 1 + next);
-      self.turn_rows(start, end, &mut rows);
+      self.turn_rows(start, end, self.turn_is_open(start, cx), &mut rows);
       start = end;
     }
     rows.push(Row { start: items.len(), end: items.len(), part: Part::Waiting });
@@ -68,7 +68,7 @@ impl Chat {
   }
 
   /// Adds the items of the turn `start..end`: the message, the work under its own line, the answer and what changed.
-  fn turn_rows(&self, start: usize, end: usize, rows: &mut Vec<Row>) {
+  fn turn_rows(&self, start: usize, end: usize, unfolded: bool, rows: &mut Vec<Row>) {
     let items = &self.conversation.items[start..end];
     let working = end == self.conversation.items.len() && self.conversation.working;
     let row = |part| Row { start, end, part };
@@ -77,7 +77,7 @@ impl Chat {
     }
     // Once the turn is over, its last reply is the answer and stays; everything before it folds under "Worked for".
     let answer_at = (!working).then(|| items.iter().rposition(|item| matches!(item, Item::Reply { .. }))).flatten();
-    let open = working || self.open_turns.contains(&start);
+    let open = working || unfolded;
     let mut work = Vec::new();
     // The first entry of the group of steps being gathered, and whether a tool is among them: thoughts alone say nothing.
     let (mut group, mut tools) = (None, false);
@@ -130,8 +130,8 @@ impl Chat {
 
   /// Brings the list in step with the transcript. Only the items that differ are replaced, so that the list keeps what it knows
   /// about the others and the view stays where it is.
-  pub(super) fn sync_list(&mut self) {
-    let rows = self.rows();
+  pub(super) fn sync_list(&mut self, cx: &App) {
+    let rows = self.rows(cx);
     let old = &self.rows;
     let prefix = old.iter().zip(&rows).take_while(|(old, new)| old.same(new)).count();
     let suffix = old[prefix..].iter().rev().zip(rows[prefix..].iter().rev()).take_while(|(old, new)| old.same(new)).count();

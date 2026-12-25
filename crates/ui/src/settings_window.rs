@@ -44,13 +44,30 @@ use ws_storage::{
 
 mod appearance;
 mod general;
+mod layout;
+mod library;
+mod models;
+mod profile;
 mod shortcuts;
+mod system;
 
 /// The pages of Settings.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Page {
+  Profile,
   General,
   Appearance,
+  Layout,
+  Conversations,
+  Models,
+  Skills,
+  Connectors,
+  ComputerUse,
+  AppSnap,
+  Storage,
+  Archive,
+  Privacy,
+  Advanced,
   Shortcuts,
   Editor,
   Terminal,
@@ -70,15 +87,28 @@ pub(crate) enum Page {
 }
 
 /// The headings of the list on the left and the pages under each.
-/// Pages are grouped by what they act on: the app itself, working in code, Git, the coding agents, the projects, and what is kept
-/// or run for the whole installation.
+/// The first group has no heading: it is about the person and their sign-ins. Then come the app itself, the coding agents, what
+/// they and the app connect to, what is kept on disk, and what concerns the whole installation.
 const SECTIONS: [(&str, &[Page]); 6] = [
-  ("Application", &[Page::General, Page::Appearance, Page::Shortcuts]),
-  ("Code", &[Page::Editor, Page::Terminal, Page::LanguageServers]),
-  ("Git", &[Page::Commits, Page::Accounts]),
-  ("Agents", &[Page::Agents, Page::Usage, Page::AgentAccounts]),
-  ("Projects", &[Page::ProjectsFolder, Page::Secrets, Page::Trust]),
-  ("System", &[Page::Profiles, Page::Backup, Page::Experimental, Page::About]),
+  ("", &[Page::Profile, Page::AgentAccounts]),
+  (
+    ws_product::NAME,
+    &[
+      Page::General,
+      Page::Appearance,
+      Page::Layout,
+      Page::Conversations,
+      Page::Shortcuts,
+      Page::Editor,
+      Page::Terminal,
+      Page::LanguageServers,
+      Page::Commits,
+    ],
+  ),
+  ("Agents", &[Page::Agents, Page::Models, Page::Skills, Page::Usage]),
+  ("Connections", &[Page::Connectors, Page::Accounts, Page::ComputerUse, Page::AppSnap]),
+  ("Workspace", &[Page::ProjectsFolder, Page::Storage, Page::Archive, Page::Secrets]),
+  ("System", &[Page::Privacy, Page::Trust, Page::Profiles, Page::Backup, Page::Experimental, Page::Advanced, Page::About]),
 ];
 
 impl Page {
@@ -95,6 +125,18 @@ impl Page {
   /// The page's English name: what callers ask for it by, whatever language is shown.
   fn english(self) -> &'static str {
     match self {
+      Self::Profile => "Profile",
+      Self::Layout => "Layout",
+      Self::Conversations => "Conversations",
+      Self::Models => "Models",
+      Self::Skills => "Skills",
+      Self::Connectors => "Connectors",
+      Self::ComputerUse => "Computer use",
+      Self::AppSnap => "AppSnap",
+      Self::Storage => "Storage",
+      Self::Archive => "Archive",
+      Self::Privacy => "Privacy",
+      Self::Advanced => "Advanced",
       Self::General => "General",
       Self::Appearance => "Appearance",
       Self::Editor => "Editor",
@@ -119,6 +161,18 @@ impl Page {
   /// Choose a bundled icon for the settings navigation item.
   fn icon(self) -> &'static str {
     match self {
+      Self::Profile => "icons/user-round.svg",
+      Self::Layout => "icons/panel-left.svg",
+      Self::Conversations => "icons/message-square.svg",
+      Self::Models => "icons/cpu.svg",
+      Self::Skills => "icons/book-open.svg",
+      Self::Connectors => "icons/plug.svg",
+      Self::ComputerUse => "icons/monitor.svg",
+      Self::AppSnap => "icons/camera.svg",
+      Self::Storage => "icons/hard-drive.svg",
+      Self::Archive => "icons/archive.svg",
+      Self::Privacy => "icons/eye-off.svg",
+      Self::Advanced => "icons/wrench.svg",
       Self::General => "icons/sliders-horizontal.svg",
       Self::Appearance => "icons/palette.svg",
       Self::Editor => "icons/code.svg",
@@ -143,6 +197,18 @@ impl Page {
   /// Build the descriptive text used to match a settings search.
   fn description(self) -> String {
     match self {
+      Self::Profile => tr("settingsProfilePage").into(),
+      Self::Layout => tr("settingsLayoutPage").into(),
+      Self::Conversations => tr("settingsConversationsPage").into(),
+      Self::Models => tr("settingsModelsPage").into(),
+      Self::Skills => tr("settingsSkillsPage").into(),
+      Self::Connectors => tr("settingsConnectorsPage").into(),
+      Self::ComputerUse => tr("settingsComputerPage").into(),
+      Self::AppSnap => tr("settingsAppSnapPage").into(),
+      Self::Storage => tr("settingsStoragePage").into(),
+      Self::Archive => tr("settingsArchivePage").into(),
+      Self::Privacy => tr("settingsPrivacyPage").into(),
+      Self::Advanced => tr("settingsAdvancedPage").into(),
       Self::General => tr("settingsLanguageNotifications").into(),
       Self::Shortcuts => tr("settingsEveryCommand").into(),
       Self::Appearance => tr("settingsThemeColors").into(),
@@ -167,6 +233,18 @@ impl Page {
   /// Words that find the page in the search besides its name.
   fn keywords(self) -> &'static str {
     match self {
+      Self::Profile => "profile activity streak tokens heatmap statistics",
+      Self::Layout => "layout sidebar terminal position preview tabs status band footer",
+      Self::Conversations => "conversations chat steps unfold collapse archive",
+      Self::Models => "models model effort commit message",
+      Self::Skills => "skills skill claude codex",
+      Self::Connectors => "connectors mcp server linear notion sentry vercel supabase stripe",
+      Self::ComputerUse => "computer use desktop accessibility screen recording",
+      Self::AppSnap => "appsnap screenshot window capture",
+      Self::Storage => "storage disk size data folder conversations attachments",
+      Self::Archive => "archive archived conversations restore",
+      Self::Privacy => "privacy analytics telemetry environment variables updates",
+      Self::Advanced => "advanced quit data folder welcome",
       Self::General => "language notification command finished notice",
       Self::Shortcuts => "keyboard shortcuts keys keymap bindings commands",
       Self::Appearance => "appearance theme opacity transparency glass carbon github light dark system color mode font size text code explorer preview",
@@ -216,6 +294,8 @@ pub(crate) struct SettingsWindow {
   agent_accounts: Option<Entity<AgentAccountsPage>>,
   /// Made anew each time the page is chosen, so that it asks for current figures.
   usage: Option<Entity<UsageView>>,
+  /// The view of the shown page, for the pages that are made anew each time they are chosen so that they read what is there now.
+  view: Option<(Page, AnyView)>,
   /// Made when first shown: it needs a window for its search field.
   shortcuts: Option<Entity<shortcuts::ShortcutList>>,
   search: Entity<InputState>,
@@ -287,6 +367,7 @@ impl SettingsWindow {
       agents: None,
       agent_accounts: None,
       usage: None,
+      view: None,
       shortcuts: None,
       search: {
         // The search field has the keyboard when Settings opens, so pages can be chosen without the mouse.
@@ -309,6 +390,7 @@ impl SettingsWindow {
   /// Shows `page`, and gets what it needs from the application's window.
   fn select(&mut self, page: Page, cx: &mut Context<Self>) {
     self.page = page;
+    self.view = None;
     if page == Page::Usage {
       // The window may be the one asking for this page, and then it can only be asked back once it is done.
       let (settings, workspace) = (cx.weak_entity(), self.workspace.clone());
@@ -382,18 +464,17 @@ impl SettingsWindow {
         continue;
       }
       any = true;
-      list = list
-        .child(
-          div()
-            .px_6()
-            .pt_3()
-            .pb_1()
-            .text_size(FONT_SIZE_SM)
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_color(palette.text_secondary)
-            .child(crate::strings::uppercase(tr(heading))),
-        )
-        .children(shown.into_iter().map(|page| self.nav_item(page, cx)));
+      let title = (!heading.is_empty()).then(|| {
+        div()
+          .px_6()
+          .pt_3()
+          .pb_1()
+          .text_size(FONT_SIZE_SM)
+          .font_weight(FontWeight::SEMIBOLD)
+          .text_color(palette.text_secondary)
+          .child(crate::strings::uppercase(tr(heading)))
+      });
+      list = list.children(title).children(shown.into_iter().map(|page| self.nav_item(page, cx)));
     }
     v_flex()
       .size_full()
@@ -771,8 +852,18 @@ impl SettingsWindow {
         let defaults = Preferences::default();
         preferences.locale = defaults.locale;
         preferences.command_finished_notice = defaults.command_finished_notice;
+      },
+      Page::Layout => |preferences| {
+        let defaults = Preferences::default();
+        preferences.preview_editors = defaults.preview_editors;
+        preferences.hide_status_footer = defaults.hide_status_footer;
+      },
+      Page::Conversations => |preferences| {
+        let defaults = Preferences::default();
+        preferences.expand_tool_steps = defaults.expand_tool_steps;
         preferences.archive_done_chats = defaults.archive_done_chats;
       },
+      Page::Advanced => |preferences| preferences.confirm_quit = Preferences::default().confirm_quit,
       Page::Appearance => |preferences| {
         let defaults = Preferences::default();
         preferences.theme = defaults.theme;
@@ -811,6 +902,24 @@ impl SettingsWindow {
     })
   }
 
+  /// The view of one of the pages that have their own, made when the page is first drawn after being chosen.
+  fn made_view(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyView {
+    if let Some((_, view)) = self.view.as_ref().filter(|(page, _)| *page == self.page) {
+      return view.clone();
+    }
+    let (model, workspace) = (self.store.0.clone(), self.workspace.clone());
+    let view: AnyView = match self.page {
+      Page::Models => cx.new(|cx| models::ModelsPage::new(model, workspace, window, cx)).into(),
+      Page::Skills => cx.new(|cx| library::SkillsPage::new(workspace, cx)).into(),
+      Page::Connectors => cx.new(|cx| library::ConnectorsPage::new(model, workspace, window, cx)).into(),
+      Page::Storage => cx.new(library::StoragePage::new).into(),
+      Page::Archive => cx.new(|cx| library::ArchivePage::new(workspace, cx)).into(),
+      _ => cx.new(|cx| profile::ProfilePage::new(model, cx)).into(),
+    };
+    self.view = Some((self.page, view.clone()));
+    view
+  }
+
   /// The settings navigation and the page matching the current selection. The workspace puts them in the resizable group it shares
   /// with the sidebar (see `settings::settings_split`), with the activity row over the menu.
   pub(crate) fn parts(&mut self, window: &mut Window, cx: &mut Context<Self>) -> (AnyElement, AnyElement) {
@@ -841,6 +950,13 @@ impl SettingsWindow {
       Page::Backup => self.backup.clone().into_any_element(),
       Page::Experimental => self.experimental(cx).into_any_element(),
       Page::About => self.about(cx).into_any_element(),
+      Page::Layout => self.layout(cx).into_any_element(),
+      Page::Conversations => self.conversations(cx).into_any_element(),
+      Page::ComputerUse => self.computer_use(cx).into_any_element(),
+      Page::AppSnap => self.app_snap(cx).into_any_element(),
+      Page::Privacy => self.privacy(cx).into_any_element(),
+      Page::Advanced => self.advanced(cx).into_any_element(),
+      Page::Profile | Page::Models | Page::Skills | Page::Connectors | Page::Storage | Page::Archive => self.made_view(window, cx).into_any_element(),
     };
     let page = self.page;
     // The title stays over the page; the scrollbar runs the whole height under it.

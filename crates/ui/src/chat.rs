@@ -4,7 +4,7 @@ mod checkpoint;
 use crate::strings::{tr, trf};
 pub(crate) use checkpoint::checkpoint_prefix;
 mod cite;
-mod completion;
+pub(crate) mod completion;
 mod composer;
 mod edit_queue;
 mod git_actions;
@@ -183,7 +183,7 @@ pub(crate) struct Chat {
   saves: saving::Saves,
   /// The smooth scroll to the end, while it runs.
   glide: Option<Task<()>>,
-  /// The turns whose tool calls the user unfolded, by the position of their first entry.
+  /// The turns the user folded or unfolded against the preference, by the position of their first entry.
   open_turns: HashSet<usize>,
   /// The turns whose whole list of changed files the user asked for, by the position of their first entry.
   open_changes: HashSet<usize>,

@@ -439,3 +439,24 @@ fn the_git_accounts_page_offers_the_accounts_of_other_profiles(cx: &mut TestAppC
   })
   .unwrap();
 }
+
+/// Every page of the list opens from it and draws with a project open.
+#[gpui_kit::test]
+fn every_settings_page_opens_and_draws(cx: &mut TestAppContext) {
+  let (_data, handle) = open_window_with_project(cx);
+  cx.dispatch_action(handle, ws_ui::OpenSettings);
+  draw_every_window(cx);
+  let pages =
+    ["Profile", "Layout", "Conversations", "Models", "Skills", "Connectors", "Computer use", "AppSnap", "Storage", "Archive", "Privacy", "Advanced"];
+  for name in pages {
+    // The search brings a page that is further down the list into sight.
+    cx.dispatch_action(handle, ws_ui::FocusSettingsSearch);
+    draw_every_window(cx);
+    cx.simulate_keystrokes(handle, "cmd-a ctrl-a backspace");
+    cx.simulate_input(handle, name);
+    cx.simulate_keystrokes(handle, "enter");
+    draw_every_window(cx);
+    cx.run_until_parked();
+    draw_every_window(cx);
+  }
+}

@@ -126,6 +126,7 @@ compiles every package of the workspace with its tests and benchmarks on each pl
 | `chat/checkpoint.rs`, `workspace/checkpoints.rs` | the files are saved before each turn; putting what a conversation changed back to before a message |
 | `project_modal.rs`, `assistants.rs` | the project settings dialog; the assistants, the user's changes to them and the line that starts one |
 | `agent_settings.rs`, `agent_accounts.rs`, `automations_page.rs`, `workspace/automations.rs` | Settings → Agents and Agent accounts, the Automations page; the schedule's runs (stored values in `ws_storage::agents`) |
+| `settings_window/`, `workspace/settings_actions.rs` | the pages of Settings (`profile`, `layout`, `models`, `library` for Skills, Connectors, Storage and Archive, `system`) and what they ask of the window |
 | `account_names.rs` | the person's name behind an agent sign-in and its masked form, for the account choice of a new conversation |
 | `workspace/git_panel.rs` | the Git tab: branch header and actions, commit box, changed files, graph |
 | `workspace/render_git.rs` | a row of the changes list, its menus and keyboard selection |

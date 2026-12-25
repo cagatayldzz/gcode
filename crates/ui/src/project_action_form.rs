@@ -136,7 +136,7 @@ impl ActionForm {
   fn place_picker(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let form = cx.entity();
     let segments = vec![
-      Segment { label: tr("actionFormBottom"), icon: "icons/panel-bottom.svg" },
+      Segment { label: tr("commonBottom"), icon: "icons/panel-bottom.svg" },
       Segment { label: tr("commonRight"), icon: "icons/panel-right.svg" },
     ];
     let pick: PickSegment = Rc::new(move |position, cx| {

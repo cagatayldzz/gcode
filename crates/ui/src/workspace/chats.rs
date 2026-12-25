@@ -339,7 +339,7 @@ impl Workspace {
   }
 
   /// Asks before deleting a conversation.
-  pub(super) fn confirm_remove_chat(&mut self, chat: Entity<Chat>, window: &mut Window, cx: &mut Context<Self>) {
+  pub(crate) fn confirm_remove_chat(&mut self, chat: Entity<Chat>, window: &mut Window, cx: &mut Context<Self>) {
     let workspace = cx.entity();
     window.open_alert_dialog(cx, move |alert, _, _| {
       let (workspace, chat) = (workspace.clone(), chat.clone());

@@ -12,7 +12,15 @@ use ws_storage::Preferences;
 
 impl SettingsWindow {
   /// A row with a switch that reads and writes one preference.
-  fn switch_row(&self, id: &'static str, title: &'static str, description: &'static str, on: bool, set: fn(&mut Preferences, bool), cx: &App) -> Div {
+  pub(super) fn switch_row(
+    &self,
+    id: &'static str,
+    title: &'static str,
+    description: &'static str,
+    on: bool,
+    set: fn(&mut Preferences, bool),
+    cx: &App,
+  ) -> Div {
     let store = self.store.clone();
     let switch = Switch::new(id).accessibility_label(title).checked(on).on_click(move |value, _, cx| {
       let value = *value;
@@ -37,22 +45,7 @@ impl SettingsWindow {
         cx,
       )],
     );
-    let conversations = card(
-      &palette,
-      vec![self.switch_row(
-        "archive-done-chats",
-        tr("generalArchiveFinished"),
-        tr("generalArchiveConversation"),
-        preferences.archive_done_chats,
-        |preferences, value| preferences.archive_done_chats = value,
-        cx,
-      )],
-    );
-    v_flex()
-      .gap_8()
-      .child(section(tr("commonLanguage"), language))
-      .child(section(tr("commonNotifications"), notifications))
-      .child(section(tr("generalConversations"), conversations))
+    v_flex().gap_8().child(section(tr("commonLanguage"), language)).child(section(tr("commonNotifications"), notifications))
   }
 
   /// Build the settings of new terminals: what their shell records and how much they keep.

@@ -87,7 +87,7 @@ pub(crate) fn load_skills(folder: &Path) -> Vec<Skill> {
 }
 
 /// A skill from the front matter of its file; the folder's name stands in for a missing `name`.
-fn read_skill(text: &str, fallback: String, group: &'static str) -> Skill {
+pub(crate) fn read_skill(text: &str, fallback: String, group: &'static str) -> Skill {
   let (mut name, mut description) = (fallback, String::new());
   for line in text.lines().skip(1).take_while(|line| line.trim() != "---") {
     if let Some(value) = line.strip_prefix("name:") {

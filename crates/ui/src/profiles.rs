@@ -226,8 +226,59 @@ pub(crate) fn hand_over_chats(cx: &mut App) {
   }
 }
 
+/// Runs `proceed` unless an assistant is at work and the preference asks first; then the front window says so and `proceed` runs
+/// only when the user agrees.
+fn confirm_stopping_assistants(cx: &mut App, proceed: impl Fn(&mut App) + 'static) {
+  let mut windows = cx.windows();
+  if let Some(active) = cx.active_window() {
+    windows.sort_by_key(|handle| *handle != active);
+  }
+  let mut working = 0;
+  let mut front = None;
+  for handle in windows {
+    let Some(root) = handle.downcast::<gpui_kit::base::Root>() else { continue };
+    let Ok(root_view) = root.read(cx) else { continue };
+    let Ok(workspace) = root_view.view().clone().downcast::<Workspace>() else { continue };
+    let workspace = workspace.read(cx);
+    if workspace.asks_before_quit(cx) {
+      working += workspace.working_conversations(cx);
+    }
+    front.get_or_insert(handle);
+  }
+  let Some(front) = front.filter(|_| working > 0) else { return proceed(cx) };
+  let description = SharedString::from(trn(working, "quitOneAssistant", "quitManyAssistants"));
+  let proceed = std::rc::Rc::new(proceed);
+  let _ = front.update(cx, |_, window, cx| {
+    use crate::components::CenteredModal as _;
+    use gpui_kit::component::{button::ButtonVariant, WindowExt as _};
+
+    window.activate_window();
+    window.open_alert_dialog(cx, move |alert, _, _| {
+      let proceed = proceed.clone();
+      alert
+        .centered_modal()
+        .title(tr("quitAsk"))
+        .description(description.clone())
+        .confirm()
+        .ok_text(tr("quitAnyway"))
+        .ok_variant(ButtonVariant::Danger)
+        .on_ok(move |_, _, cx| {
+          let proceed = proceed.clone();
+          // Deferred: what follows reads and updates the windows, this one among them.
+          cx.defer(move |cx| proceed(cx));
+          true
+        })
+    });
+  });
+}
+
 /// Preserves unsaved text from every profile before closing the application.
 pub fn quit(cx: &mut App) {
+  confirm_stopping_assistants(cx, close_application);
+}
+
+/// Closes the application once unsaved text is safe.
+fn close_application(cx: &mut App) {
   if preserve_unsaved_text("quitting", cx) {
     // A deliberate quit is not a failed launch, even when it comes right after startup.
     ws_storage::finish_launch();

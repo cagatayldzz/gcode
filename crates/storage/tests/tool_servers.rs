@@ -1,7 +1,7 @@
 //! Tool servers of a project and their approvals.
 
 use std::{fs, path::Path};
-use ws_storage::{project_tool_servers, Trust};
+use ws_storage::{project_tool_servers, set_tool_server, tool_servers_in, Trust};
 
 /// Servers are read from the folder and above it, and an approval covers one definition in one project until trust is taken back.
 #[test]
@@ -27,4 +27,22 @@ fn a_server_is_off_until_its_definition_is_approved() {
   assert!(!trust.tool_approved(Path::new("/work/else"), "docs", &servers[0].signature()));
   trust.distrust(project);
   assert!(!trust.tool_approved(project, "docs", &servers[0].signature()));
+}
+
+/// Writing a server keeps the rest of the file, and a file that cannot be understood is left as it is.
+#[test]
+fn a_server_is_added_and_removed_without_losing_the_rest_of_the_file() {
+  let folder = tempfile::tempdir().unwrap();
+  let file = folder.path().join("tool_servers.json");
+  std::fs::write(&file, r#"{ "note": "mine", "mcpServers": { "kept": { "command": "kept" } } }"#).unwrap();
+
+  set_tool_server(&file, "added", Some(serde_json::json!({ "type": "http", "url": "https://example.com/mcp" }))).unwrap();
+  assert_eq!(tool_servers_in(&file).len(), 2);
+  set_tool_server(&file, "added", None).unwrap();
+  let saved: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+  assert_eq!(saved, serde_json::json!({ "note": "mine", "mcpServers": { "kept": { "command": "kept" } } }));
+
+  std::fs::write(&file, "not json").unwrap();
+  assert!(set_tool_server(&file, "added", None).is_err());
+  assert_eq!(std::fs::read_to_string(&file).unwrap(), "not json");
 }

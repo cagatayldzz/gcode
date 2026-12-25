@@ -704,7 +704,7 @@ fn money(value: f64) -> String {
 }
 
 /// A count in few characters.
-fn short(count: u64) -> String {
+pub(crate) fn short(count: u64) -> String {
   match count {
     0..1_000 => count.to_string(),
     1_000..1_000_000 => format!("{:.1}K", count as f64 / 1e3),
