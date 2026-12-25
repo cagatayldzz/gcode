@@ -63,7 +63,7 @@ next free number, such as `gc-3`: the name is kept for it from its first change 
 A conversation that only talks has no branch name; one the user chose is shown from the start.
 The panel beside the conversation lists it under *Repository*; a click, or **Edit…** in its menu, changes the name (renaming the Git branch when it
 has commits), and the next message tells the assistant. A name that another branch or conversation has is refused.
-When a turn ends its work is committed there (*Commit each turn to its branch* in Settings → Commits, on by default) and the work waits for approval. From a file
+With *Commit each turn to its branch* (Settings → Commits, off by default) a turn's work is committed there when it ends and waits for approval. From a file
 that several conversations changed only the conversation's own lines are taken. When a change builds on lines the branch does not have, or may hold a
 secret, nothing is committed and a notification offers a dialog, in which such files are committed whole. Without a generated message, the commit is
 named after the changed files; text from the conversation never becomes a commit or pull request message. There are two approvals. **Commit & push** first asks to confirm, listing the files that are still uncommitted, then commits what is left, pushes the branch to `origin` and opens a

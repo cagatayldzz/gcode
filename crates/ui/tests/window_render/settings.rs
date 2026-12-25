@@ -432,7 +432,7 @@ fn every_settings_page_opens_and_draws(cx: &mut TestAppContext) {
     cx.run_until_parked();
     draw_every_window(cx);
     // A page that shares its line shows as the chosen tab, so its tab being there says the page was reached.
-    if !["Profile", "Storage", "Archive"].contains(&name) {
+    if !["Profile", "Conversations", "Storage", "Archive"].contains(&name) {
       cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
         assert!(window.try_find(gpui_kit::SharedString::from(format!("settings-tab-{name}"))).is_some(), "{name} is shown");

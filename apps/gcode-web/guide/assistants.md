@@ -25,7 +25,7 @@ it closes that issue.
 **Pull request** and **Done**. The status follows from what happens; you do not set it.
 
 A thread works in the project's folder but has a branch of its own. With **Commit each turn to its branch** (**Settings → Commits**,
-on by default), its changes are committed there when a turn ends and wait for you:
+off by default), its changes are committed there when a turn ends and wait for you:
 
 1. **Commit & push** pushes the branch and opens a pull request.
 2. **Merge pull request** has the hosting service merge it.

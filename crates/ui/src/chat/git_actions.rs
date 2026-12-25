@@ -97,6 +97,7 @@ impl Chat {
       .cursor_pointer()
       .icon(Icon::empty().path("icons/git-merge.svg"))
       .label(tr("componentsGitAction"))
+      .dropdown_caret(true)
       .loading(self.conversation.pushing)
       .native_dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
         let item = |label: &'static str, icon: &'static str, enabled: bool, event: fn() -> ChatEvent| {

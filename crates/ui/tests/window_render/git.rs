@@ -768,7 +768,7 @@ fn a_turn_puts_only_its_own_lines_on_its_branch(cx: &mut TestAppContext) {
   fs::write(data.path().join("projects.json"), serde_json::json!({ "projects": [{ "path": project }], "active": project }).to_string()).unwrap();
   // Only the stand-in is asked, and without a key no commit message service is.
   let program = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/claude_edits.sh");
-  let mut preferences = ws_storage::Preferences { welcome_shown: true, ..Default::default() };
+  let mut preferences = ws_storage::Preferences { welcome_shown: true, branch_after_turn: true, ..Default::default() };
   preferences.agents.default_agent = "claude".into();
   let claude = ws_storage::AgentProvider { command: program.display().to_string(), ..Default::default() };
   preferences.agents.providers.insert("claude".into(), claude);
