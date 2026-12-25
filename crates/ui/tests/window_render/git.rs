@@ -831,7 +831,8 @@ fn a_turn_puts_only_its_own_lines_on_its_branch(cx: &mut TestAppContext) {
   assert_eq!(git(&["rev-list", "--count", &format!("main..origin/{branch}")]), "1", "the work is a single commit on the remote");
   assert_eq!(git(&["ls-remote", "origin", "refs/heads/main"]), pushed.lines().find(|line| line.ends_with("refs/heads/main")).unwrap());
   assert_eq!(git(&["show", "main:a.txt"]), "1\n2\n3\n4\n5\n6", "the base gets no commit");
-  assert_eq!(fs::read_to_string(project.join("a.txt")).unwrap(), "by the assistant\n2\n3\n4\n5\nby another\n");
+  // The committed line left the folder for the branch; what another one changed stays.
+  assert_eq!(fs::read_to_string(project.join("a.txt")).unwrap(), "1\n2\n3\n4\n5\nby another\n");
   assert_eq!(saved()[0].board_status(), ws_conversation::Status::PullRequest);
 }
 

@@ -137,16 +137,14 @@ impl Chat {
     let suffix = old[prefix..].iter().rev().zip(rows[prefix..].iter().rev()).take_while(|(old, new)| old.same(new)).count();
     let (replaced, count) = (prefix..old.len() - suffix, rows.len() - prefix - suffix);
     if !replaced.is_empty() || count > 0 {
-      // A reader inside the text that was arriving stays at the same line once it has arrived in whole.
+      // A reader inside what is replaced, such as text that was arriving or work that folds as its turn ends, stays as far into the
+      // list as they were. The list alone would move them to the start of the replaced items.
       let top = self.list.logical_scroll_top();
-      let arrived = !self.list.is_following_tail()
-        && replaced.contains(&top.item_ix)
-        && old.get(top.item_ix).is_some_and(|row| row.part == Part::Writing)
-        && rows.get(top.item_ix).is_some_and(|row| matches!(row.part, Part::Said(_) | Part::Answer));
+      let reading = !self.list.is_following_tail() && replaced.contains(&top.item_ix) && top.item_ix < rows.len();
       self.list.splice(replaced, count);
       // The item before the change may look different with what now follows it.
       self.list.remeasure_items(prefix.saturating_sub(1)..prefix);
-      if arrived {
+      if reading {
         self.list.scroll_to(top);
       }
     }

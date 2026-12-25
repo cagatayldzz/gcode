@@ -143,7 +143,7 @@ pub(crate) fn apply_found(assistant: &mut Assistant, found: &[Found]) {
 }
 
 /// The assistants last built, with the catalog number and the preferences they were built from.
-type Built = (u64, AgentPreferences, Rc<[Assistant]>);
+type Built = (u64, AgentPreferences, Rc<[Rc<Assistant>]>);
 
 thread_local! {
   /// Reading the built-in list takes long enough to stall frames, and the sidebars ask for every conversation they draw.
@@ -151,12 +151,12 @@ thread_local! {
 }
 
 /// Every known assistant with what the user changed on it applied, built again only when the preferences or the catalog changed.
-fn built(preferences: &AgentPreferences) -> Rc<[Assistant]> {
+fn built(preferences: &AgentPreferences) -> Rc<[Rc<Assistant>]> {
   let revision = model_catalog::revision();
   BUILT.with_borrow_mut(|cache| match cache {
     Some((at, from, assistants)) if *at == revision && from == preferences => assistants.clone(),
     _ => {
-      let assistants: Rc<[Assistant]> = build(preferences).into();
+      let assistants: Rc<[Rc<Assistant>]> = build(preferences).into_iter().map(Rc::new).collect();
       *cache = Some((revision, preferences.clone(), assistants.clone()));
       assistants
     }
@@ -165,11 +165,12 @@ fn built(preferences: &AgentPreferences) -> Rc<[Assistant]> {
 
 /// Every known assistant with what the user changed on it applied.
 pub(crate) fn configured(preferences: &AgentPreferences) -> Vec<Assistant> {
-  built(preferences).to_vec()
+  built(preferences).iter().map(|assistant| Assistant::clone(assistant)).collect()
 }
 
-/// The configured assistant with this id, without copying the others.
-pub(crate) fn configured_one(preferences: &AgentPreferences, id: &str) -> Option<Assistant> {
+/// The configured assistant with this id, shared rather than copied: the sidebars ask for one per conversation in every frame,
+/// and an assistant carries its whole lists of models, modes and efforts.
+pub(crate) fn configured_one(preferences: &AgentPreferences, id: &str) -> Option<Rc<Assistant>> {
   built(preferences).iter().find(|assistant| assistant.id == id).cloned()
 }
 

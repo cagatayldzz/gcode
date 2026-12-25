@@ -408,7 +408,7 @@ impl Workspace {
     // spinner while it works and to a warning while a permission is asked. The spinner has the color of the Working status, so that
     // it reads as that status. Which assistant runs it is told by the card with the details.
     let mark = match state {
-      SessionState::Working => Spinner::new().xsmall().color(cx.theme().warning).into_any_element(),
+      SessionState::Working => crate::components::working_spinner("session-working", cx.theme().warning).into_any_element(),
       SessionState::NeedsYou => Icon::empty().path("icons/circle-alert.svg").size_4().text_color(cx.theme().warning).into_any_element(),
       SessionState::Done | SessionState::Idle => crate::components::status_icon(status, conflicted, logo.as_deref(), cx).size_4().into_any_element(),
     };

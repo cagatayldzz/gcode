@@ -91,3 +91,13 @@ fn a_change_of_the_preferences_or_the_catalog_shows_at_once() {
   assert_eq!(after.models.iter().map(|model| model.name.as_str()).collect::<Vec<_>>(), ["fresh-model"]);
   assert!(configured_one(&preferences, "nobody").is_none());
 }
+
+/// Asking for one assistant again hands out the same one: the sidebars ask for every conversation in every frame.
+#[test]
+fn asking_for_an_assistant_does_not_copy_it() {
+  let preferences = Default::default();
+  let id = &assistants()[0].id;
+  let first = configured_one(&preferences, id).unwrap();
+  let again = configured_one(&preferences, id).unwrap();
+  assert!(std::rc::Rc::ptr_eq(&first, &again));
+}

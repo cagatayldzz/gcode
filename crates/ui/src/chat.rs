@@ -373,7 +373,7 @@ impl Chat {
   }
 
   /// The assistant this conversation is with.
-  pub fn assistant(&self, cx: &App) -> Option<Assistant> {
+  pub fn assistant(&self, cx: &App) -> Option<Rc<Assistant>> {
     configured_one(&self.settings.read(cx).preferences.agents, &self.conversation.assistant)
   }
 
@@ -466,8 +466,8 @@ impl Chat {
       CardAction::Model { name, .. } => {
         // A level the new model does not take goes back to the default.
         let levels = self.assistant(cx).and_then(|assistant| {
-          let model = assistant.models.into_iter().find(|model| Some(&model.name) == name.as_ref())?;
-          Some(model.levels)
+          let model = assistant.models.iter().find(|model| Some(&model.name) == name.as_ref())?;
+          Some(model.levels.clone())
         });
         self.choose(
           |conversation| {

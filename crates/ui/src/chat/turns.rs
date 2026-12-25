@@ -5,22 +5,18 @@ use super::{
   *,
 };
 use crate::attachment_marks::Kind;
-use crate::components::{icon_tile, KeyboardStop as _};
+use crate::components::{icon_tile, working_animation, working_text, KeyboardStop as _};
 use crate::menu::{MenuButton as _, MenuOnRightClick as _};
 use crate::strings::{tr, trf, trn};
 use crate::tool_steps::{self, ToolKind};
-use gpui_kit::component::shimmer::ShimmerText;
 use ws_conversation::TurnFile;
 
 /// How many changed files the card of a turn lists before the rest is asked for.
 const SHOWN_CHANGES: usize = 3;
 
-/// One round of the dots that say the assistant is busy.
-pub(super) const DOTS_CYCLE: Duration = Duration::from_millis(900);
-
 /// Nine small dots that light up in turn while the assistant is busy.
 pub(super) fn thinking_dots(id: &'static str, color: Hsla) -> impl IntoElement {
-  div().flex_none().size_3().with_animation(id, Animation::new(DOTS_CYCLE).repeat(), move |grid, delta| {
+  div().flex_none().size_3().with_animation(id, working_animation(9), move |grid, delta| {
     let rows = (0..3).map(|row| {
       let dots = (0..3).map(|column| {
         // The light runs along the diagonals.
@@ -107,7 +103,7 @@ impl Chat {
           cx.notify();
         });
       });
-    div().id(SharedString::from(format!("{id}-menu"))).child(view).native_context_menu(
+    div().id(SharedString::from(format!("{id}-menu"))).test_support().child(view).native_context_menu(
       |menu, _, _| {
         // An answer is only read, so cutting and pasting are shown but not offered.
         menu
@@ -375,7 +371,7 @@ impl Chat {
   fn render_thinking(&self) -> AnyElement {
     let title = self.conversation.pondering.lines().rev().find_map(|line| line.trim().strip_prefix("**")?.strip_suffix("**"));
     let words = title.map_or_else(|| tr("commonThinking").to_string(), str::to_string);
-    h_flex().min_h_6().items_center().text_size(FONT_SIZE_SM).child(ShimmerText::new(words)).into_any_element()
+    h_flex().min_h_6().items_center().text_size(FONT_SIZE_SM).child(working_text(words)).into_any_element()
   }
 
   /// The words of one tool call. What the assistant said a command is for stands alone; else a verb says what was done, followed
@@ -385,7 +381,7 @@ impl Chat {
     if let Some(about) = self.conversation.about.get(id) {
       let about = about.clone();
       return words.child(div().min_w_0().truncate().map(|line| match running {
-        true => line.child(ShimmerText::new(about)),
+        true => line.child(working_text(about)),
         false => line.child(about),
       }));
     }
@@ -393,7 +389,7 @@ impl Chat {
     let target = tool_steps::target(name, summary, &self.conversation.folder);
     words
       .child(div().flex_none().map(|line| match running {
-        true => line.child(ShimmerText::new(verb)),
+        true => line.child(working_text(verb)),
         false => line.child(verb),
       }))
       .child(div().min_w_0().truncate().opacity(0.7).child(target))
