@@ -5,8 +5,7 @@ use crate::components::{layout_switch, status_mark};
 use crate::strings::tr;
 
 impl Chat {
-  /// The header: the project and the title as one path, and at the right the verdict, the context figure and, in the drawer, its
-  /// buttons.
+  /// The header: the status, the project and the title as one path.
   pub(super) fn render_header(&self, cx: &mut Context<Self>) -> Div {
     let palette = colors(cx);
     let muted = cx.theme().muted_foreground;
@@ -53,32 +52,6 @@ impl Chat {
           .child(div().min_w_0().truncate().font_weight(FontWeight::SEMIBOLD).child(title))
           .when(self.conversation.working, |row| row.child(thinking_dots("chat-title-thinking", cx.theme().primary))),
       )
-      .child(h_flex().flex_none().gap_2().items_center().children(self.render_approval(cx)))
-  }
-
-  /// The button that approves the changed code or the pull request, while one waits for the user: it wears the status's icon in
-  /// its color and is named after the next step, with the status in its tooltip. It spins while the approved step runs, which is
-  /// all that is said about it. In every other status there is nothing to click, and the icon beside the title says enough.
-  pub(super) fn render_approval(&self, cx: &mut Context<Self>) -> Option<Button> {
-    if !self.conversation.approvable() && !self.conversation.pushing {
-      return None;
-    }
-    let status = self.conversation.board_status();
-    let conflicted = self.conflicted && status == ws_conversation::Status::PullRequest;
-    let (icon, tint) = status_look(status, conflicted, cx);
-    Some(
-      Button::new("chat-approve")
-        .outline()
-        .small()
-        .h_7()
-        .rounded_md()
-        .cursor_pointer()
-        .icon(Icon::empty().path(icon).size_4().text_color(tint))
-        .label(approval_label(&self.conversation, conflicted))
-        .tooltip(if conflicted { tr("headerConflictsBase") } else { status.title() })
-        .loading(self.conversation.pushing)
-        .on_click(cx.listener(|_, _, _, cx| cx.emit(ChatEvent::Approve))),
-    )
   }
 
   /// Opens and closes the thread details at the right: actions, repository, the session and its context.
