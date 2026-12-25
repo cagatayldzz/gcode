@@ -58,6 +58,8 @@ impl Chat {
         .max_w_48()
         .icon(Icon::empty().path("icons/git-branch.svg"))
         .label(name.to_string())
+        // The arrow of the buttons beside it, so that the row reads as one kind of control.
+        .dropdown_caret(true)
         .tooltip(trf("summaryThreadsWorkGoes", &[&name]))
         .on_click(cx.listener(|_, _, _, cx| cx.emit(ChatEvent::RenameBranch)))
     });

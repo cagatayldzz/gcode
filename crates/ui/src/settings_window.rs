@@ -284,7 +284,7 @@ impl Page {
   fn keywords(self) -> &'static str {
     match self {
       Self::Profile => "profile activity streak tokens heatmap statistics",
-      Self::Layout => "layout sidebar terminal position preview tabs status band footer",
+      Self::Layout => "layout sidebar terminal position preview tabs",
       Self::Conversations => "conversations chat steps unfold collapse",
       Self::Models => "models model effort commit message",
       Self::Skills => "skills skill claude codex",
@@ -924,7 +924,6 @@ impl SettingsWindow {
       Page::Layout => |preferences| {
         let defaults = Preferences::default();
         preferences.preview_editors = defaults.preview_editors;
-        preferences.hide_status_footer = defaults.hide_status_footer;
       },
       Page::Conversations => |preferences| {
         let defaults = Preferences::default();

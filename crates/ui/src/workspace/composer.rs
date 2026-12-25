@@ -612,7 +612,7 @@ impl Workspace {
 
 impl Workspace {
   /// The row over a new conversation that says where it will be: the project and "New thread".
-  fn render_composer_path(&self, composer: &Composer, cx: &App) -> Div {
+  fn render_composer_path(&self, composer: &Composer, cx: &mut Context<Self>) -> Div {
     let palette = colors(cx);
     let muted = cx.theme().muted_foreground;
     let project = self.projects.projects.iter().find(|project| project.path == composer.project);
@@ -630,6 +630,9 @@ impl Workspace {
       .child(div().min_w_0().truncate().text_color(muted).child(project.map_or_else(|| tr("commonNoProject").to_string(), |project| project.name())))
       .child(div().text_color(muted).child("/"))
       .child(div().flex_none().font_weight(FontWeight::SEMIBOLD).child(tr("commonNewThread")))
+      // The project's servers and actions, where a conversation's header has them.
+      .child(div().flex_1())
+      .child(self.render_actions(gpui_kit::Anchor::TopRight, cx))
   }
 
   /// The switches of the terminal drawer and the right panel for a new conversation, at the end of the title band.

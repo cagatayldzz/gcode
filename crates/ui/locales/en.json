@@ -2937,8 +2937,6 @@
   "layoutTerminalSideHint": "Where the terminal panel opens.",
   "layoutPreviewTabs": "Preview tabs",
   "layoutPreviewTabsHint": "A single click opens a file in a tab the next one reuses.",
-  "layoutStatusBand": "Status band",
-  "layoutStatusBandHint": "Usage limits under a conversation.",
   "layoutPanels": "Panels",
   "layoutParts": "Parts of the window",
   "conversationsExpandSteps": "Keep finished steps unfolded",

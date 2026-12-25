@@ -81,7 +81,8 @@ impl Workspace {
       .into_any_element()
   }
 
-  /// The row under the search field: the project and status filters at the left, the new-thread button at the right.
+  /// The row under the search field: the project and status filters at the left, the account's limits beside them and the
+  /// new-thread button at the right.
   fn render_threads_toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let muted = cx.theme().muted_foreground;
     let new_thread = Button::new("threads-add")
@@ -93,7 +94,8 @@ impl Workspace {
       .on_click(cx.listener(|this, _, window, cx| this.new_thread(&crate::NewThread, window, cx)));
     // The two filters stay together at the left edge.
     let filters = h_flex().flex_none().items_center().gap_1().child(self.render_project_filter(true, cx)).child(self.render_status_filter(cx));
-    h_flex().flex_none().items_center().justify_between().gap_2().px_4().child(filters).child(new_thread)
+    let usage = h_flex().flex_1().min_w_0().justify_center().overflow_hidden().children(self.render_footer_usage(cx));
+    h_flex().flex_none().items_center().justify_between().gap_2().px_4().child(filters).child(usage).child(new_thread)
   }
 
   /// The button beside the project filter: a panel of boxes, one per status, each with how many threads of the list stand in it. Any

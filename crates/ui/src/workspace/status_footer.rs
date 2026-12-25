@@ -1,5 +1,5 @@
-//! The band under a conversation and a new one: how much of the account's limits is taken, with its accounts. The Git and project
-//! actions stand in the header of a conversation, and at the right of the band while one is being written.
+//! What the window shows about the work at hand: how much of the account's limits is taken, with its accounts, in the column of
+//! threads, and the Git and project actions in the header of a conversation or of one being written.
 
 use super::*;
 use crate::components::{quiet, server_rows, CardAct};
@@ -103,36 +103,9 @@ impl Workspace {
     Some((assistant, account))
   }
 
-  /// The band itself, kept lower than the header over the conversation so that it takes little from the messages. A conversation
-  /// carries the Git and project actions in its header, so under one the band is only the account's limits, and is left out
-  /// without them.
-  pub(super) fn render_status_footer(&self, cx: &mut Context<Self>) -> Div {
-    let palette = colors(cx);
-    let usage = self.render_footer_usage(cx);
-    let actions = self.card_chat().is_none().then(|| self.render_actions(Anchor::BottomRight, cx));
-    if usage.is_none() && actions.is_none() {
-      return div();
-    }
-    h_flex()
-      .flex_none()
-      .flex_wrap()
-      .w_full()
-      .min_h_8()
-      .px_2()
-      .py_0p5()
-      .gap_2()
-      .items_center()
-      .justify_between()
-      .border_t_1()
-      .border_color(palette.border)
-      .bg(crate::theme::surface(cx.theme().background, cx))
-      .child(h_flex().items_center().children(usage))
-      .children(actions)
-  }
-
   /// The Git actions of the conversation shown, the project's servers and its actions, in a row. `anchor` is the corner of their
   /// menus that stays at the button: a top one opens them downwards.
-  fn render_actions(&self, anchor: Anchor, cx: &mut Context<Self>) -> Div {
+  pub(super) fn render_actions(&self, anchor: Anchor, cx: &mut Context<Self>) -> Div {
     h_flex()
       .flex_none()
       .gap_1()
@@ -172,7 +145,7 @@ impl Workspace {
 
   /// The meter of the account's limits, which opens its popover, and the button that asks for them again, in one area. `None`
   /// without an account whose limits can be asked for.
-  fn render_footer_usage(&self, cx: &mut Context<Self>) -> Option<Div> {
+  pub(super) fn render_footer_usage(&self, cx: &mut Context<Self>) -> Option<Div> {
     let (assistant, account) = self.footer_account(cx)?;
     // Only an assistant with an adapter can say what its limits are.
     ws_conversation::provider(&assistant.id)?;
@@ -180,6 +153,8 @@ impl Workspace {
     let [five_hours, week] = windows(&self.known_usage(&(assistant.id.clone(), account), cx));
     let line = |window: &LimitWindow| [Some(window.percent()), window.again.map(time_left)].into_iter().flatten().collect::<Vec<_>>().join(" ");
     let said = SharedString::from(format!("{} · {}", line(&five_hours), line(&week)));
+    // The column is narrow: only the shares are written, and the popover tells when each window starts over.
+    let shares = format!("{} · {}", five_hours.percent(), week.percent());
     // The meter paints no background of its own: the area around it and the refresh button does, so that they read as one.
     let bare = ButtonCustomVariant::new(cx).foreground(cx.theme().foreground);
     let trigger = Button::new("footer-usage").custom(bare).small().cursor_pointer().accessibility_label(tr("usageButtonUsage")).child(
@@ -193,11 +168,11 @@ impl Workspace {
         .items_center()
         .child(crate::model_card::agent_icon(assistant.icon.as_deref(), cx).size_3p5())
         .child(h_flex().w_10().child(five_hours.bar(cx)))
-        .child(div().text_size(FONT_SIZE_SM).text_color(palette.text_secondary).child(said)),
+        .child(div().min_w_0().truncate().text_size(FONT_SIZE_SM).text_color(palette.text_secondary).child(shares)),
     );
     let workspace = cx.entity();
     let popover = Popover::new("footer-usage-popover")
-      .anchor(Anchor::BottomLeft)
+      .anchor(Anchor::TopLeft)
       .p_0()
       .rounded_md()
       .open(self.footer_usage.is_some())

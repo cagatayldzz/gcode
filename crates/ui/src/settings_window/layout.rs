@@ -47,26 +47,15 @@ impl SettingsWindow {
     );
     let parts = card(
       &palette,
-      vec![
-        self.switch_row(
-          ("icons/eye.svg", Tint::Cyan),
-          "preview-editors",
-          tr("layoutPreviewTabs"),
-          tr("layoutPreviewTabsHint"),
-          preferences.preview_editors,
-          |preferences, value| preferences.preview_editors = value,
-          cx,
-        ),
-        self.switch_row(
-          ("icons/panel-bottom.svg", Tint::Orange),
-          "status-footer",
-          tr("layoutStatusBand"),
-          tr("layoutStatusBandHint"),
-          !preferences.hide_status_footer,
-          |preferences, value| preferences.hide_status_footer = !value,
-          cx,
-        ),
-      ],
+      vec![self.switch_row(
+        ("icons/eye.svg", Tint::Cyan),
+        "preview-editors",
+        tr("layoutPreviewTabs"),
+        tr("layoutPreviewTabsHint"),
+        preferences.preview_editors,
+        |preferences, value| preferences.preview_editors = value,
+        cx,
+      )],
     );
     v_flex().gap_8().child(section(tr("layoutPanels"), panels)).child(section(tr("layoutParts"), parts))
   }

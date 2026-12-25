@@ -138,7 +138,7 @@ const LAYOUT_FIELDS: Shape = Shape::Fields(&[("active", Shape::Value), ("tabs", 
 pub const PREFERENCES: Schema = Schema {
   name: "preferences.json",
   migrations: &[stamp_only],
-  retired: &["experiments", "archive_done_chats"],
+  retired: &["experiments", "archive_done_chats", "hide_status_footer"],
   nested: &[("agents", AGENT_FIELDS), ("theme_colors", Shape::Known(crate::theme_colors::is_key))],
 };
 /// `projects.json`.

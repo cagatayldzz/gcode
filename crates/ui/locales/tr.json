@@ -2937,8 +2937,6 @@
   "layoutTerminalSideHint": "Terminal panelinin açılacağı yer.",
   "layoutPreviewTabs": "Önizleme sekmeleri",
   "layoutPreviewTabsHint": "Tek tıklama dosyayı, sonrakinin yeniden kullanacağı bir sekmede açar.",
-  "layoutStatusBand": "Durum şeridi",
-  "layoutStatusBandHint": "Sohbetin altındaki kullanım sınırları.",
   "layoutPanels": "Paneller",
   "layoutParts": "Pencere öğeleri",
   "conversationsExpandSteps": "Biten adımları açık tut",
