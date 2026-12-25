@@ -2883,6 +2883,7 @@
   "footerAccountsTitle": "{} hesapları",
   "footerChoosingAccount": "Konuşma, seçtiğin hesaba sonraki mesajıyla geçer.",
   "footerManageAccounts": "Hesapları yönet…",
+  "footerAction": "İşlem",
   "footerEditAction": "Eylemi düzenle",
   "turnsModelWorking": "{model} {seconds} sn'dir çalışıyor",
   "turnsModelWorked": "{model} {seconds} sn çalıştı",

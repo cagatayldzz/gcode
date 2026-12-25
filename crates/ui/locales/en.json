@@ -2883,6 +2883,7 @@
   "footerAccountsTitle": "{} accounts",
   "footerChoosingAccount": "A conversation moves to the account you choose with its next message.",
   "footerManageAccounts": "Manage accounts…",
+  "footerAction": "Action",
   "footerEditAction": "Edit action",
   "turnsModelWorking": "{model} working for {seconds}s",
   "turnsModelWorked": "{model} worked for {seconds}s",

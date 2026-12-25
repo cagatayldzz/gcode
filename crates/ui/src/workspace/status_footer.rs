@@ -379,22 +379,19 @@ impl Workspace {
     content.child(back).child(div().text_color(muted).child(tr("footerChoosingAccount"))).children(rows).children(add).child(manage)
   }
 
-  /// The button that opens the menu of the project's actions, where a row runs one. It carries the name and icon of the last one
-  /// run, or of the first. `None` without a project.
+  /// The button that opens the menu of the project's actions, where a row runs one. It reads "Action" whichever ran last and
+  /// carries the icon of that one, or of the first. `None` without a project.
   fn render_footer_actions(&self, anchor: Anchor, cx: &mut Context<Self>) -> Option<DropdownButton> {
     let project = self.card_project(cx)?;
     let (actions, saved) = self.actions_of(&project);
     let last = self.last_actions.get(&project);
     let shown = actions.iter().find(|action| Some(&action.name) == last).or_else(|| actions.first());
-    let (label, icon): (SharedString, SharedString) = shown.map_or_else(
-      || (tr("commonActions").into(), crate::project_action_form::action_icon("")),
-      |action| (action.name.clone().into(), crate::project_action_form::action_icon(&action.icon)),
-    );
+    let icon = crate::project_action_form::action_icon(shown.map_or("", |action| action.icon.as_str()));
     let button = quiet(Button::new("footer-action"), cx)
       .small()
       .cursor_pointer()
       .icon(Icon::empty().path(icon))
-      .label(label)
+      .label(tr("footerAction"))
       .dropdown_caret(true)
       .tooltip(tr("commonActions"));
     let workspace = cx.entity().downgrade();
@@ -427,7 +424,7 @@ impl Workspace {
     Some(menu)
   }
 
-  /// Does what the actions of the footer asked, and remembers the one that ran so that the button names it.
+  /// Does what the actions of the footer asked, and remembers the one that ran so that the button shows its icon.
   fn footer_request(&mut self, project: PathBuf, request: CardRequest, window: &mut Window, cx: &mut Context<Self>) {
     if let CardRequest::Run(at) = request {
       if let Some(action) = self.actions_of(&project).0.get(at) {
