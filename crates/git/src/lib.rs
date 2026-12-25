@@ -71,10 +71,10 @@ mod compare;
 // Work of a conversation on a branch of its own, made and merged without a checkout.
 mod work_branch;
 pub use work_branch::{
-  behind_origin, branch_message, branch_tip, bring_work_back, discard_work, fast_forward, has_branch, has_commits, is_empty_branch, main_branch,
+  behind_origin, branch_changes, branch_file_diff, branch_message, branch_tip, bring_work_back, discard_work, fast_forward, has_branch, has_commits, is_empty_branch, main_branch,
   merge_work_branch, missing_on_branch, next_work_branch, place_empty_branch, plan_discard, prepare_base_resolution, prepare_branch_commit,
-  prepare_combination, prepare_resolution, prepare_work_commit, project_code, remote_branch_tip, remote_conflicts, repository_root, review_branch,
-  set_work_aside, unpushed_fork_point, BaseResolution, BehindBase, BranchCommit, BranchMerge, BranchReview, Combination, DiscardPlan, Discarded,
+  prepare_combination, prepare_resolution, prepare_work_commit, project_code, push_work, remote_branch_tip, remote_conflicts, repository_root, review_branch,
+  set_work_aside, unpushed_fork_point, BaseResolution, BehindBase, BranchChange, BranchCommit, BranchMerge, BranchReview, Combination, DiscardPlan, Discarded,
   MovedWork, Resolution, Source, ThreadWork, Version, WorkCommit,
 };
 
