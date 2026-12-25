@@ -82,10 +82,10 @@ fn a_change_of_the_preferences_or_the_catalog_shows_at_once() {
   let mut preferences = AgentPreferences::default();
   let before = configured_one(&preferences, "codex").expect("codex is built in");
   preferences.providers.insert("codex".into(), AgentProvider { label: "Renamed".into(), ..Default::default() });
-  assert_eq!(configured_one(&preferences, "codex").map(|one| one.name), Some("Renamed".into()));
+  assert_eq!(configured_one(&preferences, "codex").map(|one| one.name.clone()), Some("Renamed".into()));
   let found = model_catalog::Found { name: "fresh-model".into(), title: "Fresh".into(), ..Default::default() };
   let mut catalog = model_catalog::Catalog::default();
-  catalog.models.insert(before.id, vec![found]);
+  catalog.models.insert(before.id.clone(), vec![found]);
   model_catalog::publish(catalog);
   let after = configured_one(&preferences, "codex").expect("codex is built in");
   assert_eq!(after.models.iter().map(|model| model.name.as_str()).collect::<Vec<_>>(), ["fresh-model"]);
