@@ -52,7 +52,9 @@ pub fn branch_file_diff(path: &Path, branch: &str, base: &str, file: &Path) -> R
   let (start, tip) = work_range(&repository, branch, base)?;
   let tree = |id: Oid| repository.find_commit(id).and_then(|commit| commit.tree()).map_err(message);
   let mut options = DiffOptions::new();
-  options.pathspec(file).disable_pathspec_match(true).context_lines(crate::diff::WHOLE_FILE);
+  options.disable_pathspec_match(true).context_lines(crate::diff::WHOLE_FILE);
+  // A path libgit2 refuses matches nothing, so the result is ignored.
+  let _ = options.pathspec(file);
   let diff = repository.diff_tree_to_tree(Some(&tree(start)?), Some(&tree(tip)?), Some(&mut options)).map_err(message)?;
   crate::patch_text(&diff)
 }

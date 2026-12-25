@@ -823,8 +823,8 @@ fn every_thread_has_a_right_panel_of_its_own(cx: &mut TestAppContext) {
 
   // The panel is opened before anything is written, and stays when the first words make the draft.
   press(cx, "composer-side-button".into());
-  press(cx, "side-surface-diff".into());
   type_message(cx, "first");
+  press(cx, "side-surface-diff".into());
   assert_eq!(tabs(cx), (true, true, false));
   let first = ws_conversation::load_drafts(&data.path().join("drafts"))[0].id.clone();
 
@@ -1492,7 +1492,7 @@ fn a_file_changed_by_a_command_opens_its_diff_from_the_turn(cx: &mut TestAppCont
   // What the conversation did not change itself is not listed beside it.
   cx.update_window(handle, |_, window, _| {
     let listed = |file: &'static str| window.try_find(gpui_kit::ElementId::from(file)).is_some();
-    assert!(listed("side-diff-move-unstaged-notes.txt") && !listed("side-diff-move-unstaged-other.txt"));
+    assert!(listed("side-diff-unstaged-notes.txt") && !listed("side-diff-unstaged-other.txt"));
   })
   .unwrap();
 }
