@@ -1,0 +1,4 @@
+CREATE TABLE IF NOT EXISTS files (
+  conversation TEXT PRIMARY KEY,
+  modified INTEGER NOT NULL
+)

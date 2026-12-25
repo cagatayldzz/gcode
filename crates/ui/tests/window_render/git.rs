@@ -408,11 +408,8 @@ fn every_conversation_keeps_a_branch_name_of_its_own(cx: &mut TestAppContext) {
   });
   draw_every_window(cx);
   draw_every_window(cx);
-  let mut names: Vec<String> = fs::read_dir(data.path().join("conversations"))
-    .unwrap()
-    .map(|entry| serde_json::from_slice::<serde_json::Value>(&fs::read(entry.unwrap().path()).unwrap()).unwrap())
-    .filter_map(|saved| saved["branch_name"].as_str().map(str::to_owned))
-    .collect();
+  let mut names: Vec<String> =
+    ws_conversation::load_all(&data.path().join("conversations")).into_iter().filter_map(|saved| saved.branch_name).collect();
   names.sort();
   assert_eq!(names, ["pr-1", "pr-2"]);
   assert_eq!(repository.find_reference("HEAD").unwrap().symbolic_target().ok().flatten(), Some("refs/heads/main"));
@@ -472,7 +469,7 @@ fn the_branch_of_a_conversation_is_named_from_its_panel(cx: &mut TestAppContext)
   cx.simulate_keystrokes(handle, "cmd-a 1 1 3 6 4 enter");
   draw_every_window(cx);
 
-  let saved: serde_json::Value = serde_json::from_slice(&fs::read(data.path().join("conversations/7.json")).unwrap()).unwrap();
+  let saved: serde_json::Value = saved_document(data.path(), "7");
   assert_eq!(saved["branch_name"], "11364");
   assert_eq!(saved["branch_renamed"], true, "the next message tells the assistant");
   assert_eq!(repository.branches(None).unwrap().count(), 0, "a kept name makes no branch");
@@ -1000,7 +997,7 @@ fn a_named_branch_exists_before_any_work(cx: &mut TestAppContext) {
   assert_eq!(names, ["42", "main"]);
   assert_eq!(repository.find_reference("HEAD").unwrap().symbolic_target().ok().flatten(), Some("refs/heads/main"));
   assert!(branch_is_listed(cx, handle, "42"));
-  let saved: serde_json::Value = serde_json::from_slice(&fs::read(data.path().join("conversations/7.json")).unwrap()).unwrap();
+  let saved: serde_json::Value = saved_document(data.path(), "7");
   assert_eq!(saved["branch_named"], true);
 }
 
@@ -1064,7 +1061,7 @@ fn a_new_thread_takes_a_branch_name(cx: &mut TestAppContext) {
   assert_eq!(drafts.iter().map(|draft| draft.branch.as_str()).collect::<Vec<_>>(), ["main"]);
   cx.simulate_keystrokes(handle, "enter");
   draw_every_window(cx);
-  assert_eq!(fs::read_dir(data.path().join("conversations")).unwrap().count(), 1, "a taken name starts no thread");
+  assert_eq!(ws_conversation::load_all(&data.path().join("conversations")).len(), 1, "a taken name starts no thread");
 }
 
 /// A commit of the branch comparison unfolds into all its files, and one that is not the first opens.
@@ -1225,7 +1222,7 @@ fn discarding_the_work_of_a_thread_is_confirmed_first(cx: &mut TestAppContext) {
   repository.commit(Some("refs/heads/pr-1"), &signature, &signature, "Add made.txt", &tree, &[&parent]).unwrap();
   cx.update_window(handle, |_, window, cx| window.click("activity-toggle", cx)).unwrap();
   draw_every_window(cx);
-  let saved = || -> serde_json::Value { serde_json::from_slice(&fs::read(data.path().join("conversations/7.json")).unwrap()).unwrap() };
+  let saved = || -> serde_json::Value { saved_document(data.path(), "7") };
 
   // "Discard work…" stands above "Delete conversation", the last row.
   open_thread_menu(cx, handle);
@@ -1274,6 +1271,11 @@ fn on_branch(repository: &git2::Repository, branch: &str, file: &str) -> Option<
   let tree = repository.find_branch(branch, git2::BranchType::Local).ok()?.get().peel_to_tree().ok()?;
   let blob = repository.find_blob(tree.get_path(Path::new(file)).ok()?.id()).ok()?;
   Some(String::from_utf8_lossy(blob.content()).into_owned())
+}
+
+/// The conversation `id` as it is saved under the data directory `data`.
+fn saved_document(data: &Path, id: &str) -> serde_json::Value {
+  serde_json::from_str(&ws_conversation::saved_text(&data.join("conversations"), id).unwrap()).unwrap()
 }
 
 /// Draws until `done` says so, for work that runs on other threads.
@@ -1326,8 +1328,7 @@ fn work_moves_to_the_branch_of_another_thread_and_the_threads_are_joined(cx: &mu
   branch_with_file(&repository, "pr-1", "made.txt", "work\n");
   branch_with_file(&repository, "ticket", "there.txt", "ticket\n");
   open_side_card(cx, handle);
-  let saved =
-    |id: &str| -> serde_json::Value { serde_json::from_slice(&fs::read(data.path().join(format!("conversations/{id}.json"))).unwrap()).unwrap() };
+  let saved = |id: &str| -> serde_json::Value { saved_document(data.path(), id) };
 
   name_the_branch_ticket(cx, handle);
   click(cx, handle, "move-cancel");
@@ -1356,7 +1357,7 @@ fn a_move_with_conflicts_waits_until_they_are_resolved(cx: &mut TestAppContext) 
   branch_with_file(&repository, "pr-1", "made.txt", "work\n");
   branch_with_file(&repository, "ticket", "made.txt", "ticket\n");
   open_side_card(cx, handle);
-  let saved = || -> serde_json::Value { serde_json::from_slice(&fs::read(data.path().join("conversations/7.json")).unwrap()).unwrap() };
+  let saved = || -> serde_json::Value { saved_document(data.path(), "7") };
   let copy = project.join(".merge-conflicts/move-ticket/made.txt");
 
   name_the_branch_ticket(cx, handle);
@@ -1395,8 +1396,7 @@ fn picked_threads_are_merged_into_one(cx: &mut TestAppContext) {
   branch_with_file(&repository, "pr-1", "made.txt", "work\n");
   branch_with_file(&repository, "pr-2", "there.txt", "second\n");
   click(cx, handle, "activity-toggle");
-  let saved =
-    |id: &str| -> serde_json::Value { serde_json::from_slice(&fs::read(data.path().join(format!("conversations/{id}.json"))).unwrap()).unwrap() };
+  let saved = |id: &str| -> serde_json::Value { saved_document(data.path(), id) };
   // Clicks both cards with ⌘ held, then opens the menu of the first one.
   let pick_both = |cx: &mut TestAppContext| {
     use gpui_kit::test::{TestEventExt as _, TestQueryExt as _};

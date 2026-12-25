@@ -128,29 +128,38 @@ fn modified(path: &Path) -> Option<u64> {
   u64::try_from(time.duration_since(UNIX_EPOCH).ok()?.as_nanos()).ok()
 }
 
-/// Takes the file of one conversation into the database, when it was written after the rows were: on the first start with a
-/// database, and whenever an earlier version of the app, running beside this one, writes it. The file stays where it is.
-fn take_in(folder: &Path, path: &Path, saved: Option<u64>) -> Result<(), String> {
-  let written = modified(path);
-  if saved.is_some_and(|saved| written.is_some_and(|written| written <= saved)) {
-    return Ok(());
-  }
+/// Takes the file of one conversation into the database, when it is not the one taken in before: on the first start with a
+/// database, and whenever an earlier version of the app, running beside this one, writes it. `known` is the time the file had when
+/// it was last taken in; the clock is not asked, since file times lag behind it. The file stays where it is.
+fn take_in(folder: &Path, path: &Path, known: Option<u64>) -> Result<(), String> {
+  let Some(written) = modified(path).filter(|written| known != Some(*written)) else { return Ok(()) };
   let bytes = std::fs::read(path).map_err(|error| format!("The file cannot be opened: {error}."))?;
   let document: Map<String, Value> = serde_json::from_slice(&bytes).map_err(|error| format!("The file is damaged: {error}."))?;
   // Only what can be read goes in, so that a damaged file goes on being reported.
   let conversation = parse(document.clone())?;
   // The file's name is the id it was saved under.
-  if path.file_stem().and_then(|stem| stem.to_str()) != Some(conversation.id.as_str()) {
+  let id = conversation.id.as_str();
+  if path.file_stem().and_then(|stem| stem.to_str()) != Some(id) {
     return Err("Its id does not match the name of its file.".into());
   }
-  // Rows with later work than the file are kept.
-  let newer = block_on(async { database::read(&database::connect(folder).await?, &conversation.id).await })?
-    .and_then(|row| document_of(&row).ok())
-    .is_some_and(|there| there.get(UPDATED).and_then(Value::as_u64) > document.get(UPDATED).and_then(Value::as_u64));
-  if newer {
-    return Ok(());
+  let connection = block_on(database::connect(folder))?;
+  // Rows with later work than the file are kept. A document without the time counts as never used.
+  let updated = |document: &Map<String, Value>| document.get(UPDATED).and_then(Value::as_u64).unwrap_or(0);
+  let newer =
+    block_on(database::read(&connection, id))?.and_then(|row| document_of(&row).ok()).is_some_and(|there| updated(&there) > updated(&document));
+  if !newer {
+    // What goes in is the conversation as this build writes it, so that an older format is not stored under the current number.
+    let mut current = serde_json::to_value(&conversation).map_err(|error| error.to_string())?;
+    carry_unknown(&mut current, &Value::Object(document), &CONVERSATION);
+    let Value::Object(current) = current else { return Err("The conversation is not an object.".into()) };
+    put(folder, id, current)?;
   }
-  put(folder, &conversation.id, document)
+  block_on(database::note_file(&connection, id, written))
+}
+
+/// The files taken in so far, with the time each had.
+fn taken(folder: &Path) -> Result<HashMap<String, u64>, String> {
+  block_on(async { database::files(&database::connect(folder).await?).await })
 }
 
 /// Brings the files of the folder into the database and returns those that cannot be read.
@@ -161,14 +170,14 @@ pub(crate) fn take_in_all(folder: &Path) -> Result<Vec<Unreadable>, String> {
     Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
     Err(error) => return Err(format!("The folder cannot be read: {error}.")),
   };
-  let saved = revisions(folder)?;
+  let known = taken(folder)?;
   let mut unreadable = Vec::new();
   for path in entries.filter_map(Result::ok).map(|entry| entry.path()) {
     if path.extension().is_none_or(|extension| extension != "json") {
       continue;
     }
-    let known = path.file_stem().and_then(|stem| stem.to_str()).and_then(|id| saved.get(id).copied());
-    if let Err(reason) = take_in(folder, &path, known) {
+    let before = path.file_stem().and_then(|stem| stem.to_str()).and_then(|id| known.get(id).copied());
+    if let Err(reason) = take_in(folder, &path, before) {
       unreadable.push(Unreadable { path, reason });
     }
   }
@@ -190,10 +199,9 @@ pub(crate) fn document(folder: &Path, id: &str) -> Result<Option<Map<String, Val
     return Ok(None);
   }
   let file = file_of(folder, id);
-  let row = block_on(async { database::read(&database::connect(folder).await?, id).await })?;
   if file.exists() {
     // A file that cannot be read leaves the rows as they are.
-    let _ = take_in(folder, &file, row.as_ref().map(|row| row.saved));
+    let _ = take_in(folder, &file, taken(folder)?.get(id).copied());
   }
   let row = block_on(async { database::read(&database::connect(folder).await?, id).await })?;
   row.map(|row| document_of(&row)).transpose()

@@ -354,7 +354,7 @@ sign() {
   [[ -f dist/SHA256SUMS.txt ]] || fail "Run finalize before sign."
   [[ -n "${APPLE_UPDATE_SIGNING_KEY:-}" ]] || fail "Add the APPLE_UPDATE_SIGNING_KEY Actions secret: releases must be signed."
   [[ -n "${UPDATE_PUBLIC_KEY:-}" ]] || fail "Add the UPDATE_PUBLIC_KEY Actions variable: builds need it to check the signature."
-  cargo run --locked --quiet -p ws-release-sign -- dist/SHA256SUMS.txt || fail "Could not sign the checksum list."
+  cargo run --locked --quiet -p ws-updater --bin ws-release-sign -- dist/SHA256SUMS.txt || fail "Could not sign the checksum list."
 }
 
 # Publish the release from dist/. Nothing is visible to users until the last step, and every step can be repeated: a draft left by

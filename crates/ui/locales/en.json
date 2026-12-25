@@ -2909,5 +2909,8 @@
   "terminalWrongSize": "The terminal could not be resized",
   "terminalWrongSizeAdvice": "The program still uses the earlier size. Resize the pane to try again.",
   "terminalHostLost": "The session host stopped",
-  "terminalHostLostAdvice": "Input can no longer reach this terminal's program. Close it and open a new one."
+  "terminalHostLostAdvice": "Input can no longer reach this terminal's program. Close it and open a new one.",
+  "summaryGitActions": "Git actions",
+  "summaryCommit": "Commit",
+  "summaryPull": "Pull"
 }

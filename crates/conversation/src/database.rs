@@ -29,6 +29,18 @@ const CREATE_CONVERSATIONS: &str = include_str!("sql/create_conversations.sql");
 /// The statement that makes the table of their entries.
 const CREATE_ITEMS: &str = include_str!("sql/create_items.sql");
 
+/// The statement that makes the table of the files taken in.
+const CREATE_FILES: &str = include_str!("sql/create_files.sql");
+
+/// Reads which files of earlier versions were taken in, and as of when.
+const SELECT_FILES: &str = include_str!("sql/select_files.sql");
+
+/// Notes that a file was taken in.
+const UPSERT_FILE: &str = include_str!("sql/upsert_file.sql");
+
+/// Forgets the file of a deleted conversation.
+const DELETE_FILE: &str = include_str!("sql/delete_file.sql");
+
 /// Reads the format, the revision and the fields of one conversation.
 const SELECT_CONVERSATION: &str = include_str!("sql/select_conversation.sql");
 
@@ -92,6 +104,7 @@ async fn create(path: &str) -> turso::Result<Database> {
   connection.busy_timeout(BUSY)?;
   connection.execute(CREATE_CONVERSATIONS, ()).await?;
   connection.execute(CREATE_ITEMS, ()).await?;
+  connection.execute(CREATE_FILES, ()).await?;
   Ok(database)
 }
 
@@ -145,14 +158,29 @@ pub(crate) async fn read(connection: &Connection, id: &str) -> Result<Option<Row
   Ok(Some(found))
 }
 
-/// Which conversations there are, and when each was saved.
-pub(crate) async fn revisions(connection: &Connection) -> Result<HashMap<String, u64>, String> {
-  let mut rows = connection.query(SELECT_REVISIONS, ()).await.map_err(failed)?;
+/// A number for each conversation, as a statement that selects an id and a number answers.
+async fn numbers(connection: &Connection, statement: &str) -> Result<HashMap<String, u64>, String> {
+  let mut rows = connection.query(statement, ()).await.map_err(failed)?;
   let mut found = HashMap::new();
   while let Some(row) = rows.next().await.map_err(failed)? {
     found.insert(row.get::<String>(0).map_err(failed)?, row.get::<i64>(1).map_err(failed)?.unsigned_abs());
   }
   Ok(found)
+}
+
+/// Which conversations there are, and when each was saved.
+pub(crate) async fn revisions(connection: &Connection) -> Result<HashMap<String, u64>, String> {
+  numbers(connection, SELECT_REVISIONS).await
+}
+
+/// The time each file that was taken in had then.
+pub(crate) async fn files(connection: &Connection) -> Result<HashMap<String, u64>, String> {
+  numbers(connection, SELECT_FILES).await
+}
+
+/// Notes the time of a file that was taken in.
+pub(crate) async fn note_file(connection: &Connection, id: &str, modified: u64) -> Result<(), String> {
+  connection.execute(UPSERT_FILE, (id, modified as i64)).await.map(drop).map_err(failed)
 }
 
 /// Replaces the rows of one conversation in a single step. `change` gets what is there and answers with what is to be there; only
@@ -180,5 +208,6 @@ pub(crate) async fn delete(folder: &Path, id: &str) -> Result<(), String> {
   let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate).await.map_err(failed)?;
   transaction.execute(TRIM_ITEMS, (id, 0_i64)).await.map_err(failed)?;
   transaction.execute(DELETE_CONVERSATION, (id,)).await.map_err(failed)?;
+  transaction.execute(DELETE_FILE, (id,)).await.map_err(failed)?;
   transaction.commit().await.map_err(failed)
 }

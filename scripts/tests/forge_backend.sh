@@ -28,8 +28,8 @@ assert_contains "not a validated Forge target" "$output" "the log says why Forge
 assert_eq "cargo build --locked -p ws-desktop --release" "$(cat "$work/calls")" "an unvalidated target is built by cargo"
 
 : >"$work/calls"
-PATH="$work:$PATH" CALLS="$work/calls" bash "$work/root/scripts/build/executable.sh" release ws-session-host >/dev/null 2>&1
-assert_eq "cargo build --locked -p ws-desktop --release -p ws-session-host" "$(cat "$work/calls")" "extra packages share the call"
+PATH="$work:$PATH" CALLS="$work/calls" bash "$work/root/scripts/build/executable.sh" release ws-runtime >/dev/null 2>&1
+assert_eq "cargo build --locked -p ws-desktop --release -p ws-runtime" "$(cat "$work/calls")" "extra packages share the call"
 
 assert_fails "an unknown backend is refused" env BUILD_BACKEND=other bash "$work/root/scripts/build/executable.sh" release
 

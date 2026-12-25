@@ -42,7 +42,7 @@ fails the first is undone. The previous executable then runs with `--watch-updat
 the new version and watches the launch marker like the macOS installer does; a version that crashes or does not finish starting within a
 minute is replaced by a copy of the previous one and remembered in `update-failed`.
 
-**Setting up the key** (once, by the repository owner): run `cargo run -p ws-release-sign -- --generate`, store the first value as the
+**Setting up the key** (once, by the repository owner): run `cargo run -p ws-updater --bin ws-release-sign -- --generate`, store the first value as the
 Actions secret `APPLE_UPDATE_SIGNING_KEY` and the second as the Actions variable `UPDATE_PUBLIC_KEY`. Releases made before the key exists
 cannot update themselves. Losing the private key means users have to install the next version by hand.
 
