@@ -101,14 +101,10 @@ impl Workspace {
       .collect()
   }
 
-  /// The agent and the added account chosen for the app: the default agent and the account selected for it. Neither the
-  /// conversation shown nor the one being written changes it.
+  /// The agent and the added account chosen for the app. Neither the conversation shown nor the one being written changes it.
   fn global_account(&self, cx: &App) -> Option<Key> {
-    let agents = &self.settings.read(cx).preferences.agents;
-    let offered = enabled(agents);
-    let agent = offered.iter().find(|assistant| assistant.id == agents.default_agent).or_else(|| offered.first())?.id.clone();
-    let account = agents.selected_account(&agent).map(|account| account.id.clone());
-    Some((agent, account))
+    let (assistant, account) = crate::assistants::chosen(&self.settings.read(cx).preferences.agents)?;
+    Some((assistant.id, account))
   }
 
   /// The agent and the added account a new conversation starts on: those chosen in the one being written, else the global ones.
@@ -202,12 +198,17 @@ impl Workspace {
       .on_click(cx.listener(|this, _, window, cx| this.show_usage(window, cx)))
   }
 
-  /// Makes `account` of `agent` the one new conversations start on, as picked in the usage window. A conversation being written
-  /// moves to it too; conversations already held stay on their own.
-  pub(crate) fn use_account(&mut self, agent: String, account: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+  /// Keeps `agent` and `account` as the choice for the whole app.
+  pub(crate) fn choose_for_app(&mut self, agent: String, account: Option<String>, cx: &mut Context<Self>) {
     let store = crate::settings::Store(self.settings.clone());
     crate::agent_accounts::use_for_new(&store, agent.clone(), account, cx);
     crate::agent_settings::update_agents(&store, cx, |agents| agents.default_agent = agent.clone());
+  }
+
+  /// Chooses `account` of `agent` for the app, as picked in the usage window. A conversation being written moves to it too;
+  /// conversations already held move with the next message the user sends in them.
+  pub(crate) fn use_account(&mut self, agent: String, account: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+    self.choose_for_app(agent.clone(), account, cx);
     if let Some(composer) = &mut self.composer {
       // An account picked in the box would otherwise stand over the choice made here.
       composer.account = None;

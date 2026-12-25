@@ -438,6 +438,7 @@ impl Chat {
             let _ = chat.update(cx, |chat, cx| {
               // Asking again is sending, so the list goes to where the new turn is.
               chat.stick_to_end();
+              chat.adopt_selection(cx);
               chat.send(message.clone(), cx)
             });
           })
