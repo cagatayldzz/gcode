@@ -954,7 +954,7 @@ fn an_untrusted_project_starts_no_assistant(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn the_status_filter_stays_open_while_statuses_are_ticked(cx: &mut TestAppContext) {
   let (_data, handle) = open_window_with_project_trust(cx, true);
-  for id in ["activity-toggle", "navigator-status-filter", "status-filter-Draft", "status-filter-Working"] {
+  for id in ["activity-toggle", "navigator-status-filter", "status-filter-Done", "status-filter-Working"] {
     cx.update_window(handle, |_, window, cx| {
       window.render_frame(cx);
       window.click(id, cx);
@@ -964,7 +964,7 @@ fn the_status_filter_stays_open_while_statuses_are_ticked(cx: &mut TestAppContex
   }
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
-    assert!(window.try_find("status-filter-all").is_some(), "the panel is still open");
+    assert!(window.try_find("status-filter-archived").is_some(), "the panel is still open");
   })
   .unwrap();
 }
@@ -1470,4 +1470,37 @@ fn the_footer_opens_the_usage(cx: &mut TestAppContext) {
     assert!(window.try_find("footer-account-builtin").is_some(), "the accounts are listed");
   })
   .unwrap();
+}
+
+// The filter of the search field takes the threads of an assistant out of the list, and puts them back.
+#[gpui_kit::test]
+fn the_filter_takes_an_assistant_out_of_the_thread_list(cx: &mut TestAppContext) {
+  use gpui_kit::test::TestQueryExt as _;
+
+  let (_data, _repository, handle) = open_project_with_thread(cx, serde_json::json!({}));
+  let listed = |cx: &mut TestAppContext| {
+    cx.update_window(handle, |_, window, cx| {
+      window.render_frame(cx);
+      window.elements().into_iter().any(|element| format!("{:?}", element.path()).contains("nav-session-chat-"))
+    })
+    .unwrap()
+  };
+  for id in ["activity-toggle", "navigator-status-filter"] {
+    cx.update_window(handle, |_, window, cx| {
+      window.render_frame(cx);
+      window.click(id, cx);
+    })
+    .unwrap();
+    draw_every_window(cx);
+  }
+  assert!(listed(cx));
+  for shown in [false, true] {
+    cx.update_window(handle, |_, window, cx| {
+      window.render_frame(cx);
+      window.click("provider-filter-claude", cx);
+    })
+    .unwrap();
+    draw_every_window(cx);
+    assert_eq!(listed(cx), shown);
+  }
 }

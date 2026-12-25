@@ -220,7 +220,7 @@ impl Workspace {
         program: assistant.map_or_else(|| draft.assistant.clone(), |assistant| assistant.program.clone()).into(),
         state: SessionState::Idle,
         status: Status::Draft,
-        logo: None,
+        assistant: draft.assistant.clone(),
         conflicted: false,
         awaits: false,
         archived: false,

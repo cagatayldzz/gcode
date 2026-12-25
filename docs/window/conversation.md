@@ -30,7 +30,7 @@ box is the one of the new conversation (`message_box.rs`): it grows with its tex
 **Changes button** (`chat/header.rs`). In the title band, left of the drawer and panel switches, in a repository: it opens the diff and shows the lines the
 conversation's work added and removed, counted while the conversation is on screen.
 
-**Usage** (`workspace/status_footer.rs`). In the column of threads, between the filters and the new-thread button: the account's
+**Usage** (`workspace/status_footer.rs`). In the column of threads, in a row of its own right under the search field, with a tooltip naming each share: the account's
 5-hour and weekly limits, with a refresh button; a click opens the limits and, one step further, the assistant's accounts to
 choose, add or manage.
 
@@ -97,4 +97,4 @@ told with the next one that the message was withdrawn.
 
 **Outline** (`chat/outline.rs`). Down the left side of the messages stands a short line for each message of the user, once there are two;
 those in sight are brighter. The lines near the pointer widen like a wave, a card says what that message asked and how it was answered,
-and a click scrolls to it. A long conversation shows the forty lines around what is being read.
+and a click scrolls to it. A long conversation shows the forty lines around what is being read. It needs room beside the messages: it fades out when the view gets narrow and back in when it is wide again.

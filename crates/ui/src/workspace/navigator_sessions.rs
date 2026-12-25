@@ -1,5 +1,5 @@
 //! The column beside the rail: a search field with the new thread button, and the sessions of every project below it, one row each:
-//! the unfinished ones first, then the done ones by day, the latest begun on top. The project and status filters are buttons under the search field.
+//! the unfinished ones first, then the done ones by day, the latest begun on top. The filter stands at the end of the search field, the project filter under it.
 
 use super::activity::{Session, Target};
 use super::*;
@@ -10,9 +10,8 @@ use crate::strings::{tr, trf};
 use crate::{activity_state::SessionState, components::avatar_look};
 use gpui_kit::component::{
   empty::{Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyMediaVariant, EmptyTitle},
+  input::Input,
   menu::PopupMenuItem,
-  popover::Popover,
-  separator::Separator,
 };
 use ws_conversation::Status;
 
@@ -47,11 +46,11 @@ impl Workspace {
   /// and, where it helps, the button that starts one.
   fn render_no_threads(&self, cx: &mut Context<Self>) -> AnyElement {
     let searching = !self.navigator_query(cx).is_empty();
-    let (icon, title, description) = if self.navigator_archived && self.navigator_statuses.is_empty() {
+    let (icon, title, description) = if self.navigator_archived && !self.sessions_narrowed() {
       ("icons/archive.svg", tr("navNoArchivedThreads"), tr("navThreadsArchiveKept"))
     } else if searching {
       ("icons/search.svg", tr("navNoMatchingThreads"), tr("navTryAnotherWordOr"))
-    } else if !self.navigator_statuses.is_empty() {
+    } else if self.sessions_narrowed() {
       ("icons/list-filter.svg", tr("navNoThreadsStatus"), tr("navChooseOtherStatuses"))
     } else if self.navigator_project_filter.contains(&super::navigator::threads_dir()) {
       ("icons/message-square.svg", tr("navNoThreadsWithout"), tr("navStartOneAsk"))
@@ -81,8 +80,8 @@ impl Workspace {
       .into_any_element()
   }
 
-  /// The row under the search field: the project and status filters at the left, the account's limits beside them and the
-  /// new-thread button at the right.
+  /// What stands under the search field: the account's limits in a row of their own, and below them, at the right, the
+  /// project filter with the new-thread button.
   fn render_threads_toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let muted = cx.theme().muted_foreground;
     let new_thread = Button::new("threads-add")
@@ -92,94 +91,27 @@ impl Workspace {
       .tooltip(tr("navNewThreadO"))
       .accessibility_label(tr("commonNewThread"))
       .on_click(cx.listener(|this, _, window, cx| this.new_thread(&crate::NewThread, window, cx)));
-    // The two filters stay together at the left edge.
-    let filters = h_flex().flex_none().items_center().gap_1().child(self.render_project_filter(true, cx)).child(self.render_status_filter(cx));
-    let usage = h_flex().flex_1().min_w_0().justify_center().overflow_hidden().children(self.render_footer_usage(cx));
-    h_flex().flex_none().items_center().justify_between().gap_2().px_4().child(filters).child(usage).child(new_thread)
+    let actions = h_flex().items_center().justify_end().gap_1().px_4().child(self.render_project_filter(true, cx)).child(new_thread);
+    // Without an account whose limits can be asked for there is no row for them.
+    let usage = self.render_footer_usage(cx).map(|usage| h_flex().min_w_0().px_2().overflow_hidden().child(usage));
+    v_flex().flex_none().gap_2().children(usage).child(actions)
   }
 
-  /// The button beside the project filter: a panel of boxes, one per status, each with how many threads of the list stand in it. Any
-  /// number can be ticked, and the panel stays open until a click outside it or Escape. A last box shows the archived conversations
-  /// instead of the active ones. The button is tinted while a choice limits the list.
-  fn render_status_filter(&self, cx: &mut Context<Self>) -> impl IntoElement {
-    // Counted over what the archive box, the search and the projects leave, so a number says what choosing that status lists.
-    let listed = self.navigator_sessions(cx);
-    let counts = Status::ALL.map(|status| (status, listed.iter().filter(|session| session.status == status).count()));
-    let chosen = self.navigator_statuses.clone();
-    let archived = self.navigator_archived;
-    let tint = if chosen.is_empty() && !archived { cx.theme().muted_foreground } else { cx.theme().primary };
-    // The names in the order a conversation goes through them, so that the tooltip reads the same however they were chosen.
-    let mut names: Vec<&str> = Status::ALL.into_iter().filter(|status| chosen.contains(status)).map(Status::title).collect();
-    // The archive is named too, so that the tint is explained while no status is chosen.
-    if archived {
-      names.push(tr("commonArchived"));
-    }
-    let tooltip: SharedString = if names.is_empty() { tr("commonStatus").into() } else { trf("navStatus", &[&(names.join(", "))]).into() };
-    let workspace = cx.entity();
-    let trigger = Button::new("navigator-status-filter")
-      .ghost()
-      .small()
-      .cursor_pointer()
-      .icon(Icon::empty().path("icons/circle-dashed.svg").text_color(tint))
-      .tooltip(tooltip)
-      .accessibility_label(tr("commonStatus"));
-    // A popover rather than a menu: a menu closes at the first choice. It is built again with every frame, so the ticks follow.
-    Popover::new("navigator-status-popover").p_0().rounded_md().trigger(trigger).content(move |_, _, cx| {
-      let palette = colors(cx);
-      let all = workspace.clone();
-      let all_row = super::project_menu::filter_row("status-filter-all", chosen.is_empty(), tr("navAllStatuses"), &palette)
-        .child(Label::new(tr("navAllStatuses")).flex_1().min_w_0())
-        .on_click(move |_, _, cx| {
-          all.update(cx, |this, cx| {
-            this.navigator_statuses.clear();
-            cx.notify();
-          })
-        });
-      let rows = counts.map(|(status, count)| {
-        let workspace = workspace.clone();
-        super::project_menu::filter_row(format!("status-filter-{}", status.title()), chosen.contains(&status), status.title(), &palette)
-          .child(Label::new(trf("navigatorSessionsCount", &[&status.title(), &count])).flex_1().min_w_0())
-          .on_click(move |_, _, cx| {
-            workspace.update(cx, |this, cx| {
-              // A second click on a status takes it out of the choice again.
-              if !this.navigator_statuses.remove(&status) {
-                this.navigator_statuses.insert(status);
-              }
-              cx.notify();
-            })
-          })
-      });
-      // Apart from the statuses: it changes which conversations they are counted over and chosen from.
-      let workspace = workspace.clone();
-      let archived_row = super::project_menu::filter_row("status-filter-archived", archived, tr("commonArchived"), &palette)
-        .child(Label::new(tr("commonArchived")).flex_1().min_w_0())
-        .on_click(move |_, _, cx| {
-          workspace.update(cx, |this, cx| {
-            this.navigator_archived = !this.navigator_archived;
-            cx.notify();
-          })
-        });
-      v_flex()
-        .w_56()
-        .py_2()
-        .child(all_row)
-        .child(Separator::horizontal().my_1())
-        .children(rows)
-        .child(Separator::horizontal().my_1())
-        .child(archived_row)
-    })
-  }
-
-  /// The search field.
+  /// The search field: a row of its own between two lines, with the filter at its end.
   fn render_navigator_header(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let muted = cx.theme().muted_foreground;
-    // The shared soft field, with the magnifier inside it.
-    let search = div()
-      .flex_1()
-      .min_w_0()
-      .child(crate::components::soft_input(&self.navigator_search, cx).prefix(Icon::new(IconName::Search).size_3p5().text_color(muted)));
-    // The search field on a row of its own; the usage of the account is in the footer and on the Usage settings page.
-    h_flex().flex_none().px_3().gap_1().items_center().child(search)
+    h_flex()
+      .flex_none()
+      .h_10()
+      .px_3()
+      .gap_1()
+      .items_center()
+      .border_t_1()
+      .border_b_1()
+      .border_color(colors(cx).border)
+      .child(Icon::new(IconName::Search).size_3p5().flex_none().text_color(muted))
+      .child(div().flex_1().min_w_0().child(Input::new(&self.navigator_search).appearance(false)))
+      .child(self.render_session_filter(cx))
   }
 
   /// The button that opens the project menu, in two forms: the wide one of the title band (`compact` off), with the chosen projects'
@@ -314,11 +246,15 @@ impl Workspace {
   fn navigator_sessions(&self, cx: &App) -> Vec<Session> {
     let wanted = self.navigator_query(cx);
     let mut sessions = self.sessions(cx);
+    // The calendar is read once for the whole list.
+    let (now, zone) = (jiff::Timestamp::now(), jiff::tz::TimeZone::system());
     sessions.retain(|session| {
       let in_project = self.navigator_project_filter.is_empty() || self.navigator_project_filter.iter().any(|project| &session.root == project);
-      // The archive box of the status filter: archived or active conversations.
+      // The archive box of the filter: archived or active conversations. A terminal has no assistant to be left out by.
       in_project
         && session.archived == self.navigator_archived
+        && self.navigator_period.holds(session.started, now, &zone)
+        && !self.navigator_hidden_providers.contains(&session.assistant)
         && (wanted.is_empty() || session.title.to_lowercase().contains(&wanted) || session.project.to_lowercase().contains(&wanted))
     });
     sessions
@@ -329,7 +265,7 @@ impl Workspace {
   pub(super) fn listed_sessions(&self, cx: &App) -> Vec<Session> {
     let mut sessions = self.navigator_sessions(cx);
     // No chosen status limits nothing.
-    sessions.retain(|session| self.navigator_statuses.is_empty() || self.navigator_statuses.contains(&session.status));
+    sessions.retain(|session| self.navigator_statuses.is_empty() || self.navigator_statuses.contains(&session.status.shown()));
     // By when a session began, not by its last activity, so that rows do not trade places while their assistants work.
     sessions.sort_by_key(|session| (!session.pinned, session.status.finished(), std::cmp::Reverse(session.started)));
     sessions
@@ -399,7 +335,7 @@ impl Workspace {
       Target::Terminal { .. } => false,
       Target::Draft(id) => self.composer.as_ref().is_some_and(|composer| composer.draft.as_ref() == Some(id)),
     };
-    let Session { root, target, project: project_name, title, program, state, status, conflicted, logo, awaits, age, archived, pinned, .. } = session;
+    let Session { root, target, project: project_name, title, program, state, status, conflicted, awaits, age, archived, pinned, .. } = session;
     let project_name: SharedString = if project_name.is_empty() { tr("commonNoProject").into() } else { project_name };
     let title: SharedString = readable_title(&title).into();
     // The mark at the start of the card is the conversation's status, with the icons and colors of the status filter, giving way to a
@@ -411,7 +347,7 @@ impl Workspace {
         h_flex().size_4().justify_center().child(crate::components::thinking_dots("session-working", cx.theme().warning)).into_any_element()
       }
       SessionState::NeedsYou => Icon::empty().path("icons/circle-alert.svg").size_4().text_color(cx.theme().warning).into_any_element(),
-      SessionState::Done | SessionState::Idle => crate::components::status_icon(status, conflicted, logo.as_deref(), cx).size_4().into_any_element(),
+      SessionState::Done | SessionState::Idle => crate::components::status_icon(status, conflicted, cx).size_4().into_any_element(),
     };
     // Work that ended and was not looked at yet is marked with a blue dot.
     let unread = state == SessionState::Done;

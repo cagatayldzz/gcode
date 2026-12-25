@@ -24,8 +24,8 @@ and click it to go there.
 
 ## Approving changes
 
-**Activity** on the rail lists the threads of every project by status: **Draft**, **Working**, **Needs approval**, **Code changed**,
-**Pull request** and **Done**. The status follows from what happens; you do not set it.
+**Activity** on the rail lists the threads of every project by status: **Working**, **Needs approval** and **Done**, with unsent
+messages kept as drafts. The status follows from what happens; you do not set it.
 
 A thread works in the project's folder. It has no branch until you create one with **Git Action → Create Branch**, and its work
 cannot be committed before that. With **Commit each turn to its branch** (**Settings → Commits**,

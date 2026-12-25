@@ -155,21 +155,25 @@ impl Workspace {
     let said = SharedString::from(format!("{} · {}", line(&five_hours), line(&week)));
     // The column is narrow: only the shares are written, and the popover tells when each window starts over.
     let shares = format!("{} · {}", five_hours.percent(), week.percent());
+    // Under the pointer each share is named, with when its window starts over.
+    let explained =
+      SharedString::from(format!("{}: {} · {}: {}", tr("footerFiveHourLimit"), line(&five_hours), tr("footerWeeklyLimit"), line(&week)));
     // The meter paints no background of its own: the area around it and the refresh button does, so that they read as one.
     let bare = ButtonCustomVariant::new(cx).foreground(cx.theme().foreground);
-    let trigger = Button::new("footer-usage").custom(bare).small().cursor_pointer().accessibility_label(tr("usageButtonUsage")).child(
-      h_flex()
-        // The figures as one value, for a screen reader and the tests.
-        .id("footer-usage-said")
-        .test_support()
-        .role(gpui_kit::accesskit::Role::Group)
-        .aria_value(said.clone())
-        .gap_2()
-        .items_center()
-        .child(crate::model_card::agent_icon(assistant.icon.as_deref(), cx).size_3p5())
-        .child(h_flex().w_10().child(five_hours.bar(cx)))
-        .child(div().min_w_0().truncate().text_size(FONT_SIZE_SM).text_color(palette.text_secondary).child(shares)),
-    );
+    let trigger =
+      Button::new("footer-usage").custom(bare).small().cursor_pointer().tooltip(explained).accessibility_label(tr("usageButtonUsage")).child(
+        h_flex()
+          // The figures as one value, for a screen reader and the tests.
+          .id("footer-usage-said")
+          .test_support()
+          .role(gpui_kit::accesskit::Role::Group)
+          .aria_value(said.clone())
+          .gap_2()
+          .items_center()
+          .child(crate::model_card::agent_icon(assistant.icon.as_deref(), cx).size_3p5())
+          .child(h_flex().w_10().child(five_hours.bar(cx)))
+          .child(div().min_w_0().truncate().text_size(FONT_SIZE_SM).text_color(palette.text_secondary).child(shares)),
+      );
     let workspace = cx.entity();
     let popover = Popover::new("footer-usage-popover")
       .anchor(Anchor::TopLeft)
@@ -362,22 +366,19 @@ impl Workspace {
     content.child(back).child(div().text_color(muted).child(tr("footerChoosingAccount"))).children(rows).children(add).child(manage)
   }
 
-  /// The button that opens the menu of the project's actions, where a row runs one. It carries the name and icon of the last one
-  /// run, or of the first. `None` without a project.
+  /// The button that opens the menu of the project's actions, where a row runs one. It reads "Action" whichever ran last and
+  /// carries the icon of that one, or of the first. `None` without a project.
   fn render_footer_actions(&self, anchor: Anchor, cx: &mut Context<Self>) -> Option<DropdownButton> {
     let project = self.card_project(cx)?;
     let (actions, saved) = self.actions_of(&project);
     let last = self.last_actions.get(&project);
     let shown = actions.iter().find(|action| Some(&action.name) == last).or_else(|| actions.first());
-    let (label, icon): (SharedString, SharedString) = shown.map_or_else(
-      || (tr("commonActions").into(), crate::project_action_form::action_icon("")),
-      |action| (action.name.clone().into(), crate::project_action_form::action_icon(&action.icon)),
-    );
+    let icon = crate::project_action_form::action_icon(shown.map_or("", |action| action.icon.as_str()));
     let button = quiet(Button::new("footer-action"), cx)
       .small()
       .cursor_pointer()
       .icon(Icon::empty().path(icon))
-      .label(label)
+      .label(tr("footerAction"))
       .dropdown_caret(true)
       .tooltip(tr("commonActions"));
     let workspace = cx.entity().downgrade();
@@ -410,7 +411,7 @@ impl Workspace {
     Some(menu)
   }
 
-  /// Does what the actions of the footer asked, and remembers the one that ran so that the button names it.
+  /// Does what the actions of the footer asked, and remembers the one that ran so that the button shows its icon.
   fn footer_request(&mut self, project: PathBuf, request: CardRequest, window: &mut Window, cx: &mut Context<Self>) {
     if let CardRequest::Run(at) = request {
       if let Some(action) = self.actions_of(&project).0.get(at) {

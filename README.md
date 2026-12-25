@@ -40,12 +40,12 @@ the tabs of the open files. [How the window is composed](docs/window-layout.md)
 
 - **Start from a message.** Pick the assistant, its model, reasoning level and permissions, attach files and pictures, and choose the
   project.
-- **Approve what is done.** A conversation goes from **Draft** to **Working** (**Needs approval** when a tool asks for permission) and **Code changed**; your approval commits and pushes its branch and opens a pull request (**Pull request**), and your second approval has the hosting service merge it into the base: then it is **Done**.
+- **Approve what is done.** A conversation is **Working**, at **Needs approval** (a tool asks for permission, or its work waits for you) or **Done**. Your approval commits and pushes its branch and opens a pull request, and your second approval has the hosting service merge it into the base.
   Waiting ones are cards with the last answer, the branch, changed lines and written files; approve them one by one, and
   allow or deny tool requests in place.
 - **Read what happened.** Messages, thinking summaries and tool runs, with copy, edit, ask again and **Cite** for a piece of an answer.
   Conversations are saved and resume with the assistant's own session.
-- **Keep the context at hand.** The footer holds the project's actions, the branch and its git steps, and the
+- **Keep the context at hand.** A conversation's header holds the project's actions, the branch and its git steps; the column of threads holds the
   account's limits. A terminal and a browser open in a drawer under the conversation or in a panel beside it.
 - **Take a turn back.** Put the files back to how they were before a message, and merge or discard the work of threads. [Assistant guide](apps/gcode-web/guide/assistants.md)
 - **Know what you use.** The **Usage** page of the settings shows the 5-hour and weekly limits, and the cost and tokens of the last 24 hours to 90 days,
