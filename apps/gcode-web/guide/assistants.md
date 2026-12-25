@@ -19,6 +19,9 @@ other conversations before changing a file, and shows no cost, because Codex rep
 A conversation can also start from an issue: **Send to agent** in [Code Review](./code-review.md). On GitHub the issue then moves to *In progress*, *In review* and *Done* with the work, and the branch is linked to it. The pull request opened from
 it closes that issue.
 
+The short lines on the left of a thread stand for your messages. Point at one to read what you asked and how it was answered,
+and click it to go there.
+
 ## Approving changes
 
 **Activity** on the rail lists the threads of every project by status: **Draft**, **Working**, **Needs approval**, **Code changed**,

@@ -94,3 +94,7 @@ Escape, the cross or a click puts it away. A video's still picture is made by Qu
 what is attached as `@path` mentions in its last paragraph, in the order of the marks. Every message and answer can be replied to. The last message can be taken back (*Undo send*)
 until a tool runs for it: the assistant's process is ended and the message returns to the box. A session with earlier messages is
 told with the next one that the message was withdrawn.
+
+**Outline** (`chat/outline.rs`). Down the left side of the messages stands a short line for each message of the user, once there are two;
+those in sight are brighter. The lines near the pointer widen like a wave, a card says what that message asked and how it was answered,
+and a click scrolls to it. A long conversation shows the forty lines around what is being read.

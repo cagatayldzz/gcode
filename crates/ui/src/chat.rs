@@ -11,6 +11,7 @@ mod git_actions;
 pub(crate) use git_actions::GitAction;
 mod header;
 mod inline_edit;
+mod outline;
 mod process;
 mod requests;
 mod rows;
@@ -191,6 +192,8 @@ pub(crate) struct Chat {
   open_changes: HashSet<usize>,
   /// The thoughts the user unfolded, by their position.
   open_thoughts: HashSet<usize>,
+  /// The line of the outline under the pointer.
+  outline: outline::Outline,
   /// When the running turn last showed a sign of life, and whether the user was already told that it went quiet.
   heard: Instant,
   stall_told: bool,

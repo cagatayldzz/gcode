@@ -289,3 +289,30 @@ fn a_long_group_lists_its_newest_calls(cx: &mut TestAppContext) {
     draw(cx);
   }
 }
+
+/// The outline has a line for each message; the one under the pointer says what was asked and answered.
+#[gpui_kit::test]
+fn the_outline_previews_a_message(cx: &mut TestAppContext) {
+  let mut items = Vec::new();
+  for turn in 0..3 {
+    items.push(serde_json::json!({ "kind": "user", "text": format!("Question {turn}"), "at": 1 }));
+    items.push(serde_json::json!({ "kind": "reply", "text": format!("Answer {turn}"), "at": 2 }));
+  }
+  let (handle, _data, _turn) = open_items(items, cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("chat-outline-0").is_some() && window.try_find("chat-outline-4").is_some());
+    assert!(window.try_find("chat-outline-card").is_none(), "no card until the pointer is on a line");
+    let point = window.find("chat-outline-2").bounds().center();
+    window.pointer_move(point, None, cx);
+  })
+  .unwrap();
+  draw(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("chat-outline-card").is_some());
+    window.click("chat-outline-2", cx);
+  })
+  .unwrap();
+  draw(cx);
+}
