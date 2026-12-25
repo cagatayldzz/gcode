@@ -158,7 +158,13 @@ impl Workspace {
     }
     let Some(key) = self.view_key(cx) else { return };
     if let Some((diff, _)) = self.side_views.diffs.get(&key) {
-      diff.update(cx, |diff, cx| diff.reload(cx));
+      // Beside a conversation of this project only its own files are listed, as its card counts them; else every change is.
+      let own = self.shown_chat.as_ref().map(|chat| &chat.read(cx).conversation);
+      let own = own.filter(|conversation| conversation.project == key.1).map(|conversation| conversation.own_files());
+      diff.update(cx, |diff, cx| {
+        diff.limit(own);
+        diff.reload(cx);
+      });
     }
   }
 

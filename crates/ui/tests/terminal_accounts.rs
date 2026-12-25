@@ -4,7 +4,7 @@
 mod terminal_accounts;
 
 use std::path::Path;
-use terminal_accounts::{chosen, environment, write};
+use terminal_accounts::{chosen, environment, inherited, write};
 use ws_storage::{AgentAccount, AgentPreferences};
 
 /// Preferences with one added account of `claude` in use.
@@ -36,4 +36,15 @@ fn the_file_follows_the_choice() {
   agents.selected.clear();
   write(&file, &chosen(&agents, [("claude", "CLAUDE_CONFIG_DIR")])).unwrap();
   assert_eq!(std::fs::read_to_string(&file).unwrap(), "CLAUDE_CONFIG_DIR=\n");
+}
+
+#[test]
+fn only_inherited_folders_of_added_accounts_are_forgotten() {
+  let variables = [
+    ("CLAUDE_CONFIG_DIR", "/data/agent-accounts/7"),
+    ("CODEX_HOME", "/home/someone/.codex-work"),
+    ("SHELL_INTEGRATION_ACCOUNT_ROOT", "/data/agent-accounts"),
+  ];
+  let forgotten = inherited(variables.map(|(name, value)| (name.into(), value.into())));
+  assert_eq!(forgotten, ["CLAUDE_CONFIG_DIR"]);
 }

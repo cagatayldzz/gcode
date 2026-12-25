@@ -1,5 +1,5 @@
 //! The diff of the panel at the right, made for its narrow column: the staged and unstaged files above, and below them the diff of
-//! the file chosen among them, if any. It is apart from the diffs of the main area, so choosing a file here moves nothing there.
+//! the file chosen among them, if any. Beside a conversation only that conversation's own files are listed. It is apart from the diffs of the main area, so choosing a file here moves nothing there.
 
 use crate::strings::tr;
 use crate::{
@@ -21,7 +21,7 @@ use gpui_kit::{
   *,
 };
 use std::{
-  collections::HashMap,
+  collections::{HashMap, HashSet},
   ops::Range,
   path::{Path, PathBuf},
   rc::Rc,
@@ -33,6 +33,15 @@ const ROW_HEIGHT: f32 = 1.75;
 
 /// Opens a changed file, named by its path in the repository.
 pub(crate) type OpenFile = Rc<dyn Fn(SharedString, &mut Window, &mut App)>;
+
+/// A file's path without links in its folder, so that the same file named two ways compares equal. The folder alone is resolved,
+/// since the file itself may have been deleted.
+pub(crate) fn resolved(file: &Path) -> PathBuf {
+  match (file.parent().and_then(|parent| parent.canonicalize().ok()), file.file_name()) {
+    (Some(parent), Some(name)) => parent.join(name),
+    _ => file.to_owned(),
+  }
+}
 
 /// One row of the file list.
 #[derive(Clone)]
@@ -70,6 +79,8 @@ pub(crate) struct SideDiff {
   stale: bool,
   /// A file (absolute) asked to be shown, until a read of the changes found it or did not.
   wanted: Option<PathBuf>,
+  /// The files (absolute) the list is limited to, those of the conversation beside it; `None` lists every change.
+  own: Option<Vec<PathBuf>>,
   scroll: UniformListScrollHandle,
 }
 
@@ -96,8 +107,23 @@ impl SideDiff {
       diff_task: None,
       stale: false,
       wanted: None,
+      own: None,
       scroll: UniformListScrollHandle::new(),
     }
+  }
+
+  /// Limits the list to `own` files (absolute), or lifts the limit with `None`. It applies from the next read.
+  pub fn limit(&mut self, own: Option<Vec<PathBuf>>) {
+    self.own = own;
+  }
+
+  /// The changes among the `own` files. Changes are named from the top of the repository, which a project may be a folder of.
+  fn owned(root: &Path, own: &[PathBuf], changes: Vec<Change>) -> Result<Vec<Change>, String> {
+    let top = ws_git::repository_root(root)?;
+    let own: HashSet<PathBuf> = own.iter().map(|file| resolved(file)).collect();
+    // A rename is the conversation's when either of its names is.
+    let is_own = |path: &PathBuf| own.contains(&resolved(&top.join(path)));
+    Ok(changes.into_iter().filter(|change| is_own(&change.path) || change.from.as_ref().is_some_and(is_own)).collect())
   }
 
   /// Reads the changed files again, then the diff of the chosen one.
@@ -107,14 +133,19 @@ impl SideDiff {
       return;
     }
     let (root, wanted) = (self.root.clone(), self.wanted.clone());
-    let asked = wanted.clone();
+    let (asked, own) = (wanted.clone(), self.own.clone());
     let work = cx.background_executor().spawn(async move {
       let summary = ws_git::summary(&root).ok_or_else(|| tr("sideDiffNotGit").to_string())?;
       if let Some(error) = summary.status_error {
         return Err(error);
       }
-      let found = asked.and_then(|file| Self::find(&root, &file, &summary.changes));
-      Ok(Listing { counts: ws_git::line_counts(&root), changes: summary.changes, found })
+      // What others changed in the folder is left out before anything is looked up, counted or staged from the list.
+      let changes = match &own {
+        Some(own) => Self::owned(&root, own, summary.changes)?,
+        None => summary.changes,
+      };
+      let found = asked.and_then(|file| Self::find(&root, &file, &changes));
+      Ok(Listing { counts: ws_git::line_counts(&root), changes, found })
     });
     self.list_task = Some(cx.spawn(async move |this, cx| {
       let result = work.await;

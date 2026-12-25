@@ -2,11 +2,11 @@
 
 use super::*;
 
-/// How far above and below the view turns are built, so that scrolling does not show them appearing.
+/// How far above and below the view messages are built, so that scrolling does not show them appearing.
 const OVERDRAW: Pixels = px(800.);
 
-/// The height a turn is taken to have before it has been built.
-const TURN_HEIGHT_GUESS: Pixels = px(240.);
+/// The height a block of a turn is taken to have before it has been built.
+const ROW_HEIGHT_GUESS: Pixels = px(80.);
 
 impl Chat {
   /// Shows `conversation`, saved under `store`.
@@ -48,9 +48,9 @@ impl Chat {
       InputEvent::PressEnter { shift: false, .. } => this.save_comment(window, cx),
       _ => {}
     });
-    // Follows its end until the user scrolls away from it. The height is a guess for turns not measured yet, which the scrollbar
+    // Follows its end until the user scrolls away from it. The height is a guess for items not measured yet, which the scrollbar
     // is sized by until they are.
-    let list = ListState::new(0, ListAlignment::Top, OVERDRAW).with_uniform_item_height(TURN_HEIGHT_GUESS);
+    let list = ListState::new(0, ListAlignment::Top, OVERDRAW).with_uniform_item_height(ROW_HEIGHT_GUESS);
     list.set_follow_mode(FollowMode::Tail);
     let chat = cx.entity().downgrade();
     list.set_scroll_handler(move |_, _, cx| {
@@ -84,6 +84,7 @@ impl Chat {
       input,
       pasted: Vec::new(),
       list,
+      rows: Vec::new(),
       saves: Default::default(),
       glide: None,
       open_turns: HashSet::new(),

@@ -56,39 +56,32 @@ impl Chat {
     }));
   }
 
-  /// Where each turn starts: at the first item and at every message of the user.
-  fn turn_starts(&self) -> Vec<usize> {
-    let items = &self.conversation.items;
-    (0..items.len()).filter(|&at| at == 0 || matches!(items[at], Item::User { .. })).collect()
-  }
-
-  /// Gives the list an item for each turn and one for what waits on the user, keeping what it knows about those that stay.
-  fn sync_list(&mut self, turns: usize) {
-    let (old, new) = (self.list.item_count(), turns + 1);
-    if old == new {
-      return;
-    }
-    let kept = old.min(new).saturating_sub(1);
-    self.list.splice(kept..old, new - kept);
-    // The turn that was the last one changes its look once another follows; its place in the view stays.
-    self.list.remeasure_items(kept.saturating_sub(1)..kept);
-  }
-
-  /// One item of the list: a turn, or after the last one the requests and notes that wait on the user.
+  /// One item of the list: a block of a turn, or after the last one the requests and notes that wait on the user.
   fn render_list_item(&mut self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
+    let Some(row) = self.rows.get(ix).copied() else { return Empty.into_any_element() };
     let column = || v_flex().flex_none().w_full().max_w(rems(48.)).px_6();
-    let starts = self.turn_starts();
-    let shown = match starts.get(ix) {
-      Some(&start) => {
-        let end = starts.get(ix + 1).copied().unwrap_or(self.conversation.items.len());
-        let turn = self.render_turn(start, &self.conversation.items[start..end], ix + 1 == starts.len(), cx);
-        column().py_3().gap_4().children(turn)
+    let previous = ix.checked_sub(1).and_then(|before| self.rows.get(before)).copied();
+    let shown = if row.part == rows::Part::Waiting {
+      let mut requests = self.render_requests(cx);
+      requests.extend(self.render_edit_queue(cx));
+      requests.extend(self.render_stall(cx));
+      // Without requests it is only the room under the last turn.
+      match requests.is_empty() {
+        true => column().pt_3(),
+        false => column().pt_5().pb_2().gap_3().children(requests),
       }
-      None => {
-        let mut requests = self.render_requests(cx);
-        requests.extend(self.render_edit_queue(cx));
-        requests.extend(self.render_stall(cx));
-        column().when(!requests.is_empty(), |column| column.py_2().gap_3().children(requests))
+    } else {
+      match self.render_row(row, cx) {
+        // The first block of a turn stands apart from the turn before; lines of the work stand close to each other.
+        Some(block) => column()
+          .map(|column| match previous {
+            None => column.pt_3(),
+            Some(previous) if previous.start != row.start => column.pt_6(),
+            Some(previous) if previous.is_line() && row.is_line() => column.pt_1(),
+            Some(_) => column.pt_4(),
+          })
+          .child(block),
+        None => column(),
       }
     };
     v_flex().w_full().items_center().child(shown).into_any_element()
@@ -97,7 +90,7 @@ impl Chat {
 
 impl Render for Chat {
   fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-    self.sync_list(self.turn_starts().len());
+    self.sync_list();
     let column = || v_flex().flex_none().w_full().max_w(rems(48.)).px_6();
     // In a narrow view the details give way to the messages; the user's choice to show them stays.
     let summary = (self.summary_open(cx) && self.card_room.fits(window.rem_size())).then(|| self.render_summary(cx));

@@ -792,6 +792,53 @@ fn the_drawer_and_the_right_panel_keep_their_own_terminals(cx: &mut TestAppConte
   .unwrap();
 }
 
+/// The panel at the right is each thread's own: a new one starts with it closed, and a draft brings back what it had open.
+#[gpui_kit::test]
+fn every_thread_has_a_right_panel_of_its_own(cx: &mut TestAppContext) {
+  let (data, handle) = open_window_with_project_trust(cx, true);
+  cx.dispatch_action(handle, ws_ui::NewThread);
+  draw_every_window(cx);
+  // Each click changes what the next frame shows, so every step draws before the next one.
+  let press = |cx: &mut TestAppContext, id: SharedString| {
+    cx.update_window(handle, |_, window, cx| {
+      window.render_frame(cx);
+      window.click(id, cx);
+    })
+    .unwrap();
+    draw_every_window(cx);
+  };
+  let type_message = |cx: &mut TestAppContext, text: &str| {
+    cx.simulate_input(handle, text);
+    draw_every_window(cx);
+    cx.executor().advance_clock(std::time::Duration::from_millis(500));
+    draw_every_window(cx);
+  };
+  let tabs = |cx: &mut TestAppContext| {
+    cx.update_window(handle, |_, window, cx| {
+      window.render_frame(cx);
+      (window.try_find("side-panel-close").is_some(), window.try_find("side-diff-close").is_some(), window.try_find("side-code-close").is_some())
+    })
+    .unwrap()
+  };
+
+  // The panel is opened before anything is written, and stays when the first words make the draft.
+  press(cx, "composer-side-button".into());
+  press(cx, "side-surface-diff".into());
+  type_message(cx, "first");
+  assert_eq!(tabs(cx), (true, true, false));
+  let first = ws_conversation::load_drafts(&data.path().join("drafts"))[0].id.clone();
+
+  cx.dispatch_action(handle, ws_ui::NewThread);
+  draw_every_window(cx);
+  assert_eq!(tabs(cx), (false, false, false), "a new thread starts with its panel closed");
+  press(cx, "composer-side-button".into());
+  press(cx, "side-surface-code".into());
+  assert_eq!(tabs(cx), (true, false, true), "and with tabs of its own");
+
+  press(cx, format!("nav-session-draft-{first}").into());
+  assert_eq!(tabs(cx), (true, true, false), "the draft has what it had");
+}
+
 /// Asking for another terminal while a new conversation is shown adds it to the drawer and leaves the conversation on screen.
 #[gpui_kit::test]
 fn a_new_terminal_keeps_the_conversation_on_screen(cx: &mut TestAppContext) {
@@ -1391,6 +1438,8 @@ fn a_file_changed_by_a_command_opens_its_diff_from_the_turn(cx: &mut TestAppCont
   for arguments in [&["add", "notes.txt"][..], &["-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-qm", "Start"]] {
     assert!(std::process::Command::new("git").arg("-C").arg(&project).args(arguments).status().unwrap().success());
   }
+  // Changed by hand before the conversation, so it is not the conversation's.
+  fs::write(project.join("other.txt"), "by hand\n").unwrap();
   fs::write(data.path().join("projects.json"), serde_json::json!({ "projects": [{ "path": project }], "active": project }).to_string()).unwrap();
   let program = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/claude_turns.sh");
   let mut preferences = ws_storage::Preferences { welcome_shown: true, ..Default::default() };
@@ -1440,4 +1489,10 @@ fn a_file_changed_by_a_command_opens_its_diff_from_the_turn(cx: &mut TestAppCont
   wait_until(cx, "the diff of the file is shown", &|cx| {
     cx.update_window(handle, |_, window, _| window.try_find("side-diff-open").is_some()).unwrap()
   });
+  // What the conversation did not change itself is not listed beside it.
+  cx.update_window(handle, |_, window, _| {
+    let listed = |file: &'static str| window.try_find(gpui_kit::ElementId::from(file)).is_some();
+    assert!(listed("side-diff-move-unstaged-notes.txt") && !listed("side-diff-move-unstaged-other.txt"));
+  })
+  .unwrap();
 }

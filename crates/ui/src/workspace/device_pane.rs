@@ -288,12 +288,6 @@ impl Workspace {
     self.device_pane && self.split_open && self.split_editor.is_some()
   }
 
-  /// Whether the panel at the right of the open conversation, or of the one being started, is open: the devices can fill it, as
-  /// they fill the second editor group.
-  pub(super) fn chat_side_open(&self, cx: &App) -> bool {
-    self.side_open(cx)
-  }
-
   /// Whether the devices are on screen, in the second editor group or in the panel of the conversation.
   pub(super) fn device_hosted(&self, cx: &App) -> bool {
     self.device_in_split() || self.side(cx).is_some_and(|side| side.open && side.devices)
@@ -324,7 +318,7 @@ impl Workspace {
   /// Opens the devices in the second editor group, where the terminals open from the plus button; without two editors they stay in the
   /// side panel.
   pub(super) fn open_device_pane(&mut self, id: String, cx: &mut Context<Self>) -> bool {
-    if !(self.split_open && self.split_editor.is_some()) && !self.chat_side_open(cx) {
+    if !(self.split_open && self.split_editor.is_some()) && !self.side_open(cx) {
       return false;
     }
     // The terminals stay as a tab beside the devices, which are the one on screen now.
