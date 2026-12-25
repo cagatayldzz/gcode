@@ -3,6 +3,7 @@
 use super::*;
 use crate::components::{layout_switch, status_mark, thinking_dots};
 use crate::strings::tr;
+use gpui_kit::component::separator::Separator;
 
 impl Chat {
   /// The header: the status, the project and the title as one path.
@@ -90,6 +91,8 @@ impl Chat {
       .items_center()
       // Outside a repository there is nothing to compare, so there is nothing to open.
       .children(self.checked_out.is_some().then(|| self.changes_button(cx)))
+      // A line parts the changes from the switches of the panels, which are about the window rather than the work.
+      .children(self.checked_out.is_some().then(|| Separator::vertical().h_4().mx_1().color(colors(cx).border)))
       .child(
         layout_switch("chat-terminal-button", "icons/panel-bottom.svg", drawer_open, tr("commonToggleTerminal"))
           .on_click(cx.listener(|_, _, _, cx| cx.emit(ChatEvent::ToggleDrawer))),
