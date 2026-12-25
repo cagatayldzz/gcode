@@ -1,9 +1,16 @@
-//! The transcript files: their format version, what happens to one that cannot be read, and saving without losing anything.
+//! The saved conversations: their format version, what happens to one that cannot be read, and saving without losing anything.
+//! They are rows of a database; the files earlier versions wrote, one for each conversation, are taken into it.
 
-use crate::transcript::Conversation;
+use crate::{
+  database::{self, Row},
+  transcript::Conversation,
+};
+use futures::executor::block_on;
 use serde::Serialize;
 use serde_json::{Map, Value};
 use std::{
+  collections::HashMap,
+  io,
   path::{Path, PathBuf},
   time::UNIX_EPOCH,
 };
@@ -14,6 +21,12 @@ pub const TRANSCRIPT_VERSION: u64 = 1;
 
 /// The key the format version is kept under.
 const VERSION: &str = "version";
+
+/// The key of the entries, which have a table of their own.
+const ITEMS: &str = "items";
+
+/// The key of the time of the latest activity.
+const UPDATED: &str = "updated";
 
 /// A saved conversation that cannot be read. Its file is left as it is.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -79,16 +92,14 @@ fn version_of(document: &Map<String, Value>) -> u64 {
   document.get(VERSION).and_then(Value::as_u64).unwrap_or(0)
 }
 
-/// Reads one transcript, bringing an older format up to date in memory.
-pub(crate) fn read(path: &Path) -> Result<Conversation, String> {
-  let bytes = std::fs::read(path).map_err(|error| format!("The file cannot be opened: {error}."))?;
-  let document: Map<String, Value> = serde_json::from_slice(&bytes).map_err(|error| format!("The file is damaged: {error}."))?;
+/// Turns a saved document into a conversation, bringing an older format up to date in memory.
+fn parse(document: Map<String, Value>) -> Result<Conversation, String> {
   // A newer format may mean other things by the same fields, so it is not guessed at.
   if version_of(&document) > TRANSCRIPT_VERSION {
     return Err("A newer version of the app wrote it.".into());
   }
   let older = version_of(&document) == 0;
-  let mut conversation: Conversation = serde_json::from_value(Value::Object(document)).map_err(|error| format!("The file is damaged: {error}."))?;
+  let mut conversation: Conversation = serde_json::from_value(Value::Object(document)).map_err(|error| format!("It is damaged: {error}."))?;
   // Version 0 kept merged work marked as changed and told it by the status.
   if older && conversation.earlier_status.take().as_deref() == Some("merged") {
     conversation.settle();
@@ -96,33 +107,185 @@ pub(crate) fn read(path: &Path) -> Result<Conversation, String> {
   Ok(conversation)
 }
 
-/// Writes a conversation to its file, keeping what a newer build added to it. A file of a newer format is never replaced, and a
-/// damaged one is set aside first.
-pub(crate) fn write(folder: &Path, conversation: &Conversation) -> Result<(), String> {
-  let mut document = serde_json::to_value(conversation).map_err(|error| error.to_string())?;
-  if let Value::Object(fields) = &mut document {
-    fields.insert(VERSION.to_owned(), TRANSCRIPT_VERSION.into());
-  }
-  let target = folder.join(format!("{}.json", conversation.id));
-  match std::fs::read(&target) {
-    Ok(bytes) => match serde_json::from_slice::<Map<String, Value>>(&bytes) {
-      Ok(existing) if version_of(&existing) > TRANSCRIPT_VERSION => {
-        return Err("A newer version of the app wrote this conversation, so it is not replaced.".into());
-      }
-      Ok(existing) => carry_unknown(&mut document, &Value::Object(existing), &CONVERSATION),
-      Err(_) => set_aside(&target)?,
-    },
-    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-    Err(error) => return Err(error.to_string()),
-  }
-  write_file(folder, &conversation.id, &document)
+/// Puts the rows of a conversation together as one document.
+fn document_of(row: &Row) -> Result<Map<String, Value>, String> {
+  let damaged = |error: serde_json::Error| format!("It is damaged: {error}.");
+  let mut document: Map<String, Value> = serde_json::from_str(&row.header).map_err(damaged)?;
+  let items = row.items.iter().map(|item| serde_json::from_str(item)).collect::<Result<Vec<Value>, _>>().map_err(damaged)?;
+  document.insert(ITEMS.to_owned(), items.into());
+  document.insert(VERSION.to_owned(), row.version.into());
+  Ok(document)
 }
 
-/// Renames a damaged transcript. It keeps the extension, so that it goes on being reported as unreadable.
-fn set_aside(path: &Path) -> Result<(), String> {
-  let time = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |time| time.as_nanos());
-  let name = path.file_stem().unwrap_or_default().to_string_lossy();
-  std::fs::rename(path, path.with_file_name(format!("{name}.damaged-{time}.json"))).map_err(|error| error.to_string())
+/// The file an earlier version keeps the conversation `id` in.
+fn file_of(folder: &Path, id: &str) -> PathBuf {
+  folder.join(format!("{id}.json"))
+}
+
+/// When a file was last written, in nanoseconds since 1970.
+fn modified(path: &Path) -> Option<u64> {
+  let time = std::fs::metadata(path).ok()?.modified().ok()?;
+  u64::try_from(time.duration_since(UNIX_EPOCH).ok()?.as_nanos()).ok()
+}
+
+/// Takes the file of one conversation into the database, when it was written after the rows were: on the first start with a
+/// database, and whenever an earlier version of the app, running beside this one, writes it. The file stays where it is.
+fn take_in(folder: &Path, path: &Path, saved: Option<u64>) -> Result<(), String> {
+  let written = modified(path);
+  if saved.is_some_and(|saved| written.is_some_and(|written| written <= saved)) {
+    return Ok(());
+  }
+  let bytes = std::fs::read(path).map_err(|error| format!("The file cannot be opened: {error}."))?;
+  let document: Map<String, Value> = serde_json::from_slice(&bytes).map_err(|error| format!("The file is damaged: {error}."))?;
+  // Only what can be read goes in, so that a damaged file goes on being reported.
+  let conversation = parse(document.clone())?;
+  // The file's name is the id it was saved under.
+  if path.file_stem().and_then(|stem| stem.to_str()) != Some(conversation.id.as_str()) {
+    return Err("Its id does not match the name of its file.".into());
+  }
+  // Rows with later work than the file are kept.
+  let newer = block_on(async { database::read(&database::connect(folder).await?, &conversation.id).await })?
+    .and_then(|row| document_of(&row).ok())
+    .is_some_and(|there| there.get(UPDATED).and_then(Value::as_u64) > document.get(UPDATED).and_then(Value::as_u64));
+  if newer {
+    return Ok(());
+  }
+  put(folder, &conversation.id, document)
+}
+
+/// Brings the files of the folder into the database and returns those that cannot be read.
+pub(crate) fn take_in_all(folder: &Path) -> Result<Vec<Unreadable>, String> {
+  let entries = match std::fs::read_dir(folder) {
+    Ok(entries) => entries,
+    // A folder that is not there yet holds no conversations.
+    Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+    Err(error) => return Err(format!("The folder cannot be read: {error}.")),
+  };
+  let saved = revisions(folder)?;
+  let mut unreadable = Vec::new();
+  for path in entries.filter_map(Result::ok).map(|entry| entry.path()) {
+    if path.extension().is_none_or(|extension| extension != "json") {
+      continue;
+    }
+    let known = path.file_stem().and_then(|stem| stem.to_str()).and_then(|id| saved.get(id).copied());
+    if let Err(reason) = take_in(folder, &path, known) {
+      unreadable.push(Unreadable { path, reason });
+    }
+  }
+  Ok(unreadable)
+}
+
+/// Which conversations the database holds, and when each was saved.
+fn revisions(folder: &Path) -> Result<HashMap<String, u64>, String> {
+  // Looking must not make a database where nothing was ever saved.
+  if !folder.exists() {
+    return Ok(HashMap::new());
+  }
+  block_on(async { database::revisions(&database::connect(folder).await?).await })
+}
+
+/// The document of one conversation, taken in from its file first when that is newer.
+pub(crate) fn document(folder: &Path, id: &str) -> Result<Option<Map<String, Value>>, String> {
+  if !folder.exists() {
+    return Ok(None);
+  }
+  let file = file_of(folder, id);
+  let row = block_on(async { database::read(&database::connect(folder).await?, id).await })?;
+  if file.exists() {
+    // A file that cannot be read leaves the rows as they are.
+    let _ = take_in(folder, &file, row.as_ref().map(|row| row.saved));
+  }
+  let row = block_on(async { database::read(&database::connect(folder).await?, id).await })?;
+  row.map(|row| document_of(&row)).transpose()
+}
+
+/// Reads one conversation.
+pub(crate) fn read(folder: &Path, id: &str) -> Result<Option<Conversation>, String> {
+  document(folder, id)?.map(parse).transpose()
+}
+
+/// Every conversation of the database that can be read, and those that cannot.
+pub(crate) fn read_all(folder: &Path) -> Result<(Vec<Conversation>, Vec<Unreadable>), String> {
+  let ids = revisions(folder)?;
+  let (mut found, mut unreadable) = (Vec::new(), Vec::new());
+  if ids.is_empty() {
+    return Ok((found, unreadable));
+  }
+  let connection = block_on(database::connect(folder))?;
+  for id in ids.keys() {
+    let read = block_on(database::read(&connection, id)).and_then(|row| row.map(|row| document_of(&row).and_then(parse)).transpose());
+    match read {
+      Ok(conversation) => found.extend(conversation),
+      Err(reason) => unreadable.push(Unreadable { path: folder.join(database::FILE), reason: format!("Conversation {id}: {reason}") }),
+    }
+  }
+  Ok((found, unreadable))
+}
+
+/// Writes `document` over the rows of the conversation `id`, keeping what a newer build added to them. Rows of a newer format, and
+/// rows that cannot be read, are never replaced.
+fn put(folder: &Path, id: &str, mut document: Map<String, Value>) -> Result<(), String> {
+  block_on(database::replace(folder, id, |existing| {
+    let mut whole = Value::Object(std::mem::take(&mut document));
+    if let Some(existing) = existing {
+      if existing.version > TRANSCRIPT_VERSION {
+        return Err("A newer version of the app wrote this conversation, so it is not replaced.".into());
+      }
+      carry_unknown(&mut whole, &Value::Object(document_of(existing)?), &CONVERSATION);
+    }
+    let Value::Object(mut header) = whole else { return Err("The conversation is not an object.".into()) };
+    let items = match header.remove(ITEMS) {
+      Some(Value::Array(items)) => items.iter().map(Value::to_string).collect(),
+      _ => Vec::new(),
+    };
+    // The format has its own column.
+    header.remove(VERSION);
+    Ok(Row { version: TRANSCRIPT_VERSION, saved: database::now(), header: Value::Object(header).to_string(), items })
+  }))
+}
+
+/// Writes a conversation to the database.
+pub(crate) fn write(folder: &Path, conversation: &Conversation) -> Result<(), String> {
+  let Value::Object(document) = serde_json::to_value(conversation).map_err(|error| error.to_string())? else {
+    return Err("The conversation is not an object.".into());
+  };
+  put(folder, &conversation.id, document)
+}
+
+/// Deletes a conversation: its rows and the file an earlier version wrote, which would otherwise bring it back.
+pub(crate) fn delete(folder: &Path, id: &str) -> Result<(), String> {
+  match std::fs::remove_file(file_of(folder, id)) {
+    Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error.to_string()),
+    _ => {}
+  }
+  if !folder.exists() {
+    return Ok(());
+  }
+  block_on(database::delete(folder, id))
+}
+
+/// When each conversation of `folder` was last saved. A changed number means a changed conversation.
+pub fn revisions_of(folder: &Path) -> Result<HashMap<String, u64>, String> {
+  take_in_all(folder)?;
+  revisions(folder)
+}
+
+/// Every saved conversation as text, for looking up what they name. A conversation that cannot be read is an error, so that nothing
+/// is taken for unnamed.
+pub fn saved_texts(folder: &Path) -> io::Result<Vec<String>> {
+  let ids = revisions(folder).map_err(io::Error::other)?;
+  ids
+    .keys()
+    .map(|id| {
+      let row = block_on(async { database::read(&database::connect(folder).await?, id).await }).map_err(io::Error::other)?;
+      Ok(row.map_or_else(String::new, |row| format!("{}\n{}", row.header, row.items.join("\n"))))
+    })
+    .collect()
+}
+
+/// The saved conversation `id` as one JSON document.
+pub fn saved_text(folder: &Path, id: &str) -> Option<String> {
+  Some(Value::Object(document(folder, id).ok()??).to_string())
 }
 
 /// Writes `value` to the file named after `id`, readable by the user only: a temporary file of its own reaches the disk and then

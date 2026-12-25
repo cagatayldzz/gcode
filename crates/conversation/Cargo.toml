@@ -17,11 +17,12 @@ doctest = false
 base64 = "0.23.1"
 ws-product.workspace = true
 ws-storage.workspace = true
-futures.workspace = true
+futures = { workspace = true, features = ["executor"] }
 getrandom = "0.4"
 jiff.workspace = true
 serde = { version = "1", features = ["derive"] }
 serde_json.workspace = true
+turso = { version = "=0.9.0-pre.10", default-features = false }
 
 # The test binary is its own relay, so it needs a `main` of its own.
 [[test]]

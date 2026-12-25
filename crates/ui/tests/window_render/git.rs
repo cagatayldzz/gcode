@@ -737,6 +737,12 @@ fn a_merge_approved_in_the_app_moves_the_base_forward(cx: &mut TestAppContext) {
   assert_eq!(git(&["show", "main:a.txt"]), "one");
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
+    window.click("chat-card-button", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
     window.click("chat-approve", cx);
   })
   .unwrap();
@@ -811,6 +817,12 @@ fn a_turn_puts_only_its_own_lines_on_its_branch(cx: &mut TestAppContext) {
   assert_eq!(saved()[0].board_status(), ws_conversation::Status::Changed);
   assert!(saved()[0].loose_files().is_empty());
 
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("chat-card-button", cx);
+  })
+  .unwrap();
   draw_every_window(cx);
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);

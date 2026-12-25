@@ -370,10 +370,18 @@ with a notification.
 
 ## Conversations
 
-Each conversation is one file, `conversations/<id>.json` (mode 0600), with its format in `version` (`TRANSCRIPT_VERSION`). It is written
-through a temporary file of its own that is synced before it takes the file's place. Fields a newer build added are kept. A file that
-is damaged or of a newer format is left as it is and reported in a notification; a newer one is never replaced, and one that was
-damaged while its conversation was open is renamed to `<id>.damaged-<time>.json` before the conversation is saved again.
+The conversations are rows of one Turso database, `conversations/conversations.db`, with its `-wal` and `-tshm` files (all mode 0600):
+`conversations` holds the fields of each with its format (`TRANSCRIPT_VERSION`) and the time it was saved, `items` one row per
+transcript entry, and `files` which files of earlier versions were taken in. A save writes only the entries that changed, in one
+transaction. Every running app opens the same database with the multiprocess log, which the engine still calls experimental, and
+looks at the saved times once a second to take in what the others wrote. The statements are in `ws-conversation` `src/sql/`.
+
+Earlier versions wrote each conversation to `conversations/<id>.json`. Such a file is taken into the database when it is first seen
+and whenever it is written again, so that an older app running beside this one is still heard; it stays where it is until its
+conversation is deleted. The older app does not see what is saved to the database. A file that is damaged or of a newer format is
+left as it is and reported in a notification. Fields a newer build added are kept, and rows of a newer format are never replaced.
+
+The attachment cleanup cannot search the database files, so it is handed the saved text (`saved_texts`).
 
 ### Assistants that outlive the app
 

@@ -94,7 +94,7 @@ says how to restore it, and the thread is marked **Discarded** until its next me
 Each status is a card that can be folded: questions for permission and changed code on top, then those with a pull request, the working ones, the drafts and the finished ones.
 Waiting rows have the button of their next approval; a question for permission stands under its row and is allowed or denied there. `J`/`K` or the arrows
 choose a waiting row (not in a folded card), `A` approves, `Enter` opens. With nothing waiting a short line says so and offers a new thread.
-A conversation's header starts with its status as an icon alone, before the project's name; the tooltip names and explains it. A new thread shows the draft icon there. While something waits for approval, the button at the right carries the status's icon and color and names the next step (the status's name is in its tooltip).
+A conversation's header starts with its status as an icon alone, before the project's name; the tooltip names and explains it. A new thread shows the draft icon there. The next step of work that waits for approval is taken in the thread details, under the branch.
 
 
 **Project card.** Beside a conversation, also a new one: the project's actions (run in the terminal drawer under the

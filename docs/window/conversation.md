@@ -20,8 +20,8 @@ Each is saved as `conversations/<id>.json` in the data directory, listed under i
 assistant's own session. An assistant without that protocol runs in a terminal and its command is typed there.
 A message of the user has copy and edit (back into the box); an answer has copy and ask again. While the assistant works, pulsing dots stand beside the
 title. A conversation opens on its newest message and stays at the end while it grows, until the reader scrolls back (`chat/follow.rs`).
-The header shows the title with the project, branch and assistant under it, then the approval button when one waits, over the
-whole width. Text selected in an answer offers **Cite**, with an optional comment; the quotes
+The header shows the status, the project and the title, over the
+whole width. The git steps of the work are in the thread details, under the branch (`chat/git_actions.rs`). Text selected in an answer offers **Cite**, with an optional comment; the quotes
 wait above the message box and are sent before the text (`chat/selection.rs`, `chat/cite.rs`). A summary of the assistant's thinking shows where it happened, folded once finished. A thread's right-click menu copies its id;
 a message that names that id takes the other conversation's transcript along (`ws-conversation`, `reference.rs`). With two or more messages, short lines at the right edge stand for them: hovering shows the message and a click scrolls to it. The message
 box is the one of the new conversation (`message_box.rs`): it grows with its text up to eight lines, then scrolls. A paste longer than that shows as a mark such as
@@ -31,9 +31,13 @@ box is the one of the new conversation (`message_box.rs`): it grows with its tex
 conversation is in the drawer), opens a panel beside the transcript. Open or closed is one saved choice for all conversations of a
 profile (`thread_details` in the preferences). The panel holds the project's actions, the assistant and
 its model, one-line meters for the context and the account's 5-hour and weekly limits, the project's branch and changes (with the lines added
-and removed in all uncommitted files, counted while the panel is open), the files the
+and removed in all uncommitted files, counted while the panel is open), the git row, the files the
 assistant wrote and the files attached with `@` (pictures as thumbnails that open large). The panel scrolls
 as a whole when it is taller than the conversation, so it never runs over the terminal below.
+
+The git row names the next approval (**Commit & push**, **Open pull request** or **Merge pull request**) and is greyed out while
+nothing waits. The arrow beside it opens **Git actions**: Commit (to the conversation's branch, nothing is sent), Pull, Commit &
+push, Create pull request and Create Branch. A pull request that conflicts with its base adds a **Fix conflicts** row above it.
 
 **Chat parity.** The conversation view is a face on the assistant program: its commands come from the program itself, its
 questions and plans are answered in the transcript, and messages written while it works are queued. A turn that prints

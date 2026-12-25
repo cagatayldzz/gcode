@@ -80,7 +80,11 @@ pub(crate) fn settings_for(profile: &Profile, cx: &mut App) -> Entity<SettingsMo
     // Copies nothing names any more are cleared away once per start.
     cx.background_executor()
       .spawn(async {
-        if let Err(error) = ws_storage::remove_old_attachments(&ws_storage::data_dir(), ws_storage::UNUSED_ATTACHMENT_AGE) {
+        let data = ws_storage::data_dir();
+        // Without the text of the conversations nothing can be called unused.
+        let removed = ws_conversation::saved_texts(&data.join("conversations"))
+          .and_then(|saved| ws_storage::remove_old_attachments(&data, ws_storage::UNUSED_ATTACHMENT_AGE, &saved));
+        if let Err(error) = removed {
           ws_activity::error("attachments", || format!("unused attachments were not removed: {error}"));
         }
       })
