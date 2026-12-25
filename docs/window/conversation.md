@@ -35,11 +35,11 @@ account's 5-hour and weekly limits, with a refresh button; a click opens the lim
 to choose, add or manage. At the right, in a conversation, its branch (a click renames it) and **Git Action**, whose menu opens right above it with every git step (**Commit**, **Pull**, **Commit &
 push**, **Push to branch…**, **Create pull request**, **Create Branch**, and **Merge pull request** once there is a request; a step
 that cannot be taken is greyed out), with **Fix conflicts** before it while a pull request conflicts with its base;
-then the project's local servers while there are any, the
-delegated tasks, the last run project action with a menu to run, change, delete and add actions, and the switch of the terminal
-drawer. A new conversation names the branch its work goes to in the row under the message box.
+then the project's local servers while there are any, and the
+project's actions as one button, named after the last one run, whose menu runs, changes, deletes and adds them. A new conversation names
+the branch its work goes to in the row under the message box.
 
-**Message box** (`message_box.rs`, `model_card.rs`). At the left the plus button (files, a folder, plan mode), the model button, whose
+**Message box** (`message_box.rs`, `model_card.rs`). At the left the plus button (files, a folder), the model button, whose
 menu opens the reasoning levels or the models beside it, and the permissions button; at the right the send button, which says *Send*
 once something is written. Under the box: the folder when it is not the project's, its branch and, in a conversation, a ring for the context.
 The model menu of a conversation lists every assistant that can hold one, also while a turn runs: what is picked then starts with

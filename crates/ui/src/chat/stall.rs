@@ -56,13 +56,12 @@ impl Chat {
           .to_string(),
       );
     }
-    cx.emit(ChatEvent::StopTasks);
     self.interrupt_and_continue(cx);
   }
 
   /// Interrupts the running turn and has the first queued message follow it.
   fn interrupt_and_continue(&mut self, cx: &mut Context<Self>) {
-    self.interrupt(cx);
+    self.stop(cx);
     // Unlike a plain stop, the queue goes on after this one.
     self.stop = Stop::ToContinue;
     // An assistant that is stuck itself does not answer. Its process is then ended, and the next message resumes the session.

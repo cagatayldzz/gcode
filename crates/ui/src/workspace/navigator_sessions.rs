@@ -401,10 +401,13 @@ impl Workspace {
     let project_name: SharedString = if project_name.is_empty() { tr("commonNoProject").into() } else { project_name };
     let title: SharedString = readable_title(&title).into();
     // The mark at the start of the card is the conversation's status, with the icons and colors of the status filter, giving way to a
-    // spinner while it works and to a warning while a permission is asked. The spinner has the color of the Working status, so that
-    // it reads as that status. Which assistant runs it is told by the card with the details.
+    // the dots of a busy assistant while it works and to a warning while a permission is asked. The dots have the color of the Working
+    // status, so that they read as that status. Which assistant runs it is told by the card with the details.
     let mark = match state {
-      SessionState::Working => crate::components::working_spinner("session-working", cx.theme().warning).into_any_element(),
+      // Held in the space of the icons it stands in for, so that the title does not move when the work ends.
+      SessionState::Working => {
+        h_flex().size_4().justify_center().child(crate::components::thinking_dots("session-working", cx.theme().warning)).into_any_element()
+      }
       SessionState::NeedsYou => Icon::empty().path("icons/circle-alert.svg").size_4().text_color(cx.theme().warning).into_any_element(),
       SessionState::Done | SessionState::Idle => crate::components::status_icon(status, conflicted, logo.as_deref(), cx).size_4().into_any_element(),
     };

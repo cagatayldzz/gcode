@@ -245,7 +245,7 @@ fn the_language_servers_page_lists_every_family_and_saves_a_switched_off_one(cx:
 }
 
 #[gpui_kit::test]
-fn settings_open_in_a_modal_over_the_window_and_close_returns_to_it(cx: &mut TestAppContext) {
+fn settings_take_the_area_right_of_the_rail_and_close_returns_from_them(cx: &mut TestAppContext) {
   use gpui_kit::test::{TestEventExt as _, TestQueryExt as _};
 
   let (_data, handle) = open_window_with_project(cx);
@@ -253,11 +253,12 @@ fn settings_open_in_a_modal_over_the_window_and_close_returns_to_it(cx: &mut Tes
   draw_every_window(cx);
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
-    // The window keeps its rail under the modal, and the modal is a window of its own, not the whole area.
-    let close = window.try_find("settings-close").expect("the modal has a close button").bounds();
+    // The window keeps its rail and title band; Settings are under the band and right of the rail.
+    let close = window.try_find("settings-close").expect("Settings have a close button").bounds();
     let title = window.find("title-bar").bounds();
-    assert!(close.left() > gpui_kit::rems(8.).to_pixels(window.rem_size()), "the modal does not start at the window's edge: {close:?}");
-    assert!(close.top() > title.bottom(), "the modal sits under the title band: {close:?}");
+    assert!(window.try_find("code-view").is_some(), "the rail stays");
+    assert!(close.left() > gpui_kit::rems(8.).to_pixels(window.rem_size()), "Settings do not cover the rail: {close:?}");
+    assert!(close.top() > title.bottom(), "Settings sit under the title band: {close:?}");
     // A menu entry is a plain element, so it is found through the label inside it and clicked there.
     let page = gpui_kit::ElementId::from("settings-page-Appearance");
     let entry = window.elements().into_iter().find(|element| element.path().contains(&page)).expect("Appearance is in the menu");

@@ -1445,9 +1445,9 @@ fn a_file_changed_by_a_command_opens_its_diff_from_the_turn(cx: &mut TestAppCont
   .unwrap();
 }
 
-/// The band under a new conversation opens the limits of the account and the terminal drawer.
+/// The band under a new conversation offers the actions and opens the limits of the account.
 #[gpui_kit::test]
-fn the_footer_opens_the_usage_and_the_terminal(cx: &mut TestAppContext) {
+fn the_footer_opens_the_usage(cx: &mut TestAppContext) {
   let (_data, handle) = open_window_with_project_trust(cx, true);
   allow_shell_threads(cx);
   cx.dispatch_action(handle, ws_ui::NewThread);
@@ -1468,19 +1468,6 @@ fn the_footer_opens_the_usage_and_the_terminal(cx: &mut TestAppContext) {
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
     assert!(window.try_find("footer-account-builtin").is_some(), "the accounts are listed");
-  })
-  .unwrap();
-  cx.simulate_keystrokes(handle, "escape");
-  draw_every_window(cx);
-  cx.update_window(handle, |_, window, cx| {
-    window.render_frame(cx);
-    window.click("footer-terminal", cx);
-  })
-  .unwrap();
-  draw_every_window(cx);
-  cx.update_window(handle, |_, window, cx| {
-    window.render_frame(cx);
-    assert!(window.try_find("drawer-close").is_some(), "the drawer opens");
   })
   .unwrap();
 }

@@ -10,8 +10,8 @@ main area asks for one. The open files keep their tabs over the main area there,
 Explorer's title names the project; the search is opened with its key or from the menu.
 
 **Project actions** (`workspace/project_actions.rs`, `project_action_form.rs`). Commands saved for a project (in `projects.json`)
-are offered by the button in the footer under a conversation; each runs in a terminal by a click, and its menu changes, deletes
-and adds them.
+are offered by the button in the footer under a conversation; whose menu runs each in a terminal and changes, deletes and adds
+them.
 
 **Title band.** One control: the project's button and, after a divider while there are commits to push, their count (opens the Git tab's
 **History**); the branch menu and syncing are in the Git tab. The path row over a

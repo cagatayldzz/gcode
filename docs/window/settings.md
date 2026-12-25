@@ -2,8 +2,9 @@
 
 Settings, project dialogs, assistant updates and the usage figures. Part of the [window layout](../window-layout.md).
 
-**Settings** (`settings_window.rs`). Pages in a list at the left with a search, the chosen one at the right as headed cards of
-rows. The pages are grouped as *Application* (General,
+**Settings** (`settings_window.rs`). A view in the main area: the title band and the rail stay, and Settings take everything right
+of the rail until they are closed or another view is chosen. Pages in a list at the left with a search, the chosen one at the right as
+headed cards of rows. The pages are grouped as *Application* (General,
 Appearance, Keyboard shortcuts), *Code* (Editor, Terminal, Language servers), *Git* (Commits, Git accounts), *Agents* (Agents,
 Usage, Agent accounts), *Projects* (Projects folder, Secrets, Trust) and *System* (Profiles, Backup, Experimental, About). *General* holds
 the language and notifications; *Editor* saving and the minimap; *Terminal* shell integration and history; *Commits* the message check

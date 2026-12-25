@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::attachment_marks::Kind;
-use crate::model_card::{CardAction, OnAction};
+use crate::model_card::OnAction;
 use crate::strings::{tr, trf};
 use gpui_kit::component::{input::InlineTokenHoverEvent, progress::ProgressCircle};
 
@@ -311,22 +311,10 @@ impl Chat {
     // The chat is told what to attach through its handle, so that the files become chips and not text.
     let chat = cx.entity().downgrade();
     let options = self.options(cx);
-    // Plan mode is offered where the assistant has one.
-    let plan = options.as_ref().and_then(|options| crate::assistants::named(&options.modes, "Plan").map(|_| options.mode.as_deref() == Some("Plan")));
-    let planning = cx.entity().downgrade();
     let add = crate::message_box::plus_button(
       "chat-attach",
-      plan,
       move |directories, window, cx| {
         let _ = chat.update(cx, |chat, cx| chat.pick_attachments(directories, window, cx));
-      },
-      move |on, _, cx| {
-        let _ = planning.update(cx, |chat, cx| {
-          // Turning it off goes back to the mode chosen in the settings.
-          let usual = chat.settings.read(cx).preferences.agents.mode.clone();
-          let mode = if on { Some("Plan".to_string()) } else { Some(usual).filter(|mode| mode != "Plan") };
-          chat.card_action(CardAction::Mode(mode), cx);
-        });
       },
       cx,
     );

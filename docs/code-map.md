@@ -123,7 +123,6 @@ compiles every package of the workspace with its tests and benchmarks on each pl
 | `workspace/work_branches.rs`, `push_work.rs`, `folder_claims.rs` | the branch of a conversation: committing, pushing (also to a branch the user names), its pull request and its merge, finding it merged elsewhere, and which conversation changed what in a shared folder |
 | `chat.rs`, `workspace/chats.rs` | the screen of a conversation; opening, starting and deleting conversations |
 | `workspace/tool_servers.rs` | the tool servers and instruction files in Project settings, their approval and what an assistant is started with |
-| `chat/tasks.rs`, `workspace/delegation.rs` | delegated tasks: their list in the footer, their copies, the queue, stopping them and handing back their results |
 | `chat/checkpoint.rs`, `workspace/checkpoints.rs` | the files are saved before each turn; putting what a conversation changed back to before a message |
 | `project_modal.rs`, `assistants.rs` | the project settings dialog; the assistants, the user's changes to them and the line that starts one |
 | `agent_settings.rs`, `agent_accounts.rs`, `automations_page.rs`, `workspace/automations.rs` | Settings → Agents and Agent accounts, the Automations page; the schedule's runs (stored values in `ws_storage::agents`) |

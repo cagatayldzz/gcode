@@ -64,16 +64,9 @@ pub(crate) fn chip(button: Button, cx: &App) -> Button {
   button.ghost().small().h_7().rounded_md().cursor_pointer().bg(crate::theme::raised(colors(cx).hover, cx))
 }
 
-/// The plus button: what can be added to a message. `plan` says whether plan mode is on and whether it may be changed; `None`
-/// for an assistant without one.
-pub(crate) fn plus_button(
-  id: &'static str,
-  plan: Option<bool>,
-  on_pick: impl Fn(bool, &mut Window, &mut App) + 'static,
-  on_plan: impl Fn(bool, &mut Window, &mut App) + 'static,
-  cx: &App,
-) -> AnyElement {
-  let (on_pick, on_plan) = (Rc::new(on_pick), Rc::new(on_plan));
+/// The plus button: what can be added to a message.
+pub(crate) fn plus_button(id: &'static str, on_pick: impl Fn(bool, &mut Window, &mut App) + 'static, cx: &App) -> AnyElement {
+  let on_pick = Rc::new(on_pick);
   let muted = cx.theme().muted_foreground;
   let trigger = chip(Button::new(id), cx)
     .size_7()
@@ -86,12 +79,11 @@ pub(crate) fn plus_button(
     .appearance(false)
     .trigger(trigger)
     .content(move |_, _, cx| {
-      let row = |name: &'static str, icon: &'static str, title: &'static str, about: &'static str, checked: bool| {
-        menu_row(name, Icon::empty().path(icon), tr(title).into(), tr(about).into(), checked, cx)
+      let row = |name: &'static str, icon: &'static str, title: &'static str, about: &'static str| {
+        menu_row(name, Icon::empty().path(icon), tr(title).into(), tr(about).into(), false, cx)
       };
-      let files = row("add-files", "icons/file.svg", "messageBoxUploadFile", "messageBoxAttachImages", false);
-      let folder = row("add-folder", "icons/folder.svg", "messageBoxUploadFolder", "messageBoxAttachFolder", false);
-      let planning = plan.map(|on| (row("add-plan", "icons/list-checks.svg", "messageBoxPlanMode", "messageBoxReviewPlan", on), on));
+      let files = row("add-files", "icons/file.svg", "messageBoxUploadFile", "messageBoxAttachImages");
+      let folder = row("add-folder", "icons/folder.svg", "messageBoxUploadFolder", "messageBoxAttachFolder");
       let heading = div().px_2().py_1().text_xs().text_color(cx.theme().muted_foreground).child(tr("messageBoxAdd"));
       let pick = |directories: bool| {
         let on_pick = on_pick.clone();
@@ -101,14 +93,7 @@ pub(crate) fn plus_button(
         })
       };
       let (files, folder) = (files.on_click(pick(false)), folder.on_click(pick(true)));
-      let planning = planning.map(|(row, on)| {
-        let on_plan = on_plan.clone();
-        row.on_click(cx.listener(move |menu, _, window, cx| {
-          menu.dismiss(window, cx);
-          on_plan(!on, window, cx);
-        }))
-      });
-      float_box(cx).w_64().child(heading).child(files).child(folder).children(planning)
+      float_box(cx).w_64().child(heading).child(files).child(folder)
     })
     .into_any_element()
 }

@@ -436,37 +436,6 @@ fn a_conversation_started_from_an_issue_names_it() {
   assert_eq!(ws_conversation::linked_issue(&conversation.items, "other/name"), None);
 }
 
-/// Only three tasks of a parent run at once, the oldest waiting one goes first, and stopping reaches every task below.
-#[test]
-fn delegated_tasks_wait_for_their_turn() {
-  let task = |id: &str, working: bool, waiting: bool, updated: u64| Conversation {
-    id: id.into(),
-    parent: Some("parent".into()),
-    working,
-    waiting_task: waiting.then(|| "do it".into()),
-    updated,
-    ..Conversation::default()
-  };
-  let all = [task("a", true, false, 1), task("b", true, false, 2), task("late", false, true, 9), task("early", false, true, 3)];
-  let all: Vec<&Conversation> = all.iter().collect();
-  assert_eq!(ws_conversation::ready(&all), ["early"]);
-  assert_eq!(ws_conversation::descendants(&all, "parent").len(), 4);
-  assert!(ws_conversation::descendants(&all, "a").is_empty());
-}
-
-/// The parent is told the answer, and where the changed files are when the task worked in a copy.
-#[test]
-fn a_task_reports_its_answer_and_its_changes() {
-  let mut task = Conversation::new("/p".into(), "/copy".into(), "helper");
-  task.said("look for the bug");
-  task.apply(Event::Reply("It is in the parser.".into()));
-  let told = ws_conversation::task_report(&task, Some(std::path::Path::new("/copy")));
-  assert!(told.contains("look for the bug") && told.contains("It is in the parser.") && !told.contains("separate copy"));
-  task.touched.push("/copy/parser.rs".into());
-  let told = ws_conversation::task_report(&task, Some(std::path::Path::new("/copy")));
-  assert!(told.contains("separate copy of the repository, at /copy") && told.contains("parser.rs"));
-}
-
 /// Only finished work that was left alone for an hour is archived by itself, and bringing it back starts the hour anew.
 #[test]
 fn a_finished_conversation_is_due_for_the_archive_after_an_hour() {

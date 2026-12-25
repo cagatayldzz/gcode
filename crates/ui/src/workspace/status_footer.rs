@@ -1,5 +1,5 @@
 //! The band under a conversation and a new one: how much of the account's limits is taken, with its accounts, and at the right the
-//! project's actions and the switch of the terminal drawer.
+//! project's actions.
 
 use super::*;
 use crate::components::{server_rows, CardAct};
@@ -9,10 +9,13 @@ use crate::{
   agent_accounts::Key,
   assistants::{enabled, Assistant},
   components::{CardRequest, SpinButton},
-  menu::{Menu, MenuButton as _},
+  menu::{DropdownButton, Menu, MenuButton as _},
   usage_window::{limit_bar, now, passed_share, Answer, FIVE_HOURS, WEEK},
 };
-use gpui_kit::{component::popover::Popover, Anchor};
+use gpui_kit::{
+  component::{button::ButtonCustomVariant, popover::Popover},
+  Anchor,
+};
 use std::rc::Rc;
 use ws_conversation::{reset_time, Limit, Usage};
 use ws_storage::ProjectAction;
@@ -105,28 +108,14 @@ impl Workspace {
       .border_t_1()
       .border_color(palette.border)
       .bg(crate::theme::surface(cx.theme().background, cx))
-      .child(h_flex().gap_1().items_center().children(self.render_footer_usage(cx)))
+      .child(h_flex().items_center().children(self.render_footer_usage(cx)))
       .child(
         h_flex()
           .gap_1()
           .items_center()
           .children(self.render_footer_git_actions(cx))
           .children(self.render_footer_servers(cx))
-          .children(self.render_footer_tasks(cx))
-          .children(self.render_footer_actions(cx))
-          .child(div().w_px().h_4().bg(palette.border))
-          .child(
-            Button::new("footer-terminal")
-              .ghost()
-              .small()
-              .cursor_pointer()
-              .icon(Icon::empty().path("icons/terminal.svg"))
-              .label(tr("footerTerminal"))
-              // In the accent color while the drawer is open, so that the button reads as a switch.
-              .when(self.drawer_shown(), |button| button.text_color(cx.theme().primary))
-              .tooltip(tr("commonToggleTerminal"))
-              .on_click(cx.listener(|this, _, window, cx| this.toggle_terminal(&ToggleTerminal, window, cx))),
-          ),
+          .children(self.render_footer_actions(cx)),
       )
   }
 
@@ -158,33 +147,19 @@ impl Workspace {
     Some(popover.into_any_element())
   }
 
-  /// The button that lists the tasks handed out from the conversation shown, or where this task came from.
-  fn render_footer_tasks(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-    let chat = self.card_chat()?;
-    let count = chat.read(cx).task_count();
-    let label = if count == 0 { tr("tasksTasks").to_string() } else { format!("{} {count}", tr("tasksTasks")) };
-    let trigger = Button::new("footer-tasks").ghost().small().cursor_pointer().icon(Icon::empty().path("icons/list-checks.svg")).label(label);
-    let popover = Popover::new("footer-tasks-popover")
-      .anchor(Anchor::BottomRight)
-      .p_0()
-      .rounded_md()
-      .trigger(trigger)
-      .content(move |_, _, cx| chat.update(cx, |chat, cx| chat.render_tasks(cx)));
-    Some(popover.into_any_element())
-  }
-
-  /// The meter of the account's limits, which opens its popover, and the button that asks for them again.
-  fn render_footer_usage(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
-    let Some((assistant, account)) = self.footer_account(cx) else { return Vec::new() };
+  /// The meter of the account's limits, which opens its popover, and the button that asks for them again, in one area. `None`
+  /// without an account whose limits can be asked for.
+  fn render_footer_usage(&self, cx: &mut Context<Self>) -> Option<Div> {
+    let (assistant, account) = self.footer_account(cx)?;
     // Only an assistant with an adapter can say what its limits are.
-    if ws_conversation::provider(&assistant.id).is_none() {
-      return Vec::new();
-    }
+    ws_conversation::provider(&assistant.id)?;
     let palette = colors(cx);
     let [five_hours, week] = windows(&self.known_usage(&(assistant.id.clone(), account), cx));
     let line = |window: &LimitWindow| [Some(window.percent()), window.again.map(time_left)].into_iter().flatten().collect::<Vec<_>>().join(" ");
     let said = SharedString::from(format!("{} · {}", line(&five_hours), line(&week)));
-    let trigger = Button::new("footer-usage").ghost().small().cursor_pointer().accessibility_label(tr("usageButtonUsage")).child(
+    // The meter paints no background of its own: the area around it and the refresh button does, so that they read as one.
+    let bare = ButtonCustomVariant::new(cx).foreground(cx.theme().foreground);
+    let trigger = Button::new("footer-usage").custom(bare).small().cursor_pointer().accessibility_label(tr("usageButtonUsage")).child(
       h_flex()
         // The figures as one value, for a screen reader and the tests.
         .id("footer-usage-said")
@@ -227,8 +202,20 @@ impl Workspace {
         let workspace = cx.entity();
         move |_, _, cx| workspace.update(cx, |this, cx| this.refresh_usage(cx))
       },
-    );
-    vec![popover.into_any_element(), refresh.into_any_element()]
+    )
+    .small_mark();
+    // The area stays lit while the popover it opened is on screen.
+    let open = self.footer_usage.is_some();
+    Some(
+      h_flex()
+        .items_center()
+        .pr_0p5()
+        .rounded_md()
+        .when(open, |area| area.bg(palette.hover))
+        .hover(|area| area.bg(palette.hover))
+        .child(popover)
+        .child(refresh),
+    )
   }
 
   /// The content of the popover: the limits of the account in use, or the accounts to choose from.
@@ -348,6 +335,8 @@ impl Workspace {
           .on_click(cx.listener(move |this, _, window, cx| this.use_account(agent.clone(), account.clone(), window, cx)))
       })
       .collect();
+    // The Kit centres a button's own icon and label, so these two hand it a full-width row that starts at the left instead.
+    let row = |icon: Option<Icon>, label: SharedString| h_flex().w_full().gap_1().items_center().children(icon).child(label);
     // An assistant without a sign-in of its own to run cannot be given another one.
     let add = assistant.account.is_some().then(|| {
       let assistant = assistant.clone();
@@ -355,79 +344,76 @@ impl Workspace {
         .ghost()
         .small()
         .cursor_pointer()
-        .icon(Icon::empty().path("icons/plus.svg"))
-        .label(tr("accountAddAccount"))
+        .accessibility_label(tr("accountAddAccount"))
+        .child(row(Some(Icon::empty().path("icons/plus.svg").size_3p5()), tr("accountAddAccount").into()))
         .on_click(cx.listener(move |this, _, window, cx| {
           this.footer_usage = None;
           this.add_agent_account(assistant.clone(), window, cx);
         }))
     });
-    let manage = Button::new("footer-account-manage").ghost().small().cursor_pointer().label(tr("footerManageAccounts")).on_click(cx.listener(
-      |this, _, window, cx| {
+    let manage = Button::new("footer-account-manage")
+      .ghost()
+      .small()
+      .cursor_pointer()
+      .accessibility_label(tr("footerManageAccounts"))
+      .child(row(None, tr("footerManageAccounts").into()))
+      .on_click(cx.listener(|this, _, window, cx| {
         this.footer_usage = None;
         this.open_settings_page("Agent accounts", window, cx);
-      },
-    ));
+      }));
     content.child(back).child(div().text_color(muted).child(tr("footerChoosingAccount"))).children(rows).children(add).child(manage)
   }
 
-  /// The button that runs the project's last run action, or its first, and beside it the menu of all of them. Without any action
-  /// it adds the first one. `None` without a project.
-  fn render_footer_actions(&self, cx: &mut Context<Self>) -> Option<Div> {
+  /// The button that opens the menu of the project's actions, where a row runs one. It carries the name and icon of the last one
+  /// run, or of the first. `None` without a project.
+  fn render_footer_actions(&self, cx: &mut Context<Self>) -> Option<DropdownButton> {
     let project = self.card_project(cx)?;
     let (actions, saved) = self.actions_of(&project);
     let last = self.last_actions.get(&project);
-    let main_at = actions.iter().position(|action| Some(&action.name) == last).unwrap_or(0);
-    let main_action = actions.get(main_at);
-    let (label, icon): (SharedString, SharedString) = main_action.map_or_else(
+    let shown = actions.iter().find(|action| Some(&action.name) == last).or_else(|| actions.first());
+    let (label, icon): (SharedString, SharedString) = shown.map_or_else(
       || (tr("commonActions").into(), crate::project_action_form::action_icon("")),
       |action| (action.name.clone().into(), crate::project_action_form::action_icon(&action.icon)),
     );
-    let has_action = main_action.is_some();
-    let main = Button::new("footer-action").ghost().small().cursor_pointer().icon(Icon::empty().path(icon)).label(label).on_click(cx.listener({
-      let project = project.clone();
-      move |this, _, window, cx| {
-        let request = if has_action { CardRequest::Run(main_at) } else { CardRequest::Add };
-        this.footer_request(project.clone(), request, window, cx);
-      }
-    }));
-    let workspace = cx.entity().downgrade();
-    let more = Button::new("footer-actions-more")
+    let button = Button::new("footer-action")
       .ghost()
       .small()
-      .icon(IconName::ChevronDown)
-      .accessibility_label(tr("commonActions"))
-      .tooltip(tr("commonActions"))
-      .native_dropdown_menu_with_anchor(Anchor::BottomRight, move |menu, window, cx| {
-        let item = |action: &ProjectAction, request: fn(usize) -> CardRequest, at: usize| {
-          let (workspace, project) = (workspace.clone(), project.clone());
-          let icon = Icon::empty().path(crate::project_action_form::action_icon(&action.icon));
-          PopupMenuItem::new(action.name.clone()).icon(icon).on_click(move |_, window, cx| {
-            let _ = workspace.update(cx, |this, cx| this.footer_request(project.clone(), request(at), window, cx));
-          })
-        };
-        let menu = actions.iter().enumerate().fold(menu, |menu: Menu, (at, action)| menu.item(item(action, CardRequest::Run, at)));
-        let menu = if actions.is_empty() { menu } else { menu.separator() };
-        // Only the user's own actions can be changed here; the others belong to the project's `tasks.json`.
-        let menu = if saved == 0 {
-          menu
-        } else {
-          let menu = menu.submenu_with_icon(Some(Icon::empty().path("icons/pencil.svg")), tr("footerEditAction"), window, cx, |menu, _, _| {
-            actions[..saved].iter().enumerate().fold(menu, |menu, (at, action)| menu.item(item(action, CardRequest::Edit, at)))
-          });
-          menu.submenu_with_icon(Some(Icon::empty().path("icons/trash.svg")), tr("commonDelete"), window, cx, |menu, _, _| {
-            actions[..saved].iter().enumerate().fold(menu, |menu, (at, action)| menu.item(item(action, CardRequest::Delete, at)))
-          })
-        };
+      .cursor_pointer()
+      .icon(Icon::empty().path(icon))
+      .label(label)
+      .dropdown_caret(true)
+      .tooltip(tr("commonActions"));
+    let workspace = cx.entity().downgrade();
+    let menu = button.native_dropdown_menu_with_anchor(Anchor::BottomRight, move |menu, window, cx| {
+      let item = |action: &ProjectAction, request: fn(usize) -> CardRequest, at: usize| {
         let (workspace, project) = (workspace.clone(), project.clone());
-        menu.item(PopupMenuItem::new(tr("componentsAddAction")).icon(Icon::empty().path("icons/plus.svg")).on_click(move |_, window, cx| {
-          let _ = workspace.update(cx, |this, cx| this.footer_request(project.clone(), CardRequest::Add, window, cx));
-        }))
-      });
-    Some(h_flex().items_center().child(main).child(more))
+        let icon = Icon::empty().path(crate::project_action_form::action_icon(&action.icon));
+        PopupMenuItem::new(action.name.clone()).icon(icon).on_click(move |_, window, cx| {
+          let _ = workspace.update(cx, |this, cx| this.footer_request(project.clone(), request(at), window, cx));
+        })
+      };
+      let menu = actions.iter().enumerate().fold(menu, |menu: Menu, (at, action)| menu.item(item(action, CardRequest::Run, at)));
+      let menu = if actions.is_empty() { menu } else { menu.separator() };
+      // Only the user's own actions can be changed here; the others belong to the project's `tasks.json`.
+      let menu = if saved == 0 {
+        menu
+      } else {
+        let menu = menu.submenu_with_icon(Some(Icon::empty().path("icons/pencil.svg")), tr("footerEditAction"), window, cx, |menu, _, _| {
+          actions[..saved].iter().enumerate().fold(menu, |menu, (at, action)| menu.item(item(action, CardRequest::Edit, at)))
+        });
+        menu.submenu_with_icon(Some(Icon::empty().path("icons/trash.svg")), tr("commonDelete"), window, cx, |menu, _, _| {
+          actions[..saved].iter().enumerate().fold(menu, |menu, (at, action)| menu.item(item(action, CardRequest::Delete, at)))
+        })
+      };
+      let (workspace, project) = (workspace.clone(), project.clone());
+      menu.item(PopupMenuItem::new(tr("componentsAddAction")).icon(Icon::empty().path("icons/plus.svg")).on_click(move |_, window, cx| {
+        let _ = workspace.update(cx, |this, cx| this.footer_request(project.clone(), CardRequest::Add, window, cx));
+      }))
+    });
+    Some(menu)
   }
 
-  /// Does what the actions of the footer asked, and remembers the one that ran so that the button offers it again.
+  /// Does what the actions of the footer asked, and remembers the one that ran so that the button names it.
   fn footer_request(&mut self, project: PathBuf, request: CardRequest, window: &mut Window, cx: &mut Context<Self>) {
     if let CardRequest::Run(at) = request {
       if let Some(action) = self.actions_of(&project).0.get(at) {

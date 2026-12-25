@@ -59,7 +59,4 @@ fn only_a_turn_at_work_on_a_named_issue_starts_the_tracking() {
   let mut plain = Conversation::new(PathBuf::from("/project"), PathBuf::from("/project"), "assistant");
   plain.said("Hello");
   assert_eq!(plain.next_issue_stage(), None);
-  let mut task = started();
-  task.parent = Some("parent".into());
-  assert_eq!(task.next_issue_stage(), None);
 }

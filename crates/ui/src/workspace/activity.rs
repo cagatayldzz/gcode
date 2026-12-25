@@ -128,10 +128,14 @@ impl Workspace {
       "activity-toggle",
       Icon::empty().path("icons/radar.svg"),
       tr("activityActivity"),
-      self.shown_chat.is_some() || self.composer.is_some(),
+      self.app_settings.is_none() && (self.shown_chat.is_some() || self.composer.is_some()),
       &palette,
       move |_, window, cx| {
         workspace.update(cx, |this, cx| {
+          // What the button leads to is under Settings, which give way first.
+          if this.app_settings.is_some() {
+            this.close_settings(window, cx);
+          }
           if this.composer.is_none() {
             this.show_new_thread(window, cx);
             return;

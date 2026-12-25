@@ -1,7 +1,7 @@
 //! Parts of the window layout: the second group's terminals, the settings window and the tab row.
 
 use super::{Workspace, TOOLBAR_HEIGHT};
-use crate::components::{KeyboardStop as _, LARGE_MODAL_HEIGHT_SHARE, LARGE_MODAL_MAX_REMS, LARGE_MODAL_WIDTH_SHARE};
+use crate::components::KeyboardStop as _;
 use crate::strings::tr;
 use crate::theme::colors;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -64,9 +64,9 @@ impl Workspace {
       .child(close)
   }
 
-  /// Settings in a window of their own over the dimmed workspace: the menu at the left, the page at the right and a button that closes
-  /// them. A click on the dimmed area closes them too. The workspace under it keeps its place.
-  pub(super) fn render_settings_modal(&self, menu: AnyElement, body: AnyElement, cx: &mut Context<Self>) -> AnyElement {
+  /// Settings in the main area, right of the rail: the menu at the left, the page at the right and a button that goes back to what
+  /// was on screen before.
+  pub(super) fn render_settings_page(&self, menu: AnyElement, body: AnyElement, cx: &mut Context<Self>) -> AnyElement {
     let palette = colors(cx);
     let close = Button::new("settings-close")
       .ghost()
@@ -75,45 +75,17 @@ impl Workspace {
       .tooltip(tr("commonClose"))
       .accessibility_label(tr("windowPartsCloseSettings"))
       .on_click(cx.listener(|this, _, window, cx| this.close_settings(window, cx)));
-    // Drawn after everything else in the window, so that a terminal or a device under it cannot show through or over the window.
-    deferred(
-      div()
-        .id("settings-modal")
-        .absolute()
-        .inset_0()
-        .flex()
-        .items_center()
-        .justify_center()
-        // The shade is a sibling of the window, so that a click in the window does not reach it.
-        .child(
-          div()
-            .id("settings-shade")
-            .absolute()
-            .inset_0()
-            .occlude()
-            .bg(gpui_kit::black().opacity(crate::theme::MODAL_SHADE))
-            .on_click(cx.listener(|this, _, window, cx| this.close_settings(window, cx))),
-        )
-        .child(
-          div()
-            .relative()
-            .w(relative(LARGE_MODAL_WIDTH_SHARE))
-            .max_w(rems(LARGE_MODAL_MAX_REMS))
-            .h(relative(LARGE_MODAL_HEIGHT_SHARE))
-            .rounded_md()
-            .border_1()
-            .border_color(palette.border)
-            // Solid whatever the window's opacity: a window over the window must not show the desktop through it.
-            .bg(palette.background)
-            .shadow_xl()
-            .overflow_hidden()
-            .occlude()
-            .child(crate::settings::settings_split(menu, body, cx))
-            .child(div().absolute().top_2().right_3().child(close)),
-        ),
-    )
-    .with_priority(3)
-    .into_any_element()
+    div()
+      .id("settings-view")
+      .relative()
+      .flex_1()
+      .min_w_0()
+      .h_full()
+      .overflow_hidden()
+      .bg(crate::theme::surface(palette.background, cx))
+      .child(crate::settings::settings_split(menu, body, cx))
+      .child(div().absolute().top_2().right_3().child(close))
+      .into_any_element()
   }
 
   /// The row over the editor: its tabs when they are here.

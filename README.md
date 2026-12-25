@@ -45,10 +45,9 @@ the tabs of the open files. [How the window is composed](docs/window-layout.md)
   allow or deny tool requests in place.
 - **Read what happened.** Messages, thinking summaries and tool runs, with copy, edit, ask again and **Cite** for a piece of an answer.
   Conversations are saved and resume with the assistant's own session.
-- **Keep the context at hand.** The footer holds the project's actions, the branch and its git steps, delegated tasks and the
+- **Keep the context at hand.** The footer holds the project's actions, the branch and its git steps, and the
   account's limits. A terminal and a browser open in a drawer under the conversation or in a panel beside it.
-- **Take a turn back, or split the work.** Put the files back to how they were before a message, delegate tasks that run in separate
-  copies of the repository, and merge or discard the work of threads. [Assistant guide](apps/gcode-web/guide/assistants.md)
+- **Take a turn back.** Put the files back to how they were before a message, and merge or discard the work of threads. [Assistant guide](apps/gcode-web/guide/assistants.md)
 - **Know what you use.** The **Usage** page of the settings shows the 5-hour and weekly limits, and the cost and tokens of the last 24 hours to 90 days,
   estimated at API list prices from the session logs on your computer.
 - **Only where you trust it.** Assistants start only in projects you have marked trusted.

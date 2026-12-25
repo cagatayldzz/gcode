@@ -357,6 +357,8 @@ impl Workspace {
 
   /// Shows an extension's view in the side panel.
   pub(super) fn open_contributed(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
+    // The view is drawn where Settings are.
+    self.app_settings = None;
     self.sidebar_visible = true;
     self.sidebar_tab = SidebarTab::Contributed;
     self.contributed_tab = Some(id);
@@ -459,6 +461,8 @@ impl Workspace {
   /// when the terminals or the AI view were taking the main area.
   pub(super) fn select_sidebar_tab(&mut self, tab: SidebarTab, window: &mut Window, cx: &mut Context<Self>) {
     let entering_explorer = tab == SidebarTab::Explorer && self.sidebar_tab != tab;
+    // The view is drawn where Settings are.
+    self.app_settings = None;
     // Selecting a view from the rail also reveals a collapsed sidebar.
     self.sidebar_visible = true;
     self.remember_layout(cx);
@@ -485,7 +489,9 @@ impl Workspace {
   pub(super) fn render_activity_row(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let palette = colors(cx);
     let workspace = cx.entity();
-    let sidebar_shown = self.sidebar_visible && !self.full_area_open();
+    // Under Settings no view of the rail is on screen, so none is shown as chosen.
+    let in_settings = self.app_settings.is_some();
+    let sidebar_shown = self.sidebar_visible && !self.full_area_open() && !in_settings;
     // Center each compact button in a full-width row.
     let cell = || h_flex().relative().w_full().h_10().flex_none().items_center().justify_center();
     // Anchor the status dot to the square button so its position follows the button's edges.
@@ -558,7 +564,7 @@ impl Workspace {
           "code-view",
           Icon::empty().path("icons/layout-grid.svg"),
           tr("commonCode"),
-          !self.full_area_open() && !matches!(self.sidebar_tab, SidebarTab::Extensions | SidebarTab::Git | SidebarTab::Contributed),
+          !in_settings && !self.full_area_open() && !matches!(self.sidebar_tab, SidebarTab::Extensions | SidebarTab::Git | SidebarTab::Contributed),
           true,
           &palette,
           {
@@ -575,7 +581,7 @@ impl Workspace {
           "git-view",
           Icon::empty().path("icons/git-branch.svg"),
           "Git",
-          !self.full_area_open() && self.sidebar_tab == SidebarTab::Git,
+          !in_settings && !self.full_area_open() && self.sidebar_tab == SidebarTab::Git,
           true,
           &palette,
           |_, window, cx| window.dispatch_action(Box::new(crate::ShowChangesPane), cx),
