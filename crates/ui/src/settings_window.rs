@@ -498,7 +498,7 @@ impl SettingsWindow {
   }
 
   /// The pages that share the shown page's line, as a list down the right of the page: a line runs along it and marks the shown
-  /// one. It lies over the right side of the scrolled area and stays while the page scrolls; a line with one page has none.
+  /// one. It stays while the page scrolls; a line with one page has none.
   fn page_menu(&self, entry: &'static Entry, cx: &mut Context<Self>) -> Option<Div> {
     if entry.pages.len() < 2 {
       return None;
@@ -528,8 +528,7 @@ impl SettingsWindow {
           .on_click(cx.listener(move |this, _, _, cx| this.select(page, cx)))
       })
       .collect();
-    // The padding on the right leaves the window's edge to the page's scrollbar.
-    Some(v_flex().absolute().top_0().right_0().bottom_0().w_48().pt_6().pr_4().children(items))
+    Some(v_flex().flex_none().w_48().h_full().pt_6().pr_4().children(items))
   }
 
   /// Render the settings navigation for the available pages.
@@ -1057,8 +1056,6 @@ impl SettingsWindow {
           .child(Label::new(page.description()).text_size(FONT_SIZE_SM).text_color(palette.text_secondary)),
       )
       .children(restore);
-    // The scrolled area is as wide as the page, so its scrollbar is at the window's edge; the column keeps clear of the menu.
-    let has_menu = page_menu.is_some();
     let scrolling = div()
       .relative()
       .flex_1()
@@ -1072,18 +1069,12 @@ impl SettingsWindow {
           .track_scroll(&self.scroll)
           // A centered column: rows stay easy to read in a wide window. The title is the first thing in it and scrolls away with
           // the rest.
-          .child(
-            v_flex()
-              .w_full()
-              .items_center()
-              .when(has_menu, |column| column.pr_48())
-              .child(v_flex().w_full().max_w(PAGE_WIDTH).px_6().py_4().gap_4().child(header).child(content)),
-          ),
+          .child(v_flex().w_full().items_center().child(v_flex().w_full().max_w(PAGE_WIDTH).px_6().py_4().gap_4().child(header).child(content))),
       )
       .child(div().absolute().inset_0().child(
         Scrollbar::new(&self.scroll).id("settings-scrollbar").axis(ScrollbarAxis::Vertical).mode(ScrollbarMode::Always).viewport_from_layout(),
       ));
-    let body = h_flex().relative().flex_1().min_w_0().h_full().child(scrolling).children(page_menu);
+    let body = h_flex().flex_1().min_w_0().h_full().child(scrolling).children(page_menu);
     let menu = div().size_full().text_size(FONT_SIZE).child(self.sidebar(cx)).into_any_element();
     (menu, div().size_full().bg(palette.background).text_size(FONT_SIZE).child(body).into_any_element())
   }

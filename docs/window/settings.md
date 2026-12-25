@@ -53,7 +53,7 @@ and weekly limits of every account (each asked when the page is shown; the ones 
 for 24 hours to 90 days, what the session logs of Claude Code and Codex on this computer say was used, priced at list prices
 (`ws-conversation` `history`, `prices.json`); a model without a listed price is left out of the cost and said so. Nothing is sent
 anywhere and no message text is kept.
-The footer under a conversation (`workspace/status_footer.rs`) shows the account in use and its limits. It shows the global
+The meter in the column of threads (`workspace/status_footer.rs`) shows the account in use and its limits. It shows the global
 choice (the default agent and its selected account), whichever conversation is shown or being written; a conversation's own account
 is told under the message box when the next message leaves it. Starting a conversation makes its agent and account that choice. On the Usage page, **Use** on another account's card
 changes that choice (and the one being written). A conversation already held moves to it with the next message the user sends

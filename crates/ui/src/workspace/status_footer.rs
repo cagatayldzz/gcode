@@ -168,25 +168,21 @@ impl Workspace {
     let said = SharedString::from(format!("{} · {}", line(&five_hours), line(&week)));
     // The column is narrow: only the shares are written, and the popover tells when each window starts over.
     let shares = format!("{} · {}", five_hours.percent(), week.percent());
-    // Under the pointer each share is named, with when its window starts over.
-    let explained =
-      SharedString::from(format!("{}: {} · {}: {}", tr("footerFiveHourLimit"), line(&five_hours), tr("footerWeeklyLimit"), line(&week)));
     // The meter paints no background of its own: the area around it and the refresh button does, so that they read as one.
     let bare = ButtonCustomVariant::new(cx).foreground(cx.theme().foreground);
-    let trigger =
-      Button::new("footer-usage").custom(bare).small().cursor_pointer().tooltip(explained).accessibility_label(tr("usageButtonUsage")).child(
-        h_flex()
-          // The figures as one value, for a screen reader and the tests.
-          .id("footer-usage-said")
-          .test_support()
-          .role(gpui_kit::accesskit::Role::Group)
-          .aria_value(said.clone())
-          .gap_2()
-          .items_center()
-          .child(crate::model_card::agent_icon(assistant.icon.as_deref(), cx).size_3p5())
-          .child(h_flex().w_10().child(five_hours.bar(cx)))
-          .child(div().min_w_0().truncate().text_size(FONT_SIZE_SM).text_color(palette.text_secondary).child(shares)),
-      );
+    let trigger = Button::new("footer-usage").custom(bare).small().cursor_pointer().accessibility_label(tr("usageButtonUsage")).child(
+      h_flex()
+        // The figures as one value, for a screen reader and the tests.
+        .id("footer-usage-said")
+        .test_support()
+        .role(gpui_kit::accesskit::Role::Group)
+        .aria_value(said.clone())
+        .gap_2()
+        .items_center()
+        .child(crate::model_card::agent_icon(assistant.icon.as_deref(), cx).size_3p5())
+        .child(h_flex().w_10().child(five_hours.bar(cx)))
+        .child(div().min_w_0().truncate().text_size(FONT_SIZE_SM).text_color(palette.text_secondary).child(shares)),
+    );
     let workspace = cx.entity();
     let popover = Popover::new("footer-usage-popover")
       .anchor(Anchor::TopLeft)

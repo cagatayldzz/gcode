@@ -184,8 +184,6 @@ impl Workspace {
       project_filter: project_filter.clone(),
       navigator_project_filter: Vec::new(),
       navigator_statuses: HashSet::new(),
-      navigator_period: Default::default(),
-      navigator_hidden_providers: HashSet::new(),
       navigator_archived: false,
       navigator_undo: None,
       _navigator_undo_expiry: None,

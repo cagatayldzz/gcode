@@ -3,7 +3,7 @@
 use super::*;
 
 /// How many frames the scroll to the end takes.
-pub(super) const GLIDE_STEPS: u32 = 18;
+const GLIDE_STEPS: u32 = 18;
 
 impl Chat {
   /// The strips that say what is wrong with where the work starts or goes, each with what fixes it.
@@ -118,7 +118,6 @@ impl Render for Chat {
           .size_full()
           .child(list(self.list.clone(), cx.processor(|this, ix: usize, _, cx| this.render_list_item(ix, cx))).size_full().pt_2()),
       )
-      .child(self.measure_outline_room(cx))
       .children(self.render_outline(cx))
       .children(to_end.map(|button| h_flex().absolute().bottom_2().left_0().right_0().justify_center().child(button)));
     let conversation = v_flex().flex_1().min_w_0().h_full().child(messages).child(

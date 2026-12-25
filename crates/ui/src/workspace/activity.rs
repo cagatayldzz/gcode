@@ -19,8 +19,8 @@ pub(super) struct Session {
   pub(super) program: SharedString,
   pub(super) state: SessionState,
   pub(super) status: Status,
-  /// The id of the assistant of a conversation or draft; empty for a terminal.
-  pub(super) assistant: String,
+  /// The logo of its assistant, shown when it was only talk.
+  pub(super) logo: Option<String>,
   /// Its pull request conflicts with the base.
   pub(super) conflicted: bool,
   /// Whether the user has to act: to approve changed code, or to answer.
@@ -71,7 +71,7 @@ impl Workspace {
             state,
             // A terminal keeps no record of what it changed, so it is at work or done, and says apart when it wants to be looked at.
             conflicted: false,
-            assistant: String::new(),
+            logo: None,
             status: match state {
               SessionState::Working => Status::Working,
               SessionState::NeedsYou => Status::Approval,
@@ -101,7 +101,7 @@ impl Workspace {
         program: assistant.as_ref().map_or_else(|| conversation.assistant.clone(), |assistant| assistant.program.clone()).into(),
         state: SessionState::of(!conversation.waiting.is_empty(), conversation.working, conversation.unseen),
         status: conversation.board_status(),
-        assistant: conversation.assistant.clone(),
+        logo: assistant.and_then(|assistant| assistant.icon.clone()),
         conflicted: shown.conflicted && conversation.board_status() == ws_conversation::Status::PullRequest,
         awaits: conversation.awaits_user(),
         archived: conversation.archived,

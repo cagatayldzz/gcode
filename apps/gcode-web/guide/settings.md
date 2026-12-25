@@ -12,7 +12,7 @@ Press `⌘,`, or click your profile's mark at the bottom of the rail and choose 
 | The app | **General** | Advanced | Asking before quitting while an assistant works, the data folder and the welcome tour. |
 | The app | **General** | About | The version and data folder, [updates](#updates), [feedback](#feedback) and links to the project. |
 | The app | **Appearance** | Appearance | **Color scheme**: System (follows macOS), Light or Dark. **Themes**: GitHub (the default), Carbon or the app's own, each with a light and a dark look. **Customize colors**, **Window opacity**, **Font** (GitHub, Geist or Inter) and the font sizes of code (9–24 px, 13 by default) and of the Explorer (14 px by default). The terminal keeps its own size. |
-| The app | **Appearance** | Layout | The sidebar, the terminal's position, preview tabs and the band with the usage limits under a conversation. |
+| The app | **Appearance** | Layout | The sidebar, the terminal's position, and preview tabs. |
 | The app | **Conversations** | Conversations | Whether finished steps stay unfolded. |
 | The app | **Keyboard shortcuts** | Keyboard shortcuts | Every command with its key, as the keymap has it. |
 | The app | **Code** | Editor | Auto Save and the minimap. |

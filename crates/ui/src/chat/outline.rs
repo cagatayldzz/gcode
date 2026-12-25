@@ -1,8 +1,7 @@
 //! The outline of a conversation: a short line for each message of the user, down the left side of the messages. The lines
-//! near the pointer widen like a wave, a card says what that message asked and how it was answered, and a click goes there. The
-//! outline needs room beside the messages: it fades away in a narrow view and back in a wide one.
+//! near the pointer widen like a wave, a card says what that message asked and how it was answered, and a click goes there.
 
-use super::{view::GLIDE_STEPS, *};
+use super::*;
 use crate::components::KeyboardStop as _;
 
 /// The width, in rems, of a line the pointer is nowhere near.
@@ -24,6 +23,7 @@ const CREEP: [Duration; 3] = [Duration::from_millis(110), Duration::from_millis(
 /// The most characters of a message or an answer the card lays out, which is more than it has room for.
 const PREVIEW_CHARS: usize = 240;
 
+<<<<<<< Updated upstream
 /// How wide, in rems, the messages have to be for the outline: their column with room beside it for the lines.
 const ROOMY_WIDTH: f32 = 54.;
 
@@ -43,6 +43,8 @@ fn creep_of(place: usize) -> Option<(bool, Duration)> {
   }
 }
 
+=======
+>>>>>>> Stashed changes
 /// Which line the pointer is on, and where the wave came from, so that the lines move on from there.
 #[derive(Default)]
 pub(super) struct Outline {
@@ -53,6 +55,7 @@ pub(super) struct Outline {
   before: Option<usize>,
   /// Counts the changes; each one starts the movement anew.
   change: usize,
+<<<<<<< Updated upstream
   /// While the pointer is on the outline, which message its first line stands for; else the lines follow what is being read.
   first: Option<usize>,
   /// Moves the lines on while the pointer rests near an end.
@@ -63,6 +66,8 @@ pub(super) struct Outline {
   fades: usize,
   /// Runs while the outline fades out, after which it is not drawn any more.
   leaving: Option<Task<()>>,
+=======
+>>>>>>> Stashed changes
 }
 
 /// The width of the line at `index` while the pointer is on the line at `hovered`.
@@ -104,38 +109,15 @@ impl Chat {
     turns
   }
 
-  /// Scrolls to the message at `at` over a few frames, slowing as it arrives.
+  /// Takes the list to the message at `at`.
   fn show_turn(&mut self, at: usize, cx: &mut Context<Self>) {
-    let Some(target) = self.rows.iter().position(|row| row.start == at) else { return };
-    let from = self.list.logical_scroll_top().item_ix;
-    // Gliding through a long conversation would only be a blur, so most of a long way is left out.
-    if from.abs_diff(target) > GLIDE_ROWS {
-      let near = if from > target { target + GLIDE_ROWS } else { target - GLIDE_ROWS };
-      self.list.scroll_to(ListOffset { item_ix: near, offset_in_item: Pixels::ZERO });
-    }
-    self.glide = Some(cx.spawn(async move |this, cx| {
-      for step in 1..=GLIDE_STEPS {
-        cx.background_executor().timer(Duration::from_millis(16)).await;
-        let kept = this.update(cx, |this, cx| {
-          let end = ListOffset { item_ix: target, offset_in_item: Pixels::ZERO };
-          if step == GLIDE_STEPS {
-            this.list.scroll_to(end);
-          } else {
-            // A cubic ease out, as on the way to the end. The distance is read each frame, since rows that come into sight
-            // are only then measured.
-            let left = |step: u32| (1. - step as f32 / GLIDE_STEPS as f32).powi(3);
-            this.list.scroll_by(this.distance_to(end) * (1. - left(step) / left(step - 1)));
-          }
-          cx.notify();
-        });
-        if kept.is_err() {
-          return;
-        }
-      }
-    }));
+    let Some(item_ix) = self.rows.iter().position(|row| row.start == at) else { return };
+    self.glide = None;
+    self.list.scroll_to(ListOffset { item_ix, offset_in_item: Pixels::ZERO });
     cx.notify();
   }
 
+<<<<<<< Updated upstream
   /// How far the list is from having `end` at its top. The list only tells where it is, so it is put there and back, with
   /// nothing drawn in between.
   fn distance_to(&self, end: ListOffset) -> Pixels {
@@ -227,6 +209,17 @@ impl Chat {
     .size_full()
   }
 
+=======
+  /// Moves the wave to the message at `at`, or lets the lines rest.
+  fn hover_outline(&mut self, at: Option<usize>, cx: &mut Context<Self>) {
+    if self.outline.hovered == at {
+      return;
+    }
+    self.outline = Outline { hovered: at, before: self.outline.hovered, change: self.outline.change + 1 };
+    cx.notify();
+  }
+
+>>>>>>> Stashed changes
   /// What the line of the message at `at` is called: the start of the message. Cheap, since every line has one on every frame.
   fn line_name(&self, at: usize) -> String {
     match self.conversation.items.get(at) {
@@ -257,8 +250,7 @@ impl Chat {
   pub(super) fn render_outline(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
     let asked: Vec<usize> =
       self.conversation.items.iter().enumerate().filter(|(_, item)| matches!(item, Item::User { .. })).map(|(at, _)| at).collect();
-    let roomy = self.outline.roomy == Some(true);
-    if asked.len() < 2 || (!roomy && self.outline.leaving.is_none()) {
+    if asked.len() < 2 {
       return None;
     }
     let sight = self.turns_in_sight();
@@ -331,13 +323,7 @@ impl Chat {
         }
       }))
       .children(marks);
-    let rail = v_flex().absolute().top_0().bottom_0().left_3().justify_center().child(column);
-    if self.outline.fades == 0 {
-      return Some(rail.into_any_element());
-    }
-    let fade = SharedString::from(format!("chat-outline-fade-{}", self.outline.fades));
-    let rail = rail.with_animation(fade, Animation::new(FADE), move |rail, done| rail.opacity(if roomy { done } else { 1. - done }));
-    Some(rail.into_any_element())
+    Some(v_flex().absolute().top_0().bottom_0().left_3().justify_center().child(column).into_any_element())
   }
 
   /// The card beside the line under the pointer: the message and the start of its answer.

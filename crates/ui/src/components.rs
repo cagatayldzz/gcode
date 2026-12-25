@@ -666,26 +666,31 @@ pub(crate) fn repository_notice(text: String, action: Button, cx: &App) -> AnyEl
 pub(crate) fn status_look(status: ws_conversation::Status, conflicted: bool, cx: &App) -> (&'static str, Hsla) {
   use ws_conversation::Status;
   let theme = cx.theme();
-  // A conflict is asked about first, before the pull request counts as one more thing that needs approval.
-  if conflicted && status == Status::PullRequest {
-    return ("icons/triangle-alert.svg", colors(cx).conflicted);
-  }
-  match status.shown() {
+  match status {
+    Status::PullRequest if conflicted => ("icons/triangle-alert.svg", colors(cx).conflicted),
     Status::Draft => ("status/draft.svg", theme.muted_foreground),
     Status::Working => ("status/in-progress.svg", theme.warning),
+    Status::Approval => ("status/in-review.svg", theme.primary),
+    Status::Changed => ("status/changed.svg", colors(cx).conflicted),
+    Status::PullRequest => ("status/pull-request.svg", colors(cx).renamed),
     Status::Done => ("status/done.svg", theme.success),
-    _ => ("status/in-review.svg", theme.primary),
+    // Where no one assistant is meant, such as beside a conversation list's filter; a conversation shows its assistant's logo.
+    Status::Chat => ("icons/message-square.svg", theme.muted_foreground),
   }
 }
 
-/// The mark of a conversation's status.
-pub(crate) fn status_icon(status: ws_conversation::Status, conflicted: bool, cx: &App) -> Icon {
+/// The mark of a conversation's status. Talk that changed no code has no work to report on, so it wears the logo of its assistant,
+/// given as `logo`.
+pub(crate) fn status_icon(status: ws_conversation::Status, conflicted: bool, logo: Option<&str>, cx: &App) -> Icon {
+  if status == ws_conversation::Status::Chat {
+    return crate::model_card::agent_icon(logo, cx);
+  }
   let (icon, tint) = status_look(status, conflicted, cx);
   Icon::empty().path(icon).text_color(tint)
 }
 
 /// A conversation's status as its icon alone, for the row that names it. The tooltip says the name and what it means.
-pub(crate) fn status_mark(status: ws_conversation::Status, conflicted: bool, cx: &App) -> Stateful<Div> {
+pub(crate) fn status_mark(status: ws_conversation::Status, conflicted: bool, logo: Option<&str>, cx: &App) -> Stateful<Div> {
   // A conflict is what holds a pull request back, so it is said instead of the usual sentence.
   let about: SharedString = if conflicted && status == ws_conversation::Status::PullRequest {
     tr("componentsPullRequest").into()
@@ -695,7 +700,7 @@ pub(crate) fn status_mark(status: ws_conversation::Status, conflicted: bool, cx:
   div()
     .id("chat-status")
     .flex_none()
-    .child(status_icon(status, conflicted, cx).size_4())
+    .child(status_icon(status, conflicted, logo, cx).size_4())
     .tooltip(move |window, cx| Tooltip::new(about.clone()).build(window, cx))
 }
 

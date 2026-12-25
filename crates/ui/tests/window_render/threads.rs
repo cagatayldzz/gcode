@@ -955,6 +955,7 @@ fn an_untrusted_project_starts_no_assistant(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn the_status_filter_keeps_the_statuses_ticked_one_after_another(cx: &mut TestAppContext) {
   let (_data, handle) = open_window_with_project_trust(cx, true);
+<<<<<<< Updated upstream
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
     window.click("activity-toggle", cx);
@@ -963,6 +964,9 @@ fn the_status_filter_keeps_the_statuses_ticked_one_after_another(cx: &mut TestAp
   draw_every_window(cx);
   // The archive is the first row and the statuses follow it: "Working" is the second, "Done" the fourth.
   for keys in ["down down enter", "down down down down enter"] {
+=======
+  for id in ["activity-toggle", "navigator-status-filter", "status-filter-Draft", "status-filter-Working"] {
+>>>>>>> Stashed changes
     cx.update_window(handle, |_, window, cx| {
       window.render_frame(cx);
       window.click("navigator-status-filter", cx);
@@ -972,6 +976,14 @@ fn the_status_filter_keeps_the_statuses_ticked_one_after_another(cx: &mut TestAp
     cx.simulate_keystrokes(handle, keys);
     draw_every_window(cx);
   }
+<<<<<<< Updated upstream
+=======
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("status-filter-all").is_some(), "the panel is still open");
+  })
+  .unwrap();
+>>>>>>> Stashed changes
 }
 
 // The rail opens the Automations page, which offers the ready-made automations.
@@ -1476,6 +1488,7 @@ fn the_footer_opens_the_usage(cx: &mut TestAppContext) {
   })
   .unwrap();
 }
+<<<<<<< Updated upstream
 
 // The filter of the search field takes the threads of an assistant out of the list, and puts them back.
 #[gpui_kit::test]
@@ -1510,3 +1523,5 @@ fn the_filter_takes_an_assistant_out_of_the_thread_list(cx: &mut TestAppContext)
     assert_eq!(listed(cx), shown);
   }
 }
+=======
+>>>>>>> Stashed changes
