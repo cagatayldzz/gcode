@@ -1,7 +1,7 @@
 //! The branch of a conversation, from its first commit to the merge. A conversation that changes code has a branch of its own, whose
 //! name (after the project) is kept for it from its first change; one that only talks has none. When a turn ends its work is
 //! committed there, unless the preference `branch_after_turn` is
-//! off. With `merge_after_turn` the commit is pushed, its pull request opened and merged without being asked. Otherwise the user
+//! off. Committed work leaves the folder, which goes on showing the base, until the next message of the conversation. With `merge_after_turn` the commit is pushed, its pull request opened and merged without being asked. Otherwise the user
 //! approves twice. First the changed code: what is left is committed, the branch is pushed to `origin` and a pull
 //! request is opened. Then the pull request, which the hosting service merges into the base. The app never commits to the local base.
 //! A dialog asks only about files that cannot be told apart from the work of others or may hold a secret.
@@ -547,8 +547,14 @@ impl Workspace {
     if conversation.working || !conversation.waiting.is_empty() || self.branch_jobs.contains_key(&conversation.id) {
       return;
     }
+    // All of the work is on the branch, so the folder lets go of it. A turn that only talked comes here too, after its message
+    // had brought the work back.
+    if conversation.loose_files().is_empty() {
+      self.set_aside(chat, None, window, cx);
+      return;
+    }
     // Outside a repository there is no branch, which is no failure of the turn.
-    if conversation.loose_files().is_empty() || ws_git::repository_root(&conversation.folder).is_err() {
+    if ws_git::repository_root(&conversation.folder).is_err() {
       return;
     }
     self.plan_work(
@@ -565,6 +571,7 @@ impl Workspace {
         if plan.offers.is_empty() {
           // The branch has all of it already, or the changes were taken back.
           chat.update(cx, |chat, cx| chat.place(&plan.files, &plan.parts, cx));
+          this.set_aside(chat, None, window, cx);
         } else if doubtful {
           // Without the doubtful files the commit would be incomplete, so the user decides about all of them.
           this.offer_turn_review(chat, &plan.branch, window, cx);
@@ -749,7 +756,7 @@ impl Workspace {
           After::Merge => this.push_conversation(chat, target, true, window, cx),
           // A turn that ended while the message was written found the branch busy.
           After::Stay => this.branch_turn(chat, window, cx),
-          After::Wait => {}
+          After::Wait => this.set_aside(chat, None, window, cx),
         }
       },
       window,

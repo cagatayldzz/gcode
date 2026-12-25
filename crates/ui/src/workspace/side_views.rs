@@ -160,9 +160,13 @@ impl Workspace {
     if let Some((diff, _)) = self.side_views.diffs.get(&key) {
       // Beside a conversation of this project only its own files are listed, as its card counts them; else every change is.
       let own = self.shown_chat.as_ref().map(|chat| &chat.read(cx).conversation);
-      let own = own.filter(|conversation| conversation.project == key.1).map(|conversation| conversation.own_files());
+      let own = own.filter(|conversation| conversation.project == key.1);
+      // Work that left the folder is read from its branch instead.
+      let branch = own.and_then(|conversation| conversation.open_branch()).filter(|branch| branch.aside);
+      let branch = branch.map(|branch| (branch.name.clone(), branch.base.clone()));
+      let own = own.map(|conversation| conversation.own_files());
       diff.update(cx, |diff, cx| {
-        diff.limit(own);
+        diff.limit(own, branch);
         diff.reload(cx);
       });
     }

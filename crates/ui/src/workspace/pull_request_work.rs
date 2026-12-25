@@ -1,5 +1,5 @@
-//! What happens around a pull request: its work leaves the folder, which goes on showing the base, comes back before the
-//! conversation works again, and conflicts with the base are handed to the assistant to combine.
+//! What happens around the work of a branch: once committed it leaves the folder, which goes on showing the base, comes back before
+//! the conversation works again, and conflicts with the base are handed to the assistant to combine.
 
 use super::*;
 use crate::strings::{tr, trf};
@@ -60,7 +60,7 @@ fn base_request(resolution: &ws_git::BaseResolution, root: &Path) -> String {
 
 // Moving the work of an open pull request, and fixing its conflicts.
 impl Workspace {
-  /// Takes the work of a conversation whose pull request is open out of the folder, then merges the request `merge` names.
+  /// Takes the work a conversation committed to its branch out of the folder, then merges the request `merge` names.
   pub(super) fn set_aside(&mut self, chat: Entity<Chat>, merge: Option<(WorkBranch, u64)>, window: &mut Window, cx: &mut Context<Self>) {
     let conversation = &chat.read(cx).conversation;
     // A turn that began meanwhile works on these files.
@@ -96,6 +96,8 @@ impl Workspace {
           Err(error) => window.push_notification(crate::failure(trf("pullRequestWorkWorkStays", &[&error])), cx),
         }
         this.refresh_job_status(&project, cx);
+        // The panel lists what the branch holds from here on.
+        this.reload_side_diff(cx);
         if let Some((target, number)) = merge {
           this.merge_request(chat, target, number, window, cx);
         }

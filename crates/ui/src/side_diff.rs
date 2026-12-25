@@ -1,5 +1,6 @@
 //! The diff of the panel at the right, made for its narrow column: the staged and unstaged files above, and below them the diff of
-//! the file chosen among them, if any. Beside a conversation only that conversation's own files are listed. It is apart from the diffs of the main area, so choosing a file here moves nothing there.
+//! the file chosen among them, if any. Beside a conversation only that conversation's own files are listed, and once its work left
+//! the folder those its branch changes. It is apart from the diffs of the main area, so choosing a file here moves nothing there.
 
 use crate::strings::tr;
 use crate::{
@@ -81,6 +82,8 @@ pub(crate) struct SideDiff {
   wanted: Option<PathBuf>,
   /// The files (absolute) the list is limited to, those of the conversation beside it; `None` lists every change.
   own: Option<Vec<PathBuf>>,
+  /// The branch and its base to list instead of the folder's changes, for work that was taken out of the folder.
+  branch: Option<(String, String)>,
   scroll: UniformListScrollHandle,
 }
 
@@ -108,13 +111,21 @@ impl SideDiff {
       stale: false,
       wanted: None,
       own: None,
+      branch: None,
       scroll: UniformListScrollHandle::new(),
     }
   }
 
-  /// Limits the list to `own` files (absolute), or lifts the limit with `None`. It applies from the next read.
-  pub fn limit(&mut self, own: Option<Vec<PathBuf>>) {
+  /// Limits the list to `own` files (absolute), or lifts the limit with `None`. With a `branch` and its base the files that branch
+  /// changes are listed instead. It applies from the next read.
+  pub fn limit(&mut self, own: Option<Vec<PathBuf>>, branch: Option<(String, String)>) {
     self.own = own;
+    // The diff of the folder and that of the branch differ, so a shown one is not kept across.
+    if self.branch != branch {
+      self.branch = branch;
+      self.chosen = None;
+      self.forget_diff();
+    }
   }
 
   /// The changes among the `own` files. Changes are named from the top of the repository, which a project may be a folder of.
@@ -133,8 +144,15 @@ impl SideDiff {
       return;
     }
     let (root, wanted) = (self.root.clone(), self.wanted.clone());
-    let (asked, own) = (wanted.clone(), self.own.clone());
+    let (asked, own, branch) = (wanted.clone(), self.own.clone(), self.branch.clone());
     let work = cx.background_executor().spawn(async move {
+      if let Some((branch, base)) = branch {
+        let files = ws_git::branch_changes(&root, &branch, &base)?;
+        let counts = files.iter().map(|file| (file.change.path.clone(), (file.added, file.removed))).collect();
+        let changes: Vec<Change> = files.into_iter().map(|file| file.change).collect();
+        let found = asked.and_then(|file| Self::find(&root, &file, &changes));
+        return Ok(Listing { counts, changes, found });
+      }
       let summary = ws_git::summary(&root).ok_or_else(|| tr("sideDiffNotGit").to_string())?;
       if let Some(error) = summary.status_error {
         return Err(error);
@@ -199,7 +217,7 @@ impl SideDiff {
   fn select(&mut self, path: PathBuf) {
     self.wanted = None;
     let Load::Ready(listing) = &self.listing else { return };
-    let rows = Self::rows(&listing.changes);
+    let rows = self.rows(&listing.changes);
     // A partly staged file has two rows; the unstaged one holds what is newest.
     let row = rows.iter().enumerate().rev().find_map(|(index, row)| match row {
       ListRow::File(side, change) if change.path == path => Some((index, *side)),
@@ -260,10 +278,12 @@ impl SideDiff {
     };
     let previous = matches!(self.diff, Load::Ready(_)).then(|| self.patch.clone());
     let (root, theme) = (self.root.clone(), crate::diff_view::highlight_theme(cx));
+    let branch = self.branch.clone();
     let work = cx.background_executor().spawn(async move {
-      let patch = match &from {
-        Some(from) => ws_git::renamed_file_diff(&root, &file, from)?,
-        None => ws_git::file_diff(&root, &file)?,
+      let patch = match (&branch, &from) {
+        (Some((branch, base)), _) => ws_git::branch_file_diff(&root, branch, base, &file)?,
+        (None, Some(from)) => ws_git::renamed_file_diff(&root, &file, from)?,
+        (None, None) => ws_git::file_diff(&root, &file)?,
       };
       if previous.as_deref() == Some(patch.as_str()) {
         return Ok(None);
@@ -301,10 +321,12 @@ impl SideDiff {
     }
   }
 
-  /// The rows of the list: the staged files under their heading, then the unstaged ones.
-  fn rows(changes: &[Change]) -> Vec<ListRow> {
+  /// The rows of the list: the staged files under their heading, then the unstaged ones. A branch has nothing staged, so its files
+  /// stand under one heading.
+  fn rows(&self, changes: &[Change]) -> Vec<ListRow> {
     let mut rows = Vec::new();
-    for side in [StageSide::Staged, StageSide::Unstaged] {
+    let sides: &[StageSide] = if self.branch.is_some() { &[StageSide::Unstaged] } else { &[StageSide::Staged, StageSide::Unstaged] };
+    for &side in sides {
       rows.push(ListRow::Heading(side));
       let before = rows.len();
       rows.extend(Self::on_side(changes, side).map(|change| ListRow::File(side, change.clone())));
@@ -356,11 +378,15 @@ impl SideDiff {
       .gap_2()
       .items_center()
       .text_size(FONT_SIZE_SM)
-      .child(div().font_weight(FontWeight::SEMIBOLD).child(if staged { tr("gitChangesStaged") } else { tr("commonChanges") }))
+      .child(div().font_weight(FontWeight::SEMIBOLD).child(match &self.branch {
+        Some((branch, _)) => SharedString::from(branch.clone()),
+        None if staged => tr("gitChangesStaged").into(),
+        None => tr("commonChanges").into(),
+      }))
       .child(div().text_color(muted).child(files.to_string()))
       .when(added + removed > 0, |row| row.child(Self::counts(added, removed, cx)))
       .child(div().flex_1())
-      .when(files > 0, |row| row.child(all))
+      .when(files > 0 && self.branch.is_none(), |row| row.child(all))
       .into_any_element()
   }
 
@@ -395,7 +421,7 @@ impl SideDiff {
       .child(crate::file_icons::render(&change.path, cx))
       .child(Self::path_label(&change.path, cx).flex_1())
       .when_some(counts, |row, (added, removed)| row.child(Self::counts(added, removed, cx)))
-      .child(button)
+      .when(self.branch.is_none(), |row| row.child(button))
       .on_click(cx.listener(move |this, _, _, cx| this.choose(side, path.clone(), cx)))
       .into_any_element()
   }
@@ -416,7 +442,7 @@ impl SideDiff {
 
   /// The list of files, as tall as its rows up to a share of the panel, or up to all of it while no diff is shown below.
   fn list(&self, listing: &Listing, cx: &mut Context<Self>) -> impl IntoElement {
-    let rows = Self::rows(&listing.changes);
+    let rows = self.rows(&listing.changes);
     let height = rems(rows.len() as f32 * ROW_HEIGHT);
     let list = uniform_list(
       "side-diff-files",
