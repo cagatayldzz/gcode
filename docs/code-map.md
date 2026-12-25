@@ -152,7 +152,7 @@ compiles every package of the workspace with its tests and benchmarks on each pl
 | `change_view.rs` | `ChangeView`: the diff of the chosen file in the Changes view |
 | `commit_view.rs` | `CommitView`: a commit of History (message, files, diff) |
 | `all_changes.rs` | `AllChanges`: one virtualized diff of the whole working tree |
-| `side_diff.rs` | `SideDiff`: the Diff view of the panel at the right: staged and unstaged files with stage buttons, and the chosen file's diff in a compact `DiffTable` (one number column, a colored bar for changed lines, one-line folds) |
+| `side_diff.rs` | `SideDiff`: the Diff view of the panel at the right: staged and unstaged files with stage buttons, and, once a file is clicked (clicking it again closes it), its diff in a compact `DiffTable` (one number column, a colored bar for changed lines, one-line folds) |
 | `diff_view.rs` | `ShownDiff`: the Kit `Diff` with theme-colored lines, `parse_patch` (language-aware), and `warm`: hunks are colored in the background when a patch is read (and for files that just got changes) and kept in a cache by language and text, so a diff paints with its colors from the first frame |
 | `panel_view.rs` | `PanelView` / `PanelPage`: run an extension's panel off the interface thread and draw the `View` it returns in the sidebar and the main area; `WorkspaceHost` (what a panel may ask the app for) |
 | `task_dialog.rs` | `TaskDialog`: runs an extension's `Task` with a log, progress, cancel and a review step |
