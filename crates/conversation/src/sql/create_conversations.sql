@@ -1,0 +1,6 @@
+CREATE TABLE IF NOT EXISTS conversations (
+  id TEXT PRIMARY KEY,
+  version INTEGER NOT NULL,
+  saved INTEGER NOT NULL,
+  header TEXT NOT NULL
+)
