@@ -299,6 +299,8 @@ fn the_outline_previews_a_message(cx: &mut TestAppContext) {
     items.push(serde_json::json!({ "kind": "reply", "text": format!("Answer {turn}"), "at": 2 }));
   }
   let (handle, _data, _turn) = open_items(items, cx);
+  cx.simulate_window_resize(handle, gpui_kit::size(gpui_kit::px(1600.), gpui_kit::px(900.)));
+  draw(cx);
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
     assert!(window.try_find("chat-outline-0").is_some() && window.try_find("chat-outline-4").is_some());
@@ -316,7 +318,6 @@ fn the_outline_previews_a_message(cx: &mut TestAppContext) {
   .unwrap();
   draw(cx);
 }
-<<<<<<< Updated upstream
 
 /// The outline needs room beside the messages: a narrow window takes it away and a wide one brings it back.
 #[gpui_kit::test]
@@ -386,5 +387,3 @@ fn a_line_of_the_outline_scrolls_to_its_message(cx: &mut TestAppContext) {
   })
   .unwrap();
 }
-=======
->>>>>>> Stashed changes
