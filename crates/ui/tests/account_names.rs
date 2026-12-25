@@ -6,6 +6,8 @@ mod strings {
   pub use ws_ui::strings::{tr, trf, trn};
 }
 
+// Only the parts that need no window are checked here.
+#[allow(dead_code)]
 #[path = "../src/account_names.rs"]
 mod account_names;
 
