@@ -1,5 +1,6 @@
 //! A conversation with an assistant that reads and writes one JSON object per line. Nothing here knows about the interface.
 
+mod database;
 mod delegation;
 mod draft;
 mod edits;
@@ -26,7 +27,7 @@ pub use protocol::{
 pub use provider::{provider, AppServerProtocol, Found, Logs, Opening, Protocol, Provider, StreamJsonProtocol, PROVIDERS};
 pub use reference::with_references;
 pub use relay::{busy_elsewhere, run_relay, set_busy};
-pub use store::{Unreadable, TRANSCRIPT_VERSION};
+pub use store::{revisions_of, saved_text, saved_texts, Unreadable, TRANSCRIPT_VERSION};
 pub use transcript::{
   linked_issue, load, load_all, load_reporting, remove, save, written_in, Conversation, IssueStage, Item, Reach, Status, WorkBranch,
 };

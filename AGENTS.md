@@ -16,7 +16,7 @@ The product's name is written in `product.toml` only; code, scripts and workflow
 
 One language per file: never write shell, AppleScript, SQL or any other language inside a Rust string. Put it in its own file (`.sh`, `.applescript`…) next to the code that uses it, build it in with `include_str!` when the program has to carry it, and run that file. Test doubles of external programs are files in the package's `tests/fixtures/`.
 
-Workspace: `apps/*` (executables), `crates/*` (libraries). An executable that only serves one library sits inside it (`crates/runtime/session-host`, `crates/updater/release-sign`). Dependencies: `apps/gcode-desktop` → `app` → `ui` → `terminal`, `git`, `storage`, `index`. Keep `apps/gcode-desktop` a thin entry point; put application logic in `crates/*`. `terminal`, `git`, `storage` and `index` never depend on the interface. No `unsafe` (`unsafe_code = "deny"`). Update `docs/` when architecture changes (crate boundaries, window layout, files in the data directory).
+Workspace: `apps/*` (executables), `crates/*` (libraries). An executable that only serves one library is in its `src/bin/`. Dependencies: `apps/gcode-desktop` → `app` → `ui` → `terminal`, `git`, `storage`, `index`. Keep `apps/gcode-desktop` a thin entry point; put application logic in `crates/*`. `terminal`, `git`, `storage` and `index` never depend on the interface. No `unsafe` (`unsafe_code = "deny"`). Update `docs/` when architecture changes (crate boundaries, window layout, files in the data directory).
 
 # Workflows
 

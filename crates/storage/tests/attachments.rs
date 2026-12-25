@@ -17,7 +17,7 @@ fn a_deleted_conversation_takes_only_its_own_attachments() {
   let deleted = format!("@\"{}\" @{}", own.display(), shared.display());
   let named = attachments_named_in(data.path(), &deleted);
   assert_eq!(named.len(), 2);
-  assert_eq!(remove_unreferenced_attachments(data.path(), named).unwrap(), 1);
+  assert_eq!(remove_unreferenced_attachments(data.path(), named, &[]).unwrap(), 1);
   assert!(!own.exists() && shared.exists());
 }
 
@@ -34,6 +34,6 @@ fn unused_attachments_go_after_a_while() {
     fs::write(file, "a").unwrap();
   }
   fs::write(data.path().join("drafts/a.json"), "6-drafted.png").unwrap();
-  assert_eq!(remove_old_attachments(data.path(), Duration::from_secs(3600)).unwrap(), 1);
+  assert_eq!(remove_old_attachments(data.path(), Duration::from_secs(3600), &[]).unwrap(), 1);
   assert!(!old.exists() && drafted.exists() && fresh.exists());
 }
