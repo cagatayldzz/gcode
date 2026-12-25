@@ -11,6 +11,7 @@ mod reference;
 mod relay;
 mod store;
 mod transcript;
+mod turn_changes;
 mod usage;
 
 pub use delegation::{descendants, ready, task_report, RUNNING_TASKS};
@@ -29,4 +30,5 @@ pub use store::{Unreadable, TRANSCRIPT_VERSION};
 pub use transcript::{
   linked_issue, load, load_all, load_reporting, remove, save, written_in, Conversation, IssueStage, Item, Reach, Status, WorkBranch,
 };
+pub use turn_changes::{TurnChanges, TurnFile};
 pub use usage::{parse_claude, parse_codex, read_claude, read_codex, reset_time, LimitAlert, Usage, CLAUDE_ARGUMENTS};

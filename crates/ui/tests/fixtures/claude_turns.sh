@@ -81,7 +81,9 @@ while read -r line; do
           result false
           ;;
         *script*)
-          # A command changes the file, so that no writing tool names it.
+          # A command changes the file, so that no writing tool names it. Like a real one, it takes a moment to start, by which time
+          # the folder has been looked at.
+          sleep 1
           printf 'after\nmore\n' > notes.txt
           echo '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"s1","name":"Bash","input":{"command":"./edit"}}]}}'
           echo '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"s1","content":"ok"}]}}'

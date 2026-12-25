@@ -115,6 +115,21 @@ impl FolderWatch {
   }
 }
 
+/// How many lines a file gained and lost between two versions, named by their object ids in the repository at `root`. A missing
+/// version is a file that is not there; a binary file has no lines.
+pub fn version_line_counts(root: &Path, before: Option<&str>, after: Option<&str>) -> Result<(usize, usize), String> {
+  let repository = Repository::open(root).map_err(message)?;
+  let content = |id: Option<&str>| -> Result<Vec<u8>, String> {
+    let Some(id) = id else { return Ok(Vec::new()) };
+    let blob = Oid::from_str(id).and_then(|id| repository.find_blob(id)).map_err(message)?;
+    Ok(blob.content().to_vec())
+  };
+  let (old, new) = (content(before)?, content(after)?);
+  let patch = git2::Patch::from_buffers(&old, None, &new, None, None).map_err(message)?;
+  let (_, added, removed) = patch.line_stats().map_err(message)?;
+  Ok((added, removed))
+}
+
 /// The path of a file in the repository, also when it was named through a link; `None` outside it.
 fn relative(root: &Path, file: &Path) -> Option<PathBuf> {
   if let Ok(inside) = file.strip_prefix(root) {

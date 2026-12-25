@@ -5,8 +5,8 @@ use super::browser_pane::surface_tab;
 use super::*;
 use crate::components::{surface_column, Surface};
 use crate::quick_open::{FileChosen, QuickOpen};
-use crate::side_diff::SideDiff;
-use crate::strings::tr;
+use crate::side_diff::{NotChanged, SideDiff};
+use crate::strings::{tr, trf};
 
 /// Which of the panel's own views was chosen. A shell or a page chosen after it takes its place on screen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -28,8 +28,8 @@ pub(super) struct CodeView {
 pub(super) struct SideViews {
   /// The view chosen last.
   pub shown: Option<SideView>,
-  /// Each project's diff view, with the subscription that carries its stage buttons to the workspace.
-  diffs: HashMap<PathBuf, (Entity<SideDiff>, Subscription)>,
+  /// Each project's diff view, with the subscriptions that carry its requests to the workspace.
+  diffs: HashMap<PathBuf, (Entity<SideDiff>, [Subscription; 2])>,
   code: HashMap<PathBuf, CodeView>,
 }
 
@@ -66,9 +66,24 @@ impl Workspace {
       let staging = cx.subscribe_in(&diff, window, |this, _, request: &crate::change_view::StageRequest, window, cx| {
         this.stage_change(request, window, cx);
       });
-      self.side_views.diffs.insert(root.clone(), (diff, staging));
+      // A file without changes, such as one that was committed since, is still worth reading.
+      let project = root.clone();
+      let unchanged = cx.subscribe_in(&diff, window, move |this, _, NotChanged(file): &NotChanged, window, cx| match file.is_file() {
+        true => this.open_side_code_file(project.clone(), file.clone(), window, cx),
+        false => window.push_notification(crate::failure(trf("commonNotAnyMore", &[&file.display()])), cx),
+      });
+      self.side_views.diffs.insert(root.clone(), (diff, [staging, unchanged]));
     }
     self.select_side_view(SideView::Diff, window, cx);
+  }
+
+  /// Opens the panel's diff with `file` (absolute) chosen.
+  pub(super) fn show_side_change(&mut self, file: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+    self.open_side_diff(window, cx);
+    let Some(root) = self.surface_project(cx) else { return };
+    if let Some((diff, _)) = self.side_views.diffs.get(&root) {
+      diff.update(cx, |diff, cx| diff.show(file, cx));
+    }
   }
 
   /// Brings the code view of the project in view into the panel; a new one starts with the file search.

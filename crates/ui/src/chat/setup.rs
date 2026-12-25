@@ -87,6 +87,7 @@ impl Chat {
       saves: Default::default(),
       glide: None,
       open_turns: HashSet::new(),
+      open_changes: HashSet::new(),
       open_thoughts: HashSet::new(),
       heard: Instant::now(),
       stall_told: false,

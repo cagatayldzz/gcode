@@ -114,7 +114,7 @@ pub use status::{checked_out_branch, line_counts, quick_status, summary, Change,
 
 // Which conversation changed what in a folder they share.
 mod claims;
-pub use claims::{FolderWatch, Part};
+pub use claims::{version_line_counts, FolderWatch, Part};
 
 // Patches and file versions of the working tree.
 mod diff;

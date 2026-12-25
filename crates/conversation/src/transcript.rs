@@ -249,6 +249,8 @@ pub struct Conversation {
   pub coded: bool,
   /// Files that changed while its commands ran, which no writing tool named.
   pub touched: Vec<PathBuf>,
+  /// The files each turn changed, by the time of the message that began it.
+  pub turn_changes: BTreeMap<u64, crate::TurnChanges>,
   /// Its files (absolute) with changes that are not on its branch yet. `None` before anybody kept count: then it is all of them.
   pub loose: Option<Vec<PathBuf>>,
   /// The stage its issue was last moved to; `None` until its work on an issue began.
@@ -401,6 +403,10 @@ impl Conversation {
     self.handoff.push(handoff_of(other, &title, &theirs));
     self.handoff.append(&mut other.handoff);
     self.items = interleaved(std::mem::take(&mut self.items), other.items.clone());
+    // The turns that came along keep their lists of changed files.
+    for (turn, changes) in &other.turn_changes {
+      self.turn_changes.entry(*turn).or_insert_with(|| changes.clone());
+    }
     self.items.push(Item::Notice { text: format!("Joined with the thread \u{201c}{title}\u{201d}.") });
     for (id, text) in &other.about {
       self.about.entry(id.clone()).or_insert_with(|| text.clone());
