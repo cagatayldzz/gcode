@@ -1,6 +1,7 @@
 //! The drawer under a conversation, with its row of tabs, and the shells of the panel at the right, which are apart from it.
 
 use super::browser_pane::{surface_tab, BrowserPlace};
+use super::side_panel::SideShell;
 use super::*;
 use crate::components::{surface_picker, Surface};
 use crate::menu::{Menu, MenuButton as _};
@@ -19,10 +20,17 @@ impl Workspace {
     asked.filter(|path| self.projects.projects.iter().any(|project| &project.path == path)).or_else(|| self.projects.active.clone())
   }
 
-  /// The shell on screen in the panel at the right, if one is and it belongs to the project in view.
+  /// The shells of the panel on screen, for the project in view.
+  fn panel_shells(&self, cx: &App) -> Vec<Entity<Terminal>> {
+    let (Some(owner), Some(project)) = (self.side_owner(cx), self.surface_project(cx)) else { return Vec::new() };
+    let shells = self.side_shells.iter().filter(|shell| shell.owner == owner && shell.root == project);
+    shells.map(|shell| shell.terminal.clone()).collect()
+  }
+
+  /// The shell on screen in the panel at the right, if one is.
   pub(super) fn shown_side_shell(&self, cx: &App) -> Option<Entity<Terminal>> {
-    let (id, project) = (self.side_shell?, self.surface_project(cx)?);
-    self.side_shells.iter().find(|(root, terminal)| *root == project && terminal.entity_id() == id).map(|(_, terminal)| terminal.clone())
+    let id = self.side(cx)?.shell?;
+    self.panel_shells(cx).into_iter().find(|terminal| terminal.entity_id() == id)
   }
 
   /// Starts a shell in a tab of the panel at the right. It is not one of the drawer's: closing either leaves the other alone.
@@ -35,16 +43,17 @@ impl Workspace {
       return;
     }
     let Some(terminal) = self.start_terminal(root.clone(), window, cx) else { return };
-    self.side_shell = Some(terminal.entity_id());
-    self.side_shells.push((root, terminal.clone()));
+    let Some(owner) = self.side_owner(cx) else { return };
+    self.side_panels.entry(owner.clone()).or_default().shell = Some(terminal.entity_id());
+    self.side_shells.push(SideShell { owner, root, terminal: terminal.clone() });
     self.focus_pane(&terminal, window, cx);
     cx.notify();
   }
 
   /// The tabs of the panel's shells for the project in view.
   pub(super) fn side_shell_tabs(&self, cx: &mut Context<Self>) -> Vec<(Vec<EntityId>, AnyElement)> {
-    let Some(project) = self.surface_project(cx) else { return Vec::new() };
-    let shells: Vec<Entity<Terminal>> = self.side_shells.iter().filter(|(root, _)| *root == project).map(|(_, terminal)| terminal.clone()).collect();
+    let shells = self.panel_shells(cx);
+    let on_screen = self.side(cx).and_then(|side| side.shell);
     shells
       .into_iter()
       .map(|terminal| {
@@ -57,9 +66,11 @@ impl Workspace {
               this.close_pane(closed.clone(), window, cx);
             }),
           );
-        let tab = surface_tab(("side-shell", id), "icons/terminal.svg", terminal.read(cx).title(), self.side_shell == Some(id), close, cx)
+        let tab = surface_tab(("side-shell", id), "icons/terminal.svg", terminal.read(cx).title(), on_screen == Some(id), close, cx)
           .on_click(cx.listener(move |this, _, window, cx| {
-            this.side_shell = Some(chosen.entity_id());
+            if let Some(side) = this.side_mut(cx) {
+              side.shell = Some(chosen.entity_id());
+            }
             this.focus_pane(&chosen, window, cx);
             cx.notify();
           }))
@@ -71,12 +82,15 @@ impl Workspace {
 
   /// Takes a shell out of the panel at the right; a neighbor comes up in its place.
   pub(super) fn drop_side_shell(&mut self, terminal: &Entity<Terminal>, window: &mut Window, cx: &mut Context<Self>) {
-    let Some(at) = self.side_shells.iter().position(|(_, shell)| shell == terminal) else { return };
-    let (root, _) = self.side_shells.remove(at);
-    if self.side_shell == Some(terminal.entity_id()) {
-      let neighbor = self.side_shells.iter().rev().find(|(other, _)| *other == root).map(|(_, shell)| shell.clone());
-      self.side_shell = neighbor.as_ref().map(Entity::entity_id);
-      // The keyboard does not stay with a shell that is gone, so shortcuts keep working.
+    let Some(at) = self.side_shells.iter().position(|shell| shell.terminal == *terminal) else { return };
+    let closed = self.side_shells.remove(at);
+    let neighbor = self.side_shells.iter().rev().find(|shell| shell.owner == closed.owner && shell.root == closed.root);
+    let neighbor = neighbor.map(|shell| shell.terminal.clone());
+    let on_screen = self.side_owner(cx).as_ref() == Some(&closed.owner);
+    let Some(side) = self.side_panels.get_mut(&closed.owner).filter(|side| side.shell == Some(terminal.entity_id())) else { return };
+    side.shell = neighbor.as_ref().map(Entity::entity_id);
+    // The keyboard does not stay with a shell that is gone, so shortcuts keep working. A panel off screen never had it.
+    if on_screen {
       match neighbor {
         Some(shell) => self.focus_pane(&shell, window, cx),
         None => self.focus_handle.focus(window, cx),
@@ -98,10 +112,10 @@ impl Workspace {
   pub(super) fn show_drawer_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     self.drawer_browser = None;
     if let Some(chat) = self.shown_chat.clone() {
-      self.panels.drawer = true;
+      self.drawer_open = true;
       let project = chat.read(cx).conversation.project.clone();
       self.open_chat_project(project, window, cx);
-    } else if self.composer.is_some() && !self.panels.drawer {
+    } else if self.composer.is_some() && !self.drawer_open {
       self.toggle_composer_terminal(window, cx);
     }
     if !self.drawer_shown() {

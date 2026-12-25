@@ -137,6 +137,7 @@ impl Workspace {
   /// that project, or `None` when the conversation belongs to none.
   pub(super) fn show_new_thread(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<PathBuf> {
     self.set_draft_aside(window, cx);
+    self.reset_unwritten_side(cx);
     // The column of threads comes with the window, so what it says about the projects is read again.
     self.load_project_status(cx);
     // A single chosen project is the one; with several chosen, or none, the open project is.

@@ -115,7 +115,7 @@ impl Workspace {
     // The draft follows to the chosen project.
     self.keep_draft(cx);
     // An open drawer follows too, since its shells belong to the project.
-    if self.panels.drawer {
+    if self.drawer_open {
       if let Some(project) = self.composer.as_ref().map(|composer| composer.project.clone()) {
         self.open_chat_project(project, window, cx);
       }
@@ -200,6 +200,10 @@ impl Workspace {
       }
       // What a conversation is started with is the newest choice, so its follow-ups go there too.
       self.choose_for_app(agent, signed_in, cx);
+      // The panel opened while writing goes on beside the conversation.
+      if let Some(owner) = self.side_owner(cx).filter(|_| parent.is_none()) {
+        self.move_side(&owner, super::side_panel::SideOwner::Chat(conversation.id.clone()));
+      }
       self.clear_composer(window, cx);
       match parent {
         Some(parent) => self.delegate(conversation, parent, message, window, cx),
@@ -750,15 +754,13 @@ impl Workspace {
           },
         )))
         .child(
-          layout_switch("composer-terminal-button", "icons/panel-bottom.svg", self.panels.drawer, tr("commonToggleTerminal"))
+          layout_switch("composer-terminal-button", "icons/panel-bottom.svg", self.drawer_open, tr("commonToggleTerminal"))
             .on_click(cx.listener(|this, _, window, cx| this.toggle_composer_terminal(window, cx))),
         )
-        .child(layout_switch("composer-side-button", "icons/panel-right.svg", self.panels.side, tr("commonToggleRightPanel")).on_click(cx.listener(
-          |this, _, _, cx| {
-            this.panels.side = !this.panels.side;
-            cx.notify();
-          },
-        )))
+        .child(
+          layout_switch("composer-side-button", "icons/panel-right.svg", self.side_open(cx), tr("commonToggleRightPanel"))
+            .on_click(cx.listener(|this, _, _, cx| this.set_side_open(!this.side_open(cx), cx))),
+        )
         .into_any_element(),
     )
   }
@@ -766,7 +768,7 @@ impl Workspace {
   /// Opens or closes the terminal drawer of a new conversation; opening it starts a shell in the chosen project when there is none.
   pub(super) fn toggle_composer_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     let Some(composer) = &self.composer else { return };
-    let (open, project) = (!self.panels.drawer, composer.project.clone());
+    let (open, project) = (!self.drawer_open, composer.project.clone());
     if open && !self.projects.projects.iter().any(|entry| entry.path == project) {
       window.push_notification(Notification::info(tr("composerChooseProject")), cx);
       return;
@@ -774,7 +776,7 @@ impl Workspace {
     if open {
       self.open_chat_project(project, window, cx);
     }
-    self.panels.drawer = open;
+    self.drawer_open = open;
     // An open drawer shows what it has, or offers what it can open; nothing is started by opening it.
     if open {
       self.focus_terminal(window, cx);
@@ -785,7 +787,7 @@ impl Workspace {
   /// The window of a new conversation with its terminal drawer under it and its panel at the right, laid out as a conversation's.
   pub(super) fn render_composer_with_panels(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
     let Some(composer) = self.composer.as_ref() else { return div().into_any_element() };
-    let ConversationPanels { drawer, side: side_open, .. } = self.panels;
+    let (drawer, side_open) = (self.drawer_open, self.side_open(cx));
     let rem = window.rem_size();
     // In a narrow page the card gives way; the user's choice to show it stays.
     let card = self.composer_room.fits(rem).then(|| self.render_composer_card(cx)).flatten();
@@ -814,14 +816,13 @@ impl Workspace {
       .into_any_element();
     let above = if side_open {
       let close = cx.entity();
-      let panel = div().relative().size_full().child(self.render_side_panel(cx)).child(div().absolute().top_1().right_2().child(
-        super::device_pane::side_close_button(move |_, _, cx| {
-          close.update(cx, |this, cx| {
-            (this.panels.side, this.panels.side_maximized) = (false, false);
-            cx.notify();
-          })
-        }),
-      ));
+      let panel = div().relative().size_full().child(self.render_side_panel(cx)).child(
+        div()
+          .absolute()
+          .top_1()
+          .right_2()
+          .child(super::device_pane::side_close_button(move |_, _, cx| close.update(cx, |this, cx| this.set_side_open(false, cx)))),
+      );
       h_resizable("composer-side-split")
         .child(resizable_panel().size_range(rem * 22.0..Pixels::MAX).child(page))
         .child(resizable_panel().size(rem * 22.).size_range(rem * 18.0..Pixels::MAX).child(panel))

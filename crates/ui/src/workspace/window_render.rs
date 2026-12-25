@@ -221,7 +221,7 @@ impl Render for Workspace {
               // terminals; the other full-width views have none.
               if let Some(chat) = self.shown_chat.clone() {
                 // The terminal drawer is under the conversation, with a line between them.
-                let drawer = self.panels.drawer;
+                let drawer = self.drawer_open;
                 let above = self.render_chat_with_side(chat, window.rem_size(), cx);
                 div().flex_1().min_w_0().h_full().child(self.with_terminal_drawer(above, drawer, window.rem_size(), cx)).into_any_element()
               } else if self.composer.is_some() {
@@ -572,8 +572,8 @@ impl Render for Workspace {
                 // A conversation on screen brings its own two switches (terminal drawer, right panel) to the same place.
                 let layout = match self.shown_chat.clone() {
                   Some(chat) => {
-                    let panels = self.panels;
-                    Some(chat.update(cx, |chat, cx| chat.layout_buttons(panels.drawer, panels.side, cx).into_any_element()))
+                    let (drawer, side) = (self.drawer_open, self.side_open(cx));
+                    Some(chat.update(cx, |chat, cx| chat.layout_buttons(drawer, side, cx).into_any_element()))
                   }
                   None if self.composer.is_some() => self.composer_layout_buttons(cx),
                   None => (!self.full_area_open() && self.sidebar_visible && self.sidebar_tab == SidebarTab::Explorer)

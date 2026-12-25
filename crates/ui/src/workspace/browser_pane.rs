@@ -1,6 +1,7 @@
 //! The panel at the right of a conversation, or of one being written: its row of tabs, and the browser there, in the drawer and in the
 //! second editor group.
 
+use super::side_panel::SideOwner;
 use super::*;
 use crate::browser::{Browser, BrowserEvent};
 use crate::menu::{Menu, MenuButton as _};
@@ -25,6 +26,8 @@ pub(super) struct BrowserTab {
   pub view: Entity<Browser>,
   /// The place it is a tab of.
   pub place: BrowserPlace,
+  /// The conversation or draft whose panel it is in; `None` in the drawer and the second group, which are the window's.
+  pub owner: Option<SideOwner>,
   /// Hears what the page asks of the window.
   _heard: Subscription,
   /// The shells that were already open when the page was: their tabs stand before its tab.
@@ -71,7 +74,9 @@ pub(super) fn surface_tab(id: impl Into<ElementId>, icon: &'static str, title: S
 impl Workspace {
   /// Shows `url` in the panel at the right: the tab that has it already, else a new one.
   pub(super) fn open_browser(&mut self, url: String, window: &mut Window, cx: &mut Context<Self>) {
-    let open = self.browsers.iter().find(|tab| tab.place == BrowserPlace::Side && tab.view.read(cx).url() == url).map(|tab| tab.view.entity_id());
+    let owner = self.side_owner(cx);
+    let open = self.browsers.iter().find(|tab| tab.place == BrowserPlace::Side && tab.owner == owner && tab.view.read(cx).url() == url);
+    let open = open.map(|tab| tab.view.entity_id());
     match open {
       Some(id) => self.select_browser(id, BrowserPlace::Side, cx),
       None => self.new_browser_tab(url, BrowserPlace::Side, window, cx),
@@ -96,14 +101,15 @@ impl Workspace {
       this.attach_to_message(path.clone(), note.clone(), window, cx);
     });
     let id = browser.entity_id();
-    self.browsers.push(BrowserTab { view: browser, place, _heard: heard, before: self.open_shells() });
+    let owner = self.side_owner(cx).filter(|_| place == BrowserPlace::Side);
+    self.browsers.push(BrowserTab { view: browser, place, owner, _heard: heard, before: self.open_shells() });
     self.select_browser(id, place, cx);
   }
 
   /// Every shell that has a tab, in the panel or the drawer.
   pub(super) fn open_shells(&self) -> HashSet<EntityId> {
     let drawer = self.terminal_tabs.values().flat_map(|arrangement| &arrangement.tabs).flat_map(|tab| tab.panes());
-    self.side_shells.iter().map(|(_, terminal)| terminal).chain(drawer).map(|terminal| terminal.entity_id()).collect()
+    self.side_shells.iter().map(|shell| &shell.terminal).chain(drawer).map(|terminal| terminal.entity_id()).collect()
   }
 
   /// The row of tabs of one of the places. The devices stand among the pages where they were opened.
@@ -115,12 +121,18 @@ impl Workspace {
     device: Option<AnyElement>,
     cx: &mut Context<Self>,
   ) -> Vec<AnyElement> {
-    let pages: Vec<&BrowserTab> = self.browsers.iter().filter(|tab| tab.place == place).collect();
+    // The panel shows the pages of the conversation on screen; the other places are the window's.
+    let owner = self.side_owner(cx).filter(|_| place == BrowserPlace::Side);
+    let pages: Vec<&BrowserTab> = self.browsers.iter().filter(|tab| tab.place == place && tab.owner == owner).collect();
+    let device_before = match place {
+      BrowserPlace::Side => self.side(cx).map(|side| side.device_before.clone()).unwrap_or_default(),
+      _ => self.device_before.clone(),
+    };
     let mut others: Vec<(&HashSet<EntityId>, AnyElement)> =
       pages.iter().map(|tab| (&tab.before, self.browser_tab(tab, page == Some(tab.view.entity_id()), cx))).collect();
     if let Some(device) = device {
-      let at = pages.iter().rposition(|tab| self.device_before.contains(&tab.view.entity_id())).map_or(0, |last| last + 1);
-      others.insert(at, (&self.device_before, device));
+      let at = pages.iter().rposition(|tab| device_before.contains(&tab.view.entity_id())).map_or(0, |last| last + 1);
+      others.insert(at, (&device_before, device));
     }
     in_opening_order(shells, others)
   }
@@ -130,8 +142,7 @@ impl Workspace {
     if self.shown_chat.is_none() && self.composer.is_none() {
       return false;
     }
-    self.panels.side = true;
-    cx.notify();
+    self.set_side_open(true, cx);
     true
   }
 
@@ -139,8 +150,9 @@ impl Workspace {
   pub(super) fn select_browser(&mut self, id: EntityId, place: BrowserPlace, cx: &mut Context<Self>) {
     match place {
       BrowserPlace::Side => {
-        self.side_browser = Some(id);
-        self.side_shell = None;
+        if let Some(side) = self.side_mut(cx) {
+          (side.browser, side.shell) = (Some(id), None);
+        }
         self.open_side(cx);
       }
       BrowserPlace::Drawer => self.drawer_browser = Some(id),
@@ -155,13 +167,13 @@ impl Workspace {
     // The native view goes off screen at once, not when the entity is dropped.
     let closed = self.browsers.remove(at);
     closed.view.read(cx).set_visible(false);
-    let neighbor = self.browsers.iter().rev().find(|tab| tab.place == closed.place).map(|tab| tab.view.entity_id());
+    let neighbor = self.browsers.iter().rev().find(|tab| tab.place == closed.place && tab.owner == closed.owner).map(|tab| tab.view.entity_id());
     let shown = match closed.place {
-      BrowserPlace::Side => &mut self.side_browser,
-      BrowserPlace::Drawer => &mut self.drawer_browser,
-      BrowserPlace::Split => &mut self.split_browser,
+      BrowserPlace::Side => closed.owner.as_ref().and_then(|owner| self.side_panels.get_mut(owner)).map(|side| &mut side.browser),
+      BrowserPlace::Drawer => Some(&mut self.drawer_browser),
+      BrowserPlace::Split => Some(&mut self.split_browser),
     };
-    if *shown == Some(which) {
+    if let Some(shown) = shown.filter(|shown| **shown == Some(which)) {
       *shown = neighbor;
     }
     cx.notify();
@@ -295,13 +307,14 @@ impl Workspace {
   pub(super) fn render_side_panel(&self, cx: &mut Context<Self>) -> AnyElement {
     let palette = colors(cx);
     let shell = self.shown_side_shell(cx);
-    let page = self.side_browser.filter(|_| shell.is_none());
+    let page = self.side(cx).and_then(|side| side.browser).filter(|_| shell.is_none());
+    let devices = self.side(cx).is_some_and(|side| side.devices);
     let shells = self.side_shell_tabs(cx);
     let shown = page.and_then(|id| self.browsers.iter().find(|tab| tab.view.entity_id() == id));
     // The panel's own views give way to a shell or a page chosen after them.
     let covering = shell.is_some() || shown.is_some();
     let view = if covering { None } else { self.render_side_view(cx) };
-    let device = self.device_pane.then(|| self.split_device_tab(!covering && view.is_none(), cx).into_any_element());
+    let device = devices.then(|| self.split_device_tab(BrowserPlace::Side, !covering && view.is_none(), cx).into_any_element());
     let mut tabs = self.surface_row(shells, BrowserPlace::Side, page, device, cx);
     tabs.extend(self.side_view_tabs(!covering, cx));
     let content = match (shell, shown) {
@@ -309,7 +322,7 @@ impl Workspace {
       (None, Some(tab)) => tab.view.clone().into_any_element(),
       (None, None) => match view {
         Some(view) => view,
-        None if self.device_pane => self.render_devices(cx),
+        None if devices => self.render_devices(cx),
         None => self.side_picker(cx),
       },
     };
@@ -338,7 +351,8 @@ impl Workspace {
   /// Hides every native view but those of the tabs the window shows: they would otherwise lie over dialogs, menus and other pages.
   pub(super) fn sync_browser(&self, split_shown: bool, window: &mut Window, cx: &mut App) {
     let conversation = self.shown_chat.is_some() || self.composer.is_some();
-    let (side, drawer) = (conversation && self.panels.side, conversation && self.panels.drawer);
+    let (side, drawer) = (self.side_open(cx), conversation && self.drawer_open);
+    let (owner, side_page) = (self.side_owner(cx), self.side(cx).and_then(|side| side.browser));
     let covered = window.has_active_dialog(cx) || self.welcome_open || self.app_settings.is_some() || self.image_preview.is_some();
     // A maximized drawer takes the panel's place too, and a shell on screen in the panel replaces its page.
     let side_shown = side && !covered && !(drawer && self.drawer_maximized) && self.shown_side_shell(cx).is_none();
@@ -347,7 +361,7 @@ impl Workspace {
     for tab in &self.browsers {
       let id = Some(tab.view.entity_id());
       let visible = match tab.place {
-        BrowserPlace::Side => side_shown && id == self.side_browser,
+        BrowserPlace::Side => side_shown && tab.owner == owner && id == side_page,
         BrowserPlace::Drawer => id == drawer_page,
         BrowserPlace::Split => id == split_page,
       };

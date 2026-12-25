@@ -2,6 +2,7 @@
 //! on, and is kept on disk until it starts a conversation, is emptied or is deleted.
 
 use super::activity::{Session, Target};
+use super::side_panel::SideOwner;
 use super::*;
 use crate::activity_state::{age, SessionState};
 use crate::assistants::{configured, named, Choice};
@@ -60,6 +61,8 @@ impl Workspace {
         if let Some(composer) = &mut self.composer {
           composer.draft = None;
         }
+        // The box is still on screen, so its panel stays with it.
+        self.move_side(&SideOwner::Draft(Some(id.clone())), SideOwner::Draft(None));
         self.forget_draft(&id, cx);
       }
       return;
@@ -87,6 +90,12 @@ impl Workspace {
     if let Some(composer) = &mut self.composer {
       composer.draft = Some(id.clone());
     }
+    // The first words name the draft; a panel opened before them comes along.
+    if self.composer.as_ref().is_some_and(|composer| composer.draft.as_ref() == Some(&id))
+      && !self.side_panels.contains_key(&SideOwner::Draft(Some(id.clone())))
+    {
+      self.move_side(&SideOwner::Draft(None), SideOwner::Draft(Some(id.clone())));
+    }
     self.save_draft_soon(id, cx);
     cx.notify();
   }
@@ -94,6 +103,7 @@ impl Workspace {
   /// Takes a draft off the list and deletes its file.
   pub(super) fn forget_draft(&mut self, id: &str, cx: &mut Context<Self>) {
     self.thread_drafts.retain(|draft| draft.id != id);
+    self.drop_side(&SideOwner::Draft(Some(id.to_string())), cx);
     self.save_draft_soon(id.to_string(), cx);
     cx.notify();
   }

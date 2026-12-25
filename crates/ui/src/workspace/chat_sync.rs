@@ -73,6 +73,7 @@ impl Workspace {
       // One that is on screen stays until the user leaves it, so that nothing vanishes while it is read.
       if found.removed.contains(&id) && !chat.read(cx).conversation.working && self.shown_chat.as_ref() != Some(&chat) {
         self.chats.retain(|other| *other != chat);
+        self.drop_side(&super::side_panel::SideOwner::Chat(id.clone()), cx);
         cx.notify();
       }
       chat.update(cx, |chat, cx| chat.set_elsewhere(found.busy.contains(&id), cx));
