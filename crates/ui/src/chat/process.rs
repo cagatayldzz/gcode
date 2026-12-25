@@ -57,6 +57,10 @@ impl Chat {
     if let Some(note) = self.conversation.take_branch_note() {
       outgoing = format!("{note}\n\n{outgoing}");
     }
+    // In front of everything, so that the new assistant reads what happened before what is asked now.
+    if let Some(note) = self.conversation.carried_note() {
+      outgoing = format!("{note}\n\n{outgoing}");
+    }
     self.queued.push(self.protocol().user_line(&outgoing));
     // Before anything reaches the assistant, so that nothing of this turn is in it. Combining conflicts happens elsewhere.
     if self.resolving.is_none() {
@@ -406,13 +410,15 @@ impl Chat {
     if ours || !self.queued.is_empty() || current.pushing || saved.updated < current.updated {
       return;
     }
+    // Whether it was read is this app's to say, and alone is no change that should end the assistant.
+    saved.unseen = current.unseen;
     if serde_json::to_value(&saved).ok() == serde_json::to_value(current).ok() {
       return;
     }
     // An idle assistant of this app knows nothing of what was said elsewhere; the next message resumes the session anew.
     self.end_process();
     let current = &self.conversation;
-    (saved.unseen, saved.working) = (current.unseen, current.working);
+    saved.working = current.working;
     (saved.limits, saved.limits_at) = (current.limits, current.limits_at);
     self.unclear = saved.loose_files();
     self.turn_parts = Default::default();

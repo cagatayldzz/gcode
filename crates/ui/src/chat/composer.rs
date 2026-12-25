@@ -418,7 +418,7 @@ impl Chat {
           self.render_attachments(cx),
           &self.input,
           attach,
-          h_flex().gap_1().items_center().children(self.model_button(cx)).child(send),
+          h_flex().gap_1().items_center().children(self.continues_on(cx)).children(self.model_button(cx)).child(send),
           on_paste,
           on_mark_hover,
           window,

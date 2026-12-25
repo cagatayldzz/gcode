@@ -92,10 +92,6 @@ impl Workspace {
             if !moved.files.is_empty() {
               chat.update(cx, |chat, cx| chat.set_aside(true, cx));
             }
-            if !moved.kept.is_empty() {
-              let said = trf("pullRequestWorkLeftFolder", &[&(listed(&moved.kept))]);
-              window.push_notification(Notification::warning(said), cx);
-            }
           }
           Err(error) => window.push_notification(crate::failure(trf("pullRequestWorkWorkStays", &[&error])), cx),
         }
@@ -136,9 +132,9 @@ impl Workspace {
         match result {
           Ok(moved) => {
             let mut message = message;
+            // Files with overlapping edits stay as they are without a notification; only the assistant needs to know.
             if !moved.kept.is_empty() {
               let files = listed(&moved.kept);
-              window.push_notification(Notification::warning(trf("pullRequestWorkBroughtBackFailed", &[&branch.name, &files])), cx);
               message = format!("{message}\n\n[These files lack the earlier changes of `{}`, since other edits overlap: {files}]", branch.name);
             }
             chat.update(cx, |chat, cx| {

@@ -233,6 +233,8 @@ impl Chat {
         .when(aside, |row| row.child(div().ml_auto().flex_none().text_size(FONT_SIZE_SM).text_color(muted).child(tr("summaryCheckedOut"))))
         .test_support()
     });
+    // Without a repository there is no git step to take, only an approval that settles the conversation.
+    let git = (self.checked_out.is_some() || self.conversation.approvable()).then(|| self.render_git_actions(cx));
     let own = own.map(|name| {
       let base = base.filter(|base| *base != name);
       self.own_branch_row(name, base, cx)
@@ -240,8 +242,14 @@ impl Chat {
     // Each group of rows stands under a quiet word for what it is.
     let caption = |title: &'static str| div().px_2().pb_0p5().text_size(FONT_SIZE_SM).text_color(muted).child(title);
     let top = v_flex().p_1p5().border_t_1().border_color(palette.border).child(actions_section(&self.actions, self.saved_actions, act, cx));
-    let middle =
-      v_flex().p_1p5().border_t_1().border_color(palette.border).child(caption(tr("commonRepository"))).children(own).children(checked_out).child(
+    let middle = v_flex()
+      .p_1p5()
+      .border_t_1()
+      .border_color(palette.border)
+      .child(caption(tr("commonRepository")))
+      .children(own)
+      .children(checked_out)
+      .child(
         Self::summary_row("summary-changes".into(), "icons/file-diff.svg", tr("commonChanges").to_string(), cx)
           // How much changed stands at the end of the row, in the colors of the list the row opens.
           .children(self.changed_lines.map(|(added, removed)| {
@@ -258,7 +266,8 @@ impl Chat {
               .child(div().text_color(palette.deleted).child(format!("-{removed}")))
           }))
           .on_click(cx.listener(|_, _, _, cx| cx.emit(ChatEvent::Review))),
-      );
+      )
+      .children(git);
     // The files the assistant wrote and the files it was given, when there are any, under the rows.
     let files = (outputs.is_some() || total > 0)
       .then(|| v_flex().id("summary-body").p_1p5().gap_1p5().border_t_1().border_color(palette.border).children(outputs).child(sources));

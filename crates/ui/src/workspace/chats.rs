@@ -3,7 +3,7 @@
 use super::*;
 use crate::strings::{tr, trf};
 use crate::{
-  chat::{Chat, ChatEvent},
+  chat::{Chat, ChatEvent, GitAction},
   trust_gate::Permission,
 };
 use ws_conversation::{load_reporting, remove, Conversation, Start, Unreadable};
@@ -111,6 +111,8 @@ impl Workspace {
       ChatEvent::Branch => this.branch_thread(chat, window, cx),
       ChatEvent::RenameBranch => this.ask_branch_name(chat.clone(), window, cx),
       ChatEvent::Changed => {
+        // An answer that arrives while its conversation is on screen is read already.
+        this.see_shown_chat(window, cx);
         this.sync_tasks(cx);
         cx.notify();
       }
@@ -239,7 +241,10 @@ impl Workspace {
     let off = off.map(|entry| entry.disabled_assistants.clone()).unwrap_or_default();
     chat.update(cx, |chat, cx| {
       chat.assistants_off = off;
-      chat.conversation.unseen = false;
+      // Opening a conversation reads it, which is saved so that it stays read after a restart.
+      if std::mem::take(&mut chat.conversation.unseen) {
+        chat.changed(cx);
+      }
       // A conversation opens on its newest message.
       chat.stick_to_end();
       cx.notify();
@@ -247,6 +252,20 @@ impl Workspace {
     let chat = chat.clone();
     window.defer(cx, move |window, cx| chat.update(cx, |chat, cx| chat.focus(window, cx)));
     cx.notify();
+  }
+
+  /// Marks the conversation on screen as read. One that finished while the window was in the background stays unread until the
+  /// user comes back to it.
+  pub(super) fn see_shown_chat(&mut self, window: &Window, cx: &mut Context<Self>) {
+    let Some(chat) = self.shown_chat.clone() else { return };
+    // Checked first, as saving reports a change, which leads back here.
+    if !window.is_window_active() || !chat.read(cx).conversation.unseen {
+      return;
+    }
+    chat.update(cx, |chat, cx| {
+      chat.conversation.unseen = false;
+      chat.changed(cx);
+    });
   }
 
   /// Puts a message that may not be sent yet back into its box, and asks for what is missing. Agreeing sends it.

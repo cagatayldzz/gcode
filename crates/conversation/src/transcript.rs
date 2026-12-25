@@ -267,6 +267,9 @@ pub struct Conversation {
   pub adopted_at: Option<String>,
   /// What the next message hands the assistant about conversations joined into this one.
   pub handoff: Vec<String>,
+  /// It moved to another assistant or account, whose session has not heard what was said before: messages carry it along until a
+  /// turn completes.
+  pub carried: bool,
   /// Set aside by the user: hidden from the active list and the board, and listed under Archived.
   pub archived: bool,
   /// When it was last brought back from the archive, in seconds since the epoch.
@@ -303,8 +306,8 @@ pub struct Conversation {
   /// When `limits` were reported, in seconds since 1970; of several conversations on one account the newest report counts.
   #[serde(skip)]
   pub limits_at: u64,
-  /// A turn ended and nobody has looked since.
-  #[serde(skip)]
+  /// A turn ended and nobody has looked since. Saved, so that an answer is still marked as unread after a restart.
+  #[serde(skip_serializing_if = "std::ops::Not::not")]
   pub unseen: bool,
 }
 
@@ -440,6 +443,37 @@ impl Conversation {
       "[Other conversations were joined into this one, and their work is now part of it. You did not see them; this is what was asked \
        and changed there. Read files again before you rely on them.\n\n{parts}]"
     ))
+  }
+
+  /// Goes on with another assistant or account. No session can be taken along, so the next one starts fresh and is told what was
+  /// said here. `mode` is what a different assistant starts in, as models, efforts and modes belong to one assistant; `notice` says
+  /// in the transcript where it went.
+  pub fn hand_to(&mut self, assistant: &str, account: Option<String>, mode: Option<String>, notice: String) {
+    if self.assistant != assistant {
+      (self.assistant, self.model, self.effort, self.mode) = (assistant.to_string(), None, None, mode);
+    }
+    self.account = account;
+    self.session = None;
+    self.earlier_cost += self.session_cost.take().unwrap_or_default();
+    // What the old session reported does not describe the new one, and limits belong to the account that reported them.
+    self.reported_model.clear();
+    (self.context_used, self.context_window) = (0, 0);
+    (self.limits, self.limits_at) = (Limits::default(), 0);
+    self.carried = true;
+    self.items.push(Item::Notice { text: notice });
+    self.updated = now();
+  }
+
+  /// What goes in front of a message after the conversation moved: everything before the message of the user being sent.
+  pub fn carried_note(&self) -> Option<String> {
+    let before = self.items.iter().rposition(|item| matches!(item, Item::User { .. }))?;
+    let history = crate::reference::transcript(&self.items[..before]);
+    (self.carried && !history.is_empty()).then(|| {
+      format!(
+        "[This conversation was held with another assistant or account until now, and you have not seen it. What was said and done there \
+         follows as history. Read files again before you rely on them.\n\n{history}]"
+      )
+    })
   }
 
   /// Gives its work the branch name the user chose. A branch that still waits takes the name; a merged one is let go, so that
@@ -772,6 +806,8 @@ impl Conversation {
           self.session_cost = Some(self.session_cost.map_or(cost, |known| known.max(cost)));
         }
         self.stopped();
+        // A completed turn shows that the session has heard what was carried over; after an error the next message brings it again.
+        self.carried &= error.is_some();
         self.context_window = window.unwrap_or(self.context_window);
         self.items.push(Item::Worked { milliseconds });
         if let Some(text) = error {

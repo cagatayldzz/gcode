@@ -187,6 +187,7 @@ impl Workspace {
       window.push_notification(crate::failure(tr("composerTaskNeeds")), cx);
       return;
     }
+    let (agent, signed_in) = (assistant.id.clone(), account.as_ref().map(|account| account.id.clone()));
     if let Some(mut conversation) = conversation {
       let name = self.composer_branch.read(cx).value().trim().to_string();
       // Outside a repository there is no field, and whatever it still holds says nothing.
@@ -197,6 +198,8 @@ impl Workspace {
         }
         conversation.name_branch(&name);
       }
+      // What a conversation is started with is the newest choice, so its follow-ups go there too.
+      self.choose_for_app(agent, signed_in, cx);
       self.clear_composer(window, cx);
       match parent {
         Some(parent) => self.delegate(conversation, parent, message, window, cx),

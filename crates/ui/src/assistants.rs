@@ -202,6 +202,16 @@ pub(crate) fn enabled(preferences: &AgentPreferences) -> Vec<Assistant> {
   configured(preferences).into_iter().filter(|assistant| !preferences.provider(&assistant.id).disabled).collect()
 }
 
+/// The assistant and the added account chosen for the app: the default assistant, else the first enabled one, and the account
+/// selected for it; `None` as the account is the assistant's own sign-in.
+pub(crate) fn chosen(preferences: &AgentPreferences) -> Option<(Assistant, Option<String>)> {
+  let mut offered = enabled(preferences);
+  let at = offered.iter().position(|assistant| assistant.id == preferences.default_agent).unwrap_or(0);
+  let assistant = (at < offered.len()).then(|| offered.swap_remove(at))?;
+  let account = preferences.selected_account(&assistant.id).map(|account| account.id.clone());
+  Some((assistant, account))
+}
+
 /// The choice with this name. Case does not matter: a preference saved from the built-in list says "Opus" where the program says
 /// "opus".
 pub(crate) fn named(choices: &[Choice], name: &str) -> Option<usize> {
