@@ -41,6 +41,7 @@ for 24 hours to 90 days, what the session logs of Claude Code and Codex on this 
 anywhere and no message text is kept.
 The card under the search field (`usage_button.rs`) is one row, as tall as the field: the active agent's icon, the account (the
 agent's name when it has only one) and a short bar with the share used for each limit; the times until each reset are under the
-pointer. The bar turns to the warning color from 60% and to the danger color from 85%. The active account is that of the
-conversation shown, else of the one being written, else the default one. In the usage window, **Use** on another account's card
+pointer. The bar turns to the warning color from 60% and to the danger color from 85%. The card shows the global choice (the
+default agent and its selected account), whichever conversation is shown or being written; a conversation's own account is told
+in the header of its side card. In the usage window, **Use** on another account's card
 makes new conversations (and the one being written) start on that agent and account; conversations already held stay on theirs.

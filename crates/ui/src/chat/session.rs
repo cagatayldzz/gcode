@@ -1,6 +1,7 @@
 //! The card of the session: the model and how full the context is.
 
 use super::*;
+use crate::account_names;
 use crate::components::icon_tile;
 use crate::strings::{tr, trf};
 
@@ -85,7 +86,15 @@ impl Chat {
     }
   }
 
-  /// Who the conversation is with, on which model, and the room left in the context.
+  /// The account the conversation runs on, when its assistant has more than one to be told apart.
+  fn account_label(&self, cx: &App) -> Option<SharedString> {
+    let agents = &self.settings.read(cx).preferences.agents;
+    let labels = account_names::labels(agents, &self.conversation.assistant, cx);
+    let several = labels.len() > 1;
+    labels.into_iter().find(|(id, _)| several && *id == self.conversation.account).map(|(_, label)| label.into())
+  }
+
+  /// Who the conversation is with, on which account and model, and the room left in the context.
   pub(crate) fn render_session_card(&self, cx: &mut Context<Self>) -> Div {
     let muted = cx.theme().muted_foreground;
     let (used, window) = (self.conversation.context_used, self.conversation.context_window);
@@ -100,7 +109,24 @@ impl Chat {
     let head = h_flex().gap_2p5().items_center().child(icon_tile(logo, Some(tint), &colors(cx))).child(
       v_flex()
         .min_w_0()
-        .child(div().font_weight(FontWeight::SEMIBOLD).child(name))
+        .child(
+          h_flex()
+            .gap_1p5()
+            .child(div().flex_none().font_weight(FontWeight::SEMIBOLD).child(name))
+            // The row over the list of conversations shows the global choice, so this is where the account of this one is told.
+            .children(self.account_label(cx).map(|account| {
+              // A plain element is seen by the headless tests only when it says so.
+              div()
+                .id("session-account")
+                .test_support()
+                .aria_value(account.clone())
+                .min_w_0()
+                .truncate()
+                .text_size(FONT_SIZE_SM)
+                .text_color(muted)
+                .child(account)
+            })),
+        )
         .child(div().truncate().text_size(FONT_SIZE_SM).text_color(muted).child(under.join(" · "))),
     );
     let context = (window > 0).then(|| {

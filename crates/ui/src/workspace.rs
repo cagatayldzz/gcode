@@ -470,8 +470,6 @@ pub struct Workspace {
   _usage: Task<()>,
   /// The questions about every account that the usage window asked for.
   _usage_now: Task<()>,
-  /// The full name behind each agent sign-in that says it, by the agent's id and the id of an added account.
-  account_names: std::collections::HashMap<crate::agent_accounts::Key, String>,
   /// Reads the names again; a newer reading replaces it.
   _account_names: Task<()>,
   /// The session logs the usage window has read, kept so that it opens at once the next time.

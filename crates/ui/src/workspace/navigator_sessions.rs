@@ -587,8 +587,8 @@ impl Workspace {
       // No frame: the open conversation is filled, as is the one the pointer is on.
       .when(here, |card| card.bg(hover))
       .hover(|card| card.bg(hover))
-      // A picked card is filled and framed.
-      .when(picked, |card| card.bg(hover).border_1().border_color(cx.theme().primary))
+      // A picked card is filled and framed, in the theme's quiet border: its accent is near white or black in some themes.
+      .when(picked, |card| card.bg(hover).border_1().border_color(colors(cx).control_border))
       .child(
         v_flex()
           .flex_1()

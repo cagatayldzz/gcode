@@ -117,7 +117,6 @@ impl Workspace {
       usage: Default::default(),
       _usage: Self::watch_usage(usage_button::FIRST, cx),
       _usage_now: Task::ready(()),
-      account_names: Default::default(),
       _account_names: Task::ready(()),
       usage_logs: Default::default(),
       hovered_file: None,
