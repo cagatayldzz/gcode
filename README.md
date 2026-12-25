@@ -40,7 +40,7 @@ the tabs of the open files. [How the window is composed](docs/window-layout.md)
 
 - **Start from a message.** Pick the assistant, its model, reasoning level and permissions, attach files and pictures, and choose the
   project.
-- **Approve what is done.** A conversation goes from **Draft** to **Working** (**Needs approval** when a tool asks for permission) and **Code changed**; your approval commits and pushes its branch and opens a pull request (**Pull request**), and your second approval has the hosting service merge it into the base: then it is **Done**.
+- **Approve what is done.** A conversation is **Working**, at **Needs approval** (a tool asks for permission, or its work waits for you) or **Done**. Your approval commits and pushes its branch and opens a pull request, and your second approval has the hosting service merge it into the base.
   Waiting ones are cards with the last answer, the branch, changed lines and written files; approve them one by one, and
   allow or deny tool requests in place.
 - **Read what happened.** Messages, thinking summaries and tool runs, with copy, edit, ask again and **Cite** for a piece of an answer.

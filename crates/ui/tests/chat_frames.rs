@@ -299,6 +299,8 @@ fn the_outline_previews_a_message(cx: &mut TestAppContext) {
     items.push(serde_json::json!({ "kind": "reply", "text": format!("Answer {turn}"), "at": 2 }));
   }
   let (handle, _data, _turn) = open_items(items, cx);
+  cx.simulate_window_resize(handle, gpui_kit::size(gpui_kit::px(1600.), gpui_kit::px(900.)));
+  draw(cx);
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
     assert!(window.try_find("chat-outline-0").is_some() && window.try_find("chat-outline-4").is_some());
@@ -315,4 +317,55 @@ fn the_outline_previews_a_message(cx: &mut TestAppContext) {
   })
   .unwrap();
   draw(cx);
+}
+
+/// The outline needs room beside the messages: a narrow window takes it away and a wide one brings it back.
+#[gpui_kit::test]
+fn the_outline_leaves_a_narrow_view(cx: &mut TestAppContext) {
+  let mut items = Vec::new();
+  for turn in 0..2 {
+    items.push(serde_json::json!({ "kind": "user", "text": format!("Question {turn}"), "at": 1 }));
+    items.push(serde_json::json!({ "kind": "reply", "text": format!("Answer {turn}"), "at": 2 }));
+  }
+  let (handle, _data, _turn) = open_items(items, cx);
+  for (width, shown) in [(1600., true), (900., false), (1600., true)] {
+    cx.simulate_window_resize(handle, gpui_kit::size(gpui_kit::px(width), gpui_kit::px(900.)));
+    draw(cx);
+    // Long enough for it to fade out.
+    cx.executor().advance_clock(std::time::Duration::from_secs(1));
+    draw(cx);
+    cx.update_window(handle, |_, window, cx| {
+      window.render_frame(cx);
+      assert_eq!(window.try_find("chat-outline-0").is_some(), shown, "at {width} pixels");
+    })
+    .unwrap();
+  }
+}
+
+/// A click on a line of the outline scrolls to its message over a few frames.
+#[gpui_kit::test]
+fn a_line_of_the_outline_scrolls_to_its_message(cx: &mut TestAppContext) {
+  let mut items = Vec::new();
+  for turn in 0..30 {
+    items.push(serde_json::json!({ "kind": "user", "text": format!("Question {turn}"), "at": 1 }));
+    items.push(serde_json::json!({ "kind": "reply", "text": format!("Answer {turn}"), "at": 2 }));
+  }
+  let (handle, _data, _turn) = open_items(items, cx);
+  cx.simulate_window_resize(handle, gpui_kit::size(gpui_kit::px(1600.), gpui_kit::px(900.)));
+  draw(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("chat-copy-0").is_none(), "the conversation opens at its end");
+    window.click("chat-outline-0", cx);
+  })
+  .unwrap();
+  for _ in 0..30 {
+    cx.executor().advance_clock(std::time::Duration::from_millis(16));
+    draw(cx);
+  }
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("chat-copy-0").is_some(), "the first message is in sight");
+  })
+  .unwrap();
 }

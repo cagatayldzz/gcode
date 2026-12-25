@@ -160,6 +160,7 @@ mod stall_alert;
 mod terminals;
 mod thread_selection;
 // The card under the list of sessions that offers newer assistant programs.
+mod session_filter;
 mod settings_actions;
 mod status_footer;
 mod tool_servers;
@@ -567,6 +568,10 @@ pub struct Workspace {
   navigator_project_filter: Vec<PathBuf>,
   /// The statuses the sessions of that column are narrowed to; empty lists every status.
   navigator_statuses: HashSet<ws_conversation::Status>,
+  /// How long ago a listed thread may have begun.
+  navigator_period: session_filter::Period,
+  /// The assistants whose threads the user took out of the list.
+  navigator_hidden_providers: HashSet<String>,
   /// Whether the list of threads shows the archived conversations instead of the active ones.
   navigator_archived: bool,
   /// The last change of a conversation's place, offered in a notification to be taken back for a few seconds.
