@@ -1094,10 +1094,15 @@ fn scrolling_up_in_a_conversation_holds_while_the_reply_goes_on(cx: &mut TestApp
   draw_every_window(cx);
   cx.simulate_keystrokes(handle, "enter");
 
-  // Where the first message is drawn says how far the list is scrolled: the further down, the higher up it is.
+  // Where the reply is drawn says how far the list is scrolled: the further down, the higher up it is. The message above it cannot
+  // tell, as the list reports only what is in view. The reply is named differently once its turn has ended, and stays in its place.
   let place = |cx: &mut TestAppContext| {
     draw_every_window(cx);
-    cx.update_window(handle, |_, window, _| window.try_find("chat-edit-0").map(|message| f32::from(message.bounds().top()))).unwrap()
+    cx.update_window(handle, |_, window, _| {
+      let reply = window.try_find("chat-writing-0-menu").or_else(|| window.try_find("chat-reply-1-menu"));
+      reply.map(|reply| f32::from(reply.bounds().top()))
+    })
+    .unwrap()
   };
   // Draws until the list has moved away from `before`, as it does when more of the reply arrives while the end is followed.
   let moved_from = |cx: &mut TestAppContext, before: f32| {
