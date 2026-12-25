@@ -2,7 +2,7 @@
 
 use super::git_panel::{LINE_COUNTS_INTERVAL, LINE_COUNTS_LIMIT};
 use super::*;
-use crate::{chat::Chat, components::CardRequest};
+use crate::{chat::Chat, components::CardRequest, side_diff::resolved};
 
 /// How often the local servers are looked for while a card is on screen.
 const LOOK_EVERY: Duration = Duration::from_secs(3);
@@ -27,15 +27,6 @@ fn changed_lines(folder: &Path, own: &[PathBuf]) -> Option<(usize, usize)> {
     .filter(|(file, _)| own.contains(&resolved(&root.join(file))))
     .map(|(_, lines)| *lines)
     .reduce(|(added, removed), (more, less)| (added + more, removed + less))
-}
-
-/// A file's path without links in its folder, so that the same file named two ways compares equal. The folder alone is resolved,
-/// since the file itself may have been deleted.
-fn resolved(file: &Path) -> PathBuf {
-  match (file.parent().and_then(|parent| parent.canonicalize().ok()), file.file_name()) {
-    (Some(parent), Some(name)) => parent.join(name),
-    _ => file.to_owned(),
-  }
 }
 
 impl Workspace {

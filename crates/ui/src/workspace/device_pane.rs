@@ -287,15 +287,9 @@ impl Workspace {
     self.device_pane && self.split_open && self.split_editor.is_some()
   }
 
-  /// Whether the panel at the right of the open conversation, or of the one being started, is open: the devices can fill it, as
-  /// they fill the second editor group.
-  pub(super) fn chat_side_open(&self) -> bool {
-    self.panels.side && (self.shown_chat.is_some() || self.composer.is_some())
-  }
-
   /// Whether the devices are on screen, in the second editor group or in the panel of the conversation.
-  pub(super) fn device_hosted(&self) -> bool {
-    self.device_in_split() || (self.device_pane && self.chat_side_open())
+  pub(super) fn device_hosted(&self, cx: &App) -> bool {
+    self.device_in_split() || self.side(cx).is_some_and(|side| side.open && side.devices)
   }
 
   /// The simulator extension's page entity, when the extension is on.
@@ -323,21 +317,29 @@ impl Workspace {
   /// Opens the devices in the second editor group, where the terminals open from the plus button; without two editors they stay in the
   /// side panel.
   pub(super) fn open_device_pane(&mut self, id: String, cx: &mut Context<Self>) -> bool {
-    if !(self.split_open && self.split_editor.is_some()) && !self.chat_side_open() {
+    if !(self.split_open && self.split_editor.is_some()) && !self.side_open(cx) {
       return false;
     }
     // The terminals stay as a tab beside the devices, which are the one on screen now.
     self.contributed_tab = Some(id);
     self.sync_contributed(cx);
-    // The devices' tab stands after what is open now.
-    if !self.device_pane {
-      self.device_before = self.open_shells().into_iter().chain(self.browsers.iter().map(|tab| tab.view.entity_id())).collect();
+    // The devices' tab stands after what is open now. It goes to the second group when there is one, else to this conversation's
+    // panel.
+    let open: HashSet<EntityId> = self.open_shells().into_iter().chain(self.browsers.iter().map(|tab| tab.view.entity_id())).collect();
+    if self.split_open && self.split_editor.is_some() {
+      if !self.device_pane {
+        self.device_before = open;
+      }
+      self.device_pane = true;
+      self.second_device_active = true;
+      self.split_browser = None;
+    } else if let Some(side) = self.side_mut(cx) {
+      if !side.devices {
+        side.device_before = open;
+      }
+      side.devices = true;
+      (side.browser, side.shell, side.view) = (None, None, None);
     }
-    self.device_pane = true;
-    self.second_device_active = true;
-    self.split_browser = None;
-    (self.side_browser, self.side_shell) = (None, None);
-    self.side_views.shown = None;
     cx.notify();
     true
   }
@@ -345,7 +347,7 @@ impl Workspace {
   /// Shows the screen of a device in the place of the list of devices; the list comes back when the screen is left. With two halves,
   /// a device that is not on screen yet takes the empty one, or else the second.
   pub(super) fn show_device(&mut self, id: String, name: SharedString, detail: SharedString, window: &mut Window, cx: &mut Context<Self>) {
-    if !self.device_hosted() {
+    if !self.device_hosted(cx) {
       return;
     }
     // The same screen is never taken twice.
@@ -378,6 +380,9 @@ impl Workspace {
         Said::Back | Said::Close => {
           if matches!(event, Said::Close) {
             this.device_pane = false;
+            if let Some(side) = this.side_mut(cx) {
+              side.devices = false;
+            }
           }
           this.drop_screen(screen.entity_id());
         }
@@ -407,7 +412,7 @@ impl Workspace {
 
   /// The tab of the devices chosen into the second group: the mark, the name and a cross. With a device on screen the tab carries its
   /// name, and the cross leaves the device first and the pane after it.
-  pub(super) fn split_device_tab(&self, active: bool, cx: &mut Context<Self>) -> Stateful<Div> {
+  pub(super) fn split_device_tab(&self, place: BrowserPlace, active: bool, cx: &mut Context<Self>) -> Stateful<Div> {
     let muted = cx.theme().muted_foreground;
     let label = self.device_screen.as_ref().map_or(SharedString::from(tr("commonDevice")), |(screen, _)| screen.read(cx).name());
     let close = Button::new("split-device-close")
@@ -415,10 +420,17 @@ impl Workspace {
       .xsmall()
       .icon(Icon::new(IconName::Close).text_color(muted))
       .tooltip(tr("deviceCloseDevices"))
-      .on_click(cx.listener(|this, _, _, cx| {
+      .on_click(cx.listener(move |this, _, _, cx| {
         // The cross leaves the screens first and the pane after them.
         if this.device_screen.is_none() {
-          this.device_pane = false;
+          match place {
+            BrowserPlace::Side => {
+              if let Some(side) = this.side_mut(cx) {
+                side.devices = false;
+              }
+            }
+            _ => this.device_pane = false,
+          }
         }
         (this.device_screen, this.device_second, this.device_split) = (None, None, false);
         cx.notify();
@@ -436,11 +448,18 @@ impl Workspace {
       .cursor_pointer()
       .when(active, |tab| tab.bg(crate::theme::raised(palette.surface_alt, cx)))
       .when(!active, |tab| tab.hover(|tab| tab.bg(palette.hover)))
-      .on_click(cx.listener(|this, _, _, cx| {
-        this.second_device_active = true;
-        this.split_browser = None;
-        (this.side_browser, this.side_shell) = (None, None);
-        this.side_views.shown = None;
+      .on_click(cx.listener(move |this, _, _, cx| {
+        match place {
+          BrowserPlace::Side => {
+            if let Some(side) = this.side_mut(cx) {
+              (side.browser, side.shell, side.view) = (None, None, None);
+            }
+          }
+          _ => {
+            this.second_device_active = true;
+            this.split_browser = None;
+          }
+        }
         cx.notify();
       }))
       .child(Icon::empty().path("icons/smartphone.svg").size_4())
@@ -451,7 +470,7 @@ impl Workspace {
   /// The open conversation, and at its right, when its panel is open, the devices under a row of their tabs, as in the second editor
   /// group, or the list of what can open.
   pub(super) fn render_chat_with_side(&self, chat: Entity<crate::chat::Chat>, rem: Pixels, cx: &mut Context<Self>) -> AnyElement {
-    let ConversationPanels { side: side_open, side_maximized: maximized, .. } = self.panels;
+    let (side_open, maximized) = self.side(cx).map_or((false, false), |side| (side.open, side.maximized));
     if !side_open {
       return chat.into_any_element();
     }
@@ -475,17 +494,14 @@ impl Workspace {
             .tooltip(if maximized { tr("devicePaneRestorePanel") } else { tr("commonMaximizePanel") })
             .on_click(move |_, _, cx| {
               toggle.update(cx, |this, cx| {
-                this.panels.side_maximized = !this.panels.side_maximized;
+                if let Some(side) = this.side_mut(cx) {
+                  side.maximized = !side.maximized;
+                }
                 cx.notify();
               })
             }),
         )
-        .child(side_close_button(move |_, _, cx| {
-          close.update(cx, |this, cx| {
-            (this.panels.side, this.panels.side_maximized) = (false, false);
-            cx.notify();
-          })
-        })),
+        .child(side_close_button(move |_, _, cx| close.update(cx, |this, cx| this.set_side_open(false, cx)))),
     );
     // Maximized, the panel takes the place of the messages; otherwise the line between them can be dragged.
     if maximized {
@@ -537,7 +553,7 @@ impl Workspace {
   pub(super) fn second_surface_tabs(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
     let page = self.split_page();
     let devices_on_screen = self.second_device_active;
-    let device = self.device_hosted();
+    let device = self.device_hosted(cx);
     let mut shells = Vec::new();
     if self.terminal_in_split() {
       let ids = self.arrangement().into_iter().flat_map(|arrangement| arrangement.tabs.iter()).flat_map(|tab| tab.panes());
@@ -547,7 +563,7 @@ impl Workspace {
     }
     let device_tab = device.then(|| {
       let active = page.is_none() && (devices_on_screen || !self.terminal_in_split());
-      self.split_device_tab(active, cx).into_any_element()
+      self.split_device_tab(BrowserPlace::Split, active, cx).into_any_element()
     });
     let mut tabs = self.surface_row(shells, BrowserPlace::Split, page, device_tab, cx);
     // The plus button ends the tabs, as in the strip of an editor group: another surface opens in a tab of its own.

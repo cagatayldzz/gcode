@@ -68,14 +68,16 @@ impl Chat {
         .on_click(cx.listener(|_, _, _, cx| cx.emit(ChatEvent::FixConflicts)))
     });
 
+    // It lines up with the rows above: the same space between icon and words, and both at the start. The button centers its
+    // content and gives no way to change that, so an empty element after the label takes up the rest of the width.
     let main = Button::new("chat-approve")
       .ghost()
       .small()
       .flex_1()
-      .justify_start()
       .cursor_pointer()
-      .icon(Icon::empty().path(icon).size_4())
+      .icon(Icon::empty().path(icon).size_4().mr_1p5())
       .label(label)
+      .child(div().flex_1())
       .loading(self.conversation.pushing)
       .disabled(!ready)
       .on_click(cx.listener(|_, _, _, cx| cx.emit(ChatEvent::Approve)));

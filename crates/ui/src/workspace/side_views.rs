@@ -2,6 +2,7 @@
 //! panel can open.
 
 use super::browser_pane::surface_tab;
+use super::side_panel::SideOwner;
 use super::*;
 use crate::components::{surface_column, Surface};
 use crate::quick_open::{FileChosen, QuickOpen};
@@ -23,37 +24,66 @@ pub(super) struct CodeView {
   _watch: Subscription,
 }
 
-/// The panel's own views, each kept per project like its shells.
+/// Whose panel a view is in, and the project it shows.
+type ViewKey = (SideOwner, PathBuf);
+
+/// The panels' own views, each kept per conversation and project like its shells.
 #[derive(Default)]
 pub(super) struct SideViews {
-  /// The view chosen last.
-  pub shown: Option<SideView>,
-  /// Each project's diff view, with the subscriptions that carry its requests to the workspace.
-  diffs: HashMap<PathBuf, (Entity<SideDiff>, [Subscription; 2])>,
-  code: HashMap<PathBuf, CodeView>,
+  /// Each diff view, with the subscriptions that carry its requests to the workspace.
+  diffs: HashMap<ViewKey, (Entity<SideDiff>, [Subscription; 2])>,
+  code: HashMap<ViewKey, CodeView>,
 }
 
 impl SideViews {
-  /// Whether a project has the tab of a view.
-  fn has(&self, root: &Path, view: SideView) -> bool {
+  /// Whether a panel has the tab of a view.
+  fn has(&self, key: &ViewKey, view: SideView) -> bool {
     match view {
-      SideView::Diff => self.diffs.contains_key(root),
-      SideView::Code => self.code.contains_key(root),
+      SideView::Diff => self.diffs.contains_key(key),
+      SideView::Code => self.code.contains_key(key),
     }
   }
 
   /// Releases the views of a project that was removed or moved.
   pub(super) fn forget(&mut self, root: &Path) {
-    self.diffs.remove(root);
-    self.code.remove(root);
+    self.diffs.retain(|(_, project), _| project != root);
+    self.code.retain(|(_, project), _| project != root);
+  }
+
+  /// Releases the views of a panel that is gone.
+  pub(super) fn drop_owner(&mut self, owner: &SideOwner) {
+    self.diffs.retain(|(other, _), _| other != owner);
+    self.code.retain(|(other, _), _| other != owner);
+  }
+
+  /// Hands the views of one panel to another name. What listens to them finds them by the panel on screen.
+  pub(super) fn move_owner(&mut self, from: &SideOwner, to: &SideOwner) {
+    let diffs: Vec<ViewKey> = self.diffs.keys().filter(|(owner, _)| owner == from).cloned().collect();
+    for key in diffs {
+      if let Some(diff) = self.diffs.remove(&key) {
+        self.diffs.insert((to.clone(), key.1), diff);
+      }
+    }
+    let code: Vec<ViewKey> = self.code.keys().filter(|(owner, _)| owner == from).cloned().collect();
+    for key in code {
+      if let Some(view) = self.code.remove(&key) {
+        self.code.insert((to.clone(), key.1), view);
+      }
+    }
   }
 }
 
 impl Workspace {
+  /// The key of the views of the panel on screen.
+  fn view_key(&self, cx: &App) -> Option<ViewKey> {
+    Some((self.side_owner(cx)?, self.surface_project(cx)?))
+  }
+
   /// Brings the changes of the project in view into the panel, read anew.
   pub(super) fn open_side_diff(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     let Some(root) = self.side_root(window, cx) else { return };
-    if !self.side_views.diffs.contains_key(&root) {
+    let Some(key) = self.view_key(cx) else { return };
+    if !self.side_views.diffs.contains_key(&key) {
       let (settings, workspace, project) = (self.settings.clone(), cx.entity().downgrade(), root.clone());
       // A file opened from a header opens in the panel's code view, not in the main area.
       let open: crate::side_diff::OpenFile = Rc::new(move |relative, window, cx| {
@@ -72,7 +102,7 @@ impl Workspace {
         true => this.open_side_code_file(project.clone(), file.clone(), window, cx),
         false => window.push_notification(crate::failure(trf("commonNotAnyMore", &[&file.display()])), cx),
       });
-      self.side_views.diffs.insert(root.clone(), (diff, [staging, unchanged]));
+      self.side_views.diffs.insert(key, (diff, [staging, unchanged]));
     }
     self.select_side_view(SideView::Diff, window, cx);
   }
@@ -80,8 +110,8 @@ impl Workspace {
   /// Opens the panel's diff with `file` (absolute) chosen.
   pub(super) fn show_side_change(&mut self, file: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
     self.open_side_diff(window, cx);
-    let Some(root) = self.surface_project(cx) else { return };
-    if let Some((diff, _)) = self.side_views.diffs.get(&root) {
+    let Some(key) = self.view_key(cx) else { return };
+    if let Some((diff, _)) = self.side_views.diffs.get(&key) {
       diff.update(cx, |diff, cx| diff.show(file, cx));
     }
   }
@@ -104,15 +134,15 @@ impl Workspace {
 
   /// Puts one of the panel's views on screen, over the shells, pages and devices.
   fn select_side_view(&mut self, view: SideView, window: &mut Window, cx: &mut Context<Self>) {
-    self.side_views.shown = Some(view);
-    (self.side_browser, self.side_shell) = (None, None);
+    let Some(side) = self.side_mut(cx) else { return };
+    (side.view, side.browser, side.shell) = (Some(view), None, None);
     // The keyboard does not stay with a shell that left the screen.
     self.focus_handle.focus(window, cx);
-    let Some(root) = self.surface_project(cx) else { return };
+    let Some(key) = self.view_key(cx) else { return };
     match view {
       SideView::Diff => self.reload_side_diff(cx),
       SideView::Code => {
-        if let Some((finder, _)) = self.side_views.code.get(&root).and_then(|code| code.finder.as_ref()) {
+        if let Some((finder, _)) = self.side_views.code.get(&key).and_then(|code| code.finder.as_ref()) {
           let finder = finder.clone();
           window.defer(cx, move |window, cx| finder.update(cx, |finder, cx| finder.focus(window, cx)));
         }
@@ -123,18 +153,26 @@ impl Workspace {
 
   /// Reads the changes again while the panel's diff is the view on screen.
   pub(super) fn reload_side_diff(&mut self, cx: &mut Context<Self>) {
-    if self.side_views.shown != Some(SideView::Diff) {
+    if self.side(cx).and_then(|side| side.view) != Some(SideView::Diff) {
       return;
     }
-    let Some(root) = self.surface_project(cx) else { return };
-    if let Some((diff, _)) = self.side_views.diffs.get(&root) {
-      diff.update(cx, |diff, cx| diff.reload(cx));
+    let Some(key) = self.view_key(cx) else { return };
+    if let Some((diff, _)) = self.side_views.diffs.get(&key) {
+      // Beside a conversation of this project only its own files are listed, as its card counts them; else every change is.
+      let own = self.shown_chat.as_ref().map(|chat| &chat.read(cx).conversation);
+      let own = own.filter(|conversation| conversation.project == key.1).map(|conversation| conversation.own_files());
+      diff.update(cx, |diff, cx| {
+        diff.limit(own);
+        diff.reload(cx);
+      });
     }
   }
 
   /// Creates the project's code view if it has none.
   fn ensure_side_code(&mut self, root: &Path, window: &mut Window, cx: &mut Context<Self>) {
-    if self.side_views.code.contains_key(root) {
+    let Some(owner) = self.side_owner(cx) else { return };
+    let key = (owner, root.to_path_buf());
+    if self.side_views.code.contains_key(&key) {
       return;
     }
     let editor = cx.new(|cx| EditorPanel::side_preview(window, cx));
@@ -142,12 +180,14 @@ impl Workspace {
     let project = root.to_path_buf();
     let watch = cx.observe_in(&editor, window, move |this, editor, window, cx| {
       let empty = !editor.read(cx).has_tabs();
-      if empty && this.side_views.code.get(&project).is_some_and(|code| code.finder.is_none()) {
+      // Only the panel on screen can lose its last tab.
+      let waits = this.view_key(cx).and_then(|key| this.side_views.code.get(&key)).is_some_and(|code| code.finder.is_none());
+      if empty && waits {
         this.find_side_file(&project, window, cx);
       }
       cx.notify();
     });
-    self.side_views.code.insert(root.to_path_buf(), CodeView { editor, finder: None, _watch: watch });
+    self.side_views.code.insert(key, CodeView { editor, finder: None, _watch: watch });
     self.find_side_file(root, window, cx);
   }
 
@@ -158,7 +198,8 @@ impl Workspace {
     let chosen = cx.subscribe_in(&finder, window, move |this, _, chosen: &FileChosen, window, cx| {
       this.open_side_code_file(project.clone(), chosen.0.clone(), window, cx);
     });
-    let Some(code) = self.side_views.code.get_mut(root) else { return };
+    let Some(owner) = self.side_owner(cx) else { return };
+    let Some(code) = self.side_views.code.get_mut(&(owner, root.to_path_buf())) else { return };
     code.finder = Some((finder.clone(), chosen));
     window.defer(cx, move |window, cx| finder.update(cx, |finder, cx| finder.focus(window, cx)));
     cx.notify();
@@ -167,14 +208,17 @@ impl Workspace {
   /// Opens a file in the panel's code view.
   fn open_side_code_file(&mut self, root: PathBuf, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
     self.ensure_side_code(&root, window, cx);
-    let Some(editor) = self.side_views.code.get(&root).map(|code| code.editor.clone()) else { return };
+    let Some(owner) = self.side_owner(cx) else { return };
+    let key = (owner, root);
+    let Some(editor) = self.side_views.code.get(&key).map(|code| code.editor.clone()) else { return };
     match editor.update(cx, |editor, cx| editor.open_file(path, window, cx)) {
       Ok(()) => {
-        if let Some(code) = self.side_views.code.get_mut(&root) {
+        if let Some(code) = self.side_views.code.get_mut(&key) {
           code.finder = None;
         }
-        self.side_views.shown = Some(SideView::Code);
-        (self.side_browser, self.side_shell) = (None, None);
+        if let Some(side) = self.side_mut(cx) {
+          (side.view, side.browser, side.shell) = (Some(SideView::Code), None, None);
+        }
         let focus = editor.read(cx).focus_handle(cx);
         window.defer(cx, move |window, cx| focus.focus(window, cx));
         cx.notify();
@@ -184,14 +228,15 @@ impl Workspace {
   }
 
   /// Closes one of the panel's views; the other one comes up if it is open.
-  fn close_side_view(&mut self, root: &Path, view: SideView, window: &mut Window, cx: &mut Context<Self>) {
+  fn close_side_view(&mut self, key: &ViewKey, view: SideView, window: &mut Window, cx: &mut Context<Self>) {
     match view {
-      SideView::Diff => drop(self.side_views.diffs.remove(root)),
-      SideView::Code => drop(self.side_views.code.remove(root)),
+      SideView::Diff => drop(self.side_views.diffs.remove(key)),
+      SideView::Code => drop(self.side_views.code.remove(key)),
     }
-    if self.side_views.shown == Some(view) {
-      let other = if view == SideView::Diff { SideView::Code } else { SideView::Diff };
-      self.side_views.shown = self.side_views.has(root, other).then_some(other);
+    let other = if view == SideView::Diff { SideView::Code } else { SideView::Diff };
+    let next = self.side_views.has(key, other).then_some(other);
+    if let Some(side) = self.side_panels.get_mut(&key.0).filter(|side| side.view == Some(view)) {
+      side.view = next;
     }
     self.focus_handle.focus(window, cx);
     cx.notify();
@@ -199,22 +244,23 @@ impl Workspace {
 
   /// The tabs of the panel's views for the project in view. `active` is false while a shell or a page is on screen.
   pub(super) fn side_view_tabs(&self, active: bool, cx: &mut Context<Self>) -> Vec<AnyElement> {
-    let Some(root) = self.surface_project(cx) else { return Vec::new() };
+    let Some(key) = self.view_key(cx) else { return Vec::new() };
+    let shown = self.side(cx).and_then(|side| side.view);
     [
       (SideView::Diff, "side-diff", "icons/file-diff.svg", tr("commonDiff"), "side-diff-close"),
       (SideView::Code, "side-code", "icons/code-xml.svg", tr("commonCode"), "side-code-close"),
     ]
     .into_iter()
-    .filter(|(view, ..)| self.side_views.has(&root, *view))
+    .filter(|(view, ..)| self.side_views.has(&key, *view))
     .map(|(view, id, icon, title, close_id)| {
-      let project = root.clone();
+      let closed = key.clone();
       let close = Button::new(close_id).ghost().xsmall().icon(IconName::Close).accessibility_label(tr("sideViewsCloseTheView")).on_click(
         cx.listener(move |this, _, window, cx| {
           cx.stop_propagation();
-          this.close_side_view(&project, view, window, cx);
+          this.close_side_view(&closed, view, window, cx);
         }),
       );
-      surface_tab(id, icon, title.into(), active && self.side_views.shown == Some(view), close, cx)
+      surface_tab(id, icon, title.into(), active && shown == Some(view), close, cx)
         .on_click(cx.listener(move |this, _, window, cx| this.select_side_view(view, window, cx)))
         .into_any_element()
     })
@@ -223,10 +269,10 @@ impl Workspace {
 
   /// The view on screen when no shell or page is: `None` while the project has not opened the chosen one.
   pub(super) fn render_side_view(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-    let root = self.surface_project(cx)?;
-    match self.side_views.shown? {
-      SideView::Diff => self.side_views.diffs.get(&root).map(|(diff, _)| diff.clone().into_any_element()),
-      SideView::Code => self.side_views.code.get(&root).map(|code| self.render_side_code(root.clone(), code, cx)),
+    let key = self.view_key(cx)?;
+    match self.side(cx)?.view? {
+      SideView::Diff => self.side_views.diffs.get(&key).map(|(diff, _)| diff.clone().into_any_element()),
+      SideView::Code => self.side_views.code.get(&key).map(|code| self.render_side_code(key.1.clone(), code, cx)),
     }
   }
 
