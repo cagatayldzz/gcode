@@ -153,9 +153,11 @@ impl Workspace {
       ChatEvent::FixConflicts => this.fix_conflicts(chat.clone(), window, cx),
       ChatEvent::ReviewMove => this.review_move(window, cx),
       ChatEvent::Favorite(key) => this.toggle_favorite_model(key.clone(), cx),
-      ChatEvent::Card(request) => {
-        let project = chat.read(cx).conversation.project.clone();
-        this.card_request(project, *request, window, cx);
+      ChatEvent::UseAssistant(agent) => {
+        // It goes on with the account that assistant was last used with.
+        let account = this.settings.read(cx).preferences.agents.selected_account(agent).map(|account| account.id.clone());
+        this.choose_for_app(agent.clone(), account, cx);
+        chat.update(cx, |_, cx| cx.notify());
       }
       ChatEvent::ToggleSide => {
         this.set_side_open(!this.side_open(cx), cx);
@@ -171,7 +173,6 @@ impl Workspace {
         }
         cx.notify();
       }
-      ChatEvent::DetailsOpened => this.watch_card_changes(chat, cx),
       // The diff opens in the panel beside the conversation, so that reviewing does not leave it.
       ChatEvent::Review => {
         let project = chat.read(cx).conversation.project.clone();
@@ -251,7 +252,7 @@ impl Workspace {
     self.sync_card(cx);
     // Its panel's diff may be older than what happened since it was last on screen.
     self.reload_side_diff(cx);
-    // Its own lines are counted at once when its card is open.
+    // Its own lines are counted at once, for the header.
     self.watch_card_changes(chat, cx);
     // The project's list of assistants that are off bounds where the next message may move the conversation.
     let off = self.projects.projects.iter().find(|entry| entry.path == chat.read(cx).conversation.project);

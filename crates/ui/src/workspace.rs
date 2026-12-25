@@ -71,6 +71,7 @@ use ws_hosting::{Connection, PullRequest, RepoRef, TokenStore as _};
 use ws_storage::TerminalDock as TerminalPlace;
 use ws_storage::{ProcessKind, Profile, Project, ProjectList, WindowMode, WindowPlacement};
 
+mod account_usage;
 mod accounts;
 mod activity;
 mod automations;
@@ -114,7 +115,6 @@ mod issue_counts;
 mod issue_stages;
 mod patches;
 mod templates;
-mod usage_button;
 mod work_branches;
 // The reflog and the signing dialog.
 mod backup_actions;
@@ -161,6 +161,7 @@ mod stall_alert;
 mod terminals;
 mod thread_selection;
 // The card under the list of sessions that offers newer assistant programs.
+mod status_footer;
 mod tool_servers;
 mod tool_update_card;
 pub(crate) use tool_servers::{ListedServer, INSTRUCTION_FILES};
@@ -459,11 +460,11 @@ pub struct Workspace {
   usage: std::collections::HashMap<crate::agent_accounts::Key, Option<ws_conversation::Usage>>,
   /// Asks the assistants again every few minutes.
   _usage: Task<()>,
-  /// The questions about every account that the usage window asked for.
+  /// The questions about every account that the Usage page asked for.
   _usage_now: Task<()>,
   /// Reads the names again; a newer reading replaces it.
   _account_names: Task<()>,
-  /// The session logs the usage window has read, kept so that it opens at once the next time.
+  /// The session logs the Usage page has read, kept so that it shows at once the next time.
   usage_logs: std::sync::Arc<std::sync::Mutex<ws_conversation::Cache>>,
   /// The file in the Explorer the pointer is on.
   hovered_file: Option<PathBuf>,
@@ -744,10 +745,6 @@ pub struct Workspace {
   branch_menu_open: bool,
   /// Where the branch button is in the window, so that its menu can reach from the button's bottom to the window's.
   branch_trigger_bounds: Rc<Cell<Bounds<Pixels>>>,
-  /// The same for the branch button in the title band, which opens the same menu.
-  title_branch_bounds: Rc<Cell<Bounds<Pixels>>>,
-  /// Whether the open branch menu hangs from the title band's button rather than the Git bar's.
-  branch_menu_from_title: bool,
   /// The right edge of the side panel as it was last laid out, which the line in the title band follows.
   sidebar_edge: Rc<Cell<Pixels>>,
   /// The left edge of the second editor group, measured while two are shown, where its strip starts in the title band.
@@ -788,8 +785,6 @@ pub struct Workspace {
   /// Explains why ⌘-click found nothing when language servers are not approved or not found.
   _language_hint: Subscription,
   _refresh_task: Task<()>,
-  /// The width of a new conversation's page with its card.
-  composer_room: crate::components::CardRoom,
   /// The open project's changes, the repository's too, arrive as events.
   watched: bool,
   /// Counts the fades of the terminal's activity dot; a new count restarts its animation.
@@ -826,6 +821,10 @@ pub struct Workspace {
   shared_actions: HashMap<PathBuf, Vec<ws_storage::ProjectAction>>,
   /// Counts the changed lines for the card on screen; replaced when another card opens.
   card_changes: Option<Task<()>>,
+  /// The page of the footer's usage popover that is open; `None` while it is closed.
+  footer_usage: Option<status_footer::UsagePage>,
+  /// The action last run from the footer in each project, which its button offers again.
+  last_actions: HashMap<PathBuf, String>,
   /// The branch read for the composer's card, with the project it was read in.
   composer_checked_out: Option<(PathBuf, Option<SharedString>)>,
   /// The authors the commit menu offers as co-authors, read when the history moves so that opening the menu reads nothing.

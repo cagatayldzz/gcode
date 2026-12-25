@@ -1,23 +1,33 @@
-//! The diff of the panel at the right, made for its narrow column: the staged and unstaged files above, and below them the diff of
-//! the file chosen among them, if any. Beside a conversation only that conversation's own files are listed, and once its work left
-//! the folder those its branch changes. It is apart from the diffs of the main area, so choosing a file here moves nothing there.
+//! The changes of the panel at the right: the branch, a box to commit and push, a filter, and the changed files, each ticked while
+//! the commit takes it. The diff of the file chosen among them opens in a column of its own at the right of the list. Beside a conversation only that conversation's own files are
+//! listed, and once its work left the folder those its branch changes. It is apart from the diffs of the main area, so choosing a
+//! file here moves nothing there.
 
-use crate::strings::tr;
+use crate::strings::{tr, trn};
 use crate::{
-  change_view::StageRequest,
   commit_view::Load,
   diff_table::{prepare, DiffTable},
   settings::SettingsModel,
   theme::{colors, FONT_SIZE_SM},
 };
+use crate::{
+  components::kind_color,
+  diff_view::{set_wraps, wraps},
+  menu::MenuButton as _,
+};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
   component::{
     button::{Button, ButtonVariants as _},
+    checkbox::Checkbox,
     h_flex,
+    input::{Input, InputEvent, InputState},
     label::Label,
+    menu::PopupMenuItem,
+    scroll::{Scrollbar, ScrollbarAxis, ScrollbarMode},
     spinner::Spinner,
-    v_flex, ActiveTheme as _, Icon, IconName, Sizable as _,
+    tooltip::Tooltip,
+    v_flex, ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _,
   },
   *,
 };
@@ -27,9 +37,9 @@ use std::{
   path::{Path, PathBuf},
   rc::Rc,
 };
-use ws_git::{Change, ChangeKind, StageSide};
+use ws_git::{Change, ChangeKind};
 
-/// How tall one row of the file list is, in `rem`, so that the list can be as tall as its rows before it starts to scroll.
+/// How tall one row of the file list is, in `rem`.
 const ROW_HEIGHT: f32 = 1.75;
 
 /// Opens a changed file, named by its path in the repository.
@@ -44,23 +54,15 @@ pub(crate) fn resolved(file: &Path) -> PathBuf {
   }
 }
 
-/// One row of the file list.
-#[derive(Clone)]
-enum ListRow {
-  /// The heading of the staged or of the unstaged files.
-  Heading(StageSide),
-  /// Said in place of the files of a side that has none.
-  Nothing(StageSide),
-  /// A file under the heading of a side.
-  File(StageSide, Change),
-}
-
 /// What one read of the repository found.
 struct Listing {
   changes: Vec<Change>,
+  /// The lines added and removed in each file, by its path in the repository.
   counts: HashMap<PathBuf, (usize, usize)>,
   /// The changed file that was asked for, by its path in the repository.
   found: Option<PathBuf>,
+  /// The branch checked out, shown over the list.
+  head: SharedString,
 }
 
 /// The files that changed in one project and the diff of the one chosen among them.
@@ -69,8 +71,8 @@ pub(crate) struct SideDiff {
   root: PathBuf,
   open: OpenFile,
   listing: Load<Listing>,
-  /// The file whose diff is shown, and the side of the list it was chosen on.
-  chosen: Option<(StageSide, PathBuf)>,
+  /// The file whose diff is shown.
+  chosen: Option<PathBuf>,
   diff: Load<Entity<DiffTable>>,
   /// The patch the shown diff was made from, so that an unchanged file keeps its scroll position and unfolded lines.
   patch: String,
@@ -85,20 +87,55 @@ pub(crate) struct SideDiff {
   /// The branch and its base to list instead of the folder's changes, for work that was taken out of the folder.
   branch: Option<(String, String)>,
   scroll: UniformListScrollHandle,
+  /// The message of the next commit; empty leaves it to the generator.
+  message: Entity<InputState>,
+  /// A commit or the writing of its message runs.
+  busy: bool,
+  /// The files the user unticked, which the next commit leaves out. Kept by path, so that a new read does not tick them again.
+  excluded: HashSet<PathBuf>,
+  /// The words the list is narrowed to.
+  filter: Entity<InputState>,
+  _typed: [Subscription; 2],
 }
+
+/// What the commit box asks the workspace to do, which owns the settings and the accounts.
+#[derive(Clone)]
+pub(crate) enum CommitAsk {
+  /// Write a message for these files into the box.
+  Generate { root: PathBuf, files: Vec<PathBuf> },
+  /// Commit these files, and push the branch when asked to.
+  Commit { root: PathBuf, files: Vec<PathBuf>, message: String, push: bool },
+}
+
+impl EventEmitter<CommitAsk> for SideDiff {}
 
 /// A file asked to be shown has no changes in this project.
 pub(crate) struct NotChanged(pub PathBuf);
 
 impl EventEmitter<NotChanged> for SideDiff {}
 
-/// The stage and unstage buttons ask the workspace, which owns the index.
-impl EventEmitter<StageRequest> for SideDiff {}
-
 impl SideDiff {
   /// The view of the changes of the project at `root`, which opens a file with `open`.
-  pub fn new(settings: Entity<SettingsModel>, root: PathBuf, open: OpenFile) -> Self {
+  pub fn new(settings: Entity<SettingsModel>, root: PathBuf, open: OpenFile, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    let message = cx.new(|cx| InputState::new(window, cx).placeholder(tr("workspaceMessageCommit")));
+    let filter = cx.new(|cx| InputState::new(window, cx).placeholder(tr("commonFilter")));
+    let filtered = cx.subscribe(&filter, |_, _, event: &InputEvent, cx| {
+      if matches!(event, InputEvent::Change) {
+        cx.notify();
+      }
+    });
+    // ⌘↩ commits from the box, as the hint in it says.
+    let typed = cx.subscribe(&message, |this: &mut Self, _, event: &InputEvent, cx| match event {
+      InputEvent::PressEnter { secondary: true, .. } => this.ask_commit(false, cx),
+      InputEvent::Change => cx.notify(),
+      _ => {}
+    });
     Self {
+      message,
+      busy: false,
+      excluded: HashSet::new(),
+      filter,
+      _typed: [typed, filtered],
       settings,
       root,
       open,
@@ -151,7 +188,7 @@ impl SideDiff {
         let counts = files.iter().map(|file| (file.change.path.clone(), (file.added, file.removed))).collect();
         let changes: Vec<Change> = files.into_iter().map(|file| file.change).collect();
         let found = asked.and_then(|file| Self::find(&root, &file, &changes));
-        return Ok(Listing { counts, changes, found });
+        return Ok(Listing { changes, counts, found, head: branch.into() });
       }
       let summary = ws_git::summary(&root).ok_or_else(|| tr("sideDiffNotGit").to_string())?;
       if let Some(error) = summary.status_error {
@@ -163,7 +200,8 @@ impl SideDiff {
         None => summary.changes,
       };
       let found = asked.and_then(|file| Self::find(&root, &file, &changes));
-      Ok(Listing { counts: ws_git::line_counts(&root), changes, found })
+      let counts = ws_git::line_counts(&root);
+      Ok(Listing { changes, counts, found, head: summary.branch.clone().into() })
     });
     self.list_task = Some(cx.spawn(async move |this, cx| {
       let result = work.await;
@@ -177,7 +215,7 @@ impl SideDiff {
             // A file asked for during this read waits for the next one.
             if wanted.is_some() && this.wanted == wanted {
               match found {
-                Some(path) => this.select(path),
+                Some(path) => this.select(path, cx),
                 // A read that began before the change may have missed the file; the next one decides.
                 None if this.stale => {}
                 None => this.wanted.take().into_iter().for_each(|file| cx.emit(NotChanged(file))),
@@ -214,32 +252,21 @@ impl SideDiff {
   }
 
   /// Chooses the row of a changed file and brings it into view.
-  fn select(&mut self, path: PathBuf) {
+  fn select(&mut self, path: PathBuf, cx: &App) {
     self.wanted = None;
     let Load::Ready(listing) = &self.listing else { return };
-    let rows = self.rows(&listing.changes);
-    // A partly staged file has two rows; the unstaged one holds what is newest.
-    let row = rows.iter().enumerate().rev().find_map(|(index, row)| match row {
-      ListRow::File(side, change) if change.path == path => Some((index, *side)),
-      _ => None,
-    });
-    let Some((index, side)) = row else { return };
-    if self.chosen.as_ref().is_none_or(|(_, chosen)| *chosen != path) {
+    let Some(index) = self.listed(&listing.changes, cx).iter().position(|change| change.path == path) else { return };
+    if self.chosen.as_ref() != Some(&path) {
       self.forget_diff();
     }
-    self.chosen = Some((side, path));
+    self.chosen = Some(path);
     self.scroll.scroll_to_item(index, ScrollStrategy::Center);
   }
 
-  /// Keeps the chosen file while it still has changes, following it to the other side when it was staged or unstaged. Nothing is
-  /// chosen in its place when it has none left: a diff is shown only for a file the user picked.
+  /// Keeps the chosen file while it still has changes. Nothing is chosen in its place when it has none left: a diff is shown only
+  /// for a file the user picked.
   fn keep_chosen(&mut self, changes: &[Change]) {
-    let on = |side, change: &Change| if side == StageSide::Staged { change.staged } else { change.unstaged };
-    self.chosen = self.chosen.take().and_then(|(side, path)| {
-      let change = changes.iter().find(|change| change.path == path)?;
-      let other = if side == StageSide::Staged { StageSide::Unstaged } else { StageSide::Staged };
-      Some((if on(side, change) { side } else { other }, path))
-    });
+    self.chosen = self.chosen.take().filter(|path| changes.iter().any(|change| change.path == *path));
     // The diff of a file that left the list must not stay behind for the next one that is chosen.
     if self.chosen.is_none() {
       self.forget_diff();
@@ -253,25 +280,17 @@ impl SideDiff {
   }
 
   /// Shows the diff of a file of the list, or closes it when the row that is already chosen is clicked again.
-  fn choose(&mut self, side: StageSide, path: PathBuf, cx: &mut Context<Self>) {
-    if self.chosen.as_ref().is_some_and(|(at, chosen)| *at == side && *chosen == path) {
-      self.chosen = None;
-      self.forget_diff();
-    } else {
-      // A partly staged file has a row on both sides with one diff, so moving between them keeps what is shown.
-      let same = self.chosen.as_ref().is_some_and(|(_, chosen)| *chosen == path);
-      self.chosen = Some((side, path));
-      if !same {
-        self.forget_diff();
-        self.read_diff(cx);
-      }
-    }
+  fn choose(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+    let same = self.chosen.as_ref() == Some(&path);
+    self.chosen = (!same).then_some(path);
+    self.forget_diff();
+    self.read_diff(cx);
     cx.notify();
   }
 
   /// Reads the diff of the chosen file off the interface thread; a later read replaces this one.
   fn read_diff(&mut self, cx: &mut Context<Self>) {
-    let Some((_, file)) = self.chosen.clone() else { return };
+    let Some(file) = self.chosen.clone() else { return };
     let from = match &self.listing {
       Load::Ready(listing) => listing.changes.iter().find(|change| change.path == file).and_then(|change| change.from.clone()),
       _ => None,
@@ -313,36 +332,57 @@ impl SideDiff {
     }));
   }
 
-  /// Asks to stage the given files, or to unstage them when they are on the staged side. A renamed file takes its old path along.
-  fn stage<'a>(&self, side: StageSide, changes: impl Iterator<Item = &'a Change>, cx: &mut Context<Self>) {
-    let files: Vec<PathBuf> = changes.flat_map(|change| std::iter::once(change.path.clone()).chain(change.from.clone())).collect();
-    if !files.is_empty() {
-      cx.emit(StageRequest { root: self.root.clone(), files, side, hunk: None });
+  /// Whether a commit takes this file: every one the user did not untick. A conflicted file is settled first.
+  fn included(&self, change: &Change) -> bool {
+    change.kind != ChangeKind::Conflicted && !self.excluded.contains(&change.path)
+  }
+
+  /// How many files a commit from the box takes.
+  fn included_count(&self) -> usize {
+    let Load::Ready(listing) = &self.listing else { return 0 };
+    listing.changes.iter().filter(|change| self.included(change)).count()
+  }
+
+  /// The paths a commit from the box takes. The filter only narrows what is seen, so it takes no file out of the commit.
+  fn committed_files(&self) -> Vec<PathBuf> {
+    let Load::Ready(listing) = &self.listing else { return Vec::new() };
+    listing
+      .changes
+      .iter()
+      .filter(|change| self.included(change))
+      // A renamed file takes its old path along.
+      .flat_map(|change| std::iter::once(change.path.clone()).chain(change.from.clone()))
+      .collect()
+  }
+
+  /// Asks the workspace to commit what the box would take.
+  fn ask_commit(&mut self, push: bool, cx: &mut Context<Self>) {
+    let files = self.committed_files();
+    if self.busy || self.branch.is_some() || files.is_empty() {
+      return;
     }
+    let message = self.message.read(cx).value().trim().to_string();
+    cx.emit(CommitAsk::Commit { root: self.root.clone(), files, message, push });
   }
 
-  /// The rows of the list: the staged files under their heading, then the unstaged ones. A branch has nothing staged, so its files
-  /// stand under one heading.
-  fn rows(&self, changes: &[Change]) -> Vec<ListRow> {
-    let mut rows = Vec::new();
-    let sides: &[StageSide] = if self.branch.is_some() { &[StageSide::Unstaged] } else { &[StageSide::Staged, StageSide::Unstaged] };
-    for &side in sides {
-      rows.push(ListRow::Heading(side));
-      let before = rows.len();
-      rows.extend(Self::on_side(changes, side).map(|change| ListRow::File(side, change.clone())));
-      if rows.len() == before {
-        rows.push(ListRow::Nothing(side));
-      }
-    }
-    rows
+  /// Marks a commit, or the writing of its message, as running or done.
+  pub fn set_busy(&mut self, busy: bool, cx: &mut Context<Self>) {
+    self.busy = busy;
+    cx.notify();
   }
 
-  /// The files that have changes on a side.
-  fn on_side(changes: &[Change], side: StageSide) -> impl Iterator<Item = &Change> {
-    changes.iter().filter(move |change| if side == StageSide::Staged { change.staged } else { change.unstaged })
+  /// Writes `text` into the message box; an empty one after a commit.
+  pub fn set_message(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
+    self.message.update(cx, |input, cx| input.set_value(text, window, cx));
   }
 
-  /// The added and removed lines of one file or of a whole side.
+  /// The files the list shows: those whose path holds the words of the filter.
+  fn listed<'a>(&self, changes: &'a [Change], cx: &App) -> Vec<&'a Change> {
+    let words = self.filter.read(cx).value().trim().to_lowercase();
+    changes.iter().filter(|change| words.is_empty() || change.path.to_string_lossy().to_lowercase().contains(&words)).collect()
+  }
+
+  /// The added and removed lines of a file.
   fn counts(added: usize, removed: usize, cx: &App) -> Div {
     let palette = colors(cx);
     h_flex()
@@ -353,152 +393,199 @@ impl SideDiff {
       .child(div().text_color(palette.deleted).child(format!("-{removed}")))
   }
 
-  /// The heading of a side: its name, how many files and lines it holds, and the button that moves all of them.
-  fn heading(&self, side: StageSide, listing: &Listing, cx: &mut Context<Self>) -> AnyElement {
-    let muted = cx.theme().muted_foreground;
-    let staged = side == StageSide::Staged;
-    let files = Self::on_side(&listing.changes, side).count();
-    let (added, removed) = Self::on_side(&listing.changes, side)
-      .filter_map(|change| listing.counts.get(&change.path))
-      .fold((0, 0), |(added, removed), (a, r)| (added + a, removed + r));
-    let all = Button::new(if staged { "side-diff-unstage-all" } else { "side-diff-stage-all" })
-      .ghost()
-      .xsmall()
-      .label(if staged { tr("sideDiffUnstageAll") } else { tr("sideDiffStageAll") })
-      .on_click(cx.listener(move |this, _, _, cx| {
-        if let Load::Ready(listing) = &this.listing {
-          // A conflicted file is only staged by hand, one at a time, since staging it says the conflict is settled.
-          this.stage(side, Self::on_side(&listing.changes, side).filter(|change| change.kind != ChangeKind::Conflicted), cx);
-        }
-      }));
+  /// The line over the list: the box that ticks every file or none, how many files changed, and the button that reads them again.
+  fn heading(&self, listing: &Listing, cx: &mut Context<Self>) -> Stateful<Div> {
+    let count = listing.changes.len();
+    let ticked = count > 0 && listing.changes.iter().all(|change| change.kind == ChangeKind::Conflicted || self.included(change));
+    let every = self.branch.is_none().then(|| {
+      Checkbox::new("side-diff-include-all").checked(ticked).accessibility_label(tr("sideDiffIncludeAll")).on_click(cx.listener(
+        |this, ticked: &bool, _, cx| {
+          this.excluded.clear();
+          if let (false, Load::Ready(listing)) = (*ticked, &this.listing) {
+            this.excluded.extend(listing.changes.iter().map(|change| change.path.clone()));
+          }
+          cx.notify();
+        },
+      ))
+    });
     h_flex()
+      .id("side-diff-changes")
+      .flex_none()
       .w_full()
       .h(rems(ROW_HEIGHT))
       .px_3()
       .gap_2()
       .items_center()
       .text_size(FONT_SIZE_SM)
-      .child(div().font_weight(FontWeight::SEMIBOLD).child(match &self.branch {
-        Some((branch, _)) => SharedString::from(branch.clone()),
-        None if staged => tr("gitChangesStaged").into(),
-        None => tr("commonChanges").into(),
-      }))
-      .child(div().text_color(muted).child(files.to_string()))
-      .when(added + removed > 0, |row| row.child(Self::counts(added, removed, cx)))
-      .child(div().flex_1())
-      .when(files > 0 && self.branch.is_none(), |row| row.child(all))
-      .into_any_element()
+      .children(every)
+      .child(div().flex_1().font_weight(FontWeight::SEMIBOLD).child(trn(count, "sideDiffChangedFile", "gitPanelCountChangedFiles")))
+      .child(
+        Button::new("side-diff-refresh")
+          .ghost()
+          .xsmall()
+          .icon(Icon::empty().path(crate::components::REFRESH_ICON))
+          .tooltip(tr("commonRefresh"))
+          .on_click(cx.listener(|this, _, _, cx| this.reload(cx))),
+      )
   }
 
-  /// One file: its icon, the folder in a soft color before the name, the size of the change and the button that moves it.
-  fn file_row(&self, side: StageSide, change: &Change, listing: &Listing, cx: &mut Context<Self>) -> AnyElement {
+  /// One file: the box that puts it in the commit, its icon and name, where it was renamed from, its lines and the letter of the
+  /// change.
+  fn file_row(&self, change: &Change, counted: Option<(usize, usize)>, cx: &mut Context<Self>) -> AnyElement {
     let palette = colors(cx);
-    let staged = side == StageSide::Staged;
-    let selected = self.chosen.as_ref().is_some_and(|(at, path)| *at == side && *path == change.path);
-    let id = format!("{}-{}", if staged { "staged" } else { "unstaged" }, change.path.display());
-    let counts = listing.counts.get(&change.path).copied();
-    let (path, moved) = (change.path.clone(), change.clone());
-    let button = Button::new(SharedString::from(format!("side-diff-move-{id}")))
-      .ghost()
-      .xsmall()
-      .icon(if staged { IconName::Minus } else { IconName::Plus })
-      .tooltip(if staged { tr("sideDiffUnstage") } else { tr("sideDiffStage") })
-      .accessibility_label(if staged { tr("sideDiffUnstage") } else { tr("sideDiffStage") })
-      .on_click(cx.listener(move |this, _, _, cx| {
-        cx.stop_propagation();
-        this.stage(side, std::iter::once(&moved), cx);
-      }));
+    let selected = self.chosen.as_ref() == Some(&change.path);
+    let id = change.path.display().to_string();
+    let path = change.path.clone();
+    let include = self.branch.is_none().then(|| {
+      let path = change.path.clone();
+      Checkbox::new(SharedString::from(format!("side-diff-include-{id}")))
+        .checked(self.included(change))
+        .disabled(change.kind == ChangeKind::Conflicted)
+        .accessibility_label(tr("sideDiffInclude"))
+        .on_click(cx.listener(move |this, ticked: &bool, _, cx| {
+          // The row under the box opens the diff, which ticking must not do.
+          cx.stop_propagation();
+          if *ticked {
+            this.excluded.remove(&path);
+          } else {
+            this.excluded.insert(path.clone());
+          }
+          cx.notify();
+        }))
+    });
+    // As Git tools mark them: a new file that is not staged is untracked.
+    let letter = match change.kind {
+      ChangeKind::New if change.staged => "A",
+      ChangeKind::New => "U",
+      ChangeKind::Modified => "M",
+      ChangeKind::Deleted => "D",
+      ChangeKind::Renamed => "R",
+      ChangeKind::Conflicted => "!",
+    };
+    let name = change.path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+    let from = change.from.as_ref().map(|from| SharedString::from(format!("← {}", from.display())));
+    // The folder is left to the pointer, so that the names have the row.
+    let whole = SharedString::from(id.clone());
     h_flex()
-      .id(SharedString::from(format!("side-diff-{id}")))
+      .id(SharedString::from(format!("side-diff-file-{id}")))
       .w_full()
       .h(rems(ROW_HEIGHT))
       .px_3()
       .gap_2()
       .items_center()
+      .text_size(FONT_SIZE_SM)
       .cursor_pointer()
       .when(selected, |row| row.bg(palette.selected))
       .hover(|row| row.bg(if selected { palette.selected_hover } else { palette.hover }))
+      .children(include)
       .child(crate::file_icons::render(&change.path, cx))
-      .child(Self::path_label(&change.path, cx).flex_1())
-      .when_some(counts, |row, (added, removed)| row.child(Self::counts(added, removed, cx)))
-      .when(self.branch.is_none(), |row| row.child(button))
-      .on_click(cx.listener(move |this, _, _, cx| this.choose(side, path.clone(), cx)))
-      // The row says which files are listed, also where it has no button.
+      .child(div().min_w_0().truncate().font_weight(FontWeight::MEDIUM).child(name))
+      .child(div().flex_1().min_w_0().truncate().text_color(palette.text_secondary).children(from))
+      .children(counted.map(|(added, removed)| Self::counts(added, removed, cx)))
+      .child(div().flex_none().w_3().font_weight(FontWeight::SEMIBOLD).text_color(kind_color(change.kind, &palette)).child(letter))
+      .tooltip(move |window, cx| Tooltip::new(whole.clone()).build(window, cx))
+      .on_click(cx.listener(move |this, _, _, cx| this.choose(path.clone(), cx)))
+      // The row says which files are listed.
       .test_support()
       .into_any_element()
   }
 
-  /// A path on one line: the folder gives way first, so the name stays readable in a narrow panel.
-  fn path_label(path: &Path, cx: &App) -> Div {
-    let palette = colors(cx);
-    let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-    let folder = path.parent().filter(|parent| !parent.as_os_str().is_empty()).map(|parent| format!("{}/", parent.display()));
-    h_flex()
-      .min_w_0()
-      .overflow_hidden()
-      .whitespace_nowrap()
-      .text_size(FONT_SIZE_SM)
-      .children(folder.map(|folder| div().min_w_0().truncate().text_color(palette.text_secondary).child(folder)))
-      .child(div().flex_none().child(name))
-  }
-
-  /// The list of files, as tall as its rows up to a share of the panel, or up to all of it while no diff is shown below.
+  /// The list of files, which takes the room under the filter.
   fn list(&self, listing: &Listing, cx: &mut Context<Self>) -> impl IntoElement {
-    let rows = self.rows(&listing.changes);
-    let height = rems(rows.len() as f32 * ROW_HEIGHT);
+    let shown: Vec<Change> = self.listed(&listing.changes, cx).into_iter().cloned().collect();
     let list = uniform_list(
       "side-diff-files",
-      rows.len(),
+      shown.len(),
       cx.processor(move |this, range: Range<usize>, _, cx| {
         let Load::Ready(listing) = &this.listing else { return Vec::new() };
-        rows
-          .get(range)
-          .unwrap_or_default()
-          .iter()
-          .map(|row| match row {
-            ListRow::Heading(side) => this.heading(*side, listing, cx),
-            ListRow::Nothing(side) => div()
-              .h(rems(ROW_HEIGHT))
-              .px_3()
-              .text_size(FONT_SIZE_SM)
-              .text_color(cx.theme().muted_foreground)
-              .child(if *side == StageSide::Staged { tr("sideDiffNoStaged") } else { tr("sideDiffNoUnstaged") })
-              .into_any_element(),
-            ListRow::File(side, change) => this.file_row(*side, change, listing, cx),
-          })
-          .collect()
+        let counted: Vec<_> = shown.get(range).unwrap_or_default().iter().map(|change| (change, listing.counts.get(&change.path).copied())).collect();
+        counted.into_iter().map(|(change, counts)| this.file_row(change, counts, cx)).collect()
       }),
     )
     .track_scroll(&self.scroll)
     .size_full();
-    let share = if self.chosen.is_some() { 0.45 } else { 1. };
-    div().flex_none().w_full().h(height).max_h(relative(share)).border_b_1().border_color(colors(cx).border).child(list)
+    // The Kit's scrollbar over the right edge of the rows: shown while they scroll, faded out when they rest.
+    let scrollbar =
+      Scrollbar::new(&self.scroll).id("side-diff-scrollbar").axis(ScrollbarAxis::Vertical).mode(ScrollbarMode::Scrolling).viewport_from_layout();
+    div().relative().flex_1().min_h_0().w_full().child(list).child(div().absolute().inset_0().child(scrollbar))
   }
 
-  /// The diff of the chosen file in a card headed by its path.
-  fn card(&self, file: &Path, cx: &mut Context<Self>) -> impl IntoElement {
+  /// The branch, the message of the next commit, the button that commits and pushes with the commit alone in its menu, and the
+  /// filter of the list.
+  fn commit_box(&self, listing: &Listing, cx: &mut Context<Self>) -> Div {
+    let palette = colors(cx);
+    let muted = cx.theme().muted_foreground;
+    let head = h_flex()
+      .gap_1p5()
+      .items_center()
+      .text_size(FONT_SIZE_SM)
+      .child(Icon::empty().path("icons/git-branch.svg").size_3p5().text_color(muted))
+      .child(div().min_w_0().truncate().font_weight(FontWeight::SEMIBOLD).child(listing.head.clone()));
+    let filter = Input::new(&self.filter).small().prefix(Icon::new(IconName::Search).size_3p5().text_color(muted));
+    let top = v_flex().flex_none().gap_2().p_2().border_b_1().border_color(palette.border).child(head);
+    // Work that left the folder is on its branch already, so there is nothing to commit here.
+    if self.branch.is_some() {
+      return top.child(filter);
+    }
+    let count = self.included_count();
+    let ready = !self.busy && count > 0;
+    let generate = Button::new("side-diff-generate")
+      .ghost()
+      .xsmall()
+      .icon(Icon::empty().path("icons/sparkles.svg"))
+      .tooltip(tr("sideDiffGenerate"))
+      .accessibility_label(tr("sideDiffGenerate"))
+      .disabled(!ready)
+      .on_click(cx.listener(|this, _, _, cx| {
+        let files = this.committed_files();
+        cx.emit(CommitAsk::Generate { root: this.root.clone(), files });
+      }));
+    let commit = Button::new("side-diff-commit")
+      .small()
+      .flex_1()
+      .icon(IconName::Check)
+      .label(trn(count, "sideDiffCommitPushFile", "sideDiffCommitPushFiles"))
+      .loading(self.busy)
+      .disabled(!ready)
+      .on_click(cx.listener(|this, _, _, cx| this.ask_commit(true, cx)));
+    let view = cx.weak_entity();
+    let more = Button::new("side-diff-commit-more")
+      .small()
+      .icon(IconName::ChevronDown)
+      .accessibility_label(tr("summaryGitActions"))
+      .disabled(!ready)
+      .native_dropdown_menu(move |menu, _, _| {
+        let view = view.clone();
+        menu.item(PopupMenuItem::new(tr("summaryCommit")).icon(Icon::empty().path("icons/git-commit-horizontal.svg")).on_click(move |_, _, cx| {
+          let _ = view.update(cx, |this, cx| this.ask_commit(false, cx));
+        }))
+      });
+    top.child(Input::new(&self.message).small().suffix(generate)).child(h_flex().w_full().gap_1().child(commit).child(more)).child(filter)
+  }
+
+  /// The column of the chosen file: its tab, the folders to it, the size of the change with the steps through it, and the diff.
+  /// `None` while no file is chosen.
+  pub fn render_file(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    let file = self.chosen.clone()?;
     let palette = colors(cx);
     let muted = cx.theme().muted_foreground;
     let name = file.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-    let folder = file.parent().filter(|parent| !parent.as_os_str().is_empty()).map(|parent| format!("{}/", parent.display()));
-    let totals = match &self.diff {
-      Load::Ready(table) => Some(table.read(cx).line_totals()),
+    let table = match &self.diff {
+      Load::Ready(table) => Some(table.clone()),
       _ => None,
     };
+    let totals = table.as_ref().map(|table| table.read(cx).line_totals());
     let (open, relative_path) = (self.open.clone(), SharedString::from(file.to_string_lossy().into_owned()));
-    let header = h_flex()
+    let tab = h_flex()
       .flex_none()
-      .px_3()
-      .py_1p5()
+      .h_10()
+      .px_2()
       .gap_2()
       .items_center()
       .border_b_1()
       .border_color(palette.border)
-      .bg(crate::theme::raised(palette.surface_alt, cx))
-      .child(crate::file_icons::render(file, cx))
-      .child(div().flex_none().text_size(FONT_SIZE_SM).font_weight(FontWeight::SEMIBOLD).child(name))
-      .child(div().flex_1().min_w_0().truncate().text_size(FONT_SIZE_SM).text_color(muted).children(folder))
-      .children(totals.map(|(added, removed)| Self::counts(added, removed, cx)))
+      .child(crate::file_icons::render(&file, cx))
+      .child(div().flex_1().min_w_0().truncate().text_size(FONT_SIZE_SM).font_weight(FontWeight::SEMIBOLD).child(name))
       .child(
         Button::new("side-diff-open")
           .ghost()
@@ -507,7 +594,65 @@ impl SideDiff {
           .tooltip(tr("allChangesOpenExplorer"))
           .accessibility_label(tr("allChangesOpenExplorer"))
           .on_click(move |_, window, cx| open(relative_path.clone(), window, cx)),
+      )
+      .child(
+        Button::new("side-diff-file-close")
+          .ghost()
+          .xsmall()
+          .icon(IconName::Close)
+          .tooltip(tr("sideDiffCloseFile"))
+          .accessibility_label(tr("sideDiffCloseFile"))
+          .on_click(cx.listener(|this, _, _, cx| {
+            this.chosen = None;
+            this.forget_diff();
+            cx.notify();
+          })),
       );
+    let parts: Vec<String> = file.iter().map(|part| part.to_string_lossy().into_owned()).collect();
+    let wrap = wraps(cx);
+    let path = h_flex()
+      .flex_none()
+      .px_3()
+      .py_1()
+      .gap_2()
+      .items_center()
+      .text_size(FONT_SIZE_SM)
+      .child(div().flex_1().min_w_0().truncate().text_color(muted).child(parts.join(" › ")))
+      .child(Button::new("side-diff-wrap").ghost().xsmall().label(tr("sideDiffWrap")).when(wrap, |button| button.bg(palette.selected)).on_click(
+        cx.listener(move |_, _, _, cx| {
+          set_wraps(!wrap, cx);
+          cx.refresh_windows();
+        }),
+      ));
+    let steps = table.clone().map(|table| {
+      let step = |id: &'static str, icon: IconName, about: &'static str, forward: bool| {
+        let table = table.clone();
+        Button::new(id)
+          .ghost()
+          .xsmall()
+          .icon(icon)
+          .tooltip(about)
+          .accessibility_label(about)
+          .on_click(move |_, _, cx| table.update(cx, |table, cx| table.step(forward, cx)))
+      };
+      h_flex().gap_1().child(step("side-diff-previous", IconName::ChevronUp, tr("commonPreviousChange"), false)).child(step(
+        "side-diff-next",
+        IconName::ChevronDown,
+        tr("commonNextChange"),
+        true,
+      ))
+    });
+    let bar = h_flex()
+      .flex_none()
+      .px_3()
+      .py_1()
+      .gap_2()
+      .items_center()
+      .border_b_1()
+      .border_color(palette.border)
+      .children(totals.map(|(added, removed)| Self::counts(added, removed, cx)))
+      .child(div().flex_1())
+      .children(steps);
     let body = match &self.diff {
       Load::Loading => {
         h_flex().gap_2().p_3().child(Spinner::new().small()).child(Label::new(tr("commonLoading")).text_color(muted)).into_any_element()
@@ -515,19 +660,23 @@ impl SideDiff {
       Load::Failed(message) => Label::new(message.clone()).p_3().text_color(muted).into_any_element(),
       Load::Ready(table) => div().size_full().child(table.clone()).into_any_element(),
     };
-    v_flex()
-      .size_full()
-      .overflow_hidden()
-      .rounded_md()
-      .border_1()
-      .border_color(palette.border)
-      .child(header)
-      .child(div().flex_1().min_h_0().child(body))
+    Some(
+      v_flex()
+        .size_full()
+        .overflow_hidden()
+        .border_l_1()
+        .border_color(palette.border)
+        .child(tab)
+        .child(path)
+        .child(bar)
+        .child(div().flex_1().min_h_0().child(body))
+        .into_any_element(),
+    )
   }
 }
 
 impl Render for SideDiff {
-  /// The files and the diff of the chosen one, or the state of the first read.
+  /// The commit box over the files, or the state of the first read.
   fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let muted = cx.theme().muted_foreground;
     let listing = match &self.listing {
@@ -538,8 +687,9 @@ impl Render for SideDiff {
     if listing.changes.is_empty() {
       return Label::new(tr("allChangesNoChanges")).p_4().text_color(muted).into_any_element();
     }
+    let top = self.commit_box(listing, cx);
+    let heading = self.heading(listing, cx);
     let list = self.list(listing, cx);
-    let card = self.chosen.as_ref().map(|(_, file)| file.clone()).map(|file| self.card(&file, cx));
-    v_flex().size_full().min_h_0().child(list).child(div().flex_1().min_h_0().p_2().children(card)).into_any_element()
+    v_flex().size_full().min_h_0().child(top).child(heading).child(list).into_any_element()
   }
 }

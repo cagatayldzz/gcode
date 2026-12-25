@@ -1,24 +1,22 @@
-//! The git actions of the thread details: the row that carries the work on to its next step, with the other steps in its menu,
-//! and the row that fixes a pull request that conflicts with its base.
+//! The git actions of a conversation, in the footer under it: one button whose menu holds every step, and the way out of a pull
+//! request that conflicts with its base.
 
 use super::{Chat, ChatEvent};
-use crate::components::{approval_label, KeyboardStop as _};
 use crate::menu::MenuButton as _;
-use crate::strings::tr;
-use crate::theme::colors;
+use crate::strings::{tr, trf};
 use gpui_kit::{
   component::{
     button::{Button, ButtonVariants as _},
     h_flex,
     menu::PopupMenuItem,
-    v_flex, ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _,
+    ActiveTheme as _, Icon, Sizable as _,
   },
   prelude::*,
   *,
 };
 use ws_conversation::Status;
 
-/// A git step the user picked in the thread details.
+/// A git step the user picked in the footer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum GitAction {
   /// Commit the conversation's changes to its branch without sending them.
@@ -31,90 +29,99 @@ pub(crate) enum GitAction {
   NewBranch,
 }
 
-impl Chat {
-  /// The rows under the branch: the next step of the work with a menu of all the steps, and above it the way out of a conflict.
-  pub(super) fn render_git_actions(&self, cx: &mut Context<Self>) -> Div {
-    let palette = colors(cx);
-    let status = self.conversation.board_status();
-    let approvable = self.conversation.approvable();
-    let conflicted = self.conflicted && status == Status::PullRequest;
-    // A merge that is known to fail is not offered; the row above it is what helps.
-    let ready = approvable && !conflicted;
-    let request = self.conversation.open_branch().filter(|_| status == Status::PullRequest);
-    // With nothing to approve the row still names the first step, greyed out, so that it does not come and go.
-    let label = match request {
-      Some(branch) if branch.pull_request.is_some() => tr("commonMergePullRequest"),
-      _ => approval_label(&self.conversation, false),
-    };
-    let icon = match request {
-      Some(_) => "icons/git-pull-request.svg",
-      None => "icons/cloud-upload.svg",
-    };
+/// Where the next step of a conversation's work stands.
+struct GitStep {
+  /// Whether it can be taken now.
+  ready: bool,
+  /// Whether the pull request conflicts with its base, which has to be fixed before a merge.
+  conflicted: bool,
+}
 
-    // The fix is handed to the assistant, so it has to wait while the assistant is busy.
-    let fix = (conflicted && !self.conversation.working && !self.conversation.pushing).then(|| {
-      h_flex()
-        .id("summary-fix-conflicts")
-        .test_support()
-        .keyboard_row(cx)
-        .aria_label(tr("componentsFixConflicts"))
-        .gap_2p5()
-        .px_2()
-        .py_0p5()
-        .items_center()
-        .rounded_md()
+impl Chat {
+  /// What the footer shows of them: the button of the menu, with the fix before it while there is a conflict.
+  /// `None` with nothing checked out and nothing to approve: outside a repository there is no git step to take.
+  pub(crate) fn render_footer_git(&self, cx: &mut Context<Self>) -> Option<Div> {
+    if self.checked_out.is_none() && !self.conversation.approvable() {
+      return None;
+    }
+    let step = self.git_step();
+    let fix = self.can_fix_conflicts(&step).then(|| {
+      Button::new("footer-fix-conflicts")
+        .ghost()
+        .small()
         .cursor_pointer()
-        .hover(|row| row.bg(palette.hover))
-        .child(Icon::empty().path("icons/triangle-alert.svg").size_4().text_color(cx.theme().warning))
-        .child(tr("componentsFixConflicts"))
+        .icon(Icon::empty().path("icons/triangle-alert.svg").text_color(cx.theme().warning))
+        .label(tr("componentsFixConflicts"))
         .on_click(cx.listener(|_, _, _, cx| cx.emit(ChatEvent::FixConflicts)))
     });
+    // The branch this conversation's work goes to, with its name one click from being changed. Outside a repository there is none,
+    // whatever name was kept.
+    let branch = self.checked_out.as_ref().and_then(|_| self.conversation.own_branch()).map(|name| {
+      Button::new("footer-own-branch")
+        .ghost()
+        .small()
+        .cursor_pointer()
+        .max_w_48()
+        .icon(Icon::empty().path("icons/git-branch.svg"))
+        .label(name.to_string())
+        .tooltip(trf("summaryThreadsWorkGoes", &[&name]))
+        .on_click(cx.listener(|_, _, _, cx| cx.emit(ChatEvent::RenameBranch)))
+    });
+    let menu = self.git_menu(&step, cx);
+    Some(h_flex().items_center().children(branch).children(fix).child(menu))
+  }
 
-    // It lines up with the rows above: the same space between icon and words, and both at the start. The button centers its
-    // content and gives no way to change that, so an empty element after the label takes up the rest of the width.
-    let main = Button::new("chat-approve")
-      .ghost()
-      .small()
-      .flex_1()
-      .cursor_pointer()
-      .icon(Icon::empty().path(icon).size_4().mr_1p5())
-      .label(label)
-      .child(div().flex_1())
-      .loading(self.conversation.pushing)
-      .disabled(!ready)
-      .on_click(cx.listener(|_, _, _, cx| cx.emit(ChatEvent::Approve)));
+  /// Reads where the conversation's work stands.
+  fn git_step(&self) -> GitStep {
+    let conflicted = self.conflicted && self.conversation.board_status() == Status::PullRequest;
+    // A merge that is known to fail is not offered; the fix is what helps.
+    GitStep { ready: self.conversation.approvable() && !conflicted, conflicted }
+  }
 
+  /// The fix is handed to the assistant, so it has to wait while the assistant is busy.
+  fn can_fix_conflicts(&self, step: &GitStep) -> bool {
+    step.conflicted && !self.conversation.working && !self.conversation.pushing
+  }
+
+  /// The button that opens all the steps, with the menu right above it.
+  fn git_menu(&self, step: &GitStep, cx: &mut Context<Self>) -> impl IntoElement + use<> {
     let chat = cx.entity().downgrade();
     // A commit needs changes of this conversation that are not on a branch yet, and nothing else at work on them.
     let can_commit = self.conversation.changed && !self.conversation.working && !self.conversation.pushing && self.conversation.parent.is_none();
-    let can_push = ready && status == Status::Changed;
+    let can_push = step.ready && self.conversation.board_status() == Status::Changed;
     // Any branch can receive what is committed, while nothing is changing it.
     let can_push_to = self.conversation.open_branch().is_some() && !self.conversation.working && !self.conversation.pushing;
     // Approving changed code opens the request too, so both lead there until the branch has one.
-    let can_request = ready && self.conversation.open_branch().is_none_or(|branch| branch.pull_request.is_none());
-    let more = Button::new("summary-git-more")
+    let can_request = step.ready && self.conversation.open_branch().is_none_or(|branch| branch.pull_request.is_none());
+    // Only a branch with a request can be merged; the item is left out until then.
+    let request = self.conversation.open_branch().filter(|_| self.conversation.board_status() == Status::PullRequest);
+    let can_merge = request.is_some_and(|branch| branch.pull_request.is_some()).then_some(step.ready);
+    Button::new("footer-git")
       .ghost()
       .small()
-      .icon(IconName::ChevronDown)
-      .accessibility_label(tr("summaryGitActions"))
-      .tooltip(tr("summaryGitActions"))
-      .native_dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
+      .cursor_pointer()
+      .icon(Icon::empty().path("icons/git-merge.svg"))
+      .label(tr("componentsGitAction"))
+      .loading(self.conversation.pushing)
+      .native_dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, _, _| {
         let item = |label: &'static str, icon: &'static str, enabled: bool, event: fn() -> ChatEvent| {
           let chat = chat.clone();
           PopupMenuItem::new(label).icon(Icon::empty().path(icon)).disabled(!enabled).on_click(move |_, _, cx| {
             let _ = chat.update(cx, |_, cx| cx.emit(event()));
           })
         };
-        menu
+        let menu = menu
           .label(tr("summaryGitActions"))
           .item(item(tr("summaryCommit"), "icons/git-commit-horizontal.svg", can_commit, || ChatEvent::Git(GitAction::Commit)))
           .item(item(tr("summaryPull"), "icons/cloud-download.svg", true, || ChatEvent::Git(GitAction::Pull)))
           .item(item(tr("commonCommitPush"), "icons/cloud-upload.svg", can_push, || ChatEvent::Approve))
           .item(item(tr("summaryPushTo"), "icons/cloud-upload.svg", can_push_to, || ChatEvent::Git(GitAction::PushTo)))
           .item(item(tr("commonCreatePull"), "icons/git-pull-request-create.svg", can_request, || ChatEvent::Approve))
-          .item(item(tr("commonCreateBranch"), "icons/git-branch.svg", true, || ChatEvent::Git(GitAction::NewBranch)))
-      });
-
-    v_flex().children(fix).child(h_flex().w_full().gap_1().items_center().child(main).child(more))
+          .item(item(tr("commonCreateBranch"), "icons/git-branch.svg", true, || ChatEvent::Git(GitAction::NewBranch)));
+        match can_merge {
+          Some(ready) => menu.item(item(tr("commonMergePullRequest"), "icons/git-pull-request.svg", ready, || ChatEvent::Approve)),
+          None => menu,
+        }
+      })
   }
 }

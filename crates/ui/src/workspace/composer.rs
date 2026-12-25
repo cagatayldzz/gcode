@@ -2,26 +2,21 @@
 //! conversation in the project's folder, or runs the assistant in a terminal there.
 
 use super::*;
-use crate::assistants::configured;
-use crate::components::{actions_section, layout_switch, server_rows, side_card, status_mark, CardAct};
+use crate::components::{layout_switch, status_mark};
 use crate::menu::MenuButton as _;
-use crate::message_box::{attach_button, message_card_with};
-use crate::model_card::{
-  options_button, options_card, permissions_panel, permissions_trigger, toggle_favorite, AgentModels, CardAction, CardView, OnAction, Options,
-};
+use crate::message_box::{message_card_with, plus_button};
+use crate::model_card::{options_button, options_card, permissions_button, toggle_favorite, AgentModels, CardAction, CardView, OnAction, Options};
 use crate::strings::{tr, trf};
 use crate::{
-  account_names::{self, read_name, sign_in_file, AccountNames},
+  account_names::{read_name, sign_in_file, AccountNames},
   agent_accounts::Key as AccountKey,
   agent_settings::update_agents,
   assistants::{command_line, default_mode, enabled, named, quoted, Assistant, Choice},
   project_setup::SetupMode,
 };
 use gpui_kit::component::input::InlineTokenHoverEvent;
-use gpui_kit::component::input::Input;
 use gpui_kit::component::{
   menu::PopupMenuItem,
-  popover::Popover,
   resizable::{h_resizable, resizable_panel},
 };
 use std::rc::Rc;
@@ -43,13 +38,9 @@ pub(super) struct Composer {
   /// The card of the model, its reasoning and its permissions is open, and what is open inside it.
   pub options_open: bool,
   pub card: CardView,
-  /// The permissions under the box are open.
-  pub permissions_open: bool,
   /// The sign-in picked for this conversation, by the id of an added account (`Some(None)` is the agent's own); `None` follows
   /// the one marked in Settings.
   pub account: Option<Option<String>>,
-  /// The card with the project's actions, branch and servers, at the right of the box.
-  pub card_open: bool,
   /// The conversation that delegates what is written here; `None` for an ordinary new conversation.
   pub parent: Option<String>,
 }
@@ -76,7 +67,6 @@ impl Workspace {
     }
     let draft = self.composer.as_ref().and_then(|composer| composer.draft.clone());
     let previous = self.composer.as_ref().map(|composer| composer.assistant.clone());
-    let card_open = self.composer.as_ref().is_none_or(|composer| composer.card_open);
     let agents = self.settings.read(cx).preferences.agents.clone();
     crate::model_discovery::refresh(&agents, cx);
     self.read_account_names(cx);
@@ -101,9 +91,7 @@ impl Workspace {
       effort: None,
       options_open: false,
       card: CardView::default(),
-      permissions_open: false,
       account: None,
-      card_open,
       parent: None,
     });
     self.read_composer_branch(cx);
@@ -325,7 +313,6 @@ impl Workspace {
       modes: assistant.modes,
       agents: enabled.into_iter().map(|one| AgentModels { id: one.id, name: one.name, icon: one.icon, models: one.models }).collect(),
       reported: String::new(),
-      locked: false,
       favorites: self.settings.read(cx).preferences.agents.favorites.clone(),
       search: self.composer_model_search.clone(),
       view: composer.card.clone(),
@@ -379,7 +366,7 @@ impl Workspace {
         composer.mode = find(&composer.assistant).zip(name).and_then(|(assistant, name)| named(&assistant.modes, &name));
       }
       CardAction::Show(tab) => composer.card.tab = Some(tab),
-      CardAction::Permissions(open) => composer.card.permissions_open = open,
+      CardAction::Open(section) => composer.card.section = Some(section),
       CardAction::ShowMore => composer.card.more = true,
       CardAction::Favorite(_) | CardAction::AddAgent => {}
     }
@@ -393,37 +380,10 @@ impl Workspace {
     Rc::new(move |action, window, cx| workspace.update(cx, |this, cx| this.composer_action(action, window, cx)))
   }
 
-  /// The permissions of the conversation being written, as a button under the box that opens them.
+  /// The permissions of the conversation being written, as a button of the box that opens them.
   pub(super) fn render_permissions(&self, composer: &Composer, cx: &mut Context<Self>) -> Option<AnyElement> {
     let options = self.composer_options(composer, cx).filter(|options| !options.modes.is_empty())?;
-    let workspace = cx.entity();
-    let trigger = permissions_trigger("composer-permissions", &options, cx);
-    let popover = Popover::new("composer-permissions-popover")
-      .anchor(Anchor::BottomRight)
-      .p_0()
-      .rounded_md()
-      .open(composer.permissions_open)
-      .on_open_change({
-        let workspace = workspace.clone();
-        move |open, _, cx| {
-          let open = *open;
-          workspace.update(cx, |this, cx| {
-            if let Some(composer) = &mut this.composer {
-              composer.permissions_open = open;
-            }
-            cx.notify();
-          })
-        }
-      })
-      .trigger(trigger)
-      .content(move |_, _, cx| {
-        let on_action = Self::composer_actions(workspace.clone());
-        workspace.update(cx, |this, cx| {
-          let options = this.composer.as_ref().and_then(|composer| this.composer_options(composer, cx));
-          options.map_or_else(div, |options| permissions_panel(&options, on_action, cx))
-        })
-      });
-    Some(popover.into_any_element())
+    Some(permissions_button("composer-permissions", options, Self::composer_actions(cx.entity()), cx))
   }
 
   /// The question over the box. The project's name is the button that changes the project.
@@ -539,45 +499,6 @@ impl Workspace {
     });
   }
 
-  /// The choice of sign-in beside the model, offered once the assistant has a second account. People are shown by their masked
-  /// name, so that neither a name nor an email can be read off a shared screen.
-  fn account_picker(&self, composer: &Composer, cx: &mut Context<Self>) -> Option<AnyElement> {
-    let agents = &self.settings.read(cx).preferences.agents;
-    let choices = account_names::labels(agents, &composer.assistant, cx);
-    // With only the agent's own sign-in there is nothing to choose.
-    if choices.len() < 2 {
-      return None;
-    }
-    let chosen = composer_account(composer, agents, &composer.assistant).map(|account| account.id.clone());
-    let label = choices.iter().find(|(id, _)| *id == chosen).map_or_else(String::new, |(_, name)| name.clone());
-    let workspace = cx.entity();
-    Some(
-      Button::new("composer-account")
-        .ghost()
-        .small()
-        .cursor_pointer()
-        .label(label)
-        .dropdown_caret(true)
-        .tooltip(tr("composerAccount"))
-        .native_dropdown_menu_with_anchor(Anchor::BottomRight, move |mut menu, _, _| {
-          for (id, name) in &choices {
-            let (workspace, id, picked) = (workspace.clone(), id.clone(), *id == chosen);
-            menu = menu.item(PopupMenuItem::new(name.clone()).checked(picked).on_click(move |_, _, cx| {
-              workspace.update(cx, |this, cx| {
-                if let Some(composer) = &mut this.composer {
-                  composer.account = Some(id.clone());
-                }
-                this.keep_draft(cx);
-                cx.notify();
-              })
-            }));
-          }
-          menu
-        })
-        .into_any_element(),
-    )
-  }
-
   /// The whole window of a new conversation: the question, the message box with the model and its options, and where it starts.
   pub(super) fn render_composer(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
     let Some(composer) = self.composer.as_ref() else { return div().into_any_element() };
@@ -610,13 +531,27 @@ impl Workspace {
       )
     });
     let attaching = workspace.downgrade();
-    let attach = attach_button(
+    // Plan mode is offered where the assistant has one.
+    let options = self.composer_options(composer, cx);
+    let plan = options.as_ref().and_then(|options| named(&options.modes, "Plan").map(|_| options.mode.as_deref() == Some("Plan")));
+    let planning = workspace.downgrade();
+    let add = plus_button(
       "composer-attach",
+      plan,
       move |directories, window, cx| {
         let _ = attaching.update(cx, |this, cx| this.pick_composer_attachments(directories, window, cx));
       },
+      move |on, window, cx| {
+        let _ = planning.update(cx, |this, cx| {
+          // Turning it off goes back to the mode chosen in the settings.
+          let usual = this.settings.read(cx).preferences.agents.mode.clone();
+          let mode = if on { Some("Plan".to_string()) } else { Some(usual).filter(|mode| mode != "Plan") };
+          this.composer_action(CardAction::Mode(mode), window, cx);
+        });
+      },
       cx,
     );
+    let left = h_flex().gap_1p5().items_center().child(add).children(model).children(self.render_permissions(composer, cx));
     let send = crate::message_box::send_button(
       "composer-send",
       written,
@@ -672,16 +607,8 @@ impl Workspace {
       });
       folded.unwrap_or(false)
     };
-    let message = div().w_full().max_w(rems(46.)).child(message_card_with(
-      attached,
-      &self.composer_input,
-      attach,
-      h_flex().gap_1().items_center().children(self.account_picker(composer, cx)).children(model).child(send),
-      on_paste,
-      on_mark_hover,
-      window,
-      cx,
-    ));
+    let message =
+      div().w_full().max_w(rems(46.)).child(message_card_with(attached, &self.composer_input, left, send, on_paste, on_mark_hover, window, cx));
     // Said before the first message, which would start the work from old files.
     let behind = self.base_checks.behind.get(&composer.project).map(|behind| {
       let (folder, base) = (composer.project.clone(), behind.base.clone());
@@ -740,19 +667,11 @@ impl Workspace {
 
   /// The switches of the terminal drawer and the right panel for a new conversation, at the end of the title band.
   pub(super) fn composer_layout_buttons(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-    let composer = self.composer.as_ref()?;
+    self.composer.as_ref()?;
     Some(
       h_flex()
         .gap_1()
         .items_center()
-        .child(layout_switch("composer-card-button", "icons/layout-list.svg", composer.card_open, tr("composerToggleProject")).on_click(cx.listener(
-          |this, _, _, cx| {
-            if let Some(composer) = &mut this.composer {
-              composer.card_open = !composer.card_open;
-              cx.notify();
-            }
-          },
-        )))
         .child(
           layout_switch("composer-terminal-button", "icons/panel-bottom.svg", self.drawer_open, tr("commonToggleTerminal"))
             .on_click(cx.listener(|this, _, window, cx| this.toggle_composer_terminal(window, cx))),
@@ -789,30 +708,12 @@ impl Workspace {
     let Some(composer) = self.composer.as_ref() else { return div().into_any_element() };
     let (drawer, side_open) = (self.drawer_open, self.side_open(cx));
     let rem = window.rem_size();
-    // In a narrow page the card gives way; the user's choice to show it stays.
-    let card = self.composer_room.fits(rem).then(|| self.render_composer_card(cx)).flatten();
-    // The row that names the new conversation runs over the whole width; the card stands under its line, as a conversation's does.
+    // The row that names the new conversation runs over the whole width, as a conversation's header does.
     let page = v_flex()
       .size_full()
       .bg(crate::theme::surface(cx.theme().background, cx))
       .child(self.render_composer_path(composer, cx))
-      .child(
-        h_flex()
-          .flex_1()
-          .min_h_0()
-          .items_start()
-          .on_children_prepainted({
-            let (room, view) = (self.composer_room.clone(), cx.entity().downgrade());
-            move |bounds, window, cx| {
-              let width = bounds.iter().fold(Pixels::ZERO, |sum, child| sum + child.size.width);
-              room.measured(width, &view, window, cx);
-            }
-          })
-          .child(div().flex_1().min_w_0().h_full().child(self.render_composer(window, cx)))
-          // The gap around the card equals the one at its right, as beside a running conversation. The column scrolls, so a card
-          // taller than the page never runs over the terminal under it.
-          .children(card.map(|card| div().id("composer-card").flex_none().h_full().overflow_y_scroll().w(rems(17.)).py_3().pr_3().child(card))),
-      )
+      .child(div().flex_1().min_h_0().w_full().child(self.render_composer(window, cx)))
       .into_any_element();
     let above = if side_open {
       let close = cx.entity();
@@ -823,52 +724,22 @@ impl Workspace {
           .right_2()
           .child(super::device_pane::side_close_button(move |_, _, cx| close.update(cx, |this, cx| this.set_side_open(false, cx)))),
       );
-      h_resizable("composer-side-split")
-        .child(resizable_panel().size_range(rem * 22.0..Pixels::MAX).child(page))
-        .child(resizable_panel().size(rem * 22.).size_range(rem * 18.0..Pixels::MAX).child(panel))
-        .into_any_element()
+      // A file chosen in the changes opens at the right of the panel.
+      match self.side_file_column(cx) {
+        Some(file) => h_resizable("composer-side-file-split")
+          .child(resizable_panel().size_range(rem * 18.0..Pixels::MAX).child(page))
+          .child(resizable_panel().size(rem * 20.).size_range(rem * 14.0..Pixels::MAX).child(panel))
+          .child(resizable_panel().size(rem * 30.).size_range(rem * 18.0..Pixels::MAX).child(file))
+          .into_any_element(),
+        None => h_resizable("composer-side-split")
+          .child(resizable_panel().size_range(rem * 22.0..Pixels::MAX).child(page))
+          .child(resizable_panel().size(rem * 22.).size_range(rem * 18.0..Pixels::MAX).child(panel))
+          .into_any_element(),
+      }
     } else {
       page
     };
     self.with_terminal_drawer(above, drawer, rem, cx)
-  }
-
-  /// The project's actions, branch and servers beside a new conversation; `None` without a project or while it is closed.
-  fn render_composer_card(&self, cx: &mut Context<Self>) -> Option<Div> {
-    let composer = self.composer.as_ref().filter(|composer| composer.card_open)?;
-    let root = composer.project.clone();
-    self.projects.projects.iter().find(|project| project.path == root)?;
-    let palette = colors(cx);
-    let muted = cx.theme().muted_foreground;
-    let workspace = cx.entity().downgrade();
-    let project = root.clone();
-    let act: CardAct = Rc::new(move |request, window, cx| {
-      let _ = workspace.update(cx, |this, cx| this.card_request(project.clone(), request, window, cx));
-    });
-    let branch = self.composer_project_branch(&root).map(|branch| {
-      h_flex()
-        .gap_2p5()
-        .px_2()
-        .py_0p5()
-        .items_center()
-        .child(Icon::empty().path("icons/git-branch.svg").size_4().flex_none().text_color(muted))
-        .child(div().min_w_0().truncate().child(branch))
-    });
-    // Only a conversation the app keeps has a branch of its own; an assistant in a terminal commits as it likes.
-    let agents = &self.settings.read(cx).preferences.agents;
-    let kept = agents.chat && configured(agents).iter().any(|assistant| assistant.id == composer.assistant && !assistant.chat.is_empty());
-    let name =
-      (branch.is_some() && kept).then(|| div().id("composer-branch").test_support().px_2().pt_1().child(Input::new(&self.composer_branch).small()));
-    let section = |title: &'static str| {
-      v_flex().p_1p5().border_color(palette.border).child(div().px_2().pb_0p5().text_size(FONT_SIZE_SM).text_color(muted).child(title))
-    };
-    let (actions, saved) = self.actions_of(&root);
-    Some(
-      side_card(cx)
-        .child(v_flex().p_1p5().child(actions_section(&actions, saved, act.clone(), cx)))
-        .children(branch.map(|branch| section(tr("commonRepository")).border_t_1().child(branch).children(name)))
-        .children(server_rows(&self.servers, act, cx).map(|rows| v_flex().p_1p5().border_t_1().border_color(palette.border).child(rows))),
-    )
   }
 }
 

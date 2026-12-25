@@ -293,6 +293,8 @@ impl Chat {
       };
     if goes_on && !self.later.is_empty() {
       let next = self.later.remove(0);
+      // What was chosen while the turn ran starts with this message.
+      self.take_up_choices(cx);
       self.send(next, cx);
     }
     if listed {
@@ -497,13 +499,14 @@ impl Chat {
     self.changed(cx);
   }
 
-  /// Sends one of the held messages now. The others follow once its turn completes.
+  /// Sends the first of the held messages now. The others follow once its turn completes.
   pub(super) fn send_held(&mut self, at: usize, cx: &mut Context<Self>) {
     if self.conversation.working || at >= self.later.len() {
       return;
     }
     let message = self.later.remove(at);
     self.stick_to_end();
+    self.take_up_choices(cx);
     self.send(message, cx);
     cx.notify();
   }

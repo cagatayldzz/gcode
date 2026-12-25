@@ -111,6 +111,8 @@ shows one profile (`Workspace.profile`); windows of the same profile share one `
 profiles do not.
 
 - `open_window` refuses a second window for the same profile, so no path can open one.
+- Connected accounts belong to one profile. **Settings → Git accounts** lists those of the other profiles and copies a chosen one over: its token to
+  this profile's Keychain entries (`copy_token`), then its line to `accounts.json`. The other profile keeps its own.
 - The **default** profile (`default`) keeps its files directly in the data directory, so nothing moved when profiles were added.
 - The **appearance** (theme, palette, colors, fonts, opacity) and the **agents** (the `agents` object of `preferences.json`: their
   settings and added accounts, but not the automations) are the same in every profile. The default profile's file keeps them for
@@ -406,7 +408,7 @@ opened from it ends with `Closes #N`. On GitHub the issue follows the work (`wor
 first turn starts and again when new code waits, *In review* once the pull request is open, *Done* when it is merged. The stage last
 sent is kept in the conversation (`issue_stage`). Before the branch is first pushed it is created as a branch linked to the issue. Once a branch the app made is merged it is deleted locally; a branch the user named is kept.
 
-A task delegated from a conversation (thread details, *Tasks*) is a conversation with a `parent`. It works in a detached worktree
+A task delegated from a conversation (the footer, *Tasks*) is a conversation with a `parent`. It works in a detached worktree
 under `worktrees/<id>`, made from a checkpoint of the parent's files, so it cannot write where the parent or another task writes.
 At most three tasks of one parent run at once; the others keep their message in `waiting_task`. When the first turn of a task ends,
 its answer, the changed files and the place of the copy are sent to the parent. Stopping the parent stops its tasks. A task

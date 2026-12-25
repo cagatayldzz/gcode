@@ -505,12 +505,27 @@ impl Workspace {
     );
     // Maximized, the panel takes the place of the messages; otherwise the line between them can be dragged.
     if maximized {
-      return panel.into_any_element();
+      return match self.side_file_column(cx) {
+        Some(file) => h_resizable("chat-side-file-full")
+          .child(resizable_panel().size(rem * 22.).size_range(rem * 14.0..Pixels::MAX).child(panel))
+          .child(resizable_panel().size_range(rem * 18.0..Pixels::MAX).child(file))
+          .into_any_element(),
+        None => panel.into_any_element(),
+      };
     }
-    h_resizable("chat-side-split")
-      .child(resizable_panel().size_range(rem * 22.0..Pixels::MAX).child(chat))
-      .child(resizable_panel().size(rem * 22.).size_range(rem * 18.0..Pixels::MAX).child(panel))
-      .into_any_element()
+    // A file chosen in the changes opens at the right of the panel. The split has a name of its own then, so that the widths the
+    // user dragged in one layout are not given to the other.
+    match self.side_file_column(cx) {
+      Some(file) => h_resizable("chat-side-file-split")
+        .child(resizable_panel().size_range(rem * 18.0..Pixels::MAX).child(chat))
+        .child(resizable_panel().size(rem * 20.).size_range(rem * 14.0..Pixels::MAX).child(panel))
+        .child(resizable_panel().size(rem * 30.).size_range(rem * 18.0..Pixels::MAX).child(file))
+        .into_any_element(),
+      None => h_resizable("chat-side-split")
+        .child(resizable_panel().size_range(rem * 22.0..Pixels::MAX).child(chat))
+        .child(resizable_panel().size(rem * 22.).size_range(rem * 18.0..Pixels::MAX).child(panel))
+        .into_any_element(),
+    }
   }
 
   /// The devices in the place of the second editor, under a row that carries their tab.

@@ -10,13 +10,13 @@ main area asks for one. The open files keep their tabs over the main area there,
 Explorer's title names the project; the search is opened with its key or from the menu.
 
 **Project actions** (`workspace/project_actions.rs`, `project_action_form.rs`). Commands saved for a project (in `projects.json`)
-are listed on the card beside a conversation, with a row that adds one; each runs in a terminal by a click, and is changed or
-deleted from its menu.
+are offered by the button in the footer under a conversation; each runs in a terminal by a click, and its menu changes, deletes
+and adds them.
 
-**Title band.** One control: the project's button and, after a divider, the branch (opens the branch menu under it; left out for a folder outside
-Git) and, while there are commits to push, their count (opens the Git tab's **History**); syncing is the Git tab's main button. The path row over a
-file ends with the problem counts while there are any (opens the list), the cursor (opens *Go to Line*), indentation, encoding, line
-endings and language. There is no bar under the window.
+**Title band.** One control: the project's button and, after a divider while there are commits to push, their count (opens the Git tab's
+**History**); the branch menu and syncing are in the Git tab. The path row over a
+file ends with the *Wrap* switch for long lines; the row under it holds the cursor (opens *Go to Line*) and the problem counts
+while there are any (opens the list) at the left, and the number of lines, the encoding and the line endings at the right. There is no bar under the window.
 
 **Side panel** (`render_sidebar`). Right of the rail's buttons; extension
 views show here too.

@@ -22,11 +22,7 @@ use gpui_kit::{
   },
   *,
 };
-use std::{
-  collections::HashMap,
-  process::Command,
-  time::{SystemTime, UNIX_EPOCH},
-};
+use std::{collections::HashMap, process::Command};
 use ws_conversation::{Start, Usage};
 use ws_storage::{AgentAccount, AgentPreferences};
 
@@ -145,34 +141,9 @@ impl AgentAccountsPage {
     }
   }
 
-  /// Adds an account of an agent and starts its sign-in.
-  fn add(&mut self, assistant: Assistant, window: &mut Window, cx: &mut Context<Self>) {
-    let id = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |time| time.as_nanos()).to_string();
-    let count = self.store.preferences(cx).agents.accounts.iter().filter(|account| account.agent == assistant.id).count();
-    let account = AgentAccount { id, agent: assistant.id.clone(), name: trf("agentAccountsAccount", &[&(count + 2)]) };
-    if let Err(error) = std::fs::create_dir_all(account.folder()) {
-      window.push_notification(crate::failure(trf("accountMakeAccountsFailed", &[&error])), cx);
-      return;
-    }
-    update_agents(&self.store, cx, |agents| agents.accounts.push(account.clone()));
-    self.sign(&assistant, Some(&account), true, window, cx);
-  }
-
   /// Signs in or out in the computer's terminal, where the agent shows its link and asks its questions.
   fn sign(&mut self, assistant: &Assistant, account: Option<&AgentAccount>, sign_in: bool, window: &mut Window, cx: &mut Context<Self>) {
-    let Some(commands) = assistant.account.clone() else { return };
-    let arguments = if sign_in { &commands.login } else { &commands.logout };
-    // The terminal carries the account in use, so the built-in sign-in has to set it aside.
-    let mut line = match account {
-      Some(account) => format!("{}={} ", commands.variable, crate::assistants::quoted(&account.folder().to_string_lossy())),
-      None => crate::agent_settings::own_sign_in_prefix(&self.store.preferences(cx).agents, &assistant.id, &commands.variable),
-    };
-    line.push_str(&assistant.program);
-    for word in arguments {
-      line.push(' ');
-      line.push_str(word);
-    }
-    self.workspace.update(cx, |workspace, cx| workspace.run_in_computer_terminal(line, window, cx));
+    self.workspace.update(cx, |workspace, cx| workspace.sign_agent_account(assistant, account, sign_in, window, cx));
   }
 
   /// Takes an added account away; its folder with the sign-in is deleted after a yes.
@@ -341,7 +312,7 @@ impl Render for AgentAccountsPage {
     let palette = colors(cx);
     let agents = self.store.preferences(cx).agents;
     let rows: Vec<Div> = Self::accounts(&agents).into_iter().map(|(assistant, account)| self.account_row(&assistant, account, &agents, cx)).collect();
-    let page = cx.entity();
+    let workspace = self.workspace.clone();
     let addable: Vec<Assistant> = enabled(&agents).into_iter().filter(|assistant| assistant.account.is_some()).collect();
     let toolbar = h_flex()
       .gap_2()
@@ -350,10 +321,10 @@ impl Render for AgentAccountsPage {
       .child(Button::new("accounts-add").small().outline().label(tr("accountAddAccount")).dropdown_caret(true).native_dropdown_menu(
         move |mut menu, _, _| {
           for assistant in &addable {
-            let (page, assistant) = (page.clone(), assistant.clone());
+            let (workspace, assistant) = (workspace.clone(), assistant.clone());
             menu = menu.item(
               PopupMenuItem::new(assistant.name.clone())
-                .on_click(move |_, window, cx| page.update(cx, |this, cx| this.add(assistant.clone(), window, cx))),
+                .on_click(move |_, window, cx| workspace.update(cx, |this, cx| this.add_agent_account(assistant.clone(), window, cx))),
             );
           }
           menu

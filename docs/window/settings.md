@@ -1,11 +1,11 @@
 # Settings, projects and usage
 
-Settings, project dialogs, assistant updates and the usage window. Part of the [window layout](../window-layout.md).
+Settings, project dialogs, assistant updates and the usage figures. Part of the [window layout](../window-layout.md).
 
 **Settings** (`settings_window.rs`). Pages in a list at the left with a search, the chosen one at the right as headed cards of
 rows. The pages are grouped as *Application* (General,
 Appearance, Keyboard shortcuts), *Code* (Editor, Terminal, Language servers), *Git* (Commits, Git accounts), *Agents* (Agents,
-Agent accounts), *Projects* (Projects folder, Secrets, Trust) and *System* (Profiles, Backup, Experimental, About). *General* holds
+Usage, Agent accounts), *Projects* (Projects folder, Secrets, Trust) and *System* (Profiles, Backup, Experimental, About). *General* holds
 the language and notifications; *Editor* saving and the minimap; *Terminal* shell integration and history; *Commits* the message check
 and what follows a turn; *Keyboard shortcuts* every
 command with its key as the keymap has it. *Backup* shows the last backup and **Back up now**, then the folder and schedule;
@@ -34,16 +34,14 @@ newer version. In views without the list, a round blue badge on the rail above t
 **Open issues in the project menu** (`workspace/issue_counts.rs`). A row whose remote belongs to a connected account shows how many
 issues are open (`ws-tracker`, so pull requests are not counted), asked when the menu opens and kept for five minutes.
 
-**Usage** (`usage_window.rs`). The usage card of the thread column shows both limits of the account in use, each bar with a mark where an even pace would be. A click on it opens a window with three pages. *Limits*: the 5-hour
-and weekly limits of every account (each asked when the window opens; the ones in use also every five minutes while the update check on launch is on; completed with what conversations on the account reported), with a mark where an even pace would be. *Cost* and *Tokens*:
+**Usage** (`usage_window.rs`). A page of the settings with three tabs. *Limits*: the 5-hour
+and weekly limits of every account (each asked when the page is shown; the ones in use also every five minutes while the update check on launch is on; completed with what conversations on the account reported), with a mark where an even pace would be. *Cost* and *Tokens*:
 for 24 hours to 90 days, what the session logs of Claude Code and Codex on this computer say was used, priced at list prices
 (`ws-conversation` `history`, `prices.json`); a model without a listed price is left out of the cost and said so. Nothing is sent
 anywhere and no message text is kept.
-The card under the search field (`usage_button.rs`) is one row, as tall as the field: the active agent's icon, the account (the
-agent's name when it has only one) and a short bar with the share used for each limit; the times until each reset are under the
-pointer. The bar turns to the warning color from 60% and to the danger color from 85%. The card shows the global choice (the
-default agent and its selected account), whichever conversation is shown or being written; a conversation's own account is told
-in the header of its side card. Starting a conversation makes its agent and account that choice. In the usage window, **Use** on another account's card
+The footer under a conversation (`workspace/status_footer.rs`) shows the account in use and its limits. It shows the global
+choice (the default agent and its selected account), whichever conversation is shown or being written; a conversation's own account
+is told under the message box when the next message leaves it. Starting a conversation makes its agent and account that choice. On the Usage page, **Use** on another account's card
 changes that choice (and the one being written). A conversation already held moves to it with the next message the user sends
 there: its old session is dropped, and what was said goes along with the message (`Conversation::hand_to`). Messages the app
 sends by itself, and ones queued behind a running turn, stay where the conversation is.

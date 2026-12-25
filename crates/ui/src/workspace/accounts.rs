@@ -250,3 +250,48 @@ impl Workspace {
     cx.notify();
   }
 }
+
+// The accounts of the assistants, added here so that the footer and the settings page do it alike.
+impl Workspace {
+  /// Adds an account of an agent and starts its sign-in.
+  pub(crate) fn add_agent_account(&mut self, assistant: crate::assistants::Assistant, window: &mut Window, cx: &mut Context<Self>) {
+    let store = crate::settings::Store(self.settings.clone());
+    let id = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |time| time.as_nanos()).to_string();
+    let count = store.preferences(cx).agents.accounts.iter().filter(|account| account.agent == assistant.id).count();
+    let account = ws_storage::AgentAccount { id, agent: assistant.id.clone(), name: trf("agentAccountsAccount", &[&(count + 2)]) };
+    if let Err(error) = std::fs::create_dir_all(account.folder()) {
+      window.push_notification(crate::failure(trf("accountMakeAccountsFailed", &[&error])), cx);
+      return;
+    }
+    crate::agent_settings::update_agents(&store, cx, |agents| agents.accounts.push(account.clone()));
+    self.sign_agent_account(&assistant, Some(&account), true, window, cx);
+  }
+
+  /// Runs the agent's sign-in or sign-out command for an account in the computer's terminal.
+  pub(crate) fn sign_agent_account(
+    &mut self,
+    assistant: &crate::assistants::Assistant,
+    account: Option<&ws_storage::AgentAccount>,
+    sign_in: bool,
+    window: &mut Window,
+    cx: &mut Context<Self>,
+  ) {
+    let Some(commands) = assistant.account.clone() else { return };
+    let arguments = if sign_in { &commands.login } else { &commands.logout };
+    // The terminal carries the account in use, so the built-in sign-in has to set it aside.
+    let mut line = match account {
+      Some(account) => format!("{}={} ", commands.variable, crate::assistants::quoted(&account.folder().to_string_lossy())),
+      None => crate::agent_settings::own_sign_in_prefix(
+        &crate::settings::Store(self.settings.clone()).preferences(cx).agents,
+        &assistant.id,
+        &commands.variable,
+      ),
+    };
+    line.push_str(&assistant.program);
+    for word in arguments {
+      line.push(' ');
+      line.push_str(word);
+    }
+    self.run_in_computer_terminal(line, window, cx);
+  }
+}

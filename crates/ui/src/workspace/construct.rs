@@ -2,7 +2,7 @@
 
 use super::file_actions::FileActions;
 use super::{
-  projects, thread_selection, usage_button, BranchTab, GitView, PullRequests, SidebarTab, Workspace, ACTIVITY_LOG_HEIGHT, BACKGROUND_REFRESH_EVERY,
+  account_usage, projects, thread_selection, BranchTab, GitView, PullRequests, SidebarTab, Workspace, ACTIVITY_LOG_HEIGHT, BACKGROUND_REFRESH_EVERY,
   COMMIT_PLACEHOLDER, HISTORY_PAGE, PANEL_REFRESH_EVERY, REFRESH_INTERVAL, RIGHT_PANEL_WIDTH, TERMINAL_PULSE_INTERVAL, WATCHED_REFRESH_EVERY,
 };
 use crate::project_state::Retained;
@@ -114,7 +114,7 @@ impl Workspace {
       device_second: None,
       device_split: false,
       usage: Default::default(),
-      _usage: Self::watch_usage(usage_button::FIRST, cx),
+      _usage: Self::watch_usage(account_usage::FIRST, cx),
       _usage_now: Task::ready(()),
       _account_names: Task::ready(()),
       usage_logs: Default::default(),
@@ -287,8 +287,6 @@ impl Workspace {
       remote_runs: 0,
       branch_menu_open: false,
       branch_trigger_bounds: Rc::default(),
-      title_branch_bounds: Rc::default(),
-      branch_menu_from_title: false,
       sidebar_edge: Rc::default(),
       split_edge: Rc::default(),
       branches: Vec::new(),
@@ -448,6 +446,8 @@ impl Workspace {
       _servers: Self::watch_servers(cx),
       shared_actions: HashMap::new(),
       card_changes: None,
+      footer_usage: None,
+      last_actions: Default::default(),
       composer_checked_out: None,
       recent_authors: Vec::new(),
       browsers: Vec::new(),
@@ -519,7 +519,6 @@ impl Workspace {
         }
       }),
       watched: false,
-      composer_room: Default::default(),
       _refresh_task: cx.spawn_in(window, async move |this, cx| {
         let mut round = 0u32;
         loop {

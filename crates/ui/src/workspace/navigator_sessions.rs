@@ -81,7 +81,7 @@ impl Workspace {
       .into_any_element()
   }
 
-  /// The row under the usage card: the project and status filters at the left, the new-thread button at the right.
+  /// The row under the search field: the project and status filters at the left, the new-thread button at the right.
   fn render_threads_toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let muted = cx.theme().muted_foreground;
     let new_thread = Button::new("threads-add")
@@ -168,7 +168,7 @@ impl Workspace {
     })
   }
 
-  /// The search field, with the usage card under it.
+  /// The search field.
   fn render_navigator_header(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let muted = cx.theme().muted_foreground;
     // The shared soft field, with the magnifier inside it.
@@ -176,12 +176,8 @@ impl Workspace {
       .flex_1()
       .min_w_0()
       .child(crate::components::soft_input(&self.navigator_search, cx).prefix(Icon::new(IconName::Search).size_3p5().text_color(muted)));
-    // The search row, and under it the account in use and its limits.
-    v_flex()
-      .flex_none()
-      .gap_2()
-      .child(h_flex().flex_none().px_3().gap_1().items_center().child(search))
-      .child(div().flex_none().px_3().child(self.render_usage_card(cx)))
+    // The search field on a row of its own; the usage of the account is in the footer and on the Usage settings page.
+    h_flex().flex_none().px_3().gap_1().items_center().child(search)
   }
 
   /// The button that opens the project menu, in two forms: the wide one of the title band (`compact` off), with the chosen projects'

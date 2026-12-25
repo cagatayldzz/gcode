@@ -30,7 +30,8 @@ that the window's focus leaves whatever field had it; cut, copy, paste and selec
 
 **Panel tabs.** The right panel has one row of tabs: one for each of its shells and pages, one for the devices, and one each for
 **Diff** and **Code** (`workspace/side_views.rs`). Those two are the panel's own, one per conversation and project: the working tree's changes, and
-a read-only editor with a file search. The main area is not changed by them. **+** opens
+the project's folder tree with search, refresh and collapse. A file chosen in either opens in a column at the right of the panel: its diff,
+or a read-only editor with its tabs, which goes away with the last tab. The main area is not changed by them. **+** opens
 another terminal, page, device or view beside them and closes nothing. Its shells belong to the project in view and are not those of the
 drawer; a page is a tab of the panel, the drawer or the second editor group,
 never of two.

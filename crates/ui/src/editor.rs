@@ -57,7 +57,6 @@ mod svg_preview;
 mod symbols;
 mod tab_strip;
 mod view;
-use view::language_label;
 
 pub(crate) use definitions::{LanguageHint, OpenLocation};
 pub(crate) use save::SaveOutcome;
@@ -302,6 +301,8 @@ pub(crate) struct EditorPanel {
   files: HashMap<PathBuf, ReadyFile>,
   images: HashMap<PathBuf, ImagePreview>,
   svg_source: std::collections::HashSet<PathBuf>,
+  /// The files whose line wrapping was switched from how their language starts, kept so that a reopened editor follows it.
+  wrap_switched: std::collections::HashSet<PathBuf>,
   /// The Markdown tabs that show their formatted text beside the source.
   markdown_preview: std::collections::HashSet<PathBuf>,
   /// How often a Markdown preview was opened here: its images are looked up again each time.
@@ -505,6 +506,7 @@ impl EditorPanel {
       files: HashMap::new(),
       images: HashMap::new(),
       svg_source: std::collections::HashSet::new(),
+      wrap_switched: std::collections::HashSet::new(),
       markdown_preview: std::collections::HashSet::new(),
       markdown_previews_opened: 0,
       structured_preview: HashMap::new(),
@@ -808,14 +810,13 @@ fn display_name(path: &Path) -> String {
   path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_else(|| path.display().to_string())
 }
 
-/// What is said at the end of the path row about the file in front; line and column count from 1.
+/// What is said in the row under the file in front; line and column count from 1.
 pub(crate) struct FileFacts {
   pub line: u32,
   pub column: u32,
-  pub tab_size: usize,
-  pub hard_tabs: bool,
+  /// How many lines the file has; the break that ends the last one starts no line of its own.
+  pub lines: usize,
   pub crlf: bool,
-  pub language: &'static str,
 }
 
 impl EditorPanel {
@@ -825,13 +826,16 @@ impl EditorPanel {
     let file = self.files.get(path)?;
     let cursor = file.state.read(cx).cursor_position();
     let settings = self.editor_preferences(path);
+    // Imported here, so that it does not reach the modules below that import it themselves.
+    use gpui_kit::base::input::RopeExt as _;
+    let text = file.state.read(cx).text();
+    let lines = text.lines_len();
+    let ended = lines > 1 && text.slice_line(lines - 1).len() == 0;
     Some(FileFacts {
       line: cursor.line + 1,
       column: cursor.character + 1,
-      tab_size: settings.tab_size,
-      hard_tabs: settings.hard_tabs,
+      lines: lines - usize::from(ended),
       crlf: settings.line_endings.crlf(file.crlf),
-      language: language_label(path),
     })
   }
 }

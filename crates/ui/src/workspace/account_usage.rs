@@ -1,16 +1,14 @@
-//! The usage row under the search field of the thread column, and asking the assistants how much of their limits is taken.
+//! Asking the assistants how much of their limits is taken, choosing the account the app uses, and making the Usage settings page.
 
 use super::*;
-use crate::strings::tr;
 use crate::{
   account_names,
   agent_accounts::{read_usage, Key},
   assistants::enabled,
-  components::{LARGE_MODAL_HEIGHT_SHARE, LARGE_MODAL_MAX_REMS, LARGE_MODAL_WIDTH_SHARE},
-  usage_window::{limit_bar, passed_share, Answer, FIVE_HOURS, WEEK},
+  usage_window::Answer,
 };
 use std::time::Duration;
-use ws_conversation::{Limit, Limits};
+use ws_conversation::Limits;
 
 /// How long after a window opens the first question is asked, so that opening is not slowed by it.
 pub(super) const FIRST: Duration = Duration::from_secs(3);
@@ -32,7 +30,7 @@ impl Workspace {
         let Ok(asked) = this.update(cx, |this, cx| {
           let by_itself = this.settings.read(cx).preferences.check_updates;
           if by_itself {
-            // The card names the account, which may not have been read since the window opened.
+            // The footer names the account, which may not have been read since the window opened.
             this.read_account_names(cx);
             this.usage_questions(false, cx)
           } else {
@@ -71,6 +69,14 @@ impl Workspace {
     for question in questions {
       question.await;
     }
+  }
+
+  /// What is known about one account: the assistant's last answer, together with what a conversation on it was told since.
+  pub(super) fn known_usage(&self, key: &Key, cx: &App) -> ws_conversation::Usage {
+    let answered = self.usage.get(key).cloned().flatten().unwrap_or_default();
+    // The time of the report decides whether it or the answer is the newer reading.
+    let (reported, reported_at) = self.account_limits(&key.0, key.1.as_deref(), cx);
+    answered.with_reported(reported, reported_at, crate::usage_window::now())
   }
 
   /// What to ask: the assistant with an account, its program, and where the sign-in of that account is. With `every`, all the
@@ -115,89 +121,6 @@ impl Workspace {
     Some((composer.assistant.clone(), account.map(|account| account.id.clone())))
   }
 
-  /// The row under the search field: which account is selected for the app and how much of its 5-hour and weekly limits is taken. It is as tall
-  /// as the search field, the times the limits start over are under the pointer, and a click opens the usage window.
-  pub(super) fn render_usage_card(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-    let palette = colors(cx);
-    let muted = palette.text_secondary;
-    let now = crate::usage_window::now();
-    let active = self.global_account(cx);
-    let agents = &self.settings.read(cx).preferences.agents;
-    let assistant = active.as_ref().and_then(|key| enabled(agents).into_iter().find(|assistant| assistant.id == key.0));
-    let name: SharedString = assistant.as_ref().map_or_else(|| tr("usageButtonUsage").into(), |assistant| assistant.name.clone().into());
-    let icon: SharedString = assistant.and_then(|assistant| assistant.icon.clone()).map_or_else(|| "icons/gauge.svg".into(), Into::into);
-    // Which account, when the assistant has more than one to be told apart.
-    let account = active.as_ref().and_then(|key| {
-      let labels = account_names::labels(agents, &key.0, cx);
-      (labels.len() > 1).then(|| labels.into_iter().find(|(id, _)| *id == key.1)).flatten().map(|(_, label)| label)
-    });
-    // Answers are kept by account, so one about another account is never taken for this one's.
-    let usage = active.map(|key| {
-      let answered = self.usage.get(&key).cloned().flatten().unwrap_or_default();
-      // The time of the report decides whether it or the answer is the newer reading.
-      let (reported, reported_at) = self.account_limits(&key.0, key.1.as_deref(), cx);
-      answered.with_reported(reported, reported_at, now)
-    });
-    let usage = usage.unwrap_or_default();
-    let windows = [
-      (tr("usageButton5h"), FIVE_HOURS, usage.limits.five_hours, usage.five_hours_resets.as_deref()),
-      (tr("usageButton1w"), WEEK, usage.limits.week, usage.week_resets.as_deref()),
-    ];
-    // The same facts as one line, for the tooltip, a screen reader and the tests.
-    let mut said = vec![name.to_string()];
-    said.extend(account.clone());
-    let rows = windows.map(|(title, length, limit, words): (&'static str, u64, Option<Limit>, Option<&str>)| {
-      let share = limit.map_or(0., |limit| limit.used.clamp(0., 1.) as f32);
-      let percent = limit.map_or_else(|| "—".to_string(), |limit| format!("{}%", limit.percent()));
-      // Claude Code may say only in words when a window starts over.
-      let again = limit
-        .and_then(|limit| (limit.resets_at > 0).then_some(limit.resets_at).or_else(|| words.and_then(|text| ws_conversation::reset_time(text, now))));
-      // The row shows no words about it, as the mark on the bar tells the pace.
-      let resets = again.map(crate::chat::remaining);
-      said.push([Some(format!("{title} {percent}")), resets].into_iter().flatten().collect::<Vec<_>>().join(", "));
-      let tint = match share {
-        share if share >= 0.85 => cx.theme().danger,
-        share if share >= 0.6 => cx.theme().warning,
-        _ => cx.theme().primary,
-      };
-      h_flex()
-        .flex_none()
-        .gap_1()
-        .items_center()
-        .child(div().text_color(muted).child(title))
-        // The same mark as in the usage window, so that the pace shows without opening it.
-        .child(h_flex().w_8().child(limit_bar(share, passed_share(again, length, now), tint, palette.border, cx)))
-        .child(div().child(percent))
-    });
-    let said = SharedString::from(said.join(" · "));
-    let detail = said.clone();
-    let card = h_flex()
-      .id("usage-open")
-      .h_8()
-      .px_2p5()
-      .gap_2()
-      .items_center()
-      .rounded_md()
-      .border_1()
-      .border_color(palette.border)
-      .bg(crate::theme::raised(palette.surface_alt, cx))
-      .cursor_pointer()
-      .hover(|card| card.bg(palette.hover))
-      .text_size(crate::theme::FONT_SIZE_SM)
-      .child(Icon::empty().path(icon).size_3p5().flex_none().text_color(muted))
-      // The icon tells the agent, so the words name the account where there is more than one.
-      .child(div().flex_1().min_w_0().truncate().child(account.map_or(name, SharedString::from)))
-      .children(rows)
-      .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(detail.clone()).build(window, cx));
-    // A plain element tells neither a screen reader nor the tests about itself unless it is asked to.
-    card
-      .test_support()
-      .role(gpui_kit::accesskit::Role::Button)
-      .aria_label(tr("usageButtonUsage"))
-      .aria_value(said)
-      .on_click(cx.listener(|this, _, window, cx| this.show_usage(window, cx)))
-  }
-
   /// Keeps `agent` and `account` as the choice for the whole app.
   pub(crate) fn choose_for_app(&mut self, agent: String, account: Option<String>, cx: &mut Context<Self>) {
     let store = crate::settings::Store(self.settings.clone());
@@ -205,7 +128,7 @@ impl Workspace {
     crate::agent_settings::update_agents(&store, cx, |agents| agents.default_agent = agent.clone());
   }
 
-  /// Chooses `account` of `agent` for the app, as picked in the usage window. A conversation being written moves to it too;
+  /// Chooses `account` of `agent` for the app, as picked on the Usage page. A conversation being written moves to it too;
   /// conversations already held move with the next message the user sends in them.
   pub(crate) fn use_account(&mut self, agent: String, account: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
     self.choose_for_app(agent.clone(), account, cx);
@@ -222,8 +145,10 @@ impl Workspace {
     cx.notify();
   }
 
-  /// Opens the usage window: the limits, and what the session logs of this computer say was used.
-  fn show_usage(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+  /// Makes the view of the Usage settings page: the limits, and what the session logs of this computer say was used.
+  pub(crate) fn usage_view(&mut self, cx: &mut Context<Self>) -> Entity<crate::usage_window::UsageView> {
+    // The accounts are told apart by their names, which may not have been read since the window opened.
+    self.read_account_names(cx);
     let agents = &self.settings.read(cx).preferences.agents;
     let assistants = enabled(agents).into_iter().filter_map(|assistant| {
       let provider = ws_conversation::provider(&assistant.id)?;
@@ -256,28 +181,13 @@ impl Workspace {
     }
     let logs = self.usage_logs.clone();
     let workspace = cx.entity();
-    // Opening the window is a request for the figures: every account is asked, also with the questions by itself turned off.
+    // Showing the page is a request for the figures: every account is asked, also with the questions by itself turned off.
     self.refresh_usage(cx);
     let limits = self.usage_answers(cx);
-    let view = cx.new(|cx| crate::usage_window::UsageView::new(workspace, assistants, limits, homes, logs, cx));
-    window.open_dialog(cx, move |dialog, window, _| {
-      // As large as the settings window; measured on every frame, so that it follows the window when that is resized.
-      let viewport = window.viewport_size();
-      let width = (viewport.width * LARGE_MODAL_WIDTH_SHARE).min(window.rem_size() * LARGE_MODAL_MAX_REMS);
-      let view = view.clone();
-      // The content builder, not a child: a child lies in a scrolling body, where the view could not fill the height and keep its
-      // toolbar in place.
-      dialog
-        .centered_modal()
-        .title(tr("usageButtonUsage"))
-        .width(width)
-        .h(viewport.height * LARGE_MODAL_HEIGHT_SHARE)
-        .p_6()
-        .content(move |content, _, _| content.min_h_0().child(view.clone()))
-    });
+    cx.new(|cx| crate::usage_window::UsageView::new(workspace, assistants, limits, homes, logs, cx))
   }
 
-  /// Asks for the limits of every account again now, as opening the window and its refresh button do.
+  /// Asks for the limits of every account again now, as showing the Usage page and its refresh button do.
   pub(crate) fn refresh_usage(&mut self, cx: &mut Context<Self>) {
     let asked = self.usage_questions(true, cx);
     self._usage_now = cx.spawn(async move |this, cx| Self::ask_usage(this, asked, cx).await);

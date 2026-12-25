@@ -78,6 +78,56 @@ pub fn verb(name: &str, running: bool) -> String {
   if running { now } else { done }.to_string()
 }
 
+/// What a call is, said without naming what it works on, which stands on a line of its own under these words.
+pub fn phrase(name: &str, running: bool) -> String {
+  let (now, done) = match (ToolKind::of(name), name) {
+    (ToolKind::Command, _) => ("toolPhraseRunningCommand", "toolPhraseRanCommand"),
+    (ToolKind::Read, _) => ("toolPhraseReadingFile", "toolPhraseReadFile"),
+    (ToolKind::Search, _) => ("toolPhraseRunningSearch", "toolPhraseRanSearch"),
+    (ToolKind::Edit, "Write") => ("toolPhraseWritingFile", "toolPhraseWroteFile"),
+    (ToolKind::Edit, _) => ("toolPhraseEditingFile", "toolPhraseEditedFile"),
+    (ToolKind::Web, "WebSearch") => ("toolStepsSearchingWeb", "toolStepsSearchedWeb"),
+    (ToolKind::Web, _) => ("toolPhraseFetchingPage", "toolPhraseFetchedPage"),
+    (ToolKind::Agent, _) => ("toolPhraseRunningAgent", "toolPhraseRanAgent"),
+    // A tool nothing is known about is named.
+    (ToolKind::Other, _) => return verb(name, running),
+  };
+  tr(if running { now } else { done }).to_string()
+}
+
+/// The endings by which a word of a command is taken for a file.
+const FILE_ENDINGS: [&str; 16] = ["rs", "toml", "json", "md", "sh", "yml", "yaml", "ts", "tsx", "js", "py", "lock", "txt", "sql", "css", "html"];
+
+/// How many files a call shows beside its words.
+const CHIP_FILES: usize = 2;
+
+/// What a call touches, as short marks beside its words: for a file tool the file, for a command the files it names and then its
+/// program.
+pub fn chips(name: &str, summary: &str) -> Vec<String> {
+  let file_name = |word: &str| Path::new(word).file_name().map(|name| name.to_string_lossy().into_owned());
+  match ToolKind::of(name) {
+    ToolKind::Read | ToolKind::Edit => file_name(summary).into_iter().collect(),
+    ToolKind::Command => {
+      let line = summary.lines().next().unwrap_or_default();
+      let mut found: Vec<String> = Vec::new();
+      for word in line.split(|c: char| c.is_whitespace() || ";|&<>()\"'".contains(c)) {
+        let is_file = Path::new(word).extension().and_then(|ending| ending.to_str()).is_some_and(|ending| FILE_ENDINGS.contains(&ending));
+        // A pattern such as `*.rs` names no one file.
+        if let Some(file) = file_name(word).filter(|_| is_file && !word.contains('*')) {
+          if found.len() < CHIP_FILES && !found.contains(&file) {
+            found.push(file);
+          }
+        }
+      }
+      // Variables set in front of the program are not the program.
+      let program = line.split_whitespace().find(|word| !word.contains('=')).and_then(file_name);
+      found.extend(program.filter(|program| !found.contains(program)));
+      found
+    }
+    _ => Vec::new(),
+  }
+}
+
 /// What one call works on, on one line. Files inside `folder` are named from there.
 pub fn target(name: &str, summary: &str, folder: &Path) -> String {
   let summary = match ToolKind::of(name) {

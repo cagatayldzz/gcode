@@ -23,7 +23,7 @@ use gpui_kit::{
 };
 use std::{rc::Rc, time::Duration};
 use ws_process::Server;
-use ws_storage::{Project, ProjectAction};
+use ws_storage::Project;
 
 /// How long one step of a mark that says work is going on lasts. Such a mark stays on screen for minutes and every frame of it
 /// draws the whole window again, so it moves in steps, not at the refresh rate of the display.
@@ -178,7 +178,7 @@ pub(crate) const MODAL_WIDTH: Pixels = px(480.);
 /// The width of a modal that shows lists, code or tables.
 pub(crate) const MODAL_WIDE: Pixels = px(720.);
 
-/// The share of the window's width a large modal takes, as the settings and the usage window do.
+/// The share of the window's width a large modal takes, as the settings do.
 pub(crate) const LARGE_MODAL_WIDTH_SHARE: f32 = 0.82;
 
 /// The share of the window's height a large modal takes.
@@ -695,17 +695,6 @@ pub(crate) fn status_mark(status: ws_conversation::Status, conflicted: bool, log
     .tooltip(move |window, cx| Tooltip::new(about.clone()).build(window, cx))
 }
 
-/// What approving a conversation does next, as the name of its button.
-pub(crate) fn approval_label(conversation: &ws_conversation::Conversation, conflicted: bool) -> &'static str {
-  match conversation.open_branch().filter(|_| conversation.board_status() == ws_conversation::Status::PullRequest) {
-    Some(_) if conflicted => tr("componentsFixConflicts"),
-    Some(branch) if branch.pull_request.is_some() => tr("commonMergePullRequest"),
-    // Opening it failed, so the button tries again.
-    Some(_) => tr("componentsOpenPull"),
-    None => tr("commonCommitPush"),
-  }
-}
-
 /// What opening a surface does.
 type Open = Box<dyn Fn(&mut Window, &mut App)>;
 
@@ -787,45 +776,10 @@ pub(crate) enum CardRequest {
   Stop(u16),
 }
 
-/// The least width, in rems, of a page that keeps its card beside it: the card's and enough for the page to stay usable.
-const CARD_PAGE_REMS: f32 = 37.;
-
-/// Remembers the width the row of a page and its card was drawn with, so the card can give way when the row is narrow.
-#[derive(Clone, Default)]
-pub(crate) struct CardRoom(std::rc::Rc<std::cell::Cell<Pixels>>);
-
-impl CardRoom {
-  /// Whether the card fits beside its page. Before the first frame nothing is known, and it does.
-  pub(crate) fn fits(&self, rem: Pixels) -> bool {
-    self.0.get() == Pixels::ZERO || self.0.get() >= rem * CARD_PAGE_REMS
-  }
-
-  /// Notes the width just drawn and, when that changes whether the card fits, draws `view` again.
-  pub(crate) fn measured<V: 'static>(&self, width: Pixels, view: &WeakEntity<V>, window: &mut Window, cx: &mut App) {
-    let rem = window.rem_size();
-    let fitted = self.fits(rem);
-    self.0.set(width);
-    if fitted != self.fits(rem) {
-      let view = view.clone();
-      window.defer(cx, move |_, cx| {
-        let _ = view.update(cx, |_, cx| cx.notify());
-      });
-    }
-  }
-}
-
-/// The frame of the card at the right of a conversation, shared by a running conversation and a new one. It is filled like the page
-/// under it, so the border alone marks it; the sidebar's color would stand on the page as a dark patch. The fill goes through
-/// `raised`, so on a see-through window it takes the tint behind it instead of sitting there as an opaque block.
-pub(crate) fn side_card(cx: &App) -> Div {
-  let palette = colors(cx);
-  v_flex().w_full().rounded_md().border_1().border_color(palette.border).bg(crate::theme::raised(palette.background, cx))
-}
-
-/// Carries a row's request to whoever owns the card.
+/// Carries a row's request to whoever lists the rows.
 pub(crate) type CardAct = Rc<dyn Fn(CardRequest, &mut Window, &mut App)>;
 
-/// One line of the card: an icon and words, filled under the pointer.
+/// One line of a list: an icon and words, filled under the pointer.
 fn card_row(id: SharedString, icon: SharedString, cx: &App) -> Stateful<Div> {
   let palette = colors(cx);
   h_flex()
@@ -838,85 +792,6 @@ fn card_row(id: SharedString, icon: SharedString, cx: &App) -> Stateful<Div> {
     .cursor_pointer()
     .hover(|row| row.bg(palette.hover))
     .child(Icon::empty().path(icon).size_4().flex_none().text_color(cx.theme().muted_foreground))
-}
-
-/// The project's actions under their heading, as a grid of low cards each run by a click, with the button that adds one at the end
-/// of the heading. The first `saved` are the user's own, changed or deleted from their menu; the others come from the project's
-/// `tasks.json` and show their command under the pointer.
-pub(crate) fn actions_section(actions: &[ProjectAction], saved: usize, act: CardAct, cx: &App) -> Div {
-  let palette = colors(cx);
-  let muted = cx.theme().muted_foreground;
-  let cards = actions.iter().enumerate().map(|(index, action)| {
-    let id = SharedString::from(format!("card-action-{}", action.name));
-    let (run, menu) = (act.clone(), act.clone());
-    // A long name is cut off on the card, so the pointer shows it whole. A command from the file was not typed by this user, so
-    // it is what the pointer shows there, before the click.
-    let about = SharedString::from(if index < saved { action.name.clone() } else { action.command.clone() });
-    // The mark stands beside the name, which keeps the card one line high. A plain element is seen by the headless tests only when
-    // it says so.
-    let card = h_flex()
-      .id(id.clone())
-      .w_full()
-      .h_8()
-      .px_1()
-      .gap_1()
-      .items_center()
-      .justify_center()
-      .rounded_md()
-      .border_1()
-      .border_color(palette.border)
-      .cursor_pointer()
-      .hover(|card| card.bg(palette.hover))
-      .child(Icon::empty().path(crate::project_action_form::action_icon(&action.icon)).size_3p5().flex_none().text_color(muted))
-      .child(div().min_w_0().truncate().text_size(FONT_SIZE_SM).child(action.name.clone()))
-      .tooltip(move |window, cx| Tooltip::new(about.clone()).build(window, cx))
-      .on_click(move |_, window, cx| run(CardRequest::Run(index), window, cx))
-      .test_support();
-    // The file is not edited from here.
-    if index >= saved {
-      return div().min_w_0().child(card).into_any_element();
-    }
-    div()
-      .id(SharedString::from(format!("{id}-menu")))
-      .min_w_0()
-      .child(card)
-      .native_context_menu(
-        move |shown, _, _| {
-          let (edit, delete) = (menu.clone(), menu.clone());
-          shown
-            .item(
-              PopupMenuItem::new(tr("commonEditEllipsis"))
-                .icon(Icon::empty().path("icons/pencil.svg"))
-                .on_click(move |_, window, cx| edit(CardRequest::Edit(index), window, cx)),
-            )
-            .item(
-              PopupMenuItem::new(tr("commonDelete"))
-                .icon(Icon::empty().path("icons/trash.svg"))
-                .on_click(move |_, window, cx| delete(CardRequest::Delete(index), window, cx)),
-            )
-        },
-        cx,
-      )
-      .into_any_element()
-  });
-  // The cards borrow the handler until they are built, so the button keeps its own.
-  let add_act = act.clone();
-  let add = Button::new("card-add-action")
-    .ghost()
-    .xsmall()
-    .cursor_pointer()
-    .icon(Icon::empty().path("icons/plus.svg"))
-    .tooltip(tr("componentsAddAction"))
-    .on_click(move |_, window, cx| add_act(CardRequest::Add, window, cx));
-  let heading = h_flex()
-    .justify_between()
-    .items_center()
-    .pl_2()
-    .pb_1()
-    .child(div().text_size(FONT_SIZE_SM).text_color(muted).child(tr("commonActions")))
-    .child(add);
-  // Without actions only the heading is left, with nothing under it.
-  v_flex().child(heading).when(!actions.is_empty(), |section| section.child(div().grid().grid_cols(3).gap_1p5().px_1().children(cards)))
 }
 
 /// The local servers of the project, under their heading; `None` while there are none. A click shows one beside the conversation.

@@ -123,3 +123,13 @@ fn accounts_loaded_for_a_profile_keep_its_keychain_namespace() {
   assert_eq!(Accounts::load_in(&dir.join("missing.json"), Some("work".into())).namespace.as_deref(), Some("work"));
   fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn a_token_is_copied_to_another_profile_and_stays_where_it_was() {
+  let (from, to) = (MemoryStore::default(), MemoryStore::default());
+  let key = github("octo").key();
+  assert!(ws_hosting::copy_token(&key, &from, &to).is_err(), "there is nothing to copy");
+  from.set(&key, "secret").unwrap();
+  ws_hosting::copy_token(&key, &from, &to).unwrap();
+  assert_eq!((from.get(&key).as_deref(), to.get(&key).as_deref()), (Some("secret"), Some("secret")));
+}

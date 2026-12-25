@@ -24,7 +24,7 @@ pub mod secrets_vault;
 mod traffic;
 pub mod transport;
 
-pub use accounts::{Account, Accounts, Connection, KeychainStore, MemoryStore, Provider, TokenGuide, TokenStore};
+pub use accounts::{copy_token, Account, Accounts, Connection, KeychainStore, MemoryStore, Provider, TokenGuide, TokenStore};
 pub use actions::{
   cancel_workflow_run, job_log, rerun_workflow_run, workflow_jobs, workflow_run_page, JobLog, WorkflowJob, WorkflowRun, WorkflowStep, LOG_LIMIT,
 };

@@ -122,8 +122,7 @@ impl Workspace {
     let switching = self.switching_branch.clone();
     let branch = SharedString::from(switching.clone().map_or_else(|| git.branch.clone(), |target| trf("gitPanelSwitchingTarget", &[&target])));
     let slot = self.branch_trigger_bounds.clone();
-    // The menu may be open from the title band's button, which leaves this one as it is.
-    let open = self.branch_menu_open && !self.branch_menu_from_title;
+    let open = self.branch_menu_open;
     let trigger = Button::new("branch-trigger")
       .ghost()
       .small()
@@ -139,10 +138,7 @@ impl Workspace {
           .child(Label::new(branch).font_weight(FontWeight::SEMIBOLD).overflow_hidden().whitespace_nowrap().text_ellipsis())
           .child(Icon::empty().path("icons/chevron-down.svg").size_3p5().text_color(muted)),
       )
-      .on_click(cx.listener(move |this, _, window, cx| {
-        this.branch_menu_from_title = false;
-        this.set_branch_menu(!open, window, cx);
-      }));
+      .on_click(cx.listener(move |this, _, window, cx| this.set_branch_menu(!open, window, cx)));
     // The one button that keeps the branch in step with its remote: publish, pull, push or fetch, whichever it needs. While that
     // transfer runs the same button shows how far it is and stops it, so no second button appears beside it.
     let sync = git.sync.as_ref().filter(|_| git.operation == ws_git::Operation::Idle).map(|sync| {
