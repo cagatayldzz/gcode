@@ -135,7 +135,11 @@ impl Workspace {
                 let root = looked.root().to_path_buf();
                 let stale = chat.update(cx, |chat, cx| chat.claim(turn, &root, parts, cx)).unwrap_or_default();
                 // The first change of code is where a conversation gets its branch name.
-                let _ = this.update(cx, |this, cx| this.keep_branch_names(cx));
+                // The panel's diff lists only the conversation's files, which this may have added to.
+                let _ = this.update(cx, |this, cx| {
+                  this.keep_branch_names(cx);
+                  this.reload_side_diff(cx);
+                });
                 if let (Some(turn), false) = (turn, stale.is_empty()) {
                   let counted = count_lines(root, stale, cx).await;
                   let _ = chat.update(cx, |chat, cx| chat.set_line_counts(turn, &counted, cx));

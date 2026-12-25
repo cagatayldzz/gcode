@@ -1440,4 +1440,10 @@ fn a_file_changed_by_a_command_opens_its_diff_from_the_turn(cx: &mut TestAppCont
   wait_until(cx, "the diff of the file is shown", &|cx| {
     cx.update_window(handle, |_, window, _| window.try_find("side-diff-open").is_some()).unwrap()
   });
+  // What the conversation did not change itself is not listed beside it.
+  cx.update_window(handle, |_, window, _| {
+    let listed = |file: &'static str| window.try_find(gpui_kit::ElementId::from(file)).is_some();
+    assert!(listed("side-diff-move-unstaged-notes.txt") && !listed("side-diff-move-unstaged-other.txt"));
+  })
+  .unwrap();
 }
