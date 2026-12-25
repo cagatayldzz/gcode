@@ -1,7 +1,7 @@
 # Session host
 
 Terminals that survive the interface: a process of the user's own that owns them, and the protocol to reach it. It lives in
-`crates/runtime` (`ws-runtime`: host, protocol and client) and `apps/session-host` (`ws-session-host`, the executable).
+`crates/runtime` (`ws-runtime`: host, protocol and client) and `crates/runtime/session-host` (`ws-session-host`, the executable).
 
 **Status.** On macOS the app's login shells run in the host, so their commands go on while the app is closed, restarted or
 updated. Scripts, SSH connections, debuggers and assistant sessions started by the app are still its own and end with it. What is
