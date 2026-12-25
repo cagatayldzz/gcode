@@ -171,7 +171,6 @@ impl Workspace {
         }
         cx.notify();
       }
-      ChatEvent::DetailsOpened => this.watch_card_changes(chat, cx),
       // The diff opens in the panel beside the conversation, so that reviewing does not leave it.
       ChatEvent::Review => {
         let project = chat.read(cx).conversation.project.clone();
@@ -251,7 +250,7 @@ impl Workspace {
     self.sync_card(cx);
     // Its panel's diff may be older than what happened since it was last on screen.
     self.reload_side_diff(cx);
-    // Its own lines are counted at once when its card is open.
+    // Its own lines are counted at once, for the header.
     self.watch_card_changes(chat, cx);
     // The project's list of assistants that are off bounds where the next message may move the conversation.
     let off = self.projects.projects.iter().find(|entry| entry.path == chat.read(cx).conversation.project);

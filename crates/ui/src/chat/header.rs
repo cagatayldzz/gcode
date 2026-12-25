@@ -52,6 +52,32 @@ impl Chat {
           .child(div().min_w_0().truncate().font_weight(FontWeight::SEMIBOLD).child(title))
           .when(self.conversation.working, |row| row.child(thinking_dots("chat-title-thinking", cx.theme().primary))),
       )
+      // Outside a repository there is nothing to compare, so there is nothing to open.
+      .children(self.checked_out.is_some().then(|| self.changes_button(cx)))
+  }
+
+  /// The button at the end of the header that opens the changes, with how many lines the conversation's work added and removed.
+  fn changes_button(&self, cx: &mut Context<Self>) -> Button {
+    let palette = colors(cx);
+    Button::new("chat-changes")
+      .ghost()
+      .small()
+      .flex_none()
+      .ml_auto()
+      .cursor_pointer()
+      .icon(Icon::empty().path("icons/file-diff.svg").size_4().text_color(cx.theme().muted_foreground))
+      .label(tr("commonChanges"))
+      // The numbers are in the colors of the diff the button opens; with nothing changed the button stands alone.
+      .children(self.changed_lines.map(|(added, removed)| {
+        h_flex()
+          .id("chat-changed-lines")
+          .test_support()
+          .gap_1()
+          .text_size(FONT_SIZE_SM)
+          .child(div().text_color(palette.new).child(format!("+{added}")))
+          .child(div().text_color(palette.deleted).child(format!("-{removed}")))
+      }))
+      .on_click(cx.listener(|_, _, _, cx| cx.emit(ChatEvent::Review)))
   }
 
   /// Opens and closes the thread details at the right: actions, repository, the session and its context.
@@ -64,9 +90,6 @@ impl Chat {
           model.preferences.thread_details = open;
           cx.notify();
         });
-        if open {
-          cx.emit(ChatEvent::DetailsOpened);
-        }
         cx.notify();
       },
     ))

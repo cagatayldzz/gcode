@@ -79,8 +79,6 @@ pub(crate) enum ChatEvent {
   RenameBranch,
   /// The user asked to see the changes of the folder the conversation works in.
   Review,
-  /// The panel at the right was opened, so what it counts is wanted now.
-  DetailsOpened,
   /// The user asked to read a file named in the summary.
   Open(PathBuf),
   /// A message came while the work of the conversation is out of the folder; it is sent once the work is back.
@@ -240,7 +238,7 @@ pub(crate) struct Chat {
   _tokens: Subscription,
   /// The quotes that go with the next message.
   cites: Vec<cite::Cite>,
-  /// The lines added and removed in the uncommitted files of the folder, which the workspace counts while the panel is open.
+  /// The lines added and removed by the conversation's work, which the workspace counts while the conversation is shown.
   pub(crate) changed_lines: Option<(usize, usize)>,
   /// The project's actions and local servers, as the window hands them over for the card.
   pub(crate) actions: Vec<ws_storage::ProjectAction>,

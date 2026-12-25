@@ -551,7 +551,7 @@ fn pushed_work_is_merged_once_the_remote_has_it(cx: &mut TestAppContext) {
   draw_every_window(cx);
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
-    assert!(window.try_find("summary-changed-lines").is_some(), "the changed lines are counted");
+    assert!(window.try_find("chat-changed-lines").is_some(), "the changed lines are counted");
     window.click("chat-approve", cx);
   })
   .unwrap();
@@ -1494,7 +1494,7 @@ fn card_of_an_untouched_conversation_counts_no_lines_of_others(cx: &mut TestAppC
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
     assert!(window.try_find("summary-branch").is_some(), "the card is open and its repository was read");
-    assert!(window.try_find("summary-changed-lines").is_none(), "the other work is not counted");
+    assert!(window.try_find("chat-changed-lines").is_none(), "the other work is not counted");
   })
   .unwrap();
 }

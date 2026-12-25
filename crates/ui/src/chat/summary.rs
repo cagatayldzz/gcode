@@ -207,7 +207,7 @@ impl Chat {
       sources = sources.child(toggle);
     }
 
-    // The project's actions and servers, and the changes of the conversation.
+    // The project's actions and servers, and the work of the conversation.
     let chat = cx.entity().downgrade();
     let act: CardAct = std::rc::Rc::new(move |request, _, cx| {
       let _ = chat.update(cx, |_, cx| cx.emit(ChatEvent::Card(request)));
@@ -249,24 +249,6 @@ impl Chat {
       .child(caption(tr("commonRepository")))
       .children(own)
       .children(checked_out)
-      .child(
-        Self::summary_row("summary-changes".into(), "icons/file-diff.svg", tr("commonChanges").to_string(), cx)
-          // How much changed stands at the end of the row, in the colors of the list the row opens.
-          .children(self.changed_lines.map(|(added, removed)| {
-            h_flex()
-              .id("summary-changed-lines")
-              .test_support()
-              .keyboard_row(cx)
-              .aria_label(tr("commonReviewChanges"))
-              .flex_none()
-              .ml_auto()
-              .gap_1()
-              .text_size(FONT_SIZE_SM)
-              .child(div().text_color(palette.new).child(format!("+{added}")))
-              .child(div().text_color(palette.deleted).child(format!("-{removed}")))
-          }))
-          .on_click(cx.listener(|_, _, _, cx| cx.emit(ChatEvent::Review))),
-      )
       .children(git);
     // The files the assistant wrote and the files it was given, when there are any, under the rows.
     let files = (outputs.is_some() || total > 0)

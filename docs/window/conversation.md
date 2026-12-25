@@ -27,11 +27,13 @@ a message that names that id takes the other conversation's transcript along (`w
 box is the one of the new conversation (`message_box.rs`): it grows with its text up to eight lines, then scrolls. A paste longer than that shows as a mark such as
 `[Pasted text #1 +561 lines]` (`pasted.rs`), so the box never lays all of it out; sending puts the text back, and a draft keeps it.
 
+**Changes button** (`chat/header.rs`). At the right end of the header, in a repository: it opens the diff and shows the lines the
+conversation's work added and removed, counted while the conversation is on screen.
+
 **Summary of a conversation** (`chat/summary.rs`). *Toggle thread details*, beside the drawer and panel switches (in the header when the
 conversation is in the drawer), opens a panel beside the transcript. Open or closed is one saved choice for all conversations of a
 profile (`thread_details` in the preferences). The panel holds the project's actions, the assistant and
-its model, one-line meters for the context and the account's 5-hour and weekly limits, the project's branch and changes (with the lines added
-and removed in all uncommitted files, counted while the panel is open), the git row, the files the
+its model, one-line meters for the context and the account's 5-hour and weekly limits, the project's branch, the git row, the files the
 assistant wrote and the files attached with `@` (pictures as thumbnails that open large). The panel scrolls
 as a whole when it is taller than the conversation, so it never runs over the terminal below.
 
