@@ -13,7 +13,7 @@ const HIDDEN: &str = "***";
 /// The full name behind each sign-in that says it, by the agent's id and the id of an added account. A global, so that the
 /// workspace which reads them and the conversations which show them name an account the same way.
 #[derive(Default)]
-pub(crate) struct AccountNames(pub(crate) HashMap<crate::agent_accounts::Key, String>);
+pub(crate) struct AccountNames(pub(crate) HashMap<(String, Option<String>), String>);
 
 // One set of names serves every window: the sign-ins are the same in all of them.
 impl Global for AccountNames {}

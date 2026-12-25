@@ -525,7 +525,7 @@ impl Workspace {
     });
     self._account_names = cx.spawn(async move |this, cx| {
       let names = work.await;
-      let _ = this.update(cx, |this, cx| {
+      let _ = this.update(cx, |_, cx| {
         cx.set_global(AccountNames(names));
         cx.notify();
       });
