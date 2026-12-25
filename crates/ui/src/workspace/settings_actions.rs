@@ -39,6 +39,11 @@ impl Workspace {
     self.settings.read(cx).preferences.confirm_quit
   }
 
+  /// Whether this window's profile wants the computer kept awake now.
+  pub(crate) fn wants_awake(&self, cx: &App) -> bool {
+    self.settings.read(cx).preferences.keep_awake.holds(self.working_conversations(cx) > 0)
+  }
+
   /// Asks the user to click a window of any application, then attaches its picture to a new conversation.
   pub(crate) fn capture_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     if self.projects.active.is_none() {

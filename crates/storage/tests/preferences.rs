@@ -50,6 +50,7 @@ fn preferences_survive_a_save_and_load() {
     expand_tool_steps: true,
     hide_status_footer: true,
     confirm_quit: false,
+    keep_awake: ws_storage::KeepAwake::Agent,
     persistent_terminals: false,
     favorite_commands: vec!["Settings".into()],
     sidebar_hidden: true,
@@ -223,4 +224,12 @@ fn project_actions_are_saved_with_the_project() {
   });
   list.save(&path).expect("save");
   assert_eq!(ws_storage::ProjectList::load(&path).projects, list.projects);
+}
+
+#[test]
+fn the_computer_is_kept_awake_only_when_the_choice_says_so() {
+  use ws_storage::KeepAwake;
+  assert!(!KeepAwake::Off.holds(true));
+  assert!(!KeepAwake::Agent.holds(false) && KeepAwake::Agent.holds(true));
+  assert!(KeepAwake::On.holds(false));
 }

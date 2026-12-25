@@ -169,6 +169,47 @@ pub const DEFAULT_CODE_FONT_SIZE: u32 = 13;
 /// The default font size of file and folder names in Explorer.
 pub const DEFAULT_EXPLORER_FONT_SIZE: u32 = 14;
 
+/// When the computer is kept from going to sleep by itself.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum KeepAwake {
+  /// The system sleeps as it is set to.
+  #[default]
+  Off,
+  /// Only while an assistant is working.
+  Agent,
+  /// The whole time the app is open.
+  On,
+}
+
+impl KeepAwake {
+  /// The name the choice is saved under.
+  pub fn name(self) -> &'static str {
+    match self {
+      Self::Off => "off",
+      Self::Agent => "agent",
+      Self::On => "on",
+    }
+  }
+
+  /// The choice saved under `name`; an unknown one leaves the system alone.
+  pub fn from_name(name: &str) -> Self {
+    match name {
+      "agent" => Self::Agent,
+      "on" => Self::On,
+      _ => Self::Off,
+    }
+  }
+
+  /// Whether the computer is to stay awake now, `working` saying that an assistant is at work.
+  pub fn holds(self, working: bool) -> bool {
+    match self {
+      Self::Off => false,
+      Self::Agent => working,
+      Self::On => true,
+    }
+  }
+}
+
 /// The user's settings (`preferences.json`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Preferences {
@@ -235,6 +276,8 @@ pub struct Preferences {
   pub hide_status_footer: bool,
   /// Ask before quitting while an assistant is working.
   pub confirm_quit: bool,
+  /// When the computer is kept from going to sleep by itself.
+  pub keep_awake: KeepAwake,
   /// Keep the commands of terminals running while the app is closed, where the session host is available.
   pub persistent_terminals: bool,
   /// The palette commands the user starred, by their English title.
@@ -284,6 +327,7 @@ impl Default for Preferences {
       expand_tool_steps: false,
       hide_status_footer: false,
       confirm_quit: true,
+      keep_awake: KeepAwake::default(),
       persistent_terminals: true,
       favorite_commands: Vec::new(),
       theme_colors: Default::default(),
@@ -362,6 +406,7 @@ impl Preferences {
       expand_tool_steps: root.get("expand_tool_steps").and_then(Value::as_bool).unwrap_or(false),
       hide_status_footer: root.get("hide_status_footer").and_then(Value::as_bool).unwrap_or(false),
       confirm_quit: root.get("confirm_quit").and_then(Value::as_bool).unwrap_or(true),
+      keep_awake: root.get("keep_awake").and_then(Value::as_str).map(KeepAwake::from_name).unwrap_or_default(),
       persistent_terminals: root.get("persistent_terminals").and_then(Value::as_bool).unwrap_or(true),
       theme_colors: crate::theme_colors::valid_colors(root.get("theme_colors")),
       sidebar_hidden: root.get("sidebar_hidden").and_then(Value::as_bool).unwrap_or(false),
@@ -411,6 +456,7 @@ impl Preferences {
       "expand_tool_steps": self.expand_tool_steps,
       "hide_status_footer": self.hide_status_footer,
       "confirm_quit": self.confirm_quit,
+      "keep_awake": self.keep_awake.name(),
       "persistent_terminals": self.persistent_terminals,
       "favorite_commands": self.favorite_commands,
       "theme_colors": self.theme_colors,

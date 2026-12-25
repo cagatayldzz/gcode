@@ -295,7 +295,7 @@ impl Page {
       Self::Archive => "archive archived conversations restore",
       Self::Privacy => "privacy analytics telemetry environment variables updates",
       Self::Advanced => "advanced quit data folder welcome",
-      Self::General => "language notification command finished notice",
+      Self::General => "language notification command finished notice keep awake sleep power caffeinate",
       Self::Shortcuts => "keyboard shortcuts keys keymap bindings commands",
       Self::Appearance => "appearance theme opacity transparency glass carbon github light dark system color mode font size text code explorer preview",
       Self::Editor => "auto save minimap files",
@@ -919,6 +919,7 @@ impl SettingsWindow {
         let defaults = Preferences::default();
         preferences.locale = defaults.locale;
         preferences.command_finished_notice = defaults.command_finished_notice;
+        preferences.keep_awake = defaults.keep_awake;
       },
       Page::Layout => |preferences| {
         let defaults = Preferences::default();

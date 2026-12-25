@@ -7,14 +7,13 @@ Press `⌘,`, or click your profile's mark at the bottom of the rail and choose 
 | (top) | **Profile** | Profile | A year of activity from the session logs on this computer: tokens, streaks and a map of days. |
 | (top) | **Accounts** | Agent accounts | The sign-ins of your agents and the account new conversations use. |
 | (top) | **Accounts** | Git accounts | [GitHub, GitLab and Azure DevOps](./accounts.md). |
-| The app | **General** | General | Language and the command finished notice. |
+| The app | **General** | General | Language, the command finished notice and, on macOS, keeping the computer awake: always, while an assistant works, or never. |
 | The app | **General** | Privacy | What leaves the computer and which variables assistants keep. |
 | The app | **General** | Advanced | Asking before quitting while an assistant works, the data folder and the welcome tour. |
 | The app | **General** | About | The version and data folder, [updates](#updates), [feedback](#feedback) and links to the project. |
 | The app | **Appearance** | Appearance | **Color scheme**: System (follows macOS), Light or Dark. **Themes**: GitHub (the default), Carbon or the app's own, each with a light and a dark look. **Customize colors**, **Window opacity**, **Font** (GitHub, Geist or Inter) and the font sizes of code (9–24 px, 13 by default) and of the Explorer (14 px by default). The terminal keeps its own size. |
 | The app | **Appearance** | Layout | The sidebar, the terminal's position, preview tabs and the band under a conversation. |
 | The app | **Conversations** | Conversations | Whether finished steps stay unfolded. |
-| The app | **Conversations** | Archive | Restore or delete archived conversations. |
 | The app | **Keyboard shortcuts** | Keyboard shortcuts | Every command with its key, as the keymap has it. |
 | The app | **Code** | Editor | Auto Save and the minimap. |
 | The app | **Code** | Terminal | Shell integration, keeping commands running over app restarts (macOS), and history. |
@@ -27,8 +26,9 @@ Press `⌘,`, or click your profile's mark at the bottom of the rail and choose 
 | Agents | **Connections** | Connectors | Tool servers (MCP): add one and allow it in a project. |
 | Agents | **Connections** | Computer use | Not available yet; the page links to the macOS permissions it will need. |
 | Agents | **Connections** | AppSnap | Click a window of any app to attach its picture to a new conversation. |
+| Workspace | **Storage** | Storage | What the data folder takes on disk. |
+| Workspace | **Archive** | Archive | Restore or delete archived conversations. |
 | System | **Projects** | Projects folder | Where new and cloned projects are created, adding every repository in it, and what the projects take on disk. |
-| System | **Projects** | Storage | What the data folder takes on disk. |
 | System | **Security** | Secrets | Passwords and keys, handed to programs only in trusted projects and only where you allow it. |
 | System | **Security** | Trust | The trusted projects and the secrets each may receive; take either back here. |
 | System | **Data and profiles** | Profiles | Create, rename and delete [profiles](./projects.md#profiles). |

@@ -69,6 +69,7 @@ pub mod editor_budget;
 pub mod history_rows;
 pub mod job_board;
 pub mod job_report;
+mod keep_awake;
 mod keymap_view;
 pub mod large_file;
 mod pull_request_review;

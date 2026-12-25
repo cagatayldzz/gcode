@@ -6,10 +6,10 @@ use super::{card, row, section, SettingsWindow};
 use crate::strings::tr;
 use crate::theme::colors;
 use gpui_kit::{
-  component::{switch::Switch, v_flex},
+  component::{h_flex, switch::Switch, v_flex},
   *,
 };
-use ws_storage::Preferences;
+use ws_storage::{KeepAwake, Preferences};
 
 impl SettingsWindow {
   /// A row with a switch that reads and writes one preference.
@@ -29,6 +29,19 @@ impl SettingsWindow {
       store.update(cx, move |preferences| set(preferences, value))
     });
     row(mark, title, description, switch, cx)
+  }
+
+  /// The choice of when the computer is kept awake, one button each.
+  fn keep_awake_control(&self, current: KeepAwake, cx: &App) -> Div {
+    let choices = [(KeepAwake::On, tr("extensionsOn")), (KeepAwake::Agent, tr("toolStepsAgent")), (KeepAwake::Off, tr("commonOff"))];
+    h_flex().gap_1().children(choices.map(|(choice, label)| {
+      let store = self.store.clone();
+      Self::choice(SharedString::from(format!("keep-awake-{}", choice.name())), label, current == choice, cx).on_click(move |_, _, cx| {
+        store.update(cx, |preferences| preferences.keep_awake = choice);
+        // Deferred: the windows are asked what they want, this one among them.
+        cx.defer(crate::keep_awake::refresh);
+      })
+    }))
   }
 
   /// Build the profile's general preferences controls.
@@ -51,7 +64,14 @@ impl SettingsWindow {
         cx,
       )],
     );
-    v_flex().gap_8().child(section(tr("commonLanguage"), language)).child(section(tr("commonNotifications"), notifications))
+    let power = crate::keep_awake::SUPPORTED.then(|| {
+      let state = if crate::keep_awake::active(cx) { tr("generalAwakeNow") } else { tr("generalAwakeIdle") };
+      let control = self.keep_awake_control(preferences.keep_awake, cx);
+      let described = format!("{} {state}", tr("generalKeepAwakeHint"));
+      let awake = row(("icons/coffee.svg", Tint::Orange), tr("generalKeepAwake"), described, control, cx);
+      section(tr("generalPower"), card(&palette, vec![awake]))
+    });
+    v_flex().gap_8().child(section(tr("commonLanguage"), language)).child(section(tr("commonNotifications"), notifications)).children(power)
   }
 
   /// Build the settings of new terminals: what their shell records and how much they keep.

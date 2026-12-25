@@ -315,6 +315,7 @@ pub(crate) fn other_open_profiles(cx: &App) -> Vec<String> {
 /// Registers the application-wide actions of profiles and windows.
 pub(crate) fn init(cx: &mut App) {
   ensure_loaded(cx);
+  crate::keep_awake::init(cx);
   // The language is chosen before anything is named: it is the same in every profile, and the default one keeps it.
   let stored = ws_storage::Preferences::load(&Profile::default_profile().preferences_path());
   crate::strings::set_locale(crate::strings::Locale::from_tag(&stored.locale));
