@@ -35,7 +35,7 @@ impl Render for ShortcutList {
         // The binding added last wins, which is the user's own when there is one.
         let binding = window.bindings_for_action(spec.action.as_ref()).pop()?;
         let keys: Vec<Kbd> = binding.keystrokes().iter().map(|stroke| Kbd::new(stroke.inner().clone())).collect();
-        Some(plain_row(tr(spec.title), h_flex().gap_1().children(keys), &palette))
+        Some(plain_row(None, tr(spec.title), h_flex().gap_1().children(keys), cx))
       })
       .collect();
     let list = if rows.is_empty() {

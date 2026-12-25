@@ -439,8 +439,6 @@ pub struct Workspace {
   sidebar_visible: bool,
   /// Zen Mode: only the editor and the terminals are drawn.
   zen: bool,
-  /// The terminal panel is being dragged to another side.
-  dragging_terminal: bool,
   sidebar_tab: SidebarTab,
   /// The views the user added to the tab row of the side panel with the plus button, in the order they were opened.
   pane_tabs: Vec<render_panels::PaneTab>,

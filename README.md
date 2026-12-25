@@ -59,8 +59,7 @@ the tabs of the open files. [How the window is composed](docs/window-layout.md)
     <td width="33%" valign="top">
       <h3>Editor</h3>
       Open files instantly, edit side by side, and search and replace across a project with case, whole-word and regular-expression
-      switches and include and exclude filters. Snippets, breadcrumbs and large-file mode are built in; sticky scroll and inline blame are
-      experiments you can turn on in **Settings → Experimental**.<br><br>
+      switches and include and exclude filters. Snippets, breadcrumbs and large-file mode are built in.<br><br>
       <a href="apps/gcode-web/guide/editor.md">Editor guide →</a>
     </td>
     <td width="33%" valign="top">

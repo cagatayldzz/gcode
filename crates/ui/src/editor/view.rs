@@ -320,12 +320,6 @@ impl Render for EditorPanel {
                           });
                         })
                       })
-                      .children(
-                        // Large-file mode and the setting both switch the headers off.
-                        (self.sticky_scroll_enabled(cx) && crate::large_file::features_for(file.bytes as u64).sticky_scroll)
-                          .then(|| file.sticky.clone()),
-                      )
-                      .children(self.inline_blame_annotation(path, cx))
                       .children(file.find.as_ref().map(|(bar, _)| bar.clone())),
                   )
                   // Large-file mode: a big file gets no minimap (see `large_file`); the profile can hide it for every file.

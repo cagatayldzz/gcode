@@ -19,12 +19,10 @@ const REREAD_AFTER: Duration = Duration::from_secs(30);
 struct BufferRead {
   path: PathBuf,
   text: SharedString,
-  line: u32,
   stamp: Option<DiffStamp>,
   at: std::time::Instant,
   diff: EditorDiff,
   conflicts: Vec<ConflictRegion>,
-  blame: Option<ws_git::LineBlame>,
 }
 
 /// Keeps the selected editor change preview and its source comparison.
@@ -40,8 +38,6 @@ pub(super) struct GitChanges {
   diff: EditorDiff,
   /// Avoid reusing gutter decorations with the previous appearance's colors.
   gutter_colors: [Hsla; 3],
-  /// The cursor line last attributed by the background Git watcher.
-  blame: Option<(u32, ws_git::LineBlame)>,
   conflict_gutter: GutterDecorationCollection,
   conflicts: Vec<ConflictRegion>,
 }
@@ -53,7 +49,6 @@ impl GitChanges {
       gutter: state.create_gutter_decorations_collection(Vec::new(), cx),
       diff: EditorDiff::default(),
       gutter_colors: gutter_colors(cx),
-      blame: None,
       conflict_gutter: state.create_gutter_decorations_collection(Vec::new(), cx),
       conflicts: Vec::new(),
     }
@@ -75,10 +70,6 @@ impl GitChanges {
   }
 
   /// Forget attribution immediately when the buffer changes, until the watcher attributes the new text.
-  pub(super) fn clear_blame(&mut self) {
-    self.blame = None;
-  }
-
   /// Refresh the recorded Git comparison used by gutter controls.
   pub(super) fn update(&mut self, diff: EditorDiff, state: &Entity<EditorState>, cx: &mut App) {
     let gutter_colors = gutter_colors(cx);
@@ -116,7 +107,7 @@ impl EditorPanel {
   /// Refresh editor Git markers from the current buffer and repository state.
   pub(super) fn watch_git_changes(cx: &mut Context<Self>) -> Task<()> {
     cx.spawn(async move |this, cx| {
-      // Markers and attribution are only worked out again when the buffer, the cursor line or the repository changed.
+      // Markers are only worked out again when the buffer or the repository changed.
       let mut last: Option<BufferRead> = None;
       loop {
         cx.background_executor().timer(Duration::from_millis(700)).await;
@@ -124,12 +115,11 @@ impl EditorPanel {
           let path = this.active_file()?;
           let file = this.files.get(path)?;
           let state = file.state.read(cx);
-          (state.text().len() as u64 <= MAX_FILE_BYTES)
-            .then(|| (path.to_owned(), file.state.entity_id(), state.value(), state.cursor_position().line))
+          (state.text().len() as u64 <= MAX_FILE_BYTES).then(|| (path.to_owned(), file.state.entity_id(), state.value()))
         }) else {
           break;
         };
-        let Some((path, id, text, line)) = snapshot else { continue };
+        let Some((path, id, text)) = snapshot else { continue };
         let (target, buffer, previous) = (path.clone(), text.clone(), last.take());
         let now = cx.background_executor().now();
         let read = cx
@@ -138,41 +128,29 @@ impl EditorPanel {
             let stamp = diff_stamp(&target);
             match previous {
               Some(read)
-                if read.path == target
-                  && read.line == line
-                  && read.stamp == stamp
-                  && read.text == buffer
-                  && now.saturating_duration_since(read.at) < REREAD_AFTER =>
+                if read.path == target && read.stamp == stamp && read.text == buffer && now.saturating_duration_since(read.at) < REREAD_AFTER =>
               {
                 read
               }
               _ => BufferRead {
                 diff: editor_diff(&target, &buffer).unwrap_or_default(),
                 conflicts: conflict_regions(&buffer),
-                blame: ws_git::blame_line(&target, line as usize + 1, buffer.as_bytes()),
                 path: target,
                 text: buffer,
-                line,
                 stamp,
                 at: now,
               },
             }
           })
           .await;
-        // The result is applied on every round, also a kept one: an edit clears the attribution even when it is undone at once.
+        // The result is applied on every round, also a kept one, so a file shown again gets its markers.
         let (diff, conflicts) = (read.diff.clone(), read.conflicts.clone());
-        let blame = read.blame.clone().map(|item| (line, item));
         last = Some(read);
         if this
           .update(cx, |this, cx| {
             let Some(file) = this.files.get_mut(&path) else { return };
             if file.state.entity_id() != id || file.state.read(cx).value() != text {
               return;
-            }
-            // Check the position again because the cursor may move while Git is running.
-            if file.state.read(cx).cursor_position().line == line && file.git.blame != blame {
-              file.git.blame = blame;
-              cx.notify();
             }
             if file.git.conflicts != conflicts {
               file.git.update_conflicts(conflicts, &file.state, cx);
@@ -190,22 +168,6 @@ impl EditorPanel {
         }
       }
     })
-  }
-
-  /// The note written after the cursor's line, unless the profile turned it off.
-  pub(super) fn inline_blame_annotation(&self, path: &Path, cx: &App) -> Option<impl IntoElement> {
-    // Inline blame is an experiment: it is drawn only where the user turned it on.
-    if !self.tab_preferences.as_ref().is_some_and(|store| store.0.read(cx).preferences.experiment_enabled(ws_storage::Experiment::InlineBlame)) {
-      return None;
-    }
-    let file = self.files.get(path)?;
-    let (row, blame) = file.git.blame.as_ref()?;
-    if *row != file.state.read(cx).cursor_position().line {
-      return None;
-    }
-    let when = crate::labels::time_ago(std::time::UNIX_EPOCH + Duration::from_secs(blame.time.max(0) as u64));
-    let note = format!("{}, {when} · {}", blame.author, blame.summary);
-    Some(crate::inline_blame::annotation(file.state.clone(), *row, note.into()))
   }
 
   /// Show conflict navigation and staged review when the open file has either.

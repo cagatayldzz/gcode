@@ -39,10 +39,7 @@ fn full_machine() -> Machine {
     &d.join("profiles.json"),
     json!({ "profiles": [{ "id": "default", "name": "Default" }, { "id": "work", "name": "Work" }, { "id": "lab", "name": "Lab" }], "last": "work" }),
   );
-  put(
-    &d.join("preferences.json"),
-    json!({ "theme": "dark", "projects_dir": h.join("code").to_string_lossy(), "favorite_commands": ["ls"], "experiments": [] }),
-  );
+  put(&d.join("preferences.json"), json!({ "theme": "dark", "projects_dir": h.join("code").to_string_lossy(), "favorite_commands": ["ls"] }));
   put(&d.join("keybindings.json"), json!({ "overrides": [{ "command": "save", "keys": "cmd-s" }] }));
   put(
     &d.join("environments.json"),

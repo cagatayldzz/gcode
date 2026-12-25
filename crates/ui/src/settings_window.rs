@@ -2,7 +2,7 @@
 //! it), and on the right the chosen page as titled cards of rows. A row is a setting's name and description with its control at the
 //! right. It looks like the project settings view and uses the app's own text size.
 
-use crate::components::KeyboardStop as _;
+use crate::components::{segmented, KeyboardStop as _, Segment};
 use crate::menu::MenuButton as _;
 use crate::strings::{tr, trf};
 use crate::{
@@ -37,15 +37,15 @@ use gpui_kit::{
   },
   *,
 };
-use std::path::PathBuf;
-use ws_storage::{
-  Experiment, FontChoice, Preferences, DEFAULT_TERMINAL_SCROLLBACK, FONT_SIZES, MAX_WINDOW_OPACITY, MIN_WINDOW_OPACITY, TERMINAL_SCROLLBACK,
-};
+use look::{tile, Mark, Tint};
+use std::{path::PathBuf, rc::Rc};
+use ws_storage::{FontChoice, Preferences, DEFAULT_TERMINAL_SCROLLBACK, FONT_SIZES, MAX_WINDOW_OPACITY, MIN_WINDOW_OPACITY, TERMINAL_SCROLLBACK};
 
 mod appearance;
 mod general;
 mod layout;
 mod library;
+pub(crate) mod look;
 mod models;
 mod profile;
 mod shortcuts;
@@ -82,39 +82,92 @@ pub(crate) enum Page {
   Trust,
   Profiles,
   Backup,
-  Experimental,
   About,
 }
 
-/// The headings of the list on the left and the pages under each.
-/// The first group has no heading: it is about the person and their sign-ins. Then come the app itself, the coding agents, what
-/// they and the app connect to, what is kept on disk, and what concerns the whole installation.
-const SECTIONS: [(&str, &[Page]); 6] = [
-  ("", &[Page::Profile, Page::AgentAccounts]),
+/// One line of the list on the left. Pages that belong together share a line and are tabs over its content.
+struct Entry {
+  name: &'static str,
+  icon: &'static str,
+  /// The hue of its mark, here and beside the title of its pages.
+  tint: Tint,
+  pages: &'static [Page],
+}
+
+impl Entry {
+  /// The page a click on the line opens: the first one the search finds, else the first.
+  fn target(&self, query: &str) -> Page {
+    self.pages.iter().copied().find(|page| page.matches(query)).unwrap_or(self.pages[0])
+  }
+
+  /// Whether the search finds the line, by its own name or by one of its pages.
+  fn matches(&self, query: &str) -> bool {
+    tr(self.name).to_lowercase().contains(query) || self.pages.iter().any(|page| page.matches(query))
+  }
+}
+
+/// A line of the list, written short.
+const fn entry(name: &'static str, icon: &'static str, tint: Tint, pages: &'static [Page]) -> Entry {
+  Entry { name, icon, tint, pages }
+}
+
+/// The headings of the list on the left and the lines under each.
+/// The first group has no heading: it is about the person and their sign-ins. The list is kept short on purpose: a new page joins
+/// the line it belongs to as a tab before it gets a line of its own.
+const SECTIONS: [(&str, &[Entry]); 5] = [
+  (
+    "",
+    &[
+      entry("Profile", "icons/user-round.svg", Tint::Blue, &[Page::Profile]),
+      entry("Accounts", "icons/key-round.svg", Tint::Yellow, &[Page::AgentAccounts, Page::Accounts]),
+    ],
+  ),
   (
     ws_product::NAME,
     &[
-      Page::General,
-      Page::Appearance,
-      Page::Layout,
-      Page::Conversations,
-      Page::Shortcuts,
-      Page::Editor,
-      Page::Terminal,
-      Page::LanguageServers,
-      Page::Commits,
+      entry("General", "icons/sliders-horizontal.svg", Tint::Gray, &[Page::General, Page::Privacy, Page::Advanced, Page::About]),
+      entry("Appearance", "icons/palette.svg", Tint::Purple, &[Page::Appearance, Page::Layout]),
+      entry("Conversations", "icons/message-square.svg", Tint::Cyan, &[Page::Conversations]),
+      entry("Keyboard shortcuts", "icons/keyboard.svg", Tint::Orange, &[Page::Shortcuts]),
+      entry("Code", "icons/code.svg", Tint::Green, &[Page::Editor, Page::Terminal, Page::LanguageServers, Page::Commits]),
     ],
   ),
-  ("Agents", &[Page::Agents, Page::Models, Page::Skills, Page::Usage]),
-  ("Connections", &[Page::Connectors, Page::Accounts, Page::ComputerUse, Page::AppSnap]),
-  ("Workspace", &[Page::ProjectsFolder, Page::Storage, Page::Archive, Page::Secrets]),
-  ("System", &[Page::Privacy, Page::Trust, Page::Profiles, Page::Backup, Page::Experimental, Page::Advanced, Page::About]),
+  (
+    "Agents",
+    &[
+      entry("Agents", "icons/bot.svg", Tint::Blue, &[Page::Agents, Page::Models, Page::Skills]),
+      entry("Usage", "icons/gauge.svg", Tint::Orange, &[Page::Usage]),
+      entry("Connections", "icons/plug.svg", Tint::Cyan, &[Page::Connectors, Page::ComputerUse, Page::AppSnap]),
+    ],
+  ),
+  (
+    "Workspace",
+    &[entry("Storage", "icons/hard-drive.svg", Tint::Blue, &[Page::Storage]), entry("Archive", "icons/archive.svg", Tint::Yellow, &[Page::Archive])],
+  ),
+  (
+    "System",
+    &[
+      entry("Projects", "icons/folder-cog.svg", Tint::Yellow, &[Page::ProjectsFolder]),
+      entry("Security", "icons/shield-check.svg", Tint::Green, &[Page::Secrets, Page::Trust]),
+      entry("Data and profiles", "icons/users.svg", Tint::Purple, &[Page::Profiles, Page::Backup]),
+    ],
+  ),
 ];
+
+/// Every line of the list, in order.
+fn entries() -> impl Iterator<Item = &'static Entry> {
+  SECTIONS.iter().flat_map(|(_, entries)| entries.iter())
+}
+
+/// Every page, in the order the list and its tabs show them.
+fn pages() -> impl Iterator<Item = Page> {
+  entries().flat_map(|entry| entry.pages.iter().copied())
+}
 
 impl Page {
   /// The page a caller names ("Git accounts", "Backup", …); General when the name is not known.
   pub(crate) fn named(name: &str) -> Self {
-    SECTIONS.iter().flat_map(|(_, pages)| pages.iter()).copied().find(|page| page.english() == name).unwrap_or(Self::General)
+    pages().find(|page| page.english() == name).unwrap_or(Self::General)
   }
 
   /// Name the settings page in navigation and search results, in the interface language.
@@ -153,43 +206,41 @@ impl Page {
       Self::Secrets => "Secrets",
       Self::Trust => "Trust",
       Self::Backup => "Backup",
-      Self::Experimental => "Experimental",
       Self::About => "About",
     }
   }
 
-  /// Choose a bundled icon for the settings navigation item.
+  /// The icon of the page's tab.
   fn icon(self) -> &'static str {
     match self {
       Self::Profile => "icons/user-round.svg",
+      Self::General => "icons/sliders-horizontal.svg",
+      Self::Appearance => "icons/palette.svg",
       Self::Layout => "icons/panel-left.svg",
       Self::Conversations => "icons/message-square.svg",
+      Self::Shortcuts => "icons/keyboard.svg",
+      Self::Editor => "icons/code.svg",
+      Self::Terminal => "icons/square-terminal.svg",
+      Self::LanguageServers => "icons/server.svg",
+      Self::Commits => "icons/git-commit-horizontal.svg",
+      Self::Accounts => "icons/key-round.svg",
+      Self::AgentAccounts => "icons/shield.svg",
+      Self::Agents => "icons/bot.svg",
       Self::Models => "icons/cpu.svg",
       Self::Skills => "icons/book-open.svg",
+      Self::Usage => "icons/gauge.svg",
       Self::Connectors => "icons/plug.svg",
       Self::ComputerUse => "icons/monitor.svg",
       Self::AppSnap => "icons/camera.svg",
+      Self::ProjectsFolder => "icons/folder-cog.svg",
       Self::Storage => "icons/hard-drive.svg",
       Self::Archive => "icons/archive.svg",
-      Self::Privacy => "icons/eye-off.svg",
-      Self::Advanced => "icons/wrench.svg",
-      Self::General => "icons/sliders-horizontal.svg",
-      Self::Appearance => "icons/palette.svg",
-      Self::Editor => "icons/code.svg",
-      Self::Terminal => "icons/square-terminal.svg",
-      Self::Commits => "icons/git-commit-horizontal.svg",
-      Self::Shortcuts => "icons/keyboard.svg",
-      Self::LanguageServers => "icons/server.svg",
-      Self::ProjectsFolder => "icons/folder-cog.svg",
-      Self::Profiles => "icons/users.svg",
-      Self::Accounts => "icons/key-round.svg",
-      Self::Agents => "icons/bot.svg",
-      Self::Usage => "icons/gauge.svg",
-      Self::AgentAccounts => "icons/shield.svg",
       Self::Secrets => "icons/lock-keyhole.svg",
       Self::Trust => "icons/shield-check.svg",
+      Self::Privacy => "icons/eye-off.svg",
+      Self::Advanced => "icons/wrench.svg",
+      Self::Profiles => "icons/users.svg",
       Self::Backup => "icons/download.svg",
-      Self::Experimental => "icons/flask-conical.svg",
       Self::About => "icons/info.svg",
     }
   }
@@ -225,7 +276,6 @@ impl Page {
       Self::Secrets => tr("settingsPasswordsKeys").into(),
       Self::Trust => tr("settingsProjectsTrust").into(),
       Self::Backup => tr("settingsBackUpSettings").into(),
-      Self::Experimental => tr("settingsNewFeaturesNot").into(),
       Self::About => trf("settingsVersionUpdates", &[&ws_product::NAME]),
     }
   }
@@ -235,7 +285,7 @@ impl Page {
     match self {
       Self::Profile => "profile activity streak tokens heatmap statistics",
       Self::Layout => "layout sidebar terminal position preview tabs status band footer",
-      Self::Conversations => "conversations chat steps unfold collapse archive",
+      Self::Conversations => "conversations chat steps unfold collapse",
       Self::Models => "models model effort commit message",
       Self::Skills => "skills skill claude codex",
       Self::Connectors => "connectors mcp server linear notion sentry vercel supabase stripe",
@@ -263,7 +313,6 @@ impl Page {
       }
       Self::Trust => "trust trusted project revoke permission access secret grant language server script agent extension security",
       Self::Backup => "backup restore export import archive schedule automatic destination icloud dropbox sync retention recovery key password secrets migrate new machine",
-      Self::Experimental => "experiment experimental beta labs preview feature flag new opt in toggle",
       Self::About => "version update release download restart launch check repository github link issues source data folder location",
     }
   }
@@ -342,7 +391,8 @@ impl SettingsWindow {
         // Enter opens the first page that matches.
         InputEvent::PressEnter { .. } => {
           let query = this.query(cx);
-          match SECTIONS.iter().flat_map(|(_, pages)| pages.iter()).copied().find(|page| page.matches(&query)) {
+          // A page asked for by its own name wins over one that only mentions the words.
+          match pages().find(|page| page.label().to_lowercase() == query).or_else(|| pages().find(|page| page.matches(&query))) {
             Some(page) => this.select(page, cx),
             None => cx.notify(),
           }
@@ -418,7 +468,7 @@ impl SettingsWindow {
   /// Move to the page before or after the shown one among those matching the search.
   fn step_page(&mut self, forward: bool, cx: &mut Context<Self>) {
     let query = self.query(cx);
-    let pages: Vec<Page> = SECTIONS.iter().flat_map(|(_, pages)| pages.iter()).copied().filter(|page| page.matches(&query)).collect();
+    let pages: Vec<Page> = pages().filter(|page| page.matches(&query)).collect();
     if pages.is_empty() {
       return;
     }
@@ -429,27 +479,41 @@ impl SettingsWindow {
     self.select(pages[next], cx);
   }
 
-  /// One entry of the list on the left.
-  fn nav_item(&self, page: Page, cx: &mut Context<Self>) -> impl IntoElement {
+  /// One line of the list on the left.
+  fn nav_item(&self, entry: &'static Entry, cx: &mut Context<Self>) -> impl IntoElement {
     let palette = colors(cx);
-    let selected = self.page == page;
-    let tint = if selected { palette.explorer_selected_text } else { cx.theme().muted_foreground };
+    let selected = entry.pages.contains(&self.page);
     h_flex()
-      .id(SharedString::from(format!("settings-page-{}", page.label())))
+      .id(SharedString::from(format!("settings-page-{}", tr(entry.name))))
       .keyboard_row(cx)
-      .aria_label(page.label())
-      .gap_2()
-      .mx_4()
+      .aria_label(tr(entry.name))
+      .gap_2p5()
+      .mx_3()
       .px_2()
-      .py_1p5()
+      .py_1()
       .items_center()
       .rounded_md()
       .cursor_pointer()
       .when(selected, |row| row.bg(palette.explorer_selected))
       .when(!selected, |row| row.hover(|row| row.bg(palette.hover)))
-      .child(Icon::empty().path(page.icon()).size_4().text_color(tint))
-      .child(Label::new(page.label()).text_color(if selected { palette.explorer_selected_text } else { palette.text }))
-      .on_click(cx.listener(move |this, _, _, cx| this.select(page, cx)))
+      .child(tile(entry.icon, entry.tint, cx).size_6().rounded_md())
+      .child(Label::new(tr(entry.name)).text_color(if selected { palette.explorer_selected_text } else { palette.text }))
+      .on_click(cx.listener(move |this, _, _, cx| {
+        let page = entry.target(&this.query(cx));
+        this.select(page, cx)
+      }))
+  }
+
+  /// The tabs of the pages that share the shown page's line; a line with one page has none.
+  fn tabs(&self, entry: &'static Entry, cx: &mut Context<Self>) -> Option<Div> {
+    if entry.pages.len() < 2 {
+      return None;
+    }
+    let segments = entry.pages.iter().map(|page| Segment { label: page.label(), icon: page.icon() }).collect();
+    let chosen = entry.pages.iter().position(|page| *page == self.page).unwrap_or(0);
+    let settings = cx.entity();
+    let pick = Rc::new(move |position: usize, cx: &mut App| settings.update(cx, |this, cx| this.select(entry.pages[position], cx)));
+    Some(h_flex().flex_wrap().child(segmented("settings-tab", segments, chosen, pick, cx)))
   }
 
   /// Render the settings navigation for the available pages.
@@ -458,8 +522,8 @@ impl SettingsWindow {
     let query = self.query(cx);
     let mut any = false;
     let mut list = v_flex().gap_0p5().pb_3();
-    for (heading, pages) in SECTIONS {
-      let shown: Vec<Page> = pages.iter().copied().filter(|page| page.matches(&query)).collect();
+    for (heading, entries) in SECTIONS {
+      let shown: Vec<&'static Entry> = entries.iter().filter(|entry| entry.matches(&query)).collect();
       if shown.is_empty() {
         continue;
       }
@@ -474,7 +538,7 @@ impl SettingsWindow {
           .text_color(palette.text_secondary)
           .child(crate::strings::uppercase(tr(heading)))
       });
-      list = list.children(title).children(shown.into_iter().map(|page| self.nav_item(page, cx)));
+      list = list.children(title).children(shown.into_iter().map(|entry| self.nav_item(entry, cx)));
     }
     v_flex()
       .size_full()
@@ -582,28 +646,6 @@ impl SettingsWindow {
             .on_click(move |_, _, cx| reset.update(cx, |preferences| *size(preferences) = default)),
         )
       })
-  }
-
-  /// Build the page of experimental features: one switch for each, all off until the user turns them on.
-  fn experimental(&self, cx: &mut Context<Self>) -> impl IntoElement {
-    let palette = colors(cx);
-    let rows = Experiment::ALL
-      .iter()
-      .copied()
-      .map(|experiment| {
-        let store = self.store.clone();
-        row(
-          tr(experiment.title()),
-          tr(experiment.description()),
-          Switch::new(experiment.id())
-            .accessibility_label(tr(experiment.title()))
-            .checked(self.store.0.read(cx).preferences.experiment_enabled(experiment))
-            .on_click(move |value, _, cx| store.update(cx, |preferences| preferences.set_experiment(experiment, *value))),
-          &palette,
-        )
-      })
-      .collect();
-    card(&palette, rows)
   }
 
   /// The slider of the window's opacity with its percentage in a small box before it.
@@ -720,8 +762,9 @@ impl SettingsWindow {
     card(
       &palette,
       vec![
-        row(tr("settingsProjectsFolder"), tr("settingsNewCloned"), folder, &palette),
+        row(("icons/folder-cog.svg", Tint::Blue), tr("settingsProjectsFolder"), tr("settingsNewCloned"), folder, cx),
         row(
+          ("icons/folder-plus.svg", Tint::Green),
           tr("settingsAddEvery"),
           tr("settingsAddsEveryGit"),
           Button::new("add-all-projects")
@@ -729,7 +772,7 @@ impl SettingsWindow {
             .small()
             .outline()
             .on_click(move |_, window, cx| workspace.update(cx, |workspace, cx| workspace.add_projects_from_folder(window, cx))),
-          &palette,
+          cx,
         ),
       ],
     )
@@ -744,27 +787,29 @@ impl SettingsWindow {
     let info = card(
       &palette,
       vec![
-        plain_row(tr("commonVersion"), value(env!("CARGO_PKG_VERSION").into()), &palette),
-        plain_row(tr("settingsDataFolder"), value(display_path(&ws_storage::data_dir())), &palette),
+        plain_row(("icons/tag.svg", Tint::Blue), tr("commonVersion"), value(env!("CARGO_PKG_VERSION").into()), cx),
+        plain_row(("icons/folder.svg", Tint::Yellow), tr("settingsDataFolder"), value(display_path(&ws_storage::data_dir())), cx),
       ],
     );
     let launch_check = card(
       &palette,
       vec![row(
+        ("icons/refresh-cw.svg", Tint::Green),
         tr("settingsCheckUpdates"),
         trf("settingsAsksGithubApi", &[&ws_product::NAME]),
         Switch::new("check-updates")
           .accessibility_label(tr("settingsCheckUpdates"))
           .checked(checking)
           .on_click(move |value, _, cx| store.update(cx, |preferences| preferences.check_updates = *value)),
-        &palette,
+        cx,
       )],
     );
     // The links come from the repository the releases are published from.
     let links = ws_updater::repository_slug().map(|slug| {
-      let link = |id: &'static str, title: &'static str, address: String| {
+      let link = |mark: Mark, id: &'static str, title: &'static str, address: String| {
         let open = address.clone();
         plain_row(
+          mark,
           title,
           Button::new(id)
             .label(address.trim_start_matches("https://").to_string())
@@ -772,20 +817,21 @@ impl SettingsWindow {
             .ghost()
             .icon(Icon::empty().path("icons/external-link.svg"))
             .on_click(move |_, _, cx| cx.open_url(&open)),
-          &palette,
+          cx,
         )
       };
       let base = format!("https://github.com/{slug}");
       card(
         &palette,
         vec![
-          link("link-repository", tr("commonRepository"), base.clone()),
-          link("link-releases", tr("settingsWindowReleases"), format!("{base}/releases")),
-          link("link-issues", tr("commonIssues"), format!("{base}/issues")),
+          link(("icons/book-marked.svg", Tint::Purple), "link-repository", tr("commonRepository"), base.clone()),
+          link(("icons/package.svg", Tint::Orange), "link-releases", tr("settingsWindowReleases"), format!("{base}/releases")),
+          link(("icons/circle-dot.svg", Tint::Green), "link-issues", tr("commonIssues"), format!("{base}/issues")),
           plain_row(
+            ("icons/message-square.svg", Tint::Cyan),
             tr("settingsReportProblem"),
             Button::new("send-feedback").label(tr("commonSendFeedback")).small().on_click(|_, _, cx| cx.dispatch_action(&crate::SendFeedback)),
-            &palette,
+            cx,
           ),
         ],
       )
@@ -794,9 +840,14 @@ impl SettingsWindow {
   }
 }
 
+/// The small quiet name over a block of a page.
+pub(crate) fn section_title(title: &'static str) -> Div {
+  div().px_1().font_weight(FontWeight::SEMIBOLD).opacity(0.65).child(title)
+}
+
 /// A heading of a page with, under it, what belongs to it.
 pub(crate) fn section(title: &'static str, content: impl IntoElement) -> Div {
-  v_flex().gap_3().child(div().text_lg().font_weight(FontWeight::SEMIBOLD).child(title)).child(content)
+  v_flex().gap_2().child(section_title(title)).child(content)
 }
 
 /// A card under its heading.
@@ -807,14 +858,22 @@ pub(crate) fn group(title: &'static str, card: Div) -> Div {
 /// The widest the column of a settings page gets.
 const PAGE_WIDTH: Rems = Rems(44.);
 
-/// A setting: its name and what it does at the left, its control at the right.
-pub(crate) fn row(title: &'static str, description: impl Into<SharedString>, control: impl IntoElement, palette: &Colors) -> Div {
+/// A setting: its mark, its name and what it does at the left, its control at the right.
+pub(crate) fn row(
+  mark: impl Into<Option<Mark>>,
+  title: &'static str,
+  description: impl Into<SharedString>,
+  control: impl IntoElement,
+  cx: &App,
+) -> Div {
+  let palette = colors(cx);
   h_flex()
-    .gap_6()
+    .gap_3()
     .px_4()
     .py_3()
     .items_center()
     .justify_between()
+    .children(mark.into().map(|(icon, tint)| tile(icon, tint, cx)))
     .child(
       v_flex()
         .gap_0p5()
@@ -823,12 +882,20 @@ pub(crate) fn row(title: &'static str, description: impl Into<SharedString>, con
         .child(Label::new(title).font_weight(FontWeight::MEDIUM))
         .child(Label::new(description.into()).text_size(FONT_SIZE_SM).text_color(palette.text_secondary)),
     )
-    .child(div().flex_none().child(control))
+    .child(div().flex_none().ml_3().child(control))
 }
 
 /// A row that only states a value.
-pub(crate) fn plain_row(title: &'static str, value: impl IntoElement, palette: &Colors) -> Div {
-  h_flex().gap_6().px_4().py_3().items_center().justify_between().child(Label::new(title).text_color(palette.text_secondary)).child(value)
+pub(crate) fn plain_row(mark: impl Into<Option<Mark>>, title: &'static str, value: impl IntoElement, cx: &App) -> Div {
+  let palette = colors(cx);
+  h_flex()
+    .gap_3()
+    .px_4()
+    .py_3()
+    .items_center()
+    .children(mark.into().map(|(icon, tint)| tile(icon, tint, cx)))
+    .child(div().flex_1().min_w_0().child(Label::new(title).text_color(palette.text_secondary)))
+    .child(value)
 }
 
 /// Rows in one bordered box, separated by lines.
@@ -836,7 +903,7 @@ pub(crate) fn card(palette: &Colors, rows: Vec<Div>) -> Div {
   let last = rows.len().saturating_sub(1);
   v_flex()
     .w_full()
-    .rounded_md()
+    .rounded_xl()
     .border_1()
     .border_color(palette.border)
     .bg(palette.surface)
@@ -861,7 +928,6 @@ impl SettingsWindow {
       Page::Conversations => |preferences| {
         let defaults = Preferences::default();
         preferences.expand_tool_steps = defaults.expand_tool_steps;
-        preferences.archive_done_chats = defaults.archive_done_chats;
       },
       Page::Advanced => |preferences| preferences.confirm_quit = Preferences::default().confirm_quit,
       Page::Appearance => |preferences| {
@@ -948,7 +1014,6 @@ impl SettingsWindow {
       Page::Secrets => self.secrets.clone().into_any_element(),
       Page::Trust => self.trust.clone().into_any_element(),
       Page::Backup => self.backup.clone().into_any_element(),
-      Page::Experimental => self.experimental(cx).into_any_element(),
       Page::About => self.about(cx).into_any_element(),
       Page::Layout => self.layout(cx).into_any_element(),
       Page::Conversations => self.conversations(cx).into_any_element(),
@@ -961,6 +1026,9 @@ impl SettingsWindow {
     let page = self.page;
     // The title stays over the page; the scrollbar runs the whole height under it.
     let restore = self.restore_defaults(page, cx);
+    let entry = entries().find(|entry| entry.pages.contains(&page));
+    let title = entry.map_or_else(|| page.label(), |entry| tr(entry.name));
+    let tabs = entry.and_then(|entry| self.tabs(entry, cx));
     let header = v_flex().flex_none().w_full().items_center().child(
       h_flex()
         .w_full()
@@ -973,8 +1041,15 @@ impl SettingsWindow {
           v_flex()
             .flex_1()
             .min_w_0()
-            .gap_1()
-            .child(div().text_xl().font_semibold().child(page.label()))
+            .gap_2()
+            .child(
+              h_flex()
+                .gap_3()
+                .items_center()
+                .children(entry.map(|entry| tile(page.icon(), entry.tint, cx)))
+                .child(div().text_xl().font_semibold().child(title)),
+            )
+            .children(tabs)
             .child(Label::new(page.description()).text_size(FONT_SIZE_SM).text_color(palette.text_secondary)),
         )
         .children(restore),

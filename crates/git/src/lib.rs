@@ -147,4 +147,4 @@ pub(crate) use remote::on_remote;
 
 // Small reads of a repository: its last commit, authors, line history and where repositories are.
 mod inspect;
-pub use inspect::{blame_line, create_project, find_repositories, head_id, head_message, head_summary, recent_authors, LineBlame};
+pub use inspect::{create_project, find_repositories, head_id, head_message, head_summary, recent_authors};

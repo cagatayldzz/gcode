@@ -2,7 +2,7 @@
 //!
 //! - [`ProjectIndex`]: every file the project's Git ignore rules let through, kept on disk and checked with a few `stat` calls
 //!   when the project is opened again, and kept current from filesystem events ([`ProjectWatcher`]);
-//! - [`scopes`]: the headers of the blocks around a line, for sticky scroll, and [`snippets`]: the texts to insert;
+//! - [`snippets`]: the texts to insert;
 //! - [`structured`]: the bounded readers of the JSON, table and hexadecimal viewers;
 //! - [`test_explorer`]: the tests declared in a project's source files, and the command that runs one;
 //! - [`packages`]: the packages of a monorepo, found by reading manifests without running anything;
@@ -15,7 +15,6 @@ pub mod fuzzy;
 pub mod highlight;
 mod index;
 pub mod packages;
-pub mod scopes;
 pub mod snippets;
 pub mod structured;
 pub mod test_explorer;

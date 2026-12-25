@@ -1,5 +1,6 @@
 //! Connected accounts (GitHub, GitLab, Azure DevOps): the helpers every part of the interface shares, and the list in Settings.
 
+use crate::settings_window::look::{empty, tile, Tint};
 use crate::strings::{tr, trf};
 use crate::{
   settings::{keychain_namespace_of, SettingsModel},
@@ -154,7 +155,7 @@ impl AccountsList {
         .rounded_md()
         .border_1()
         .border_color(palette.border)
-        .child(Icon::empty().path(provider_icon(account.provider)).size_5().text_color(theme.muted_foreground))
+        .child(tile(provider_icon(account.provider), Tint::of(account.provider.label()), cx))
         .child(
           v_flex()
             .flex_1()
@@ -208,8 +209,10 @@ impl Render for AccountsList {
         .px_3()
         .py_2()
         .items_center()
-        .rounded_md()
-        .bg(palette.surface_alt)
+        .rounded_xl()
+        .border_1()
+        .border_color(palette.border)
+        .bg(palette.surface)
         .child(
           Button::new(SharedString::from(format!("account-permissions-{key}")))
             .small()
@@ -349,7 +352,7 @@ impl Render for AccountsList {
         ),
       ))
       .children(rows)
-      .when(accounts.is_empty(), |list| list.child(Label::new(tr("connectionsNoAccount")).text_size(FONT_SIZE_SM).text_color(theme.muted_foreground)))
+      .when(accounts.is_empty(), |list| list.child(empty(("icons/key-round.svg", Tint::Yellow), tr("connectionsNoAccount"), cx)))
       .children(elsewhere)
   }
 }

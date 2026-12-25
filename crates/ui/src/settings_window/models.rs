@@ -1,5 +1,6 @@
 //! The Models page: the model and effort each assistant starts with, a model typed by hand, and the one commit messages use.
 
+use super::look::{letter_tile, Tint};
 use super::{card, row, section};
 use crate::menu::MenuButton as _;
 use crate::settings::{SettingsModel, Store};
@@ -13,6 +14,7 @@ use crate::{
 use gpui_kit::{
   component::{
     button::Button,
+    h_flex,
     input::{InputEvent, InputState},
     menu::PopupMenuItem,
     v_flex, Sizable as _,
@@ -90,15 +92,31 @@ impl Render for ModelsPage {
       }
       let model = self.pick(format!("model-{}", assistant.id).into(), &assistant.id, &assistant.models, |provider| &mut provider.model, cx);
       let mut rows = vec![
-        row(tr("commonModel"), tr("agentNewConversations"), model, &palette),
-        row(tr("modelsOtherName"), tr("modelsOtherNameHint"), div().w_64().child(crate::components::soft_input(input, cx)), &palette),
+        row(("icons/cpu.svg", Tint::Blue), tr("commonModel"), tr("agentNewConversations"), model, cx),
+        row(
+          ("icons/pencil.svg", Tint::Gray),
+          tr("modelsOtherName"),
+          tr("modelsOtherNameHint"),
+          div().w_64().child(crate::components::soft_input(input, cx)),
+          cx,
+        ),
       ];
       if !assistant.efforts.is_empty() {
         let effort = self.pick(format!("effort-{}", assistant.id).into(), &assistant.id, &assistant.efforts, |provider| &mut provider.effort, cx);
-        rows.push(row(tr("agentSettingsEffort"), tr("agentHowHardModel"), effort, &palette));
+        rows.push(row(("icons/gauge.svg", Tint::Orange), tr("agentSettingsEffort"), tr("agentHowHardModel"), effort, cx));
       }
-      page = page
-        .child(v_flex().gap_3().child(div().text_lg().font_weight(FontWeight::SEMIBOLD).child(assistant.name.clone())).child(card(&palette, rows)));
+      page = page.child(
+        v_flex()
+          .gap_2()
+          .child(
+            h_flex()
+              .gap_2()
+              .items_center()
+              .child(letter_tile(&assistant.name, cx).size_6().rounded_md())
+              .child(div().font_weight(FontWeight::SEMIBOLD).child(assistant.name.clone())),
+          )
+          .child(card(&palette, rows)),
+      );
     }
     let commit = self.store.0.read(cx).commitgen.model.clone();
     let workspace = self.workspace.clone();
@@ -107,6 +125,9 @@ impl Render for ModelsPage {
       .outline()
       .label(commit)
       .on_click(move |_, window, cx| workspace.update(cx, |workspace, cx| workspace.open_commit_settings(window, cx)));
-    page.child(section(tr("modelsGitText"), card(&palette, vec![row(tr("modelsCommitModel"), tr("modelsCommitModelHint"), change, &palette)])))
+    page.child(section(
+      tr("modelsGitText"),
+      card(&palette, vec![row(("icons/git-commit-horizontal.svg", Tint::Green), tr("modelsCommitModel"), tr("modelsCommitModelHint"), change, cx)]),
+    ))
   }
 }

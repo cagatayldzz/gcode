@@ -664,14 +664,13 @@ impl Workspace {
     });
     // Every pane carries its tools (split, new, close, hide), also in the computer's terminal.
     let headers = true;
-    let content = v_flex()
-      .size_full()
-      // The grip that drags the panel exists only while the experiment is on.
-      .when(!self.system_terminal && self.settings.read(cx).preferences.experiment_enabled(ws_storage::Experiment::TerminalDragDock), |panel| {
-        panel.child(self.terminal_grip(cx))
-      })
-      .children(strip)
-      .child(div().flex_1().min_h_0().child(self.render_pane_node(&node, headers, node.panes().len() == 1, &root.to_string_lossy(), cx)));
+    let content = v_flex().size_full().children(strip).child(div().flex_1().min_h_0().child(self.render_pane_node(
+      &node,
+      headers,
+      node.panes().len() == 1,
+      &root.to_string_lossy(),
+      cx,
+    )));
     content.into_any_element()
   }
 

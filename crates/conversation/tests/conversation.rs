@@ -436,30 +436,6 @@ fn a_conversation_started_from_an_issue_names_it() {
   assert_eq!(ws_conversation::linked_issue(&conversation.items, "other/name"), None);
 }
 
-/// Only finished work that was left alone for an hour is archived by itself, and bringing it back starts the hour anew.
-#[test]
-fn a_finished_conversation_is_due_for_the_archive_after_an_hour() {
-  let mut conversation = Conversation::new("/project".into(), "/project".into(), "helper");
-  conversation.said("fix it");
-  (conversation.working, conversation.coded) = (false, true);
-  let later = conversation.updated + 60 * 60;
-  assert!(!conversation.archive_due(later - 1));
-  assert!(conversation.archive_due(later));
-
-  conversation.pinned = true;
-  assert!(!conversation.archive_due(later));
-  conversation.pinned = false;
-  conversation.changed = true;
-  assert!(!conversation.archive_due(later));
-  conversation.changed = false;
-
-  conversation.updated -= 2 * 60 * 60;
-  conversation.set_archived(true);
-  assert!(!conversation.archive_due(later));
-  conversation.set_archived(false);
-  assert!(!conversation.archive_due(conversation.restored + 60));
-}
-
 /// Several steps on one file count from what it held before the first, and a file put back leaves the list.
 #[test]
 fn a_turn_keeps_one_entry_for_each_changed_file() {

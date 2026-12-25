@@ -1,5 +1,6 @@
-//! The Layout and Conversations pages: which parts of the window show, and how conversations are listed and read.
+//! The Layout and Conversations pages: which parts of the window show, and how conversations are read.
 
+use super::look::Tint;
 use super::{card, row, section, SettingsWindow};
 use crate::strings::tr;
 use crate::theme::colors;
@@ -40,14 +41,15 @@ impl SettingsWindow {
     let panels = card(
       &palette,
       vec![
-        row(tr("layoutShowSidebar"), tr("layoutShowSidebarHint"), sidebar, &palette),
-        row(tr("layoutTerminalSide"), tr("layoutTerminalSideHint"), self.terminal_dock_control(cx), &palette),
+        row(("icons/panel-left.svg", Tint::Blue), tr("layoutShowSidebar"), tr("layoutShowSidebarHint"), sidebar, cx),
+        row(("icons/panel-bottom.svg", Tint::Purple), tr("layoutTerminalSide"), tr("layoutTerminalSideHint"), self.terminal_dock_control(cx), cx),
       ],
     );
     let parts = card(
       &palette,
       vec![
         self.switch_row(
+          ("icons/eye.svg", Tint::Cyan),
           "preview-editors",
           tr("layoutPreviewTabs"),
           tr("layoutPreviewTabsHint"),
@@ -56,6 +58,7 @@ impl SettingsWindow {
           cx,
         ),
         self.switch_row(
+          ("icons/panel-bottom.svg", Tint::Orange),
           "status-footer",
           tr("layoutStatusBand"),
           tr("layoutStatusBandHint"),
@@ -75,6 +78,7 @@ impl SettingsWindow {
     let reading = card(
       &palette,
       vec![self.switch_row(
+        ("icons/list-tree.svg", Tint::Blue),
         "expand-tool-steps",
         tr("conversationsExpandSteps"),
         tr("conversationsExpandStepsHint"),
@@ -83,17 +87,6 @@ impl SettingsWindow {
         cx,
       )],
     );
-    let keeping = card(
-      &palette,
-      vec![self.switch_row(
-        "archive-done-chats",
-        tr("generalArchiveFinished"),
-        tr("generalArchiveConversation"),
-        preferences.archive_done_chats,
-        |preferences, value| preferences.archive_done_chats = value,
-        cx,
-      )],
-    );
-    v_flex().gap_8().child(section(tr("generalDisplay"), reading)).child(section(tr("conversationsKeeping"), keeping))
+    v_flex().gap_8().child(section(tr("generalDisplay"), reading))
   }
 }

@@ -54,7 +54,6 @@ mod file_icons;
 mod find_bar;
 mod hosting_listing;
 mod image_menu;
-mod inline_blame;
 mod job_scope;
 mod labels;
 mod language_servers;
@@ -74,7 +73,6 @@ mod keymap_view;
 pub mod large_file;
 mod pull_request_review;
 mod shortcut_editor;
-mod sticky_scroll;
 pub mod strings;
 // The wording of tool steps in a conversation, public for its tests.
 mod structured_view;

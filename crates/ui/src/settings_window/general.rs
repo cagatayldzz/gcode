@@ -1,6 +1,7 @@
 //! The General page (language and notifications), the Editor page (saving and what is shown beside the text), the Terminal page and
 //! the Commits page, each as titled cards of rows.
 
+use super::look::{Mark, Tint};
 use super::{card, row, section, SettingsWindow};
 use crate::strings::tr;
 use crate::theme::colors;
@@ -14,6 +15,7 @@ impl SettingsWindow {
   /// A row with a switch that reads and writes one preference.
   pub(super) fn switch_row(
     &self,
+    mark: Mark,
     id: &'static str,
     title: &'static str,
     description: &'static str,
@@ -26,17 +28,21 @@ impl SettingsWindow {
       let value = *value;
       store.update(cx, move |preferences| set(preferences, value))
     });
-    row(title, description, switch, &colors(cx))
+    row(mark, title, description, switch, cx)
   }
 
   /// Build the profile's general preferences controls.
   pub(super) fn general(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let palette = colors(cx);
     let preferences = self.store.preferences(cx);
-    let language = card(&palette, vec![row(tr("commonLanguage"), tr("generalLanguageInterface"), self.language_control(cx), &palette)]);
+    let language = card(
+      &palette,
+      vec![row(("icons/languages.svg", Tint::Blue), tr("commonLanguage"), tr("generalLanguageInterface"), self.language_control(cx), cx)],
+    );
     let notifications = card(
       &palette,
       vec![self.switch_row(
+        ("icons/bell.svg", Tint::Orange),
         "command-finished-notice",
         tr("generalCommandFinished"),
         tr("generalShowNotification"),
@@ -56,6 +62,7 @@ impl SettingsWindow {
       &palette,
       vec![
         self.switch_row(
+          ("icons/square-terminal.svg", Tint::Green),
           "shell-integration",
           tr("generalShellIntegration"),
           tr("generalRecordWhere"),
@@ -64,6 +71,7 @@ impl SettingsWindow {
           cx,
         ),
         self.switch_row(
+          ("icons/infinity.svg", Tint::Purple),
           "persistent-terminals",
           tr("generalKeepCommands"),
           tr("generalCommandsNew"),
@@ -73,7 +81,10 @@ impl SettingsWindow {
         ),
       ],
     );
-    let history = card(&palette, vec![row(tr("generalTerminalHistory"), tr("generalLinesEachNew"), self.scrollback_control(cx), &palette)]);
+    let history = card(
+      &palette,
+      vec![row(("icons/history.svg", Tint::Yellow), tr("generalTerminalHistory"), tr("generalLinesEachNew"), self.scrollback_control(cx), cx)],
+    );
     v_flex().gap_8().child(section("Shell", shell)).child(section(tr("commonHistory"), history))
   }
 
@@ -84,6 +95,7 @@ impl SettingsWindow {
     let files = card(
       &palette,
       vec![self.switch_row(
+        ("icons/save.svg", Tint::Blue),
         "auto-save",
         tr("generalAutoSave"),
         tr("generalSaveEditedFiles"),
@@ -95,6 +107,7 @@ impl SettingsWindow {
     let display = card(
       &palette,
       vec![self.switch_row(
+        ("icons/map.svg", Tint::Purple),
         "minimap",
         tr("generalMinimap"),
         tr("generalShowOverview"),
@@ -113,6 +126,7 @@ impl SettingsWindow {
     let messages = card(
       &palette,
       vec![self.switch_row(
+        ("icons/check-check.svg", Tint::Green),
         "conventional-commits",
         tr("commonConventionalCommits"),
         tr("generalRefuseCommit"),
@@ -125,6 +139,7 @@ impl SettingsWindow {
       &palette,
       vec![
         self.switch_row(
+          ("icons/git-branch.svg", Tint::Blue),
           "branch-after-turn",
           tr("generalCommitEachTurn"),
           tr("generalWhenAssistant"),
@@ -133,6 +148,7 @@ impl SettingsWindow {
           cx,
         ),
         self.switch_row(
+          ("icons/git-merge.svg", Tint::Purple),
           "merge-after-turn",
           tr("generalMergeEachTurn"),
           tr("generalAfterCommitPush"),

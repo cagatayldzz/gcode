@@ -2,61 +2,10 @@
 
 use serde_json::{json, Value};
 use std::{
-  collections::{BTreeMap, BTreeSet},
+  collections::BTreeMap,
   io,
   path::{Path, PathBuf},
 };
-
-/// A feature that is not part of the product yet: it is off until the user turns it on in Settings → Experimental, and it may change
-/// or go away. A new feature that is not settled starts here; one that proves itself moves out of this list into the product.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Experiment {
-  /// Move the terminal panel by dragging its top edge onto a side of the window.
-  TerminalDragDock,
-  /// Write who last changed the cursor's line after its text.
-  InlineBlame,
-  /// Keep the headers of the blocks around the first visible line above the text.
-  StickyScroll,
-}
-
-impl Experiment {
-  /// Every experiment, in the order Settings lists them.
-  pub const ALL: &'static [Experiment] = &[Self::TerminalDragDock, Self::InlineBlame, Self::StickyScroll];
-
-  /// The persisted name of the experiment.
-  pub fn id(self) -> &'static str {
-    match self {
-      Self::TerminalDragDock => "terminal_drag_dock",
-      Self::InlineBlame => "inline_blame",
-      Self::StickyScroll => "sticky_scroll",
-    }
-  }
-
-  /// The name Settings shows.
-  pub fn title(self) -> &'static str {
-    match self {
-      Self::TerminalDragDock => "Drag the terminal to a side",
-      Self::InlineBlame => "Inline blame",
-      Self::StickyScroll => "Sticky scroll",
-    }
-  }
-
-  /// What Settings says the experiment does.
-  pub fn description(self) -> &'static str {
-    match self {
-      Self::InlineBlame => "Writes who last changed the line with the cursor, and when, after its text.",
-      Self::StickyScroll => "Keeps the lines that open the current function or block in sight above the text. Off for large files.",
-      Self::TerminalDragDock => {
-        "Shows a grip at the top of the terminal panel. Drag it onto Full area, Below the editor or Right of the editor to move the panel. The Layout commands work without it."
-      }
-    }
-  }
-
-  /// Decode a persisted name; a name of an experiment that no longer exists gives `None` and is dropped.
-  fn from_id(id: &str) -> Option<Self> {
-    Self::ALL.iter().copied().find(|experiment| experiment.id() == id)
-  }
-}
 
 /// Where the terminal panel shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -280,8 +229,6 @@ pub struct Preferences {
   pub shell_integration: bool,
   /// Announce a long terminal command that finished while the user was elsewhere.
   pub command_finished_notice: bool,
-  /// Archive a finished conversation once it has been left alone for an hour.
-  pub archive_done_chats: bool,
   /// Leave the steps of a finished turn unfolded instead of closing them under one line.
   pub expand_tool_steps: bool,
   /// Leave out the band under a conversation with the account's limits and the Git and project actions.
@@ -298,8 +245,6 @@ pub struct Preferences {
   pub sidebar_hidden: bool,
   /// Where the terminal panel was last shown.
   pub terminal_dock: TerminalDock,
-  /// The experiments the user turned on; all are off by default.
-  pub experiments: BTreeSet<Experiment>,
   /// The choices about coding agents, their accounts and their automations.
   pub agents: crate::AgentPreferences,
 }
@@ -336,7 +281,6 @@ impl Default for Preferences {
       language_server_programs: BTreeMap::new(),
       shell_integration: true,
       command_finished_notice: true,
-      archive_done_chats: false,
       expand_tool_steps: false,
       hide_status_footer: false,
       confirm_quit: true,
@@ -345,27 +289,12 @@ impl Default for Preferences {
       theme_colors: Default::default(),
       sidebar_hidden: false,
       terminal_dock: TerminalDock::default(),
-      experiments: BTreeSet::new(),
       agents: Default::default(),
     }
   }
 }
 
 impl Preferences {
-  /// Whether the user turned an experiment on.
-  pub fn experiment_enabled(&self, experiment: Experiment) -> bool {
-    self.experiments.contains(&experiment)
-  }
-
-  /// Turn an experiment on or off.
-  pub fn set_experiment(&mut self, experiment: Experiment, enabled: bool) {
-    if enabled {
-      self.experiments.insert(experiment);
-    } else {
-      self.experiments.remove(&experiment);
-    }
-  }
-
   /// Whether two sets of settings look the same: theme, colors, fonts and window opacity. These are shared by every profile.
   pub fn same_appearance(&self, other: &Preferences) -> bool {
     self.theme == other.theme
@@ -430,7 +359,6 @@ impl Preferences {
       agent_environment: strings(root.get("agent_environment")),
       shell_integration: root.get("shell_integration").and_then(Value::as_bool).unwrap_or(true),
       command_finished_notice: root.get("command_finished_notice").and_then(Value::as_bool).unwrap_or(true),
-      archive_done_chats: root.get("archive_done_chats").and_then(Value::as_bool).unwrap_or(false),
       expand_tool_steps: root.get("expand_tool_steps").and_then(Value::as_bool).unwrap_or(false),
       hide_status_footer: root.get("hide_status_footer").and_then(Value::as_bool).unwrap_or(false),
       confirm_quit: root.get("confirm_quit").and_then(Value::as_bool).unwrap_or(true),
@@ -439,8 +367,6 @@ impl Preferences {
       sidebar_hidden: root.get("sidebar_hidden").and_then(Value::as_bool).unwrap_or(false),
       terminal_dock: root.get("terminal_dock").and_then(Value::as_str).map(TerminalDock::from_name).unwrap_or_default(),
       favorite_commands: strings(root.get("favorite_commands")),
-      // Unknown names (an experiment that was removed) are ignored instead of failing the whole file.
-      experiments: strings(root.get("experiments")).iter().filter_map(|id| Experiment::from_id(id)).collect(),
       enabled_language_servers: strings(root.get("enabled_language_servers")),
       offered_language_servers: strings(root.get("offered_language_servers")),
       agents: root.get("agents").and_then(|value| serde_json::from_value(value.clone()).ok()).unwrap_or_default(),
@@ -482,7 +408,6 @@ impl Preferences {
       "agent_environment": self.agent_environment,
       "shell_integration": self.shell_integration,
       "command_finished_notice": self.command_finished_notice,
-      "archive_done_chats": self.archive_done_chats,
       "expand_tool_steps": self.expand_tool_steps,
       "hide_status_footer": self.hide_status_footer,
       "confirm_quit": self.confirm_quit,
@@ -491,7 +416,6 @@ impl Preferences {
       "theme_colors": self.theme_colors,
       "sidebar_hidden": self.sidebar_hidden,
       "terminal_dock": self.terminal_dock.name(),
-      "experiments": self.experiments.iter().map(|experiment| experiment.id()).collect::<Vec<_>>(),
       "agents": self.agents,
       "enabled_language_servers": self.enabled_language_servers,
       "offered_language_servers": self.offered_language_servers,

@@ -192,11 +192,6 @@ impl Render for Workspace {
     } else {
       editor_area
     };
-    // While the terminal panel is dragged, the places it can go are drawn over the main area.
-    let main_area = match self.terminal_drop_zones(cx) {
-      Some(zones) => div().relative().size_full().child(main_area).child(zones).into_any_element(),
-      None => main_area,
-    };
     // The saved sidebar width, kept inside the range the panel allows. The settings views' menus have it too.
     let sidebar_width = crate::settings::sidebar_width(&self.settings, cx);
     // The menu and the page of the settings view that is open, taken from its entity; they are drawn in place of

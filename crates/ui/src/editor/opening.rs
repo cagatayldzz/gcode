@@ -11,7 +11,6 @@ use super::{
 use crate::editor_budget::{may_evict, over_budget};
 use crate::minimap::Minimap;
 use crate::model_viewer::{load_model, LoadedModels, ModelViewer};
-use crate::sticky_scroll::StickyScroll;
 use crate::strings::{tr, trf};
 use crate::structured_view::HexView;
 use crate::syntax::language_for;
@@ -308,7 +307,6 @@ impl EditorPanel {
         }
         if let Some(file) = this.files.get_mut(&owner) {
           file.dirty = true;
-          file.git.clear_blame();
           this.tabs.keep_open(&owner);
           if this.recovery.is_some() {
             this.recovery_pending.insert(owner.clone());
@@ -326,7 +324,6 @@ impl EditorPanel {
     let cursor = selection_matches::observe(&state, cx);
     let jsx_folds = matches!(language, "tsx" | "javascript").then(|| folding::observe_jsx(&state, path.to_path_buf(), cx));
     let minimap = cx.new(|cx| Minimap::new(state.clone(), language, cx));
-    let sticky = cx.new(|cx| StickyScroll::new(state.clone(), cx));
     let config_path = path.to_path_buf();
     let state_id = state.entity_id();
     let indentation_task = cx.spawn(async move |this, cx| {
@@ -353,7 +350,6 @@ impl EditorPanel {
         _theme: theme,
         semantic: None,
         minimap,
-        sticky,
         git,
         git_preview: None,
         dirty: false,

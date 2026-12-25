@@ -32,11 +32,6 @@ impl EditorPanel {
     self.tab_preferences = Some(Store(settings));
   }
 
-  /// Whether the headers of the enclosing blocks stay in sight: an experiment, off until the profile turns it on.
-  pub(super) fn sticky_scroll_enabled(&self, cx: &App) -> bool {
-    self.tab_preferences.as_ref().is_some_and(|store| store.0.read(cx).preferences.experiment_enabled(ws_storage::Experiment::StickyScroll))
-  }
-
   /// Keep the default preview behavior for standalone, unconfigured editor panels.
   pub(super) fn preview_editors_enabled(&self, cx: &App) -> bool {
     self.tab_preferences.as_ref().is_none_or(|store| store.0.read(cx).preferences.preview_editors)
