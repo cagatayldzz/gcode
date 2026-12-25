@@ -533,7 +533,8 @@ impl Workspace {
         // Pulse the orange corner dot when a terminal command starts.
         let dot = activity_corner_dot(palette.activity_accent, cx).with_animation(
           ("terminal-pulse", self.terminal_pulse),
-          Animation::new(TERMINAL_PULSE),
+          // A fading dot needs no more frames than this, and each one draws the whole window.
+          Animation::new(TERMINAL_PULSE).with_max_fps(20.),
           |dot, delta| dot.opacity(1. - 0.7 * (delta * std::f32::consts::PI).sin()),
         );
         cell.child(dot)

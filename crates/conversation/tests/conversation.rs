@@ -536,3 +536,19 @@ fn moving_to_another_assistant_carries_the_history_until_a_turn_completes() {
   conversation.apply(Event::Finished { milliseconds: 1, window: None, error: None, cost: None });
   assert!(!conversation.carried);
 }
+
+#[test]
+fn only_a_tool_that_may_change_files_counts_as_changing_them() {
+  let tool = |name: &str, output: Option<&str>| Item::Tool {
+    id: name.into(),
+    name: name.into(),
+    summary: String::new(),
+    output: output.map(str::to_string),
+    failed: false,
+  };
+  let mut conversation = Conversation::default();
+  conversation.items = vec![tool("Read", None), tool("Bash", Some("done"))];
+  assert!(!conversation.changing_files());
+  conversation.items.push(tool("Bash", None));
+  assert!(conversation.changing_files());
+}

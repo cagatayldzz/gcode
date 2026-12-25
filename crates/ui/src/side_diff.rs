@@ -423,6 +423,8 @@ impl SideDiff {
       .when_some(counts, |row, (added, removed)| row.child(Self::counts(added, removed, cx)))
       .when(self.branch.is_none(), |row| row.child(button))
       .on_click(cx.listener(move |this, _, _, cx| this.choose(side, path.clone(), cx)))
+      // The row says which files are listed, also where it has no button.
+      .test_support()
       .into_any_element()
   }
 

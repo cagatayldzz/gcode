@@ -90,16 +90,18 @@ impl Workspace {
       let shown = chat.read(cx);
       let conversation = &shown.conversation;
       let project = self.projects.projects.iter().find(|entry| entry.path == conversation.project);
+      // Looked up once, since this runs for every conversation each time the list is built.
+      let assistant = shown.assistant(cx);
       let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |time| time.as_secs());
       sessions.push(Session {
         root: conversation.project.clone(),
         target: Target::Chat(chat.clone()),
         project: project.map(Project::name).unwrap_or_default().into(),
         title: conversation.title.clone().into(),
-        program: shown.assistant(cx).map_or_else(|| conversation.assistant.clone(), |assistant| assistant.program).into(),
+        program: assistant.as_ref().map_or_else(|| conversation.assistant.clone(), |assistant| assistant.program.clone()).into(),
         state: SessionState::of(!conversation.waiting.is_empty(), conversation.working, conversation.unseen),
         status: conversation.board_status(),
-        logo: shown.assistant(cx).and_then(|assistant| assistant.icon),
+        logo: assistant.and_then(|assistant| assistant.icon.clone()),
         conflicted: shown.conflicted && conversation.board_status() == ws_conversation::Status::PullRequest,
         awaits: conversation.awaits_user(),
         archived: conversation.archived,

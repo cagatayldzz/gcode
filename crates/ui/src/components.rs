@@ -17,13 +17,41 @@ use gpui_kit::{
     skeleton::Skeleton,
     text::{TextView, TextViewStyle},
     tooltip::Tooltip,
-    v_flex, ActiveTheme as _, Disableable as _, Icon, Selectable as _, Sizable as _,
+    v_flex, ActiveTheme as _, Disableable as _, Icon, IconName, Selectable as _, Sizable as _,
   },
   *,
 };
 use std::{rc::Rc, time::Duration};
 use ws_process::Server;
 use ws_storage::{Project, ProjectAction};
+
+/// How long one step of a mark that says work is going on lasts. Such a mark stays on screen for minutes and every frame of it
+/// draws the whole window again, so it moves in steps, not at the refresh rate of the display.
+const WORK_STEP: Duration = Duration::from_millis(100);
+
+/// The endless animation of such a mark: `steps` steps a round, on the clock all of them share, so that any number of marks
+/// costs one redraw per step.
+pub(crate) fn working_animation(steps: u32) -> Animation {
+  Animation::new(WORK_STEP * steps).repeat_synced().with_steps(steps as usize)
+}
+
+/// The spinner of work that goes on for long, such as an assistant's turn. The Kit's `Spinner` is for short waits: it redraws
+/// with every frame of the display.
+pub(crate) fn working_spinner(id: impl Into<ElementId>, color: Hsla) -> impl IntoElement {
+  Icon::new(IconName::Loader)
+    .xsmall()
+    .text_color(color)
+    .with_animation(id, working_animation(8), |icon, turned| icon.transform(Transformation::rotate(percentage(turned))))
+}
+
+/// Words that say what is being done right now, slowly fading out and back in.
+pub(crate) fn working_text(words: impl Into<SharedString>) -> impl IntoElement {
+  let words: SharedString = words.into();
+  div()
+    .min_w_0()
+    .child(words.clone())
+    .with_animation(words, working_animation(16), |line, faded| line.opacity(1. - 0.5 * (faded * std::f32::consts::PI).sin()))
+}
 
 /// The one mark for reading something again, everywhere.
 pub(crate) const REFRESH_ICON: &str = "icons/rotate-cw.svg";

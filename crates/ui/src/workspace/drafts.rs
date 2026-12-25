@@ -87,12 +87,14 @@ impl Workspace {
     if !draft.revise(written) {
       return;
     }
-    // The first words name the draft; a panel opened before them comes along.
-    if self.composer.as_ref().is_some_and(|composer| composer.draft.is_none()) {
-      self.move_side(&SideOwner::Draft(None), SideOwner::Draft(Some(id.clone())));
-    }
     if let Some(composer) = &mut self.composer {
       composer.draft = Some(id.clone());
+    }
+    // The first words name the draft; a panel opened before them comes along.
+    if self.composer.as_ref().is_some_and(|composer| composer.draft.as_ref() == Some(&id))
+      && !self.side_panels.contains_key(&SideOwner::Draft(Some(id.clone())))
+    {
+      self.move_side(&SideOwner::Draft(None), SideOwner::Draft(Some(id.clone())));
     }
     self.save_draft_soon(id, cx);
     cx.notify();
