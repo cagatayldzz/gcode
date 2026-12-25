@@ -1,6 +1,9 @@
 //! The transcript: each message, answer, thought and the work between them.
 
-use super::*;
+use super::{
+  rows::{running_tool, Part, Row},
+  *,
+};
 use crate::attachment_marks::Kind;
 use crate::components::{icon_tile, KeyboardStop as _};
 use crate::menu::{MenuButton as _, MenuOnRightClick as _};
@@ -63,38 +66,6 @@ pub(super) fn said(id: String, at: u64, cx: &App) -> Stateful<Div> {
     .when(!full.is_empty(), |row| row.tooltip(move |window, cx| Tooltip::new(full.clone()).build(window, cx)))
 }
 
-/// One part of the work of a turn, told apart by the room it needs around it.
-enum Step {
-  /// A quiet line, such as a group of tools.
-  Line(AnyElement),
-  /// Something the assistant wrote.
-  Text(AnyElement),
-}
-
-/// The parts of the work as children of the turn. Lines that follow each other become one close list; the turn's wider gap is
-/// left for what the assistant wrote, which would be hard to read without it.
-fn spaced(work: Vec<Step>) -> Vec<AnyElement> {
-  let list = |lines: Vec<AnyElement>| v_flex().gap_1().children(lines).into_any_element();
-  let mut shown = Vec::new();
-  let mut lines = Vec::new();
-  for step in work {
-    match step {
-      Step::Line(line) => lines.push(line),
-      Step::Text(text) => {
-        // Text ends the list before it.
-        if !lines.is_empty() {
-          shown.push(list(std::mem::take(&mut lines)));
-        }
-        shown.push(text);
-      }
-    }
-  }
-  if !lines.is_empty() {
-    shown.push(list(lines));
-  }
-  shown
-}
-
 impl Chat {
   /// A button that copies a message; a check stands in its place for a moment, as in the Git panel.
   pub(super) fn copy_button(&self, id: String, text: String, cx: &mut Context<Self>) -> Button {
@@ -149,166 +120,88 @@ impl Chat {
     )
   }
 
-  /// One turn: what the user said, what the assistant did and answered.
-  pub(super) fn render_turn(&self, start: usize, items: &[Item], last: bool, cx: &mut Context<Self>) -> Vec<AnyElement> {
+  /// The block of a turn that one item of the list shows; `None` when there turns out to be nothing to show.
+  pub(super) fn render_row(&self, row: Row, cx: &mut Context<Self>) -> Option<AnyElement> {
+    let Row { start, end, part } = row;
+    // The transcript may have lost entries since the list was last brought in step with it.
+    let items = self.conversation.items.get(start..end)?;
+    let last = end == self.conversation.items.len();
+    let working = last && self.conversation.working;
+    match part {
+      Part::Asked => match items.first()? {
+        Item::User { text, at } => Some(self.render_asked(start, text, *at, cx)),
+        _ => None,
+      },
+      Part::Work { folds } => {
+        let asked_at = match items.first() {
+          Some(Item::User { at, .. }) => *at,
+          _ => 0,
+        };
+        let replied = items.iter().rev().find_map(|item| match item {
+          Item::Reply { at, .. } => Some(*at),
+          _ => None,
+        });
+        let took = items.iter().find_map(|item| match item {
+          Item::Worked { milliseconds } => Some(*milliseconds / 1000),
+          _ => None,
+        });
+        Some(self.render_work(start, asked_at, replied.unwrap_or_default(), took, working, folds, cx))
+      }
+      Part::Steps(first) => {
+        // The group goes on up to the next thing that is said.
+        let steps: Vec<(usize, &Item)> = self
+          .conversation
+          .items
+          .get(first..end)?
+          .iter()
+          .enumerate()
+          .take_while(|(_, item)| matches!(item, Item::Tool { .. } | Item::Thought { .. } | Item::Worked { .. }))
+          .filter(|(_, item)| !matches!(item, Item::Worked { .. }))
+          .map(|(offset, item)| (first + offset, item))
+          .collect();
+        // The tool that runs now is what its group says on its line until it is done.
+        let running = working.then(|| running_tool(items, start)).flatten();
+        self.render_steps(&steps, running, cx)
+      }
+      Part::Said(at) => match self.conversation.items.get(at)? {
+        Item::Reply { text, .. } => Some(Self::markdown(format!("chat-reply-{at}"), text.clone(), cx).into_any_element()),
+        _ => None,
+      },
+      Part::Writing => Some(Self::markdown(format!("chat-writing-{start}"), self.conversation.writing.clone(), cx).into_any_element()),
+      Part::Thinking => Some(self.render_thinking()),
+      Part::Answer => Some(self.render_answer(start, items, last, cx)),
+      Part::Changes => self.render_changes(start, items, last, cx),
+      // Built by the list itself, as it is no block of a turn.
+      Part::Waiting => None,
+    }
+  }
+
+  /// What the turn ended with: the last reply, what went wrong and the actions on the answer.
+  fn render_answer(&self, start: usize, items: &[Item], last: bool, cx: &mut Context<Self>) -> AnyElement {
     let muted = cx.theme().muted_foreground;
     let working = last && self.conversation.working;
-    let took = items.iter().find_map(|item| match item {
-      Item::Worked { milliseconds } => Some(*milliseconds / 1000),
-      _ => None,
-    });
-    // Once the turn is over, its last reply is the answer and stays; everything before it folds under "Worked for".
     let answer_at = (!working).then(|| items.iter().rposition(|item| matches!(item, Item::Reply { .. }))).flatten();
-    let open = working || self.open_turns.contains(&start);
-    let mut shown: Vec<AnyElement> = Vec::new();
-    // What happened on the way, the answer's text, and the actions under them.
-    let mut work: Vec<Step> = Vec::new();
     let mut answer: Vec<AnyElement> = Vec::new();
+    // Every reply of the turn is what copying and quoting take.
     let mut replies = String::new();
-    let mut answered = 0;
-    let mut replied = 0;
+    let (mut answered, mut replied) = (0, 0);
     let mut asked: Option<String> = None;
-    let mut asked_at = 0;
-    // Tools and the thoughts between them, up to the next thing that is said, are one group.
-    let mut steps: Vec<(usize, &Item)> = Vec::new();
-    // The tool that runs now is what its group says on its line until it is done.
-    let running =
-      working.then(|| items.iter().rposition(|item| matches!(item, Item::Tool { output: None, .. })).map(|offset| start + offset)).flatten();
     for (offset, item) in items.iter().enumerate() {
       let at = start + offset;
-      // Anything that is said ends a group. A thought does not, so that commands with thinking between them stay one line.
-      if !matches!(item, Item::Tool { .. } | Item::Thought { .. } | Item::Worked { .. }) && !steps.is_empty() {
-        work.extend(self.render_steps(&std::mem::take(&mut steps), running, cx).map(Step::Line));
-      }
       match item {
-        Item::User { text, at: when } => {
-          asked = Some(text.clone());
-          asked_at = *when;
-          // What is attached to the message shows above its text instead of as `@path` words.
-          let (attached, words) = split_attachments(text, &self.conversation.folder);
-          let numbered = !crate::attachment_marks::find(&words).is_empty();
-          let (media, others): (Vec<_>, Vec<_>) =
-            attached.iter().cloned().enumerate().partition(|(_, path)| matches!(Kind::drawn(path), Kind::Image | Kind::Video));
-          let gallery = self.render_gallery(at, media, numbered, cx);
-          // Files and folders are only their icons, so they are small tiles in a row of their own.
-          let tiles: Vec<_> = others
-            .into_iter()
-            .map(|(index, path)| {
-              let open = self.open_attachment(path.clone(), cx);
-              crate::attachment_view::tile(&format!("chat-sent-{at}"), &path, numbered.then_some(index + 1), None, Some(open), cx)
-            })
-            .collect();
-          // A reply quotes the words; a message of attachments alone is named by their marks.
-          let quoted = match words.is_empty() {
-            true => attached
-              .iter()
-              .enumerate()
-              .map(|(index, path)| crate::attachment_marks::mark(Kind::drawn(path), index + 1))
-              .collect::<Vec<_>>()
-              .join(" "),
-            false => words.clone(),
-          };
-          let reply = self.reply_button(format!("chat-reply-own-{at}"), quoted, tr("turnsReplyMessage"), cx);
-          // Only the last message can be taken back, and only while nothing waits behind it.
-          let undo = (self.later.is_empty() && self.conversation.withdrawable() == Some(at)).then(|| {
-            Button::new(SharedString::from(format!("chat-undo-{at}")))
-              .ghost()
-              .xsmall()
-              .icon(Icon::empty().path("icons/undo-2.svg"))
-              .tooltip(tr("turnsUndoSend"))
-              .on_click(cx.listener(|this, _, window, cx| this.withdraw(window, cx)))
-          });
-          let edit = Button::new(SharedString::from(format!("chat-edit-{at}")))
-            .ghost()
-            .xsmall()
-            .icon(Icon::empty().path("icons/pencil.svg"))
-            .tooltip(tr("turnsEditAndSendAgain"))
-            .on_click(cx.listener(move |this, _, window, cx| this.start_edit(at, window, cx)));
-          // Only where the files were saved before the message, and not under a running turn.
-          let restore = (!self.conversation.working && self.conversation.checkpoints.contains(&at)).then(|| {
-            Button::new(SharedString::from(format!("chat-restore-{at}")))
-              .ghost()
-              .xsmall()
-              .icon(Icon::empty().path("icons/rotate-ccw.svg"))
-              .tooltip(tr("turnsRestoreFiles"))
-              .on_click(cx.listener(move |_, _, _, cx| cx.emit(ChatEvent::Restore(at))))
-          });
-          // While the message is being changed, the box for that stands in its place.
-          if let Some(editor) = self.render_edit(at, cx) {
-            shown.push(editor);
-            continue;
-          }
-          let group = SharedString::from(format!("chat-message-{at}"));
-          shown.push(
-            v_flex()
-              .id(group.clone())
-              .group(group.clone())
-              .items_end()
-              .gap_1()
-              // Pictures and videos are a block of their own above the text bubble, so that many of them sit side by side.
-              .children(gallery)
-              .when(!tiles.is_empty(), |column| column.child(h_flex().gap_2().flex_wrap().justify_end().children(tiles)))
-              .when(!words.is_empty(), |column| {
-                column.child(div().max_w(rems(32.)).px_4().py_2p5().rounded_md().bg(cx.theme().primary.opacity(0.14)).child(
-                  v_flex().gap_1p5().children(cite::parts(&words).into_iter().enumerate().map(|(index, part)| {
-                    match part {
-                      cite::Part::Words(words) => crate::attachment_view::marked_words(format!("chat-words-{at}-{index}"), words, &attached, cx),
-                      // A quote is a quiet line of its own above the words about it.
-                      cite::Part::Quote(quote) => div()
-                        .px_2p5()
-                        .py_1()
-                        .rounded_md()
-                        .bg(cx.theme().foreground.opacity(0.08))
-                        .text_size(FONT_SIZE_SM)
-                        .text_color(muted)
-                        .truncate()
-                        .child(quote.split_whitespace().collect::<Vec<_>>().join(" "))
-                        .into_any_element(),
-                    }
-                  })),
-                ))
-              })
-              // Out of sight until the message is pointed at. They keep their room, so that nothing moves when they show.
-              .child(
-                h_flex()
-                  .gap_0p5()
-                  .items_center()
-                  .text_color(muted)
-                  .opacity(0.)
-                  .group_hover(group, |row| row.opacity(1.))
-                  .child(div().pr_1().child(said(format!("chat-said-{at}"), *when, cx)))
-                  .child(self.copy_button(format!("chat-copy-{at}"), text.clone(), cx))
-                  .child(edit)
-                  .child(reply)
-                  .children(restore)
-                  .children(undo),
-              )
-              .into_any_element(),
-          );
-        }
+        Item::User { text, .. } => asked = Some(text.clone()),
         Item::Reply { text, at: when } => {
           replied = *when;
           replies.push_str(text);
           replies.push_str("\n\n");
           answered = at;
-          let view = Self::markdown(format!("chat-reply-{at}"), text.clone(), cx).into_any_element();
-          match answer_at == Some(offset) {
-            true => answer.push(view),
-            false => work.push(Step::Text(view)),
+          if answer_at == Some(offset) {
+            answer.push(Self::markdown(format!("chat-reply-{at}"), text.clone(), cx).into_any_element());
           }
         }
         Item::Notice { text } => answer.push(div().text_color(cx.theme().danger).child(text.clone()).into_any_element()),
-        Item::Tool { .. } | Item::Thought { .. } => steps.push((at, item)),
-        Item::Worked { .. } => {}
+        _ => {}
       }
-    }
-    work.extend(self.render_steps(&steps, running, cx).map(Step::Line));
-    if working && !self.conversation.writing.is_empty() {
-      work.push(Step::Text(Self::markdown(format!("chat-writing-{start}"), self.conversation.writing.clone(), cx).into_any_element()));
-    }
-    // With nothing running and nothing arriving, the assistant is thinking.
-    if working && running.is_none() && self.conversation.writing.is_empty() {
-      work.push(Step::Line(self.render_thinking()));
     }
     if !working && !replies.is_empty() {
       let reply = self.reply_button(format!("chat-reply-to-{answered}"), replies.trim_end().to_string(), tr("turnsReplyResponse"), cx);
@@ -326,21 +219,110 @@ impl Chat {
           .into_any_element(),
       );
     }
-    // The work first, under its own line, then the answer.
-    if working || took.is_some() || !work.is_empty() {
-      shown.push(self.render_work(start, asked_at, replied, took, working, !work.is_empty(), cx));
+    v_flex().id(SharedString::from(format!("chat-answer-{start}"))).gap_3().children(answer).into_any_element()
+  }
+
+  /// The message of the user at `at`, or the box that changes it.
+  fn render_asked(&self, at: usize, text: &str, when: u64, cx: &mut Context<Self>) -> AnyElement {
+    let muted = cx.theme().muted_foreground;
+    // What is attached to the message shows above its text instead of as `@path` words.
+    let (attached, words) = split_attachments(text, &self.conversation.folder);
+    let numbered = !crate::attachment_marks::find(&words).is_empty();
+    let (media, others): (Vec<_>, Vec<_>) =
+      attached.iter().cloned().enumerate().partition(|(_, path)| matches!(Kind::drawn(path), Kind::Image | Kind::Video));
+    let gallery = self.render_gallery(at, media, numbered, cx);
+    // Files and folders are only their icons, so they are small tiles in a row of their own.
+    let tiles: Vec<_> = others
+      .into_iter()
+      .map(|(index, path)| {
+        let open = self.open_attachment(path.clone(), cx);
+        crate::attachment_view::tile(&format!("chat-sent-{at}"), &path, numbered.then_some(index + 1), None, Some(open), cx)
+      })
+      .collect();
+    // A reply quotes the words; a message of attachments alone is named by their marks.
+    let quoted = match words.is_empty() {
+      true => attached
+        .iter()
+        .enumerate()
+        .map(|(index, path)| crate::attachment_marks::mark(Kind::drawn(path), index + 1))
+        .collect::<Vec<_>>()
+        .join(" "),
+      false => words.clone(),
+    };
+    let reply = self.reply_button(format!("chat-reply-own-{at}"), quoted, tr("turnsReplyMessage"), cx);
+    // Only the last message can be taken back, and only while nothing waits behind it.
+    let undo = (self.later.is_empty() && self.conversation.withdrawable() == Some(at)).then(|| {
+      Button::new(SharedString::from(format!("chat-undo-{at}")))
+        .ghost()
+        .xsmall()
+        .icon(Icon::empty().path("icons/undo-2.svg"))
+        .tooltip(tr("turnsUndoSend"))
+        .on_click(cx.listener(|this, _, window, cx| this.withdraw(window, cx)))
+    });
+    let edit = Button::new(SharedString::from(format!("chat-edit-{at}")))
+      .ghost()
+      .xsmall()
+      .icon(Icon::empty().path("icons/pencil.svg"))
+      .tooltip(tr("turnsEditAndSendAgain"))
+      .on_click(cx.listener(move |this, _, window, cx| this.start_edit(at, window, cx)));
+    // Only where the files were saved before the message, and not under a running turn.
+    let restore = (!self.conversation.working && self.conversation.checkpoints.contains(&at)).then(|| {
+      Button::new(SharedString::from(format!("chat-restore-{at}")))
+        .ghost()
+        .xsmall()
+        .icon(Icon::empty().path("icons/rotate-ccw.svg"))
+        .tooltip(tr("turnsRestoreFiles"))
+        .on_click(cx.listener(move |_, _, _, cx| cx.emit(ChatEvent::Restore(at))))
+    });
+    // While the message is being changed, the box for that stands in its place.
+    if let Some(editor) = self.render_edit(at, cx) {
+      return editor;
     }
-    if open {
-      shown.extend(spaced(work));
-    }
-    if !answer.is_empty() {
-      shown.push(v_flex().id(SharedString::from(format!("chat-answer-{start}"))).gap_3().children(answer).into_any_element());
-    }
-    // What the turn changed, once it is over.
-    if !working {
-      shown.extend(self.render_changes(start, items, last, cx));
-    }
-    shown
+    let group = SharedString::from(format!("chat-message-{at}"));
+    v_flex()
+        .id(group.clone())
+        .group(group.clone())
+        .items_end()
+        .gap_1()
+        // Pictures and videos are a block of their own above the text bubble, so that many of them sit side by side.
+        .children(gallery)
+        .when(!tiles.is_empty(), |column| column.child(h_flex().gap_2().flex_wrap().justify_end().children(tiles)))
+        .when(!words.is_empty(), |column| {
+          column.child(div().max_w(rems(32.)).px_4().py_2p5().rounded_md().bg(cx.theme().primary.opacity(0.14)).child(
+            v_flex().gap_1p5().children(cite::parts(&words).into_iter().enumerate().map(|(index, part)| {
+              match part {
+                cite::Part::Words(words) => crate::attachment_view::marked_words(format!("chat-words-{at}-{index}"), words, &attached, cx),
+                // A quote is a quiet line of its own above the words about it.
+                cite::Part::Quote(quote) => div()
+                  .px_2p5()
+                  .py_1()
+                  .rounded_md()
+                  .bg(cx.theme().foreground.opacity(0.08))
+                  .text_size(FONT_SIZE_SM)
+                  .text_color(muted)
+                  .truncate()
+                  .child(quote.split_whitespace().collect::<Vec<_>>().join(" "))
+                  .into_any_element(),
+              }
+            })),
+          ))
+        })
+        // Out of sight until the message is pointed at. They keep their room, so that nothing moves when they show.
+        .child(
+          h_flex()
+            .gap_0p5()
+            .items_center()
+            .text_color(muted)
+            .opacity(0.)
+            .group_hover(group, |row| row.opacity(1.))
+            .child(div().pr_1().child(said(format!("chat-said-{at}"), *when, cx)))
+            .child(self.copy_button(format!("chat-copy-{at}"), text.clone(), cx))
+            .child(edit)
+            .child(reply)
+            .children(restore)
+            .children(undo),
+        )
+        .into_any_element()
   }
 
   /// A quiet line that can be unfolded: a mark, words and, when pointed at, a fill. The caller says what a click does.

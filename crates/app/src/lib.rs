@@ -64,6 +64,9 @@ pub fn run() {
   if ws_updater::run_watcher(std::env::args_os()) {
     return;
   }
+  // Started from a terminal or an agent of the app, this process carries the account in use there. A relay keeps it, so this
+  // comes after the relay's way out.
+  ws_ui::forget_inherited_accounts();
   // A crash is written to the logs folder of the data directory before the process ends.
   ws_storage::install_panic_hook();
   // Closed to other users on every start, so that directories made by earlier versions are closed too.

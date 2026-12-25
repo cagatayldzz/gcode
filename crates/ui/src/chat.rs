@@ -13,6 +13,7 @@ mod header;
 mod inline_edit;
 mod process;
 mod requests;
+mod rows;
 mod saving;
 mod selection;
 mod session;
@@ -180,8 +181,10 @@ pub(crate) struct Chat {
   /// The long pastes behind the marks in the box (see `pasted.rs`). They stay after sending, so that a message taken back or edited
   /// shows its marks again.
   pasted: Vec<String>,
-  /// The turns as a list that builds only those in sight, one item each, with one more at the end for what waits on the user.
+  /// The turns as a list that builds only what is in sight, an item for each block of a turn (see `rows.rs`).
   list: ListState,
+  /// What the items of that list show, as of the last frame.
+  rows: Vec<rows::Row>,
   /// Keeps the saves of the transcript in order.
   saves: saving::Saves,
   /// The smooth scroll to the end, while it runs.
