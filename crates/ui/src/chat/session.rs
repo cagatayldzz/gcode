@@ -55,7 +55,7 @@ impl Chat {
     // Before a move to another assistant the box already offers what that one takes, starting from its defaults.
     let next = self.next_selection(cx).map(|(next, _)| next).filter(|next| next.id != self.conversation.assistant);
     let moving = next.is_some();
-    let assistant = next.or_else(|| self.assistant(cx))?;
+    let assistant = next.or_else(|| self.assistant(cx).map(|own| own.as_ref().clone()))?;
     let preferences = &self.settings.read(cx).preferences.agents;
     let mode = match moving {
       true => default_mode(&assistant, preferences).map(|at| assistant.modes[at].name.clone()),
@@ -167,9 +167,9 @@ impl Chat {
   pub(crate) fn render_session_card(&self, cx: &mut Context<Self>) -> Div {
     let muted = cx.theme().muted_foreground;
     let (used, window) = (self.conversation.context_used, self.conversation.context_window);
-    let name = self.assistant(cx).map_or_else(|| tr("sessionAssistant").to_string(), |assistant| assistant.name);
+    let name = self.assistant(cx).map_or_else(|| tr("sessionAssistant").to_string(), |assistant| assistant.name.clone());
     // The assistant's own logo, in its accent color; a generic mark when it has none.
-    let logo = self.assistant(cx).and_then(|assistant| assistant.icon).unwrap_or_else(|| "icons/sparkles.svg".to_string());
+    let logo = self.assistant(cx).and_then(|assistant| assistant.icon.clone()).unwrap_or_else(|| "icons/sparkles.svg".to_string());
     let model = self.conversation.reported_model.as_str();
     // Who answers, and under the name which model and how much of its context is taken.
     let taken = (window > 0).then(|| trf("commonOf", &[&thousands(used), &thousands(window)]));

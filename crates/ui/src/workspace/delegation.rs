@@ -132,7 +132,7 @@ impl Workspace {
       .iter()
       .map(|chat| {
         let chat = chat.read(cx);
-        let logo = chat.assistant(cx).and_then(|assistant| assistant.icon);
+        let logo = chat.assistant(cx).and_then(|assistant| assistant.icon.clone());
         (chat.conversation.parent.clone(), row(&chat.conversation, logo))
       })
       .collect();

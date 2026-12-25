@@ -92,7 +92,7 @@ impl Chat {
       _ => ("icons/shield.svg", tr("requestsWantsUseTool"), None),
     };
     let wanted = wanted.unwrap_or(&request.summary).to_string();
-    let name = self.assistant(cx).map_or_else(|| tr("requestsTheAssistant").to_string(), |assistant| assistant.name);
+    let name = self.assistant(cx).map_or_else(|| tr("requestsTheAssistant").to_string(), |assistant| assistant.name.clone());
     v_flex()
       .rounded_md()
       .border_1()

@@ -9,7 +9,7 @@ impl Chat {
   pub(super) fn render_header(&self, cx: &mut Context<Self>) -> Div {
     let palette = colors(cx);
     let muted = cx.theme().muted_foreground;
-    let logo = self.assistant(cx).and_then(|assistant| assistant.icon);
+    let logo = self.assistant(cx).and_then(|assistant| assistant.icon.clone());
     let title = if self.conversation.title.is_empty() { tr("headerNewConversation").to_string() } else { readable_title(&self.conversation.title) };
     // A narrow column wraps the controls to a line of their own, so that neither side is squeezed out.
     h_flex()
