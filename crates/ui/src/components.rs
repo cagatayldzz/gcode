@@ -812,7 +812,7 @@ fn card_row(id: SharedString, icon: SharedString, cx: &App) -> Stateful<Div> {
     .child(Icon::empty().path(icon).size_4().flex_none().text_color(cx.theme().muted_foreground))
 }
 
-/// The project's actions under their heading, as a grid of square cards each run by a click, with the button that adds one at the end
+/// The project's actions under their heading, as a grid of low cards each run by a click, with the button that adds one at the end
 /// of the heading. The first `saved` are the user's own, changed or deleted from their menu; the others come from the project's
 /// `tasks.json` and show their command under the pointer.
 pub(crate) fn actions_section(actions: &[ProjectAction], saved: usize, act: CardAct, cx: &App) -> Div {
@@ -824,13 +824,14 @@ pub(crate) fn actions_section(actions: &[ProjectAction], saved: usize, act: Card
     // A long name is cut off on the card, so the pointer shows it whole. A command from the file was not typed by this user, so
     // it is what the pointer shows there, before the click.
     let about = SharedString::from(if index < saved { action.name.clone() } else { action.command.clone() });
-    // The mark stands over the name. A plain element is seen by the headless tests only when it says so.
-    let card = v_flex()
+    // The mark stands beside the name, which keeps the card one line high. A plain element is seen by the headless tests only when
+    // it says so.
+    let card = h_flex()
       .id(id.clone())
       .w_full()
-      .h_16()
+      .h_8()
       .px_1()
-      .gap_1p5()
+      .gap_1()
       .items_center()
       .justify_center()
       .rounded_md()
@@ -838,8 +839,8 @@ pub(crate) fn actions_section(actions: &[ProjectAction], saved: usize, act: Card
       .border_color(palette.border)
       .cursor_pointer()
       .hover(|card| card.bg(palette.hover))
-      .child(Icon::empty().path(crate::project_action_form::action_icon(&action.icon)).size_4().flex_none().text_color(muted))
-      .child(div().max_w_full().truncate().text_size(FONT_SIZE_SM).child(action.name.clone()))
+      .child(Icon::empty().path(crate::project_action_form::action_icon(&action.icon)).size_3p5().flex_none().text_color(muted))
+      .child(div().min_w_0().truncate().text_size(FONT_SIZE_SM).child(action.name.clone()))
       .tooltip(move |window, cx| Tooltip::new(about.clone()).build(window, cx))
       .on_click(move |_, window, cx| run(CardRequest::Run(index), window, cx))
       .test_support();
