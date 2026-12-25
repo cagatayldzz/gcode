@@ -30,7 +30,7 @@ box is the one of the new conversation (`message_box.rs`): it grows with its tex
 **Changes button** (`chat/header.rs`). In the title band, left of the drawer and panel switches, in a repository: it opens the diff and shows the lines the
 conversation's work added and removed, counted while the conversation is on screen.
 
-**Usage** (`workspace/status_footer.rs`). In the column of threads, between the filters and the new-thread button: the account's
+**Usage** (`workspace/status_footer.rs`). In the column of threads, at the left edge of the row under the search field, with a tooltip naming each share: the account's
 5-hour and weekly limits, with a refresh button; a click opens the limits and, one step further, the assistant's accounts to
 choose, add or manage.
 
