@@ -8,9 +8,9 @@ use ws_conversation::{Reach, TurnFile};
 
 /// What happened in a conversation, in the order it happened in the folder.
 enum Step {
-  /// A turn began. Without another conversation at work, what changed since the last one was made by hand.
+  /// A turn began. While no tool of another conversation runs, what nobody has taken yet was not made by any of them.
   Began {
-    alone: bool,
+    quiet: bool,
   },
   /// A tool finished that may have changed files, in the turn named by the second field.
   Changed(Reach, Option<u64>),
@@ -36,11 +36,12 @@ impl Workspace {
   /// A turn of the conversation began.
   pub(super) fn turn_began(&mut self, chat: &Entity<Chat>, window: &mut Window, cx: &mut Context<Self>) {
     let folder = chat.read(cx).conversation.folder.clone();
-    let alone = !self.chats.iter().filter(|other| *other != chat).any(|other| {
+    // Another conversation that is only thinking changes nothing, and leftovers must not go to the first command of this one.
+    let quiet = !self.chats.iter().filter(|other| *other != chat).any(|other| {
       let other = &other.read(cx).conversation;
-      other.working && other.folder == folder
+      other.working && other.folder == folder && other.changing_files()
     });
-    self.add_step(folder, chat.downgrade(), Step::Began { alone }, window, cx);
+    self.add_step(folder, chat.downgrade(), Step::Began { quiet }, window, cx);
   }
 
   /// A tool of the conversation finished that may have changed files.
@@ -78,8 +79,8 @@ impl Workspace {
         let mut watch: Option<ws_git::FolderWatch> = None;
         while let Some((chat, step)) = line.next().await {
           let (reach, turn) = match step {
-            Step::Began { alone } => {
-              if alone || watch.is_none() {
+            Step::Began { quiet } => {
+              if quiet || watch.is_none() {
                 watch = begin(&folder, cx).await;
               }
               continue;

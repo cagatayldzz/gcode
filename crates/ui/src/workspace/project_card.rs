@@ -7,6 +7,12 @@ use crate::{chat::Chat, components::CardRequest, side_diff::resolved};
 /// How often the local servers are looked for while a card is on screen.
 const LOOK_EVERY: Duration = Duration::from_secs(3);
 
+/// The lines added and removed by work that left the folder, counted on its branch. `None` when it cannot be read or changed none.
+fn branch_lines(folder: &Path, branch: &str, base: &str) -> Option<(usize, usize)> {
+  let changes = ws_git::branch_changes(folder, branch, base).ok()?;
+  changes.iter().map(|file| (file.added, file.removed)).reduce(|(added, removed), (more, less)| (added + more, removed + less))
+}
+
 /// The lines added and removed in the uncommitted ones of a conversation's own files. `None` when there are none, when the state
 /// cannot be read, and when so many files changed that counting them again and again would be slow.
 fn changed_lines(folder: &Path, own: &[PathBuf]) -> Option<(usize, usize)> {
@@ -115,7 +121,7 @@ impl Workspace {
     self.composer_checked_out.as_ref().filter(|(read, _)| read == project).and_then(|(_, branch)| branch.clone())
   }
 
-  /// Keeps the lines added and removed on the *Changes* row of this conversation's card up to date. Only its own files count, so a
+  /// Keeps the lines added and removed on the *Changes* row of this conversation's card up to date. Only its own work counts, so a
   /// new conversation starts without numbers in a folder that already has changes. They are counted off the
   /// interface thread, one count at a time, and only while the card is on screen. It ends when another conversation is shown; while the
   /// card is closed it waits, since another window can open it through the shared setting.
@@ -138,15 +144,16 @@ impl Workspace {
           let folder = chat.conversation.folder.clone();
           // Where file events report every change of the folder, nothing is read again until they led to a new read.
           let read = (this.watched && this.projects.active.as_ref() == Some(&folder)).then_some(this.refresh_shown);
-          Some(Some((folder, read, chat.conversation.own_files())))
+          let aside = chat.conversation.open_branch().filter(|branch| branch.aside).map(|branch| (branch.name.clone(), branch.base.clone()));
+          Some(Some((folder, read, chat.conversation.own_files(), aside)))
         });
         let Ok(Some(open)) = folder else { return };
-        let Some((folder, read, own)) = open else {
+        let Some((folder, read, own, aside)) = open else {
           cx.background_executor().timer(LINE_COUNTS_INTERVAL).await;
           continue;
         };
         // A file can become the conversation's after the read that saw it change, so the files are compared too.
-        let counting = (read, own.clone());
+        let counting = (read, own.clone(), aside.clone());
         if read.is_some() && counted_after.as_ref() == Some(&counting) {
           cx.background_executor().timer(LINE_COUNTS_INTERVAL).await;
           continue;
@@ -164,7 +171,13 @@ impl Workspace {
         if told.is_err() {
           return;
         }
-        let totals = cx.background_executor().spawn(async move { changed_lines(&folder, &own) }).await;
+        let totals = cx.background_executor().spawn(async move {
+          match aside {
+            Some((branch, base)) => branch_lines(&folder, &branch, &base),
+            None => changed_lines(&folder, &own),
+          }
+        });
+        let totals = totals.await;
         let told = chat.update(cx, |chat, cx| {
           if chat.changed_lines != totals {
             chat.changed_lines = totals;

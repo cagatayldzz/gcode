@@ -23,6 +23,8 @@ use ws_conversation::Status;
 pub(crate) enum GitAction {
   /// Commit the conversation's changes to its branch without sending them.
   Commit,
+  /// Send the work of the conversation's branch to a branch the user names.
+  PushTo,
   /// Bring the checked-out branch up to its remote.
   Pull,
   /// Create a branch from what is checked out and switch to it.
@@ -86,6 +88,8 @@ impl Chat {
     // A commit needs changes of this conversation that are not on a branch yet, and nothing else at work on them.
     let can_commit = self.conversation.changed && !self.conversation.working && !self.conversation.pushing && self.conversation.parent.is_none();
     let can_push = ready && status == Status::Changed;
+    // Any branch can receive what is committed, while nothing is changing it.
+    let can_push_to = self.conversation.open_branch().is_some() && !self.conversation.working && !self.conversation.pushing;
     // Approving changed code opens the request too, so both lead there until the branch has one.
     let can_request = ready && self.conversation.open_branch().is_none_or(|branch| branch.pull_request.is_none());
     let more = Button::new("summary-git-more")
@@ -106,6 +110,7 @@ impl Chat {
           .item(item(tr("summaryCommit"), "icons/git-commit-horizontal.svg", can_commit, || ChatEvent::Git(GitAction::Commit)))
           .item(item(tr("summaryPull"), "icons/cloud-download.svg", true, || ChatEvent::Git(GitAction::Pull)))
           .item(item(tr("commonCommitPush"), "icons/cloud-upload.svg", can_push, || ChatEvent::Approve))
+          .item(item(tr("summaryPushTo"), "icons/cloud-upload.svg", can_push_to, || ChatEvent::Git(GitAction::PushTo)))
           .item(item(tr("commonCreatePull"), "icons/git-pull-request-create.svg", can_request, || ChatEvent::Approve))
           .item(item(tr("commonCreateBranch"), "icons/git-branch.svg", true, || ChatEvent::Git(GitAction::NewBranch)))
       });

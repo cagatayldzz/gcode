@@ -144,6 +144,7 @@ mod project_scripts;
 mod project_tests;
 mod projects;
 mod pull_request_work;
+mod push_work;
 mod quick_open;
 mod render_git;
 mod render_history;

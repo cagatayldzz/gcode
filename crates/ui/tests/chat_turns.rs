@@ -203,11 +203,11 @@ fn a_small_scroll_up_is_not_undone_by_the_reply(cx: &mut TestAppContext) {
   say(cx, handle, "long");
   wait_for_the_turn_to_end(cx, handle);
   say(cx, handle, "again");
-  // Where the first message stands says how far the list is scrolled.
+  // Where the tall reply stands says how far the list is scrolled.
   let top = |cx: &mut TestAppContext| {
     cx.update_window(handle, |_, window, cx| {
       window.render_frame(cx);
-      window.find("chat-edit-0").bounds().top()
+      window.find("chat-reply-1-menu").bounds().top()
     })
     .unwrap()
   };
@@ -424,8 +424,10 @@ fn an_edited_message_is_sent_again_from_its_place(cx: &mut TestAppContext) {
   draw(cx);
   assert!(has(&desk, "chat-editing", cx));
   desk.say(" changed", cx);
-  wait(cx, "the changed message", |_| desk.received() == 2);
-  let sent = fs::read_to_string(desk.project.join("sent.log")).unwrap();
+  // The stand-in notes the text alone right after the whole line, so that is what is waited for.
+  let noted = desk.project.join("sent.log");
+  wait(cx, "the changed message", |_| fs::read_to_string(&noted).is_ok_and(|sent| sent.lines().count() == 2));
+  let sent = fs::read_to_string(&noted).unwrap();
   assert!(sent.lines().last().is_some_and(|line| line.contains("original") && line.contains("changed")), "{sent}");
   assert!(!has(&desk, "chat-editing", cx));
 }
@@ -477,11 +479,13 @@ fn a_failed_turn_holds_the_queue(cx: &mut TestAppContext) {
   assert!(offers_held(&desk, cx));
 }
 
-/// Where the first message of the conversation is drawn, taken from the button under it.
-fn first_message_top(desk: &Desk, cx: &mut TestAppContext) -> gpui_kit::Pixels {
+/// Where the long reply stands, which says how far the list is scrolled; zero before it arrived. It is the only reply until the
+/// turn ends, when it folds into the work and the answer, as tall, takes its place.
+fn reply_top(desk: &Desk, cx: &mut TestAppContext) -> gpui_kit::Pixels {
   cx.update_window(desk.handle(), |_, window, cx| {
     window.render_frame(cx);
-    window.find("chat-copy-0").bounds().origin.y
+    let reply = window.try_find("chat-reply-2-menu").or_else(|| window.try_find("chat-reply-1-menu"));
+    reply.map_or(gpui_kit::Pixels::ZERO, |reply| reply.bounds().origin.y)
   })
   .unwrap()
 }
@@ -494,8 +498,8 @@ fn reading_back_is_not_undone_by_the_reply_or_the_end_of_the_turn(cx: &mut TestA
   cx.dispatch_action(desk.handle(), ws_ui::NewThread);
   draw(cx);
   desk.say("longreply", cx);
-  wait(cx, "a reply longer than the window", |cx| first_message_top(&desk, cx) < gpui_kit::Pixels::ZERO);
-  let at_end = first_message_top(&desk, cx);
+  wait(cx, "a reply longer than the window", |cx| reply_top(&desk, cx) < gpui_kit::Pixels::ZERO);
+  let at_end = reply_top(&desk, cx);
   cx.update_window(desk.handle(), |_, window, cx| {
     use gpui_kit::InputEvent as _;
 
@@ -510,12 +514,12 @@ fn reading_back_is_not_undone_by_the_reply_or_the_end_of_the_turn(cx: &mut TestA
   })
   .unwrap();
   draw(cx);
-  let read = first_message_top(&desk, cx);
+  let read = reply_top(&desk, cx);
   assert!(read > at_end, "the list moved toward its start");
   fs::write(desk.project.join("go"), "").unwrap();
   wait(cx, "the end of the turn", |_| desk.transcript_has("Worked"));
   settle(cx);
-  assert_eq!(first_message_top(&desk, cx), read);
+  assert_eq!(reply_top(&desk, cx), read);
 }
 
 /// A project with a change that a conversation has not committed yet, so that the end of its next turn commits it to a branch.

@@ -664,6 +664,11 @@ impl Conversation {
     self.loose = Some(loose);
   }
 
+  /// Whether a tool that may change files is still running. Only then can a change in the folder that nobody has taken yet be its.
+  pub fn changing_files(&self) -> bool {
+    self.last_turn().iter().any(|item| matches!(item, Item::Tool { name, output: None, .. } if !READERS.contains(&name.as_str())))
+  }
+
   /// Where the tool call with this id may have changed files; `None` when it cannot have.
   pub fn reach(&self, id: &str) -> Option<Reach> {
     let found = self.items.iter().rev().find_map(|item| match item {
