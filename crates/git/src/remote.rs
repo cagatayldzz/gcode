@@ -49,13 +49,46 @@ pub fn push(path: &Path, credentials: Option<&Credentials>, mut on_progress: imp
 }
 
 /// Pushes one local branch to `origin` and makes that its upstream, whether or not the folder shows it. Nothing is checked out.
+/// Where `origin` still has the branch of an earlier pull request whose work the default branch holds, the branch is replaced.
 /// Credentials and progress work as in [`push`].
 pub fn push_branch(path: &Path, branch: &str, credentials: Option<&Credentials>, mut on_progress: impl FnMut(&str)) -> Result<String, String> {
   // The full name keeps a branch called like an option or a tag from being read as one.
   let refspec = format!("refs/heads/{branch}:refs/heads/{branch}");
   with_login(path, credentials, |credentials| {
-    finish(run_git(path, &["push", "--set-upstream", "origin", &refspec], credentials, &mut on_progress)?, "git push failed.")
+    let mut result = run_git(path, &["push", "--set-upstream", "origin", &refspec], credentials, &mut on_progress)?;
+    // A refused push is tried again only where replacing what the remote has loses nothing.
+    if !result.0 {
+      if let Some(old) = landed_remote_tip(path, branch) {
+        // The lease names the commit that was checked, so anything pushed there since then still refuses the push.
+        let lease = format!("--force-with-lease=refs/heads/{branch}:{old}");
+        result = run_git(path, &["push", "--set-upstream", &lease, "origin", &refspec], credentials, &mut on_progress)?;
+      }
+    }
+    finish(result, "git push failed.")
   })
+}
+
+/// How many commits of the default branch are searched for the one that took in a branch.
+const LANDED_SEARCH_LIMIT: usize = 200;
+
+/// The commit `origin` has for `branch`, as last known, if the local branch left it behind and the default branch of `origin`
+/// took its work in. That is what a squashed or rebased pull request leaves when the remote keeps its branch.
+fn landed_remote_tip(path: &Path, branch: &str) -> Option<git2::Oid> {
+  let repository = Repository::discover(path).ok()?;
+  let commit_of = |name: String| repository.find_reference(&name).and_then(|reference| reference.peel_to_commit()).ok();
+  let old = commit_of(format!("refs/remotes/origin/{branch}"))?.id();
+  let new = commit_of(format!("refs/heads/{branch}"))?.id();
+  // A branch that only grew needs no replacing.
+  if old == new || repository.graph_descendant_of(new, old).ok()? {
+    return None;
+  }
+  let main = ["HEAD", "main", "master"].iter().find_map(|name| commit_of(format!("refs/remotes/origin/{name}")))?.id();
+  let mut walk = repository.revwalk().ok()?;
+  walk.push(main).ok()?;
+  walk.hide(old).ok()?;
+  // Each commit is asked by itself, since later commits may have changed the same lines again.
+  let landed = walk.take(LANDED_SEARCH_LIMIT).filter_map(Result::ok).any(|id| merged_into_commit(&repository, old, id));
+  landed.then_some(old)
 }
 
 /// Whether `origin`, as last fetched, has the work of `branch` in `base` or in its default branch: by a merge, or by a squash or
@@ -69,12 +102,17 @@ pub fn merged_on_remote(path: &Path, branch: &str, base: &str) -> bool {
 
 /// Whether the branch at `reference` has the work of the commit `tip`, so that merging `tip` into it would change nothing.
 fn merged_into(repository: &Repository, tip: git2::Oid, reference: &str) -> bool {
-  let Ok(target) = repository.find_reference(reference).and_then(|reference| reference.peel_to_commit()) else { return false };
-  if target.id() == tip || repository.graph_descendant_of(target.id(), tip).unwrap_or(false) {
+  let target = repository.find_reference(reference).and_then(|reference| reference.peel_to_commit());
+  target.is_ok_and(|target| merged_into_commit(repository, tip, target.id()))
+}
+
+/// As [`merged_into`], for one commit.
+fn merged_into_commit(repository: &Repository, tip: git2::Oid, target: git2::Oid) -> bool {
+  if target == tip || repository.graph_descendant_of(target, tip).unwrap_or(false) {
     return true;
   }
   // A squash or rebase leaves no trace in the history, so the content is compared instead.
-  let Ok(tip) = repository.find_commit(tip) else { return false };
+  let (Ok(target), Ok(tip)) = (repository.find_commit(target), repository.find_commit(tip)) else { return false };
   let Ok(mut merged) = repository.merge_commits(&target, &tip, None) else { return false };
   !merged.has_conflicts() && merged.write_tree_to(repository).is_ok_and(|tree| tree == target.tree_id())
 }

@@ -333,3 +333,32 @@ fn a_pushed_branch_is_found_merged_on_the_remote() {
   git(root, &["fetch", "origin"]);
   assert!(merged_on_remote(root, "gc-1", "main"));
 }
+
+/// The branch of a squashed pull request is replaced by the next work of the same name; work that only the remote has is kept.
+#[test]
+fn a_branch_name_is_used_again_after_its_squash() {
+  let dir = repository();
+  let root = dir.path();
+  let remote = tempfile::tempdir().unwrap();
+  git(remote.path(), &["init", "--bare", "--initial-branch=main"]);
+  git(root, &["remote", "add", "origin", &remote.path().display().to_string()]);
+  git(root, &["push", "--set-upstream", "origin", "main"]);
+  fs::write(root.join("mine.txt"), "two\n").unwrap();
+  to_branch(root, "gc-1", &["mine.txt"]);
+  push_branch(root, "gc-1", None, |_| {}).unwrap();
+
+  // Work that no other branch has is not overwritten.
+  let next = git(root, &["commit-tree", "main^{tree}", "-p", "main", "-m", "Next"]);
+  git(root, &["update-ref", "refs/heads/gc-1", &next]);
+  assert!(push_branch(root, "gc-1", None, |_| {}).is_err());
+
+  // The first work is squashed into main, and main changes the same file again.
+  let squashed = git(root, &["commit-tree", "origin/gc-1^{tree}", "-p", "main", "-m", "Squashed"]);
+  git(root, &["update-ref", "refs/heads/main", &squashed]);
+  fs::write(root.join("mine.txt"), "three\n").unwrap();
+  git(root, &["commit", "-am", "Later"]);
+  git(root, &["push", "origin", "main"]);
+
+  push_branch(root, "gc-1", None, |_| {}).unwrap();
+  assert_eq!(git(remote.path(), &["rev-parse", "gc-1"]), next);
+}
