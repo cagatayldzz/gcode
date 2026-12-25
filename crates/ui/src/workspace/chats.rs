@@ -374,14 +374,14 @@ impl Workspace {
     }
   }
 
-  /// Ends a conversation's process and deletes its file.
+  /// Ends a conversation's process and deletes it.
   pub(super) fn remove_chat(&mut self, chat: &Entity<Chat>, window: &mut Window, cx: &mut Context<Self>) {
     let id = chat.read(cx).conversation.id.clone();
-    // Read before the file goes: it says which attached copies may go with it.
-    let saved = std::fs::read_to_string(conversations_dir().join(format!("{id}.json"))).unwrap_or_default();
+    // Read before it is deleted: it says which attached copies may go with it.
+    let saved = ws_conversation::saved_text(&conversations_dir(), &id).unwrap_or_default();
     // Its tasks would otherwise go on with nobody to report to.
     self.stop_tasks(&id, cx);
-    // Before the file goes, so that a save in the background does not bring it back.
+    // Before it is deleted, so that a save in the background does not bring it back.
     chat.update(cx, |chat, _| chat.set_deleted(true));
     if let Err(error) = remove(&conversations_dir(), &id) {
       chat.update(cx, |chat, _| chat.set_deleted(false));
@@ -419,7 +419,8 @@ impl Workspace {
       .spawn(async move {
         let data = ws_storage::data_dir();
         let named = ws_storage::attachments_named_in(&data, &saved);
-        if let Err(error) = ws_storage::remove_unreferenced_attachments(&data, named) {
+        let kept = ws_conversation::saved_texts(&conversations_dir());
+        if let Err(error) = kept.and_then(|kept| ws_storage::remove_unreferenced_attachments(&data, named, &kept)) {
           ws_activity::error("attachments", || format!("the attachments of the deleted conversation were kept: {error}"));
         }
       })

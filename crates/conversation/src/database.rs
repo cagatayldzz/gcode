@@ -1,0 +1,213 @@
+//! The database the conversations are kept in: one file for each folder, shared by every running app.
+
+use std::{
+  collections::HashMap,
+  path::{Path, PathBuf},
+  sync::{LazyLock, Mutex, PoisonError},
+  time::{Duration, SystemTime, UNIX_EPOCH},
+};
+use turso::{transaction::TransactionBehavior, Builder, Connection, Database};
+
+/// The file of the database, inside the folder of the conversations.
+pub(crate) const FILE: &str = "conversations.db";
+
+/// The files the engine keeps for one database, by what follows its name.
+const COMPANIONS: [&str; 3] = ["", "-wal", "-tshm"];
+
+/// How long a statement waits for another writer before it gives up.
+const BUSY: Duration = Duration::from_secs(5);
+
+/// How often opening is tried: two apps that start at once lock each other out for a moment.
+const ATTEMPTS: u32 = 50;
+
+/// The wait between two tries to open.
+const PAUSE: Duration = Duration::from_millis(20);
+
+/// The statement that makes the table of the conversations.
+const CREATE_CONVERSATIONS: &str = include_str!("sql/create_conversations.sql");
+
+/// The statement that makes the table of their entries.
+const CREATE_ITEMS: &str = include_str!("sql/create_items.sql");
+
+/// The statement that makes the table of the files taken in.
+const CREATE_FILES: &str = include_str!("sql/create_files.sql");
+
+/// Reads which files of earlier versions were taken in, and as of when.
+const SELECT_FILES: &str = include_str!("sql/select_files.sql");
+
+/// Notes that a file was taken in.
+const UPSERT_FILE: &str = include_str!("sql/upsert_file.sql");
+
+/// Forgets the file of a deleted conversation.
+const DELETE_FILE: &str = include_str!("sql/delete_file.sql");
+
+/// Reads the format, the revision and the fields of one conversation.
+const SELECT_CONVERSATION: &str = include_str!("sql/select_conversation.sql");
+
+/// Reads the entries of one conversation, in order.
+const SELECT_ITEMS: &str = include_str!("sql/select_items.sql");
+
+/// Reads which conversations there are and when each was saved.
+const SELECT_REVISIONS: &str = include_str!("sql/select_revisions.sql");
+
+/// Writes the fields of one conversation.
+const UPSERT_CONVERSATION: &str = include_str!("sql/upsert_conversation.sql");
+
+/// Writes one entry.
+const UPSERT_ITEM: &str = include_str!("sql/upsert_item.sql");
+
+/// Deletes the entries from a position on.
+const TRIM_ITEMS: &str = include_str!("sql/trim_items.sql");
+
+/// Deletes the fields of one conversation.
+const DELETE_CONVERSATION: &str = include_str!("sql/delete_conversation.sql");
+
+/// The databases this run has opened, by file. Opening one again for every save would cost more than the save.
+static OPEN: LazyLock<Mutex<HashMap<PathBuf, Database>>> = LazyLock::new(Mutex::default);
+
+/// One conversation as its rows hold it: the fields and the entries apart, each as JSON.
+pub(crate) struct Row {
+  pub version: u64,
+  /// When it was written, in nanoseconds; it tells a changed conversation from an unchanged one.
+  pub saved: u64,
+  pub header: String,
+  pub items: Vec<String>,
+}
+
+/// Words a failure of the engine for the user.
+fn failed(error: turso::Error) -> String {
+  format!("The conversation database failed: {error}.")
+}
+
+/// The time now, in nanoseconds since 1970.
+pub(crate) fn now() -> u64 {
+  SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |time| u64::try_from(time.as_nanos()).unwrap_or(u64::MAX))
+}
+
+/// Leaves the files of the database readable by the user only, as the engine makes them with the usual mode.
+fn keep_private(path: &Path) {
+  #[cfg(unix)]
+  for companion in COMPANIONS {
+    use std::os::unix::fs::PermissionsExt as _;
+    let mut name = path.as_os_str().to_owned();
+    name.push(companion);
+    // A file the engine has not made yet has nothing to protect.
+    let _ = std::fs::set_permissions(name, std::fs::Permissions::from_mode(0o600));
+  }
+}
+
+/// Opens the database at `path` and makes its tables.
+async fn create(path: &str) -> turso::Result<Database> {
+  // Without the multiprocess log the first app would lock every other one out.
+  let database = Builder::new_local(path).experimental_multiprocess_wal(true).build().await?;
+  let connection = database.connect()?;
+  connection.busy_timeout(BUSY)?;
+  connection.execute(CREATE_CONVERSATIONS, ()).await?;
+  connection.execute(CREATE_ITEMS, ()).await?;
+  connection.execute(CREATE_FILES, ()).await?;
+  Ok(database)
+}
+
+/// A connection to the database of `folder`, which is made when it is not there.
+pub(crate) async fn connect(folder: &Path) -> Result<Connection, String> {
+  let path = folder.join(FILE);
+  let cached = OPEN.lock().unwrap_or_else(PoisonError::into_inner).get(&path).cloned();
+  // A database whose file was deleted under the app is opened anew.
+  let database = match cached.filter(|_| path.exists()) {
+    Some(database) => database,
+    None => {
+      std::fs::create_dir_all(folder).map_err(|error| error.to_string())?;
+      let name = path.to_str().ok_or("The path of the conversation database is not valid UTF-8.")?;
+      let mut attempt = 1;
+      let database = loop {
+        match create(name).await {
+          Ok(database) => break database,
+          Err(error) if attempt == ATTEMPTS => return Err(failed(error)),
+          Err(_) => {
+            attempt += 1;
+            std::thread::sleep(PAUSE);
+          }
+        }
+      };
+      keep_private(&path);
+      OPEN.lock().unwrap_or_else(PoisonError::into_inner).insert(path, database.clone());
+      database
+    }
+  };
+  let connection = database.connect().map_err(failed)?;
+  connection.busy_timeout(BUSY).map_err(failed)?;
+  Ok(connection)
+}
+
+/// The rows of one conversation, if it is there.
+pub(crate) async fn read(connection: &Connection, id: &str) -> Result<Option<Row>, String> {
+  let mut rows = connection.query(SELECT_CONVERSATION, (id,)).await.map_err(failed)?;
+  let Some(row) = rows.next().await.map_err(failed)? else { return Ok(None) };
+  let mut found = Row {
+    version: row.get::<i64>(0).map_err(failed)?.unsigned_abs(),
+    saved: row.get::<i64>(1).map_err(failed)?.unsigned_abs(),
+    header: row.get(2).map_err(failed)?,
+    items: Vec::new(),
+  };
+  // The first statement is finished before the next one starts.
+  while rows.next().await.map_err(failed)?.is_some() {}
+  let mut rows = connection.query(SELECT_ITEMS, (id,)).await.map_err(failed)?;
+  while let Some(row) = rows.next().await.map_err(failed)? {
+    found.items.push(row.get(0).map_err(failed)?);
+  }
+  Ok(Some(found))
+}
+
+/// A number for each conversation, as a statement that selects an id and a number answers.
+async fn numbers(connection: &Connection, statement: &str) -> Result<HashMap<String, u64>, String> {
+  let mut rows = connection.query(statement, ()).await.map_err(failed)?;
+  let mut found = HashMap::new();
+  while let Some(row) = rows.next().await.map_err(failed)? {
+    found.insert(row.get::<String>(0).map_err(failed)?, row.get::<i64>(1).map_err(failed)?.unsigned_abs());
+  }
+  Ok(found)
+}
+
+/// Which conversations there are, and when each was saved.
+pub(crate) async fn revisions(connection: &Connection) -> Result<HashMap<String, u64>, String> {
+  numbers(connection, SELECT_REVISIONS).await
+}
+
+/// The time each file that was taken in had then.
+pub(crate) async fn files(connection: &Connection) -> Result<HashMap<String, u64>, String> {
+  numbers(connection, SELECT_FILES).await
+}
+
+/// Notes the time of a file that was taken in.
+pub(crate) async fn note_file(connection: &Connection, id: &str, modified: u64) -> Result<(), String> {
+  connection.execute(UPSERT_FILE, (id, modified as i64)).await.map(drop).map_err(failed)
+}
+
+/// Replaces the rows of one conversation in a single step. `change` gets what is there and answers with what is to be there; only
+/// the entries that differ are written, so that a long conversation costs no more to save than a short one.
+pub(crate) async fn replace(folder: &Path, id: &str, change: impl FnOnce(Option<&Row>) -> Result<Row, String>) -> Result<(), String> {
+  let mut connection = connect(folder).await?;
+  // The write lock is taken before the read, so that no other app writes in between. Dropping it on a failure rolls back.
+  let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate).await.map_err(failed)?;
+  let existing = read(&transaction, id).await?;
+  let row = change(existing.as_ref())?;
+  let before = existing.as_ref().map_or(&[][..], |existing| existing.items.as_slice());
+  for (position, body) in row.items.iter().enumerate().filter(|(position, body)| before.get(*position) != Some(*body)) {
+    transaction.execute(UPSERT_ITEM, (id, position as i64, body.as_str())).await.map_err(failed)?;
+  }
+  if before.len() > row.items.len() {
+    transaction.execute(TRIM_ITEMS, (id, row.items.len() as i64)).await.map_err(failed)?;
+  }
+  transaction.execute(UPSERT_CONVERSATION, (id, row.version as i64, row.saved as i64, row.header.as_str())).await.map_err(failed)?;
+  transaction.commit().await.map_err(failed)
+}
+
+/// Deletes the rows of one conversation in a single step.
+pub(crate) async fn delete(folder: &Path, id: &str) -> Result<(), String> {
+  let mut connection = connect(folder).await?;
+  let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate).await.map_err(failed)?;
+  transaction.execute(TRIM_ITEMS, (id, 0_i64)).await.map_err(failed)?;
+  transaction.execute(DELETE_CONVERSATION, (id,)).await.map_err(failed)?;
+  transaction.execute(DELETE_FILE, (id,)).await.map_err(failed)?;
+  transaction.commit().await.map_err(failed)
+}

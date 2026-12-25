@@ -897,14 +897,14 @@ fn renumber(folder: &Path, mut conversation: Conversation) -> Conversation {
   conversation
 }
 
-/// Writes a conversation to its file in `folder`, readable by the user only, replacing it whole.
+/// Writes a conversation to the database of `folder`, replacing it whole.
 pub fn save(folder: &Path, conversation: &Conversation) -> Result<(), String> {
   crate::store::write(folder, conversation)
 }
 
 /// Reads one saved conversation, such as one another running app has just changed.
 pub fn load(folder: &Path, id: &str) -> Option<Conversation> {
-  crate::store::read(&folder.join(format!("{id}.json"))).ok()
+  crate::store::read(folder, id).ok().flatten()
 }
 
 /// Every saved conversation of `folder` that can be read, the latest first. [`load_reporting`] also tells about the others.
@@ -912,36 +912,28 @@ pub fn load_all(folder: &Path) -> Vec<Conversation> {
   load_reporting(folder).0
 }
 
-/// Every saved conversation of `folder`, the latest first, and the files that cannot be read, which are left alone.
+/// Every saved conversation of `folder`, the latest first, and those that cannot be read, which are left alone.
 pub fn load_reporting(folder: &Path) -> (Vec<Conversation>, Vec<Unreadable>) {
-  let mut unreadable = Vec::new();
-  let entries = match std::fs::read_dir(folder) {
-    Ok(entries) => entries,
-    Err(error) => {
-      // A folder that is not there yet holds no conversations.
-      if error.kind() != std::io::ErrorKind::NotFound {
-        unreadable.push(Unreadable { path: folder.to_path_buf(), reason: format!("The folder cannot be read: {error}.") });
-      }
-      return (Vec::new(), unreadable);
-    }
+  // A failure of the database as a whole is reported like a conversation that cannot be read.
+  let whole = |reason| (Vec::new(), vec![Unreadable { path: folder.to_path_buf(), reason }]);
+  let mut unreadable = match crate::store::take_in_all(folder) {
+    Ok(unreadable) => unreadable,
+    Err(reason) => return whole(reason),
   };
-  // The folder is read before any file is renamed, so that a renamed one is not met twice.
-  let read: Vec<Conversation> = entries
-    .filter_map(Result::ok)
-    .map(|entry| entry.path())
-    .filter(|path| path.extension().is_some_and(|extension| extension == "json"))
-    .filter_map(|path| crate::store::read(&path).map_err(|reason| unreadable.push(Unreadable { path, reason })).ok())
-    .collect();
+  let read = match crate::store::read_all(folder) {
+    Ok((read, damaged)) => {
+      unreadable.extend(damaged);
+      read
+    }
+    Err(reason) => return whole(reason),
+  };
   let mut found: Vec<Conversation> = read.into_iter().map(|conversation| renumber(folder, conversation)).collect();
   found.sort_by_key(|conversation| std::cmp::Reverse(conversation.updated));
   unreadable.sort_by(|first, second| first.path.cmp(&second.path));
   (found, unreadable)
 }
 
-/// Deletes a conversation's file.
+/// Deletes a saved conversation.
 pub fn remove(folder: &Path, id: &str) -> Result<(), String> {
-  match std::fs::remove_file(folder.join(format!("{id}.json"))) {
-    Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.to_string()),
-    _ => Ok(()),
-  }
+  crate::store::delete(folder, id)
 }

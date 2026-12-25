@@ -20,8 +20,7 @@ repository/
 │   ├── process/           ws-process: how every external program is run and stopped (one invocation, one stop request, bounded output)
 │   ├── devices/           ws-devices: the screen of an iOS simulator or Android emulator as pictures, touches, look, text size and power (the window draws it), how an Android virtual device is started and stopped, and how devices are created and configured and runtimes and system images are managed (`manage.rs`)
 │   ├── terminal/          PTY + emulator
-│   ├── runtime/           ws-runtime: terminals held by a process of their own, with its protocol and client (see session-host.md)
-│   │   └── session-host/  the session host executable (binary ws-session-host), shipped in the macOS app bundle
+│   ├── runtime/           ws-runtime: terminals held by a process of their own, with its protocol, client and the ws-session-host executable shipped in the macOS app bundle (see session-host.md)
 │   ├── git/               libgit2 reads, git-program network & merge operations
 │   ├── storage/           files gCode owns
 │   ├── disk/              disk usage of project folders and removal of generated folders (`target`, `node_modules`, `dist`…), only those Git ignores
@@ -32,8 +31,7 @@ repository/
 │   ├── activity/         activity log (debug button opens its bottom panel)
 │   ├── language/          language server adapters and client (errors, warnings) and formatter programs
 │   ├── simulations/      debug workflow fixtures and shared update control
-│   ├── updater/           self-update
-│   │   └── release-sign/  signs the checksum list of a release (CI only)
+│   ├── updater/           self-update; the ws-release-sign executable signs the checksum list of a release (CI only)
 │   ├── version/           version comparison
 │   ├── capture/           screenshot CLI for the running app (window or screen)
 │   └── visual-check/      screenshot pixel inspection and baseline comparison tool

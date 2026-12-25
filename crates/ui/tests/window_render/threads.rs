@@ -1430,7 +1430,7 @@ fn a_file_changed_by_a_command_opens_its_diff_from_the_turn(cx: &mut TestAppCont
   });
   let saved = || {
     let folder = data.path().join("conversations");
-    fs::read_dir(folder).unwrap().filter_map(|entry| fs::read_to_string(entry.unwrap().path()).ok()).collect::<String>()
+    ws_conversation::load_all(&folder).iter().filter_map(|saved| ws_conversation::saved_text(&folder, &saved.id)).collect::<String>()
   };
   wait_until(cx, "the lines are counted and saved", &|_| {
     let text: String = saved().split_whitespace().collect();

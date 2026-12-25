@@ -17,18 +17,24 @@ pub fn attachments_named_in(data: &Path, text: &str) -> Vec<PathBuf> {
   attachments(data).into_iter().filter(|file| names(text.as_bytes(), file)).collect()
 }
 
-/// Deletes those of `candidates` that nothing names any more, and returns how many went. When something that could name one cannot
-/// be read, nothing is deleted.
-pub fn remove_unreferenced_attachments(data: &Path, candidates: Vec<PathBuf>) -> io::Result<usize> {
+/// The database of the conversations and the files beside it start with this. Their bytes say nothing reliable: a long text is split
+/// over pages, and what was deleted stays for a while. Its text is handed in by the caller instead.
+const DATABASE: &str = "conversations.db";
+
+/// Deletes those of `candidates` that nothing names any more, and returns how many went. `saved` is the text of what is kept outside
+/// plain files, such as the conversations. When something that could name one cannot be read, nothing is deleted.
+pub fn remove_unreferenced_attachments(data: &Path, candidates: Vec<PathBuf>, saved: &[String]) -> io::Result<usize> {
   if candidates.is_empty() {
     return Ok(0);
   }
   let mut unnamed = candidates;
+  unnamed.retain(|candidate| !saved.iter().any(|text| names(text.as_bytes(), candidate)));
   let mut files = Vec::new();
   collect(data, false, &mut files)?;
   for folder in REFERRING {
     collect(&data.join(folder), true, &mut files)?;
   }
+  files.retain(|file| !file.file_name().is_some_and(|name| name.to_string_lossy().starts_with(DATABASE)));
   for file in files {
     let contents = match fs::read(&file) {
       Ok(contents) => contents,
@@ -42,14 +48,14 @@ pub fn remove_unreferenced_attachments(data: &Path, candidates: Vec<PathBuf>) ->
 }
 
 /// Deletes the attachments nothing names that were made longer than `age` ago.
-pub fn remove_old_attachments(data: &Path, age: Duration) -> io::Result<usize> {
+pub fn remove_old_attachments(data: &Path, age: Duration, saved: &[String]) -> io::Result<usize> {
   let now = SystemTime::now();
   // The name starts with the time the copy was made; the file's own times are those of the original.
   let old = attachments(data).into_iter().filter(|file| {
     let made = file.file_name().and_then(|name| name.to_str()?.split_once('-')?.0.parse::<u128>().ok());
     made.is_some_and(|made| now.duration_since(SystemTime::UNIX_EPOCH).is_ok_and(|now| now.as_nanos().saturating_sub(made) >= age.as_nanos()))
   });
-  remove_unreferenced_attachments(data, old.collect())
+  remove_unreferenced_attachments(data, old.collect(), saved)
 }
 
 /// Every copy that is kept.

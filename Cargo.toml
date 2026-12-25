@@ -2,8 +2,7 @@
 
 [workspace]
 resolver = "2"
-# The two executables that belong to one library each sit inside its folder.
-members = ["apps/*", "crates/*", "crates/runtime/session-host", "crates/updater/release-sign", "extensions/*"]
+members = ["apps/*", "crates/*", "extensions/*"]
 exclude = ["apps/gcode-web"]
 default-members = ["apps/gcode-desktop"]
 
