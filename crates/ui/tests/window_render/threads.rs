@@ -385,6 +385,8 @@ fn the_usage_row_stays_on_the_chosen_account(cx: &mut TestAppContext) {
     assert_eq!(account, "Account 2", "the card of the conversation names its account");
     let said = window.find("usage-open").value().map(ToString::to_string).unwrap_or_default();
     assert!(!said.contains("Account 2"), "the row stays on the chosen account: {said}");
+    // The next message leaves the other account, which the box says before anything is sent.
+    assert!(window.try_find("chat-continues").is_some(), "the box says where the next message goes");
   })
   .unwrap();
 }

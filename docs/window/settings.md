@@ -43,5 +43,7 @@ The card under the search field (`usage_button.rs`) is one row, as tall as the f
 agent's name when it has only one) and a short bar with the share used for each limit; the times until each reset are under the
 pointer. The bar turns to the warning color from 60% and to the danger color from 85%. The card shows the global choice (the
 default agent and its selected account), whichever conversation is shown or being written; a conversation's own account is told
-in the header of its side card. In the usage window, **Use** on another account's card
-makes new conversations (and the one being written) start on that agent and account; conversations already held stay on theirs.
+in the header of its side card. Starting a conversation makes its agent and account that choice. In the usage window, **Use** on another account's card
+changes that choice (and the one being written). A conversation already held moves to it with the next message the user sends
+there: its old session is dropped, and what was said goes along with the message (`Conversation::hand_to`). Messages the app
+sends by itself, and ones queued behind a running turn, stay where the conversation is.

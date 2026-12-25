@@ -234,7 +234,11 @@ impl Workspace {
     self.sync_card(cx);
     // Its own lines are counted at once when its card is open.
     self.watch_card_changes(chat, cx);
+    // The project's list of assistants that are off bounds where the next message may move the conversation.
+    let off = self.projects.projects.iter().find(|entry| entry.path == chat.read(cx).conversation.project);
+    let off = off.map(|entry| entry.disabled_assistants.clone()).unwrap_or_default();
     chat.update(cx, |chat, cx| {
+      chat.assistants_off = off;
       chat.conversation.unseen = false;
       // A conversation opens on its newest message.
       chat.stick_to_end();

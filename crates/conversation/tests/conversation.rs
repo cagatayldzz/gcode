@@ -490,3 +490,49 @@ fn a_finished_conversation_is_due_for_the_archive_after_an_hour() {
   conversation.set_archived(false);
   assert!(!conversation.archive_due(conversation.restored + 60));
 }
+
+/// Several steps on one file count from what it held before the first, and a file put back leaves the list.
+#[test]
+fn a_turn_keeps_one_entry_for_each_changed_file() {
+  let mut conversation = ws_conversation::Conversation::default();
+  let step = |before: &str, after: &str| {
+    let (path, before, after) = ("notes.txt".into(), Some(before.to_string()), Some(after.to_string()));
+    vec![ws_conversation::TurnFile { path, before, after, ..Default::default() }]
+  };
+
+  conversation.record_changes(7, "/project".into(), step("one", "two"));
+  let stale = conversation.record_changes(7, "/project".into(), step("two", "three"));
+  conversation.set_line_counts(7, &[ws_conversation::TurnFile { added: 2, removed: 1, ..stale[0].clone() }]);
+  let file = &conversation.turn_changes[&7].files[0];
+  assert_eq!((file.before.as_deref(), file.after.as_deref()), (Some("one"), Some("three")));
+  assert_eq!((file.added, file.removed), (2, 1));
+
+  assert!(conversation.record_changes(7, "/project".into(), step("three", "one")).is_empty());
+  assert!(conversation.turn_changes[&7].files.is_empty());
+}
+
+/// A conversation that moves to another assistant drops what belongs to the old session and carries what was said, until a turn
+/// there completes.
+#[test]
+fn moving_to_another_assistant_carries_the_history_until_a_turn_completes() {
+  let mut conversation = Conversation::new("/project".into(), "/project".into(), "codex");
+  conversation.said("Add a button");
+  conversation.apply(Event::Reply("Added".into()));
+  (conversation.session, conversation.model) = (Some("old".into()), Some("model".into()));
+  assert_eq!(conversation.carried_note(), None, "nothing is carried while it stays");
+
+  conversation.hand_to("claude", Some("2".into()), Some("Plan".into()), "Continued".into());
+  assert_eq!((conversation.assistant.as_str(), conversation.account.as_deref()), ("claude", Some("2")));
+  assert_eq!((conversation.session.as_deref(), conversation.model.as_deref(), conversation.mode.as_deref()), (None, None, Some("Plan")));
+
+  conversation.said("Make it blue");
+  let note = conversation.carried_note().expect("the history goes along");
+  assert!(note.contains("Add a button") && note.contains("Added"), "{note}");
+  assert!(!note.contains("Make it blue"), "the message being sent is not part of its own history: {note}");
+
+  // A turn that failed leaves it to be carried again.
+  conversation.apply(Event::Finished { milliseconds: 1, window: None, error: Some("limit".into()), cost: None });
+  assert!(conversation.carried);
+  conversation.apply(Event::Finished { milliseconds: 1, window: None, error: None, cost: None });
+  assert!(!conversation.carried);
+}

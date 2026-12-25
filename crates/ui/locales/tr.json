@@ -345,6 +345,8 @@
   "commonOf": "{} / {}",
   "sessionTokensLeft": "{} belirteç kaldı",
   "sessionContext": "Bağlam",
+  "sessionContinuedOn": "{} ile devam edildi.",
+  "sessionContinuesOn": "Sıradaki: {}",
   "usageWindow5Hours": "5 saat",
   "usageWindowWeek": "Hafta",
   "stallWaitingModel": "Model bekleniyor",

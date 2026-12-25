@@ -345,6 +345,8 @@
   "commonOf": "{} of {}",
   "sessionTokensLeft": "{} tokens left",
   "sessionContext": "Context",
+  "sessionContinuedOn": "Continued with {}.",
+  "sessionContinuesOn": "Next: {}",
   "usageWindow5Hours": "5 hours",
   "usageWindowWeek": "Week",
   "stallWaitingModel": "Waiting for the model",
