@@ -38,7 +38,7 @@ choose, add or manage.
 branch (a click renames it) and **Git Action**, whose menu opens under it with every git step (**Commit**, **Pull**, **Commit &
 push**, **Push to branch…**, **Create pull request**, **Create Branch**, and **Merge pull request** once there is a request; a step
 that cannot be taken is greyed out), with **Fix conflicts** before it while a pull request conflicts with its base; then the
-project's local servers while there are any, and the project's actions as one button, named after the last one run, whose menu runs,
+project's local servers while there are any, and the project's actions as one **Action** button, with the last one run's icon, whose menu runs,
 changes, deletes and adds them. The header of a new conversation holds the servers and actions; it names the branch its work goes to in the row under the message
 box.
 
@@ -97,4 +97,5 @@ told with the next one that the message was withdrawn.
 
 **Outline** (`chat/outline.rs`). Down the left side of the messages stands a short line for each message of the user, once there are two;
 those in sight are brighter. The lines near the pointer widen like a wave, a card says what that message asked and how it was answered,
-and a click scrolls to it. A long conversation shows the forty lines around what is being read. It needs room beside the messages: it fades out when the view gets narrow and back in when it is wide again.
+and a click scrolls to it. A long conversation shows the ten lines around what is being read;
+while the pointer rests on one of the three at the top or the bottom, they move on that way, faster the nearer the end. It needs room beside the messages: it fades out when the view gets narrow and back in when it is wide again.

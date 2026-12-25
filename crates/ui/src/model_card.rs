@@ -4,7 +4,8 @@
 use crate::strings::tr;
 use crate::{
   assistants::Choice,
-  message_box::{chip, float_box, menu_row},
+  menu::MenuButton as _,
+  message_box::{chip, float_box},
   theme::{colors, FONT_SIZE_SM},
 };
 use gpui_kit::{
@@ -12,8 +13,9 @@ use gpui_kit::{
     button::{Button, ButtonVariants as _},
     h_flex,
     input::{Input, InputState},
+    menu::PopupMenuItem,
     popover::Popover,
-    v_flex, ActiveTheme as _, Icon, IconName, Sizable as _,
+    v_flex, ActiveTheme as _, Icon, IconName, Side, Sizable as _,
   },
   prelude::*,
   *,
@@ -143,7 +145,7 @@ fn mode_text(modes: &[Choice], name: Option<&str>) -> (SharedString, SharedStrin
   (tr(choice.title.as_ref().unwrap_or(&choice.name)).to_string().into(), tr(choice.description.as_deref().unwrap_or_default()).to_string().into())
 }
 
-/// The button that names the current permissions, and above it the list of them with what each means.
+/// The button that names the current permissions, and above it the menu of them.
 pub(crate) fn permissions_button(id: &'static str, options: Options, on_action: OnAction, cx: &App) -> AnyElement {
   // A mode that acts without asking stands out from the quiet ones.
   let unrestricted = crate::assistants::unrestricted(&options.modes, options.mode.as_deref());
@@ -154,33 +156,17 @@ pub(crate) fn permissions_button(id: &'static str, options: Options, on_action: 
     .label(title)
     .text_color(color)
     .child(Icon::new(IconName::ChevronDown).size_3().text_color(cx.theme().muted_foreground));
-  Popover::new(SharedString::from(format!("{id}-popover")))
-    .anchor(Anchor::BottomLeft)
-    .appearance(false)
-    .trigger(trigger)
-    .content(move |_, _, cx| {
+  trigger
+    .native_dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, _, _| {
       let names = std::iter::once(None).chain(options.modes.iter().map(|mode| Some(mode.name.clone())));
-      let rows: Vec<_> = names
-        .map(|name| {
-          let (title, meaning) = mode_text(&options.modes, name.as_deref());
-          let tint = if crate::assistants::unrestricted(&options.modes, name.as_deref()) { cx.theme().warning } else { cx.theme().foreground };
-          let row = menu_row(
-            format!("pick-mode-{}", name.as_deref().unwrap_or_default()),
-            Icon::empty().path(mode_icon(name.as_deref())).text_color(tint),
-            title,
-            meaning,
-            options.mode == name,
-            cx,
-          )
-          .test_support();
-          let on_action = on_action.clone();
-          row.on_click(cx.listener(move |menu, _, window, cx| {
-            menu.dismiss(window, cx);
-            on_action(CardAction::Mode(name.clone()), window, cx);
-          }))
-        })
-        .collect();
-      float_box(cx).w_72().text_size(FONT_SIZE_SM).children(rows)
+      names.fold(menu.check_side(Side::Right), |menu, name| {
+        let (title, _) = mode_text(&options.modes, name.as_deref());
+        let (on_action, checked) = (on_action.clone(), options.mode == name);
+        let icon = Icon::empty().path(mode_icon(name.as_deref()));
+        menu.item(
+          PopupMenuItem::new(title).icon(icon).checked(checked).on_click(move |_, window, cx| on_action(CardAction::Mode(name.clone()), window, cx)),
+        )
+      })
     })
     .into_any_element()
 }

@@ -1,6 +1,7 @@
 //! The message box that conversations and the window of a new conversation share: a soft card with the text, the plus button, the
 //! model and permission buttons (see `model_card.rs`) at the left and the send button at the right.
 
+use crate::menu::MenuButton as _;
 use crate::strings::tr;
 use crate::theme::colors;
 use gpui_kit::{
@@ -8,9 +9,8 @@ use gpui_kit::{
     button::{Button, ButtonCustomVariant, ButtonVariants as _},
     h_flex,
     input::{InlineTokenHoverEvent, Textarea, TextareaState},
-    label::Label,
-    popover::Popover,
-    v_flex, ActiveTheme as _, Icon, IconName, Sizable as _,
+    menu::PopupMenuItem,
+    v_flex, ActiveTheme as _, Icon, Sizable as _,
   },
   prelude::*,
   *,
@@ -40,25 +40,6 @@ pub(crate) fn float_box(cx: &App) -> Div {
     .occlude()
 }
 
-/// One row of such a menu: a mark, what it is, under it what it means, and a tick when it is chosen.
-pub(crate) fn menu_row(id: impl Into<SharedString>, icon: Icon, title: SharedString, about: SharedString, checked: bool, cx: &App) -> Stateful<Div> {
-  let palette = colors(cx);
-  let muted = cx.theme().muted_foreground;
-  h_flex()
-    .id(id.into())
-    .w_full()
-    .gap_2p5()
-    .px_2()
-    .py_1p5()
-    .items_start()
-    .rounded_md()
-    .cursor_pointer()
-    .hover(|row| row.bg(palette.hover))
-    .child(div().pt_0p5().flex_none().child(icon.size_4()))
-    .child(v_flex().flex_1().min_w_0().child(Label::new(title)).child(div().text_xs().text_color(muted).child(about)))
-    .children(checked.then(|| Icon::new(IconName::Check).size_3p5().flex_none()))
-}
-
 /// The fill of the buttons at the left of the box, which sets them apart from the text over them.
 pub(crate) fn chip(button: Button, cx: &App) -> Button {
   button.ghost().small().h_7().rounded_md().cursor_pointer().bg(crate::theme::raised(colors(cx).hover, cx))
@@ -73,27 +54,18 @@ pub(crate) fn plus_button(id: &'static str, on_pick: impl Fn(bool, &mut Window, 
     .icon(Icon::empty().path("icons/plus.svg").text_color(muted))
     .accessibility_label(tr("messageBoxAdd"))
     .tooltip(tr("messageBoxAdd"));
-  Popover::new(SharedString::from(format!("{id}-popover")))
-    // The box sits at the bottom of the window, so the menu opens upward.
-    .anchor(Anchor::BottomLeft)
-    .appearance(false)
-    .trigger(trigger)
-    .content(move |_, _, cx| {
-      let row = |name: &'static str, icon: &'static str, title: &'static str, about: &'static str| {
-        menu_row(name, Icon::empty().path(icon), tr(title).into(), tr(about).into(), false, cx)
-      };
-      let files = row("add-files", "icons/file.svg", "messageBoxUploadFile", "messageBoxAttachImages");
-      let folder = row("add-folder", "icons/folder.svg", "messageBoxUploadFolder", "messageBoxAttachFolder");
-      let heading = div().px_2().py_1().text_xs().text_color(cx.theme().muted_foreground).child(tr("messageBoxAdd"));
-      let pick = |directories: bool| {
+  // The box sits at the bottom of the window, so the menu opens upward.
+  trigger
+    .native_dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, _, _| {
+      let pick = |title: &'static str, icon: &'static str, directories: bool| {
         let on_pick = on_pick.clone();
-        cx.listener(move |menu, _: &ClickEvent, window, cx| {
-          menu.dismiss(window, cx);
-          on_pick(directories, window, cx);
-        })
+        PopupMenuItem::new(tr(title)).icon(Icon::empty().path(icon)).on_click(move |_, window, cx| on_pick(directories, window, cx))
       };
-      let (files, folder) = (files.on_click(pick(false)), folder.on_click(pick(true)));
-      float_box(cx).w_64().child(heading).child(files).child(folder)
+      menu.label(tr("messageBoxAdd")).item(pick("messageBoxUploadFile", "icons/file.svg", false)).item(pick(
+        "messageBoxUploadFolder",
+        "icons/folder.svg",
+        true,
+      ))
     })
     .into_any_element()
 }

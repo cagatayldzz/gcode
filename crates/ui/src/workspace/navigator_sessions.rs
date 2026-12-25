@@ -80,8 +80,7 @@ impl Workspace {
       .into_any_element()
   }
 
-  /// What stands under the search field: the account's limits in a row of their own, and below them, at the right, the
-  /// project filter with the new-thread button.
+  /// The row under the search field: the account's limits at the left, the project filter and the new-thread button at the right.
   fn render_threads_toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let muted = cx.theme().muted_foreground;
     let new_thread = Button::new("threads-add")
@@ -91,13 +90,13 @@ impl Workspace {
       .tooltip(tr("navNewThreadO"))
       .accessibility_label(tr("commonNewThread"))
       .on_click(cx.listener(|this, _, window, cx| this.new_thread(&crate::NewThread, window, cx)));
-    let actions = h_flex().items_center().justify_end().gap_1().px_4().child(self.render_project_filter(true, cx)).child(new_thread);
-    // Without an account whose limits can be asked for there is no row for them.
-    let usage = self.render_footer_usage(cx).map(|usage| h_flex().min_w_0().px_2().overflow_hidden().child(usage));
-    v_flex().flex_none().gap_2().children(usage).child(actions)
+    let actions = h_flex().flex_none().gap_1().child(self.render_project_filter(true, cx)).child(new_thread);
+    // Without an account whose limits can be asked for the room at the left stays empty.
+    let usage = self.render_footer_usage(cx);
+    h_flex().flex_none().gap_2().px_2().items_center().child(h_flex().flex_1().min_w_0().overflow_hidden().children(usage)).child(actions)
   }
 
-  /// The search field: a row of its own between two lines, with the filter at its end.
+  /// The search field: a row of its own with a line under it, with the filter at its end.
   fn render_navigator_header(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let muted = cx.theme().muted_foreground;
     h_flex()
@@ -106,7 +105,6 @@ impl Workspace {
       .px_3()
       .gap_1()
       .items_center()
-      .border_t_1()
       .border_b_1()
       .border_color(colors(cx).border)
       .child(Icon::new(IconName::Search).size_3p5().flex_none().text_color(muted))

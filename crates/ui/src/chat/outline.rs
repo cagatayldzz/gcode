@@ -4,7 +4,6 @@
 
 use super::{view::GLIDE_STEPS, *};
 use crate::components::KeyboardStop as _;
-use std::collections::HashMap;
 
 /// The width, in rems, of a line the pointer is nowhere near.
 const RESTING_WIDTH: f32 = 0.375;
@@ -16,7 +15,11 @@ const WAVE_WIDTHS: [f32; 4] = [1.875, 1.5, 1., 0.5625];
 const WAVE: Duration = Duration::from_millis(180);
 
 /// The most lines shown at once; a longer conversation shows those around what is being read.
-const MAX_MARKS: usize = 40;
+const MAX_MARKS: usize = 10;
+
+/// How long the pointer rests on a line near an end of a full outline before the lines move on by one, from the end inward. The
+/// nearer the end, the faster; the lines between the two ends stay where they are, so that one can be picked.
+const CREEP: [Duration; 3] = [Duration::from_millis(110), Duration::from_millis(180), Duration::from_millis(280)];
 
 /// The most characters of a message or an answer the card lays out, which is more than it has room for.
 const PREVIEW_CHARS: usize = 240;
@@ -30,15 +33,30 @@ const FADE: Duration = Duration::from_millis(220);
 /// How many rows of the list the view travels at most on the way to a message; a farther one is approached from there.
 const GLIDE_ROWS: usize = 12;
 
+/// Which way the lines of a long conversation move under the pointer, and how often by one line.
+fn creep_of(place: usize) -> Option<(bool, Duration)> {
+  let from_end = MAX_MARKS.saturating_sub(place + 1);
+  match (CREEP.get(place), CREEP.get(from_end)) {
+    (Some(&every), _) => Some((true, every)),
+    (_, Some(&every)) => Some((false, every)),
+    _ => None,
+  }
+}
+
 /// Which line the pointer is on, and where the wave came from, so that the lines move on from there.
 #[derive(Default)]
 pub(super) struct Outline {
-  /// The position of the message under the pointer.
+  /// The place, counted among the lines shown, of the one under the pointer. A place and not a message, since the messages move
+  /// under a resting pointer.
   hovered: Option<usize>,
-  /// The position it was on before the last change.
+  /// The place it was on before the last change.
   before: Option<usize>,
   /// Counts the changes; each one starts the movement anew.
   change: usize,
+  /// While the pointer is on the outline, which message its first line stands for; else the lines follow what is being read.
+  first: Option<usize>,
+  /// Moves the lines on while the pointer rests near an end.
+  creep: Option<Task<()>>,
   /// Whether the view was wide enough for the outline when last measured; unknown before the first frame.
   roomy: Option<bool>,
   /// Counts the changes of that; each one starts a fade, and the first measurement is none.
@@ -130,14 +148,40 @@ impl Chat {
     here - there
   }
 
-  /// Moves the wave to the message at `at`, or lets the lines rest.
-  fn hover_outline(&mut self, at: Option<usize>, cx: &mut Context<Self>) {
-    if self.outline.hovered == at {
+  /// Moves the wave to the line at `place`, or lets the lines rest. `first` is the message the top line stands for now; it is held
+  /// until the pointer leaves, so that reading on does not pull the lines from under it.
+  fn hover_outline(&mut self, place: Option<usize>, first: usize, cx: &mut Context<Self>) {
+    if self.outline.hovered == place {
       return;
     }
-    self.outline.before = std::mem::replace(&mut self.outline.hovered, at);
+    self.outline.before = std::mem::replace(&mut self.outline.hovered, place);
     self.outline.change += 1;
+    self.outline.first = place.map(|_| self.outline.first.unwrap_or(first));
+    // Another line is another pace, or none.
+    self.outline.creep = place.and_then(creep_of).map(|(up, every)| {
+      cx.spawn(async move |this, cx| loop {
+        cx.background_executor().timer(every).await;
+        if !matches!(this.update(cx, |this, cx| this.creep_outline(up, cx)), Ok(true)) {
+          return;
+        }
+      })
+    });
     cx.notify();
+  }
+
+  /// Moves the lines on by one message. `false` once they are at that end of the conversation.
+  fn creep_outline(&mut self, up: bool, cx: &mut Context<Self>) -> bool {
+    let Some(first) = self.outline.first else { return false };
+    let last = self.conversation.items.iter().filter(|item| matches!(item, Item::User { .. })).count().saturating_sub(MAX_MARKS);
+    let next = if up { first.saturating_sub(1) } else { (first + 1).min(last) };
+    if next == first {
+      return false;
+    }
+    self.outline.first = Some(next);
+    // The wave stays on its place; no line has a new width to move to.
+    self.outline.before = self.outline.hovered;
+    cx.notify();
+    true
   }
 
   /// Takes in whether there is room for the outline, and fades it when that changed.
@@ -148,6 +192,7 @@ impl Chat {
     let first = self.outline.roomy.replace(roomy).is_none();
     // A line under the pointer lets go of its card as the outline leaves.
     (self.outline.hovered, self.outline.before) = (None, None);
+    (self.outline.first, self.outline.creep) = (None, None);
     self.outline.fades += usize::from(!first);
     // A view that is narrow from the start has nothing to fade out.
     self.outline.leaving = (!roomy && !first).then(|| {
@@ -220,12 +265,12 @@ impl Chat {
     // The topmost message in sight is the one being read.
     let current = sight.first().copied();
     let reading = current.and_then(|current| asked.iter().position(|&at| at == current)).unwrap_or(asked.len() - 1);
-    let first = reading.saturating_sub(MAX_MARKS / 2).min(asked.len().saturating_sub(MAX_MARKS));
+    let following = reading.saturating_sub(MAX_MARKS / 2);
+    let first = self.outline.first.unwrap_or(following).min(asked.len().saturating_sub(MAX_MARKS));
+    // Only a conversation with more messages than lines has anywhere to move to.
+    let long = asked.len() > MAX_MARKS;
     let shown = &asked[first..asked.len().min(first + MAX_MARKS)];
-    // The wave is measured in lines, so the positions of the messages are turned into places among them.
-    let places: HashMap<usize, usize> = shown.iter().enumerate().map(|(place, &at)| (at, place)).collect();
-    let hovered = self.outline.hovered.and_then(|at| places.get(&at).copied());
-    let before = self.outline.before.and_then(|at| places.get(&at).copied());
+    let (hovered, before) = (self.outline.hovered, self.outline.before);
     let (bright, muted) = (cx.theme().foreground, cx.theme().muted_foreground);
     let change = self.outline.change;
     let marks: Vec<AnyElement> = shown
@@ -267,7 +312,11 @@ impl Chat {
           .on_hover(cx.listener(move |this, over: &bool, _, cx| {
             // Leaving is told by the column, so that moving from one line to the next never lets the wave rest in between.
             if *over {
-              this.hover_outline(Some(at), cx);
+              this.hover_outline(Some(place), first, cx);
+              // A short conversation has nothing to move to.
+              if !long {
+                this.outline.creep = None;
+              }
             }
           }))
           .on_click(cx.listener(move |this, _, _, cx| this.show_turn(at, cx)))
@@ -276,9 +325,9 @@ impl Chat {
       .collect();
     let column = v_flex()
       .id("chat-outline")
-      .on_hover(cx.listener(|this, over: &bool, _, cx| {
+      .on_hover(cx.listener(move |this, over: &bool, _, cx| {
         if !*over {
-          this.hover_outline(None, cx);
+          this.hover_outline(None, first, cx);
         }
       }))
       .children(marks);
@@ -308,8 +357,13 @@ impl Chat {
       .text_size(FONT_SIZE_SM)
       .child(div().line_clamp(2).text_ellipsis().font_weight(FontWeight::SEMIBOLD).text_color(cx.theme().foreground).child(asked))
       .children(answer.map(|answer| div().line_clamp(3).text_ellipsis().text_color(cx.theme().muted_foreground).child(answer)));
-    // It comes in from nothing, once for each message the pointer reaches.
-    let card = card.with_animation(SharedString::from(format!("chat-outline-card-{at}")), Animation::new(WAVE), |card, shown| card.opacity(shown));
+    // It comes in from nothing, once for each message the pointer reaches. While the lines move it stays solid, or it would blink.
+    let card = match self.outline.creep.is_some() {
+      true => card.into_any_element(),
+      false => card
+        .with_animation(SharedString::from(format!("chat-outline-card-{at}")), Animation::new(WAVE), |card, shown| card.opacity(shown))
+        .into_any_element(),
+    };
     // Above the messages, and beside the widest line.
     deferred(div().absolute().left_10().top(rems(-1.25)).child(card)).into_any_element()
   }

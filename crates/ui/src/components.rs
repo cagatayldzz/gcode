@@ -1,6 +1,5 @@
 //! Interface pieces used in more than one place.
 
-use crate::menu::MenuOnRightClick as _;
 use crate::strings::{tr, trf};
 use crate::theme::{colors, project_color, row_divider, Colors, FONT_SIZE, FONT_SIZE_SM};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -12,17 +11,15 @@ use gpui_kit::{
     h_flex,
     input::{Input, InputState, Textarea, TextareaState},
     label::Label,
-    menu::PopupMenuItem,
     scroll::{Scrollbar, ScrollbarAxis, ScrollbarHandle, ScrollbarMode, ScrollbarThumbStyle},
     skeleton::Skeleton,
     text::{TextView, TextViewStyle},
     tooltip::Tooltip,
-    v_flex, ActiveTheme as _, Disableable as _, Icon, Selectable as _, Sizable as _,
+    v_flex, ActiveTheme as _, Icon, Selectable as _, Sizable as _,
   },
   *,
 };
 use std::{rc::Rc, time::Duration};
-use ws_process::Server;
 use ws_storage::Project;
 
 /// How long one step of a mark that says work is going on lasts. Such a mark stays on screen for minutes and every frame of it
@@ -781,79 +778,6 @@ pub(crate) enum CardRequest {
   Open(u16),
   /// End the server on this port.
   Stop(u16),
-}
-
-/// Carries a row's request to whoever lists the rows.
-pub(crate) type CardAct = Rc<dyn Fn(CardRequest, &mut Window, &mut App)>;
-
-/// One line of a list: an icon and words, filled under the pointer.
-fn card_row(id: SharedString, icon: SharedString, cx: &App) -> Stateful<Div> {
-  let palette = colors(cx);
-  h_flex()
-    .id(id)
-    .gap_2p5()
-    .px_2()
-    .py_0p5()
-    .items_center()
-    .rounded_md()
-    .cursor_pointer()
-    .hover(|row| row.bg(palette.hover))
-    .child(Icon::empty().path(icon).size_4().flex_none().text_color(cx.theme().muted_foreground))
-}
-
-/// The local servers of the project, under their heading; `None` while there are none. A click shows one beside the conversation.
-pub(crate) fn server_rows(servers: &[Server], act: CardAct, cx: &App) -> Option<Div> {
-  if servers.is_empty() {
-    return None;
-  }
-  let muted = cx.theme().muted_foreground;
-  let rows = servers.iter().map(|server| {
-    let (port, act, stop, menu_act) = (server.port, act.clone(), act.clone(), act.clone());
-    let (stoppable, stopping) = (server.stoppable, server.stopping);
-    let group = SharedString::from(format!("server-group-{port}"));
-    let button = stoppable.then(|| {
-      let button = Button::new(SharedString::from(format!("card-server-stop-{port}")))
-        .ghost()
-        .xsmall()
-        .icon(Icon::empty().path("icons/square.svg"))
-        .tooltip(trf("componentsStopServerPort", &[&port]))
-        .loading(stopping)
-        .disabled(stopping)
-        .on_click(move |_, window, cx| {
-          // The row under the button opens the address, which a stop must not do.
-          cx.stop_propagation();
-          stop(CardRequest::Stop(port), window, cx)
-        });
-      // Seen while the pointer is on the row, and for as long as the server is being stopped.
-      div().ml_auto().flex_none().when(!stopping, |room| room.invisible().group_hover(group.clone(), |room| room.visible())).child(button)
-    });
-    let row = card_row(SharedString::from(format!("card-server-{port}")), "icons/globe.svg".into(), cx)
-      .group(group.clone())
-      .child(v_flex().min_w_0().child(format!("localhost:{port}")).child(
-        div().text_size(FONT_SIZE_SM).text_color(muted).truncate().child(if stopping {
-          tr("commonStopping").to_string()
-        } else {
-          server.program.clone()
-        }),
-      ))
-      .children(button)
-      .on_click(move |_, window, cx| act(CardRequest::Open(port), window, cx))
-      .test_support();
-    div().id(SharedString::from(format!("card-server-menu-{port}"))).child(row).native_context_menu(
-      move |menu, _, _| {
-        let (open, stop) = (menu_act.clone(), menu_act.clone());
-        let menu = menu.item(PopupMenuItem::new(tr("commonOpen")).on_click(move |_, window, cx| open(CardRequest::Open(port), window, cx)));
-        if !stoppable {
-          return menu;
-        }
-        menu.item(
-          PopupMenuItem::new(tr("componentsStopServer")).disabled(stopping).on_click(move |_, window, cx| stop(CardRequest::Stop(port), window, cx)),
-        )
-      },
-      cx,
-    )
-  });
-  Some(v_flex().child(div().px_2().text_size(FONT_SIZE_SM).text_color(muted).child(tr("componentsServers"))).children(rows))
 }
 
 /// One choice of a [`segmented`] control: what it is called and its mark.

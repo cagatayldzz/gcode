@@ -3,6 +3,7 @@
 use crate::strings::{tr, trf};
 use crate::{
   components::display_path,
+  menu::MenuButton as _,
   theme::{colors, FONT_SIZE, FONT_SIZE_SM},
 };
 use gpui_kit::prelude::FluentBuilder as _;
@@ -12,10 +13,10 @@ use gpui_kit::{
     h_flex,
     input::{InputState, TextareaState},
     label::Label,
+    menu::PopupMenuItem,
     scroll::ScrollableElement as _,
-    select::{Select, SelectState},
     switch::Switch,
-    v_flex, ActiveTheme as _, IndexPath, WindowExt as _,
+    v_flex, ActiveTheme as _, Side, Sizable as _, WindowExt as _,
   },
   *,
 };
@@ -30,17 +31,15 @@ pub(crate) struct CommitSettingsSaved {
   pub instructions: Option<String>,
 }
 
-type Choice = Entity<SelectState<Vec<SharedString>>>;
-
 /// Edits the commit-message generator's credentials, model, and prompt options.
 pub(crate) struct CommitSettings {
   config: Config,
   api_key: Entity<InputState>,
   api_url: Entity<InputState>,
+  /// The values each menu offers, the saved one among them.
   models: Vec<String>,
-  model: Choice,
-  tokens: Choice,
-  language: Choice,
+  limits: Vec<u32>,
+  languages: Vec<(String, String)>,
   instructions: Entity<TextareaState>,
 }
 
@@ -56,12 +55,6 @@ fn token_label(tokens: u32) -> String {
     true => trf("commitSettingsDigitsTokensRecommended", &[&digits]),
     false => trf("commitSettingsDigitsTokens", &[&digits]),
   }
-}
-
-/// Build a selector with these items and the chosen one.
-fn choice(items: Vec<String>, selected: usize, window: &mut Window, cx: &mut Context<CommitSettings>) -> Choice {
-  let items: Vec<SharedString> = items.into_iter().map(SharedString::from).collect();
-  cx.new(|cx| SelectState::new(items, Some(IndexPath::default().row(selected)), window, cx))
 }
 
 impl CommitSettings {
@@ -80,12 +73,6 @@ impl CommitSettings {
     if !languages.iter().any(|(code, _)| *code == config.language) {
       languages.insert(0, (config.language.clone(), config.language.clone()));
     }
-    let model_index = models.iter().position(|model| *model == config.model).unwrap_or(0);
-    let token_index = limits.iter().position(|limit| *limit == config.max_input_tokens).unwrap_or(0);
-    let language_index = languages.iter().position(|(code, _)| *code == config.language).unwrap_or(0);
-    let model = choice(models.clone(), model_index, window, cx);
-    let tokens = choice(limits.iter().map(|limit| token_label(*limit)).collect(), token_index, window, cx);
-    let language = choice(languages.into_iter().map(|(_, label)| label).collect(), language_index, window, cx);
     let api_key = {
       let value = config.api_key.clone();
       cx.new(|cx| InputState::new(window, cx).masked(true).placeholder("sk-…").default_value(value))
@@ -96,35 +83,41 @@ impl CommitSettings {
     };
     let text = instructions.unwrap_or_else(|| DEFAULT_INSTRUCTIONS.to_string());
     let instructions = cx.new(|cx| TextareaState::new(window, cx).rows(4).placeholder(tr("commitSettingsOptionalInstructions")).default_value(text));
-    Self { config, api_key, api_url, models, model, tokens, language, instructions }
+    Self { config, api_key, api_url, models, limits, languages, instructions }
   }
 
   /// Validate the form before emitting the settings for the workspace to persist.
   fn save(&mut self, cx: &mut Context<Self>) {
     let mut config = self.config.clone();
-    if let Some(model) = self.model.read(cx).selected_index(cx).and_then(|index| self.models.get(index.row)) {
-      config.model = model.clone();
-    }
-    let mut limits: Vec<u32> = TOKEN_LIMITS.to_vec();
-    if !limits.contains(&config.max_input_tokens) {
-      limits.push(config.max_input_tokens);
-      limits.sort_unstable();
-    }
-    if let Some(limit) = self.tokens.read(cx).selected_index(cx).and_then(|index| limits.get(index.row)) {
-      config.max_input_tokens = *limit;
-    }
-    let mut codes: Vec<String> = LANGUAGES.iter().map(|(code, _)| code.to_string()).collect();
-    if !codes.contains(&config.language) {
-      codes.insert(0, config.language.clone());
-    }
-    if let Some(code) = self.language.read(cx).selected_index(cx).and_then(|index| codes.get(index.row)) {
-      config.language = code.clone();
-    }
     config.api_key = self.api_key.read(cx).value().trim().to_string();
     config.api_url = self.api_url.read(cx).value().trim().to_string();
     let text = self.instructions.read(cx).value().trim().to_string();
     let instructions = (text != DEFAULT_INSTRUCTIONS).then_some(text);
     cx.emit(CommitSettingsSaved { config, instructions });
+  }
+
+  /// A button naming the chosen value, whose menu offers `labels` and writes the position picked with `change`.
+  fn picker(
+    &self,
+    id: &'static str,
+    labels: Vec<SharedString>,
+    chosen: usize,
+    change: fn(&mut Self, usize),
+    cx: &mut Context<Self>,
+  ) -> impl IntoElement {
+    let label = labels.get(chosen).cloned().unwrap_or_default();
+    let form = cx.entity().downgrade();
+    Button::new(id).small().outline().w_full().label(label).dropdown_caret(true).native_dropdown_menu(move |menu, _, _| {
+      labels.iter().enumerate().fold(menu.check_side(Side::Right).max_h(px(256.)).scrollable(true), |menu, (at, label)| {
+        let form = form.clone();
+        menu.item(PopupMenuItem::new(label.clone()).checked(at == chosen).on_click(move |_, _, cx| {
+          let _ = form.update(cx, |this, cx| {
+            change(this, at);
+            cx.notify();
+          });
+        }))
+      })
+    })
   }
 
   /// A titled group of rows with a line between them.
@@ -166,12 +159,21 @@ impl Render for CommitSettings {
   /// Display the service's fields and the prompt configuration controls.
   fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let muted = cx.theme().muted_foreground;
+    let chosen = self.models.iter().position(|model| *model == self.config.model).unwrap_or(0);
+    let labels = self.models.iter().map(|model| model.clone().into()).collect();
+    let models = self.picker("commit-settings-model", labels, chosen, |this, at| this.config.model = this.models[at].clone(), cx);
+    let chosen = self.limits.iter().position(|limit| *limit == self.config.max_input_tokens).unwrap_or(0);
+    let labels = self.limits.iter().map(|limit| token_label(*limit).into()).collect();
+    let tokens = self.picker("commit-settings-tokens", labels, chosen, |this, at| this.config.max_input_tokens = this.limits[at], cx);
+    let chosen = self.languages.iter().position(|(code, _)| *code == self.config.language).unwrap_or(0);
+    let labels = self.languages.iter().map(|(_, label)| label.clone().into()).collect();
+    let languages = self.picker("commit-settings-language", labels, chosen, |this, at| this.config.language = this.languages[at].0.clone(), cx);
     let generation_rows = vec![
       Self::row(tr("commitSettingsApiKey"), div().w_64().child(crate::components::soft_input(&self.api_key, cx).mask_toggle())),
       Self::row(tr("commitSettingsApiUrl"), div().w_64().child(crate::components::soft_input(&self.api_url, cx))),
-      Self::row(tr("commonModel"), div().w_64().child(Select::new(&self.model).menu_width(px(256.)))),
-      Self::row(tr("commitSettingsLargestDiff"), div().w_64().child(Select::new(&self.tokens).menu_width(px(256.)))),
-      Self::row(tr("commonLanguage"), div().w_64().child(Select::new(&self.language).menu_width(px(256.)))),
+      Self::row(tr("commonModel"), div().w_64().child(models)),
+      Self::row(tr("commitSettingsLargestDiff"), div().w_64().child(tokens)),
+      Self::row(tr("commonLanguage"), div().w_64().child(languages)),
       Self::row(tr("commitSettingsCommitFormat"), Label::new(tr("commonConventionalCommits")).text_color(muted)),
     ];
     let help = tr("commitSettingsLargerDiff");

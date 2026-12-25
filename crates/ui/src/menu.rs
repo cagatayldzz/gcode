@@ -12,8 +12,8 @@ use gpui_kit::{
   prelude::{FluentBuilder, *},
 };
 use gpui_kit::{
-  div, point, px, Action, Anchor, AnyElement, App, Bounds, ClickEvent, Context, FocusHandle, Global, IntoElement, MouseButton, Pixels, Point,
-  SharedString, Window,
+  div, font, point, px, Action, Anchor, AnyElement, App, Bounds, ClickEvent, Context, FocusHandle, Global, IntoElement, MouseButton, Pixels, Point,
+  SharedString, TextRun, Window,
 };
 use std::{
   cell::{Cell, RefCell},
@@ -25,8 +25,16 @@ const SYSTEM_ROW: Pixels = px(24.);
 const SYSTEM_LINE: Pixels = px(11.);
 const SYSTEM_PADDING: Pixels = px(5.);
 
-/// The space between a button and the system menu that opens above it.
+/// The space between a button and the system menu that opens above or under it.
 const SYSTEM_GAP: Pixels = px(4.);
+
+/// The size of the letters in the system's menus, and the room beside them, for the same reason as the heights: the margin at
+/// each end of a row, and what a column of ticks, a column of icons and the arrow of a submenu each add.
+const SYSTEM_TEXT: Pixels = px(13.);
+const SYSTEM_MARGIN: Pixels = px(15.);
+const SYSTEM_TICKS: Pixels = px(12.);
+const SYSTEM_ICONS: Pixels = px(22.);
+const SYSTEM_ARROW: Pixels = px(20.);
 
 /// What runs when a row without an action of its own is chosen.
 type Handler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
@@ -157,6 +165,34 @@ impl Menu {
   fn system_height(&self) -> Pixels {
     let lines = self.entries.iter().filter(|entry| matches!(entry, Entry::Separator)).count();
     SYSTEM_ROW * (self.entries.len() - lines) as f32 + SYSTEM_LINE * lines as f32 + SYSTEM_PADDING * 2.
+  }
+
+  /// About how wide the system draws the menu: its longest name and the room beside it.
+  fn system_width(&self, window: &Window) -> Pixels {
+    let (mut text, mut ticks, mut icons, mut arrows) = (Pixels::ZERO, false, false, false);
+    for entry in &self.entries {
+      let label = match entry {
+        Entry::Separator => continue,
+        Entry::Label(label) => label.clone(),
+        Entry::Submenu(icon, label, _) => {
+          arrows = true;
+          icons |= icon.is_some();
+          label.clone()
+        }
+        Entry::Item(PopupMenuItem::Item { icon, label, checked, .. }) => {
+          // A row has either a tick or an icon, as `system_row` makes it.
+          ticks |= *checked;
+          icons |= icon.is_some() && !checked;
+          label.clone()
+        }
+        Entry::Item(PopupMenuItem::Label(label)) => label.clone(),
+        Entry::Item(_) => continue,
+      };
+      let run = TextRun { len: label.len(), font: font(".SystemUIFont"), ..Default::default() };
+      text = text.max(window.text_system().shape_line(label, SYSTEM_TEXT, &[run], None).width);
+    }
+    let room = |used: bool, width: Pixels| if used { width } else { Pixels::ZERO };
+    SYSTEM_MARGIN * 2. + text + room(ticks, SYSTEM_TICKS) + room(icons, SYSTEM_ICONS) + room(arrows, SYSTEM_ARROW)
   }
 
   /// The same entries as the Kit's menu.
@@ -299,24 +335,30 @@ impl RenderOnce for DropdownButton {
   fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
     let build = self.build;
     if cx.has_global::<SystemMenus>() {
-      // A menu that hangs down opens at the click, where the system puts it.
-      if !matches!(self.anchor, Anchor::BottomLeft | Anchor::BottomRight) {
+      // A menu that hangs from a left corner opens at the click, where the system puts it.
+      if !matches!(self.anchor, Anchor::BottomLeft | Anchor::BottomRight | Anchor::TopRight) {
         return self
           .button
           .on_click(move |event, window, cx| build(Menu::default(), window, cx).show(event.position(), window, cx))
           .into_any_element();
       }
-      // One that belongs above its button is placed by the button's own edges, so it opens at the same spot wherever the button is
+      // One that belongs above its button, or under it and leftward from its right edge, is placed by the button's own edges, so it opens at the same spot wherever the button is
       // pressed. The frame around the button records them, because a child of the button would change how the Kit lays it out.
       let bounds = Rc::new(Cell::new(Bounds::default()));
-      let (measured, align_left) = (bounds.clone(), self.anchor == Anchor::BottomLeft);
+      let (measured, anchor) = (bounds.clone(), self.anchor);
       let button = self.button.on_click(move |event, window, cx| {
         let menu = build(Menu::default(), window, cx);
         let button = bounds.get();
-        // The system does not tell how wide a menu will be, so only a left edge can be lined up; the other kind stays at the click.
-        let x = if align_left { button.left() } else { event.position().x };
-        // The system hangs a menu down from the point it is given, so this one starts its own height above the button.
-        let y = button.top() - menu.system_height() - SYSTEM_GAP;
+        let (x, y) = match anchor {
+          // The system hangs a menu down and to the right of the point it is given, so this one starts its own width before
+          // the button's right edge.
+          Anchor::TopRight => (button.right() - menu.system_width(window), button.bottom() + SYSTEM_GAP),
+          // And one above the button starts its own height over it. Only a left edge is lined up; the other kind stays at the click.
+          _ => {
+            let x = if anchor == Anchor::BottomLeft { button.left() } else { event.position().x };
+            (x, button.top() - menu.system_height() - SYSTEM_GAP)
+          }
+        };
         menu.show(point(x, y), window, cx)
       });
       return div().flex().flex_none().child(button).on_prepaint(move |bounds, _, _| measured.set(bounds)).into_any_element();
@@ -333,7 +375,8 @@ pub(crate) trait MenuButton {
   /// Opens the menu `build` gives when the button is pressed.
   fn native_dropdown_menu(self, build: impl Fn(Menu, &mut Window, &mut App) -> Menu + 'static) -> DropdownButton;
 
-  /// The same, saying which corner of the button the drawn menu hangs from.
+  /// The same, saying how the menu hangs: a top right anchor puts it under the button with their right edges in line, a bottom
+  /// one over the button. The drawn menu hangs from that corner.
   fn native_dropdown_menu_with_anchor(self, anchor: Anchor, build: impl Fn(Menu, &mut Window, &mut App) -> Menu + 'static) -> DropdownButton;
 }
 

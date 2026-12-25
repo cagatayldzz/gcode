@@ -356,6 +356,24 @@ fn a_line_of_the_outline_scrolls_to_its_message(cx: &mut TestAppContext) {
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
     assert!(window.try_find("chat-copy-0").is_none(), "the conversation opens at its end");
+    // The messages of the user are at the even positions.
+    let shown: Vec<usize> =
+      (0..30).map(|turn| turn * 2).filter(|at| window.try_find(gpui_kit::SharedString::from(format!("chat-outline-{at}"))).is_some()).collect();
+    assert_eq!(shown.len(), 10, "ten lines, those around what is read");
+    assert!(shown[0] > 0);
+    // Resting on the top line moves the lines toward the first message.
+    let point = window.find(gpui_kit::SharedString::from(format!("chat-outline-{}", shown[0]))).bounds().center();
+    window.pointer_move(point, None, cx);
+  })
+  .unwrap();
+  for _ in 0..30 {
+    draw(cx);
+    cx.executor().advance_clock(std::time::Duration::from_millis(120));
+  }
+  draw(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("chat-outline-58").is_none(), "the last lines have made room");
     window.click("chat-outline-0", cx);
   })
   .unwrap();
