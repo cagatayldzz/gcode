@@ -41,8 +41,6 @@ pub(super) struct Composer {
   /// The sign-in picked for this conversation, by the id of an added account (`Some(None)` is the agent's own); `None` follows
   /// the one marked in Settings.
   pub account: Option<Option<String>>,
-  /// The conversation that delegates what is written here; `None` for an ordinary new conversation.
-  pub parent: Option<String>,
 }
 
 impl Workspace {
@@ -82,18 +80,8 @@ impl Workspace {
     if self.composer.as_ref().is_some_and(|composer| composer.project != project) {
       self.composer_branch.update(cx, |input, cx| input.set_value("", window, cx));
     }
-    self.composer = Some(Composer {
-      project,
-      draft,
-      assistant,
-      model,
-      mode,
-      effort: None,
-      options_open: false,
-      card: CardView::default(),
-      account: None,
-      parent: None,
-    });
+    self.composer =
+      Some(Composer { project, draft, assistant, model, mode, effort: None, options_open: false, card: CardView::default(), account: None });
     self.read_composer_branch(cx);
     if let Some(project) = self.composer.as_ref().map(|composer| composer.project.clone()) {
       self.read_shared_actions(project, cx);
@@ -170,11 +158,6 @@ impl Workspace {
       window.push_notification(crate::failure(tr("composerWriteFirst")), cx);
       return;
     }
-    let parent = composer.parent.clone();
-    if parent.is_some() && conversation.is_none() {
-      window.push_notification(crate::failure(tr("composerTaskNeeds")), cx);
-      return;
-    }
     let (agent, signed_in) = (assistant.id.clone(), account.as_ref().map(|account| account.id.clone()));
     if let Some(mut conversation) = conversation {
       let name = self.composer_branch.read(cx).value().trim().to_string();
@@ -189,14 +172,11 @@ impl Workspace {
       // What a conversation is started with is the newest choice, so its follow-ups go there too.
       self.choose_for_app(agent, signed_in, cx);
       // The panel opened while writing goes on beside the conversation.
-      if let Some(owner) = self.side_owner(cx).filter(|_| parent.is_none()) {
+      if let Some(owner) = self.side_owner(cx) {
         self.move_side(&owner, super::side_panel::SideOwner::Chat(conversation.id.clone()));
       }
       self.clear_composer(window, cx);
-      match parent {
-        Some(parent) => self.delegate(conversation, parent, message, window, cx),
-        None => self.begin_chat(conversation, message, window, cx),
-      }
+      self.begin_chat(conversation, message, window, cx);
       return;
     }
     self.run_conversation(project, line(), window, cx);
@@ -531,23 +511,10 @@ impl Workspace {
       )
     });
     let attaching = workspace.downgrade();
-    // Plan mode is offered where the assistant has one.
-    let options = self.composer_options(composer, cx);
-    let plan = options.as_ref().and_then(|options| named(&options.modes, "Plan").map(|_| options.mode.as_deref() == Some("Plan")));
-    let planning = workspace.downgrade();
     let add = plus_button(
       "composer-attach",
-      plan,
       move |directories, window, cx| {
         let _ = attaching.update(cx, |this, cx| this.pick_composer_attachments(directories, window, cx));
-      },
-      move |on, window, cx| {
-        let _ = planning.update(cx, |this, cx| {
-          // Turning it off goes back to the mode chosen in the settings.
-          let usual = this.settings.read(cx).preferences.agents.mode.clone();
-          let mode = if on { Some("Plan".to_string()) } else { Some(usual).filter(|mode| mode != "Plan") };
-          this.composer_action(CardAction::Mode(mode), window, cx);
-        });
       },
       cx,
     );

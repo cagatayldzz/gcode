@@ -754,7 +754,7 @@ pub(crate) fn apply_theme(preferences: &Preferences, window: &mut Window, cx: &m
     colors.sidebar_primary_foreground = c.on_accent;
     colors.border = c.border;
     colors.input = c.control_border;
-    // Every modal dims the window as much as the settings do.
+    // Every modal dims the window by the same amount.
     colors.overlay = gpui_kit::black().opacity(MODAL_SHADE);
     colors.title_bar = c.rail;
     colors.title_bar_border = c.border;

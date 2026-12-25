@@ -68,8 +68,6 @@ impl Chat {
       edits,
       blocked: Vec::new(),
       conversation,
-      tasks: Vec::new(),
-      task_parent: None,
       store,
       settings,
       assistants_off: Vec::new(),

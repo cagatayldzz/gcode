@@ -87,7 +87,7 @@ impl Chat {
   fn git_menu(&self, step: &GitStep, cx: &mut Context<Self>) -> impl IntoElement + use<> {
     let chat = cx.entity().downgrade();
     // A commit needs changes of this conversation that are not on a branch yet, and nothing else at work on them.
-    let can_commit = self.conversation.changed && !self.conversation.working && !self.conversation.pushing && self.conversation.parent.is_none();
+    let can_commit = self.conversation.changed && !self.conversation.working && !self.conversation.pushing;
     let can_push = step.ready && self.conversation.board_status() == Status::Changed;
     // Any branch can receive what is committed, while nothing is changing it.
     let can_push_to = self.conversation.open_branch().is_some() && !self.conversation.working && !self.conversation.pushing;

@@ -43,14 +43,6 @@ a message of yours, puts back the files the conversation changed since then. It 
 somebody else to those files are overwritten too. The notification afterwards offers **Undo**. Only files are restored, not the
 conversation, and a folder outside Git has no checkpoints.
 
-## Delegating tasks
-
-In a thread's details, **Delegate a task** (**+** beside **Tasks**) starts another thread with a separate copy of the repository, made
-from the files as they are now. Up to three tasks of a thread run at once; the rest wait. When a task's first turn ends, its answer,
-the names of the files it changed and the location of its copy are sent back to the parent thread. **The changes are not applied to your
-folder**: have the parent assistant read the copy and apply what you want to keep. **Stop all** stops the tasks, as does stopping the
-parent. A task cannot delegate further, and delegating needs a Git repository.
-
 ## Merging and discarding threads
 
 Right-click a thread to pin, copy, archive or delete it, or to open its project's settings.

@@ -23,7 +23,6 @@ Everything gCode owns lives in one data directory:
 ├── models.json                the models the installed assistants last reported, shown at once at the next start
 ├── drafts/<id>.json         messages for new conversations that were not sent yet (mode 0600), each until it is sent, emptied or deleted
 ├── relays/<id>/             the running assistant of a conversation (see Conversations); mode 0700
-├── worktrees/<id>/          the separate checkout a delegated task works in; kept when deleting the task if it holds changes
 ├── tool_servers.json        the profile's tool servers, as an `mcpServers` object, edited by the user
 ├── edits/                   which conversation has which file, and who waits for it (see Conversations)
 ├── attachments/<time>-<name>   copies of the pictures and videos attached in a message box, so that a sent message still shows them after the original is gone; removed with the only conversation that names them, or 30 days after being made when nothing names them
@@ -407,12 +406,6 @@ A conversation started from an issue (*Send to agent* in Code Review) names it i
 opened from it ends with `Closes #N`. On GitHub the issue follows the work (`workspace/issue_stages.rs`): *In progress* when the
 first turn starts and again when new code waits, *In review* once the pull request is open, *Done* when it is merged. The stage last
 sent is kept in the conversation (`issue_stage`). Before the branch is first pushed it is created as a branch linked to the issue. Once a branch the app made is merged it is deleted locally; a branch the user named is kept.
-
-A task delegated from a conversation (the footer, *Tasks*) is a conversation with a `parent`. It works in a detached worktree
-under `worktrees/<id>`, made from a checkpoint of the parent's files, so it cannot write where the parent or another task writes.
-At most three tasks of one parent run at once; the others keep their message in `waiting_task`. When the first turn of a task ends,
-its answer, the changed files and the place of the copy are sent to the parent. Stopping the parent stops its tasks. A task
-delegates no tasks of its own, and a folder outside Git cannot delegate.
 
 Tool servers come from a project's `.mcp.json` and from the profile's `tool_servers.json`. All are off until allowed in Project
 settings; `trust.json` keeps each approval as project, name and exact definition. A start of a conversation rejects the project's

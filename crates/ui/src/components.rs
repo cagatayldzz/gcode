@@ -17,7 +17,7 @@ use gpui_kit::{
     skeleton::Skeleton,
     text::{TextView, TextViewStyle},
     tooltip::Tooltip,
-    v_flex, ActiveTheme as _, Disableable as _, Icon, IconName, Selectable as _, Sizable as _,
+    v_flex, ActiveTheme as _, Disableable as _, Icon, Selectable as _, Sizable as _,
   },
   *,
 };
@@ -35,13 +35,19 @@ pub(crate) fn working_animation(steps: u32) -> Animation {
   Animation::new(WORK_STEP * steps).repeat_synced().with_steps(steps as usize)
 }
 
-/// The spinner of work that goes on for long, such as an assistant's turn. The Kit's `Spinner` is for short waits: it redraws
-/// with every frame of the display.
-pub(crate) fn working_spinner(id: impl Into<ElementId>, color: Hsla) -> impl IntoElement {
-  Icon::new(IconName::Loader)
-    .xsmall()
-    .text_color(color)
-    .with_animation(id, working_animation(8), |icon, turned| icon.transform(Transformation::rotate(percentage(turned))))
+/// Nine small dots that light up in turn while the assistant is busy.
+pub(crate) fn thinking_dots(id: &'static str, color: Hsla) -> impl IntoElement {
+  div().flex_none().size_3().with_animation(id, working_animation(9), move |grid, delta| {
+    let rows = (0..3).map(|row| {
+      let dots = (0..3).map(|column| {
+        // The light runs along the diagonals.
+        let phase = (delta - (row + column) as f32 / 6.).rem_euclid(1.);
+        div().size(rems(0.1875)).rounded_full().bg(color.opacity(0.25 + 0.75 * (1. - phase)))
+      });
+      h_flex().justify_between().children(dots)
+    });
+    grid.child(v_flex().size_full().justify_between().children(rows))
+  })
 }
 
 /// Words that say what is being done right now, slowly fading out and back in.
@@ -96,13 +102,21 @@ pub(crate) struct SpinButton {
   id: SharedString,
   button: Button,
   tint: Hsla,
+  /// Whether the mark is drawn at the size of the icons in the status bar.
+  small_mark: bool,
   on_click: Click,
 }
 
 impl SpinButton {
   /// `button` is the button without its mark; `id` keeps the count of clicks and must be its own.
   pub fn new(id: impl Into<SharedString>, button: Button, tint: Hsla, on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Self {
-    Self { id: id.into(), button, tint, on_click: Rc::new(on_click) }
+    Self { id: id.into(), button, tint, small_mark: false, on_click: Rc::new(on_click) }
+  }
+
+  /// Draws the mark a step smaller, so that it matches the icons beside it where they are small.
+  pub fn small_mark(mut self) -> Self {
+    self.small_mark = true;
+    self
   }
 }
 
@@ -111,7 +125,8 @@ impl RenderOnce for SpinButton {
   fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
     let turns = window.use_keyed_state(self.id, cx, |_, _| 0usize);
     let count = *turns.read(cx);
-    let icon = Icon::empty().path(REFRESH_ICON).size_4().text_color(self.tint);
+    let icon = Icon::empty().path(REFRESH_ICON).text_color(self.tint);
+    let icon = if self.small_mark { icon.size_3p5() } else { icon.size_4() };
     let icon = match count {
       0 => icon.into_any_element(),
       _ => icon
@@ -177,15 +192,6 @@ pub(crate) const MODAL_WIDTH: Pixels = px(480.);
 
 /// The width of a modal that shows lists, code or tables.
 pub(crate) const MODAL_WIDE: Pixels = px(720.);
-
-/// The share of the window's width a large modal takes, as the settings do.
-pub(crate) const LARGE_MODAL_WIDTH_SHARE: f32 = 0.82;
-
-/// The share of the window's height a large modal takes.
-pub(crate) const LARGE_MODAL_HEIGHT_SHARE: f32 = 0.86;
-
-/// The widest a large modal gets, in root ems, so that its rows stay easy to read on a big screen.
-pub(crate) const LARGE_MODAL_MAX_REMS: f32 = 72.;
 
 /// The width of a modal that searches and picks.
 pub(crate) const PICKER_WIDTH: Pixels = px(560.);

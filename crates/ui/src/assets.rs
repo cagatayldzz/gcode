@@ -13,7 +13,7 @@ const APP_ICON_PNG: &[u8] = include_bytes!("../../../apps/gcode-desktop/resource
 /// The desktop asset source shared by all windows.
 pub struct Assets;
 
-/// The app's own icons: the marks of a conversation's status, the button of its summary and the logos of the assistants.
+/// The app's own icons: the marks of a conversation's status, the buttons of its summary and changes, and the logos of the assistants.
 const STATUS_SVGS: &[(&str, &[u8])] = &[
   ("status/draft.svg", include_bytes!("../assets/status/draft.svg")),
   ("status/in-progress.svg", include_bytes!("../assets/status/in-progress.svg")),
@@ -23,6 +23,7 @@ const STATUS_SVGS: &[(&str, &[u8])] = &[
   ("status/done.svg", include_bytes!("../assets/status/done.svg")),
   ("assistants/claude.svg", include_bytes!("../assets/assistants/claude.svg")),
   ("panel/summary.svg", include_bytes!("../assets/panel/summary.svg")),
+  ("panel/changes.svg", include_bytes!("../assets/panel/changes.svg")),
 ];
 
 /// Sorted virtual paths and SVG bytes, used for lookup and asset enumeration.

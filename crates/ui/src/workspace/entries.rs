@@ -153,9 +153,7 @@ impl Workspace {
 
   /// Opens a file from the Explorer in the editor.
   pub(super) fn open_file(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-    self.automations_open = false;
-    self.composer = None;
-    self.shown_chat = None;
+    self.leave_settings();
     // A file is read in the Files tab, not over the changes.
     if self.sidebar_tab == SidebarTab::Git {
       self.sidebar_tab = SidebarTab::Explorer;

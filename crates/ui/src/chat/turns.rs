@@ -5,7 +5,8 @@ use super::{
   *,
 };
 use crate::attachment_marks::Kind;
-use crate::components::{icon_tile, working_animation, working_text, KeyboardStop as _};
+use crate::components::thinking_dots;
+use crate::components::{icon_tile, working_text, KeyboardStop as _};
 use crate::menu::{MenuButton as _, MenuOnRightClick as _};
 use crate::strings::{tr, trf, trn};
 use crate::tool_steps::{self, ToolKind};
@@ -17,21 +18,6 @@ const ROW_FOLD: usize = usize::MAX / 2;
 
 /// How many changed files the card of a turn lists before the rest is asked for.
 const SHOWN_CHANGES: usize = 3;
-
-/// Nine small dots that light up in turn while the assistant is busy.
-pub(super) fn thinking_dots(id: &'static str, color: Hsla) -> impl IntoElement {
-  div().flex_none().size_3().with_animation(id, working_animation(9), move |grid, delta| {
-    let rows = (0..3).map(|row| {
-      let dots = (0..3).map(|column| {
-        // The light runs along the diagonals.
-        let phase = (delta - (row + column) as f32 / 6.).rem_euclid(1.);
-        div().size(rems(0.1875)).rounded_full().bg(color.opacity(0.25 + 0.75 * (1. - phase)))
-      });
-      h_flex().justify_between().children(dots)
-    });
-    grid.child(v_flex().size_full().justify_between().children(rows))
-  })
-}
 
 /// When something was said, as a person would say it: "today at 9:47 PM", "yesterday at 9:47 PM", or the date and the time.
 /// The second text is the full date, for a tooltip. The times are the computer's local time.

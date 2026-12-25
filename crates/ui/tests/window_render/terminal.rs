@@ -87,6 +87,8 @@ fn an_action_can_open_its_terminal_at_the_right(cx: &mut TestAppContext) {
   })
   .unwrap();
   draw_every_window(cx);
+  cx.simulate_keystrokes(handle, "down enter");
+  draw_every_window(cx);
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
     assert!(window.try_find("side-shell-close").is_some(), "the panel has the action's terminal");
@@ -107,6 +109,8 @@ fn the_footer_runs_a_command_of_the_project_file(cx: &mut TestAppContext) {
     window.click("footer-action", cx);
   })
   .unwrap();
+  draw_every_window(cx);
+  cx.simulate_keystrokes(handle, "down enter");
   draw_every_window(cx);
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);

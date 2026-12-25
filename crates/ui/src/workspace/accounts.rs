@@ -47,7 +47,7 @@ impl Workspace {
     self.open_settings_page("General", window, cx);
   }
 
-  /// Closes the settings modal and gives the keyboard back to the window.
+  /// Closes the settings and gives the keyboard back to the window.
   pub(super) fn close_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     self._settings_view_observer = None;
     self.app_settings = None;
@@ -243,7 +243,7 @@ impl Workspace {
     });
     let settings = self.settings.clone();
     let view = cx.new(|cx| SettingsWindow::new(settings, workspace, fallback, profiles, accounts, updates, page, window, cx));
-    // The settings are a modal over the window: what was on screen stays where it was.
+    // The settings cover the main area; what was on screen is kept and comes back when they are closed.
     // The workspace draws the settings view itself, so it draws again when the view changes.
     self._settings_view_observer = Some(cx.observe(&view, |_, _, cx| cx.notify()));
     self.app_settings = Some(view);

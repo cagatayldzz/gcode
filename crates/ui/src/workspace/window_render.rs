@@ -199,7 +199,8 @@ impl Render for Workspace {
     };
     // The saved sidebar width, kept inside the range the panel allows. The settings views' menus have it too.
     let sidebar_width = crate::settings::sidebar_width(&self.settings, cx);
-    // The menu and the page of the settings view that is open, taken from its entity; they are drawn in a modal over the window.
+    // The menu and the page of the settings view that is open, taken from its entity; they are drawn in place of
+    // everything right of the rail.
     let settings_parts =
       if let Some(settings) = self.app_settings.clone() { Some(settings.update(cx, |settings, cx| settings.parts(window, cx))) } else { None };
     // The browser's view is native and lies over everything drawn here, so each frame says whether it may show.
@@ -209,7 +210,10 @@ impl Render for Workspace {
       .min_h_0()
       // The project rail runs down the left edge, under the title band.
       .when(!self.zen, |row| row.child(self.render_project_rail(cx)))
-      .child(
+      // Settings take everything right of the rail: neither the column of threads nor a panel or status bar stays beside them.
+      .child(if let Some((menu, body)) = settings_parts {
+        self.render_settings_page(menu, body, cx)
+      } else {
         self.beside_navigator(
           h_flex()
             .flex_1()
@@ -387,8 +391,8 @@ impl Render for Workspace {
             })
             .into_any_element(),
           cx,
-        ),
-      )
+        )
+      })
       .into_any_element();
     v_flex()
       .id("workspace")
@@ -583,11 +587,13 @@ impl Render for Workspace {
                 // The window buttons and the project switcher on the left; at the right, the editor's layout buttons (bottom terminal and
                 // split) while the Code view is chosen. The rest of the band moves the window and stays empty.
                 // A conversation on screen brings its own two switches (terminal drawer, right panel) to the same place.
-                let layout = match self.shown_chat.clone() {
+                // Settings have no panels to switch.
+                let layout = match self.shown_chat.clone().filter(|_| self.app_settings.is_none()) {
                   Some(chat) => {
                     let (drawer, side) = (self.drawer_open, self.side_open(cx));
                     Some(chat.update(cx, |chat, cx| chat.layout_buttons(drawer, side, cx).into_any_element()))
                   }
+                  None if self.app_settings.is_some() => None,
                   None if self.composer.is_some() => self.composer_layout_buttons(cx),
                   None => (!self.full_area_open() && self.sidebar_visible && self.sidebar_tab == SidebarTab::Explorer)
                     .then(|| self.editor_panel.read(cx).layout_buttons().into_any_element()),
@@ -647,7 +653,6 @@ impl Render for Workspace {
               None => content,
             }),
           )
-          .children(settings_parts.map(|(menu, body)| self.render_settings_modal(menu, body, cx)))
       })
   }
 }

@@ -1,7 +1,7 @@
 //! The band over the conversation: its title, status and the switches of the panels.
 
-use super::{turns::thinking_dots, *};
-use crate::components::{layout_switch, status_mark};
+use super::*;
+use crate::components::{layout_switch, status_mark, thinking_dots};
 use crate::strings::tr;
 
 impl Chat {
@@ -62,8 +62,13 @@ impl Chat {
       .small()
       .flex_none()
       .cursor_pointer()
-      .icon(Icon::empty().path("icons/file-diff.svg").size_4().text_color(cx.theme().muted_foreground))
-      .label(tr("commonChanges"))
+      // Shaped and sized like the panel switches beside it: an icon alone, in a square while there are no numbers to show.
+      .h_7()
+      .min_w_7()
+      .rounded_md()
+      .icon(Icon::empty().path("panel/changes.svg"))
+      .accessibility_label(tr("commonChanges"))
+      .tooltip(tr("commonChanges"))
       // The numbers are in the colors of the diff the button opens; with nothing changed the button stands alone.
       .children(self.changed_lines.map(|(added, removed)| {
         h_flex()
