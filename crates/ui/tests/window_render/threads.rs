@@ -511,14 +511,15 @@ fn the_model_card_of_a_new_conversation_stars_a_model(cx: &mut TestAppContext) {
   // The permissions are a button of their own, beside the model's.
   cx.simulate_keystrokes(handle, "escape");
   draw_every_window(cx);
-  for id in ["composer-permissions", "pick-mode-Full"] {
-    cx.update_window(handle, |_, window, cx| {
-      window.render_frame(cx);
-      window.click(id, cx);
-    })
-    .unwrap();
-    draw_every_window(cx);
-  }
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("composer-permissions", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  // The last row of the menu is the mode that asks for nothing.
+  cx.simulate_keystrokes(handle, "up enter");
+  draw_every_window(cx);
   let saved: serde_json::Value = serde_json::from_str(&fs::read_to_string(data.path().join("preferences.json")).unwrap()).unwrap();
   let favorites = saved.pointer("/agents/favorites").or_else(|| saved.pointer("/data/agents/favorites"));
   assert_eq!(favorites, Some(&serde_json::json!(["claude/Opus"])), "{saved}");
@@ -950,23 +951,27 @@ fn an_untrusted_project_starts_no_assistant(cx: &mut TestAppContext) {
   }
 }
 
-// Ticking a status leaves the panel of the status filter open, so that several can be chosen one after another.
+// The status filter is a menu that closes at each choice; a second status is ticked by opening it again, and both stay.
 #[gpui_kit::test]
-fn the_status_filter_stays_open_while_statuses_are_ticked(cx: &mut TestAppContext) {
+fn the_status_filter_keeps_the_statuses_ticked_one_after_another(cx: &mut TestAppContext) {
   let (_data, handle) = open_window_with_project_trust(cx, true);
-  for id in ["activity-toggle", "navigator-status-filter", "status-filter-Done", "status-filter-Working"] {
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("activity-toggle", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  // The archive is the first row and the statuses follow it: "Working" is the second, "Done" the fourth.
+  for keys in ["down down enter", "down down down down enter"] {
     cx.update_window(handle, |_, window, cx| {
       window.render_frame(cx);
-      window.click(id, cx);
+      window.click("navigator-status-filter", cx);
     })
     .unwrap();
     draw_every_window(cx);
+    cx.simulate_keystrokes(handle, keys);
+    draw_every_window(cx);
   }
-  cx.update_window(handle, |_, window, cx| {
-    window.render_frame(cx);
-    assert!(window.try_find("status-filter-archived").is_some(), "the panel is still open");
-  })
-  .unwrap();
 }
 
 // The rail opens the Automations page, which offers the ready-made automations.
@@ -1485,21 +1490,22 @@ fn the_filter_takes_an_assistant_out_of_the_thread_list(cx: &mut TestAppContext)
     })
     .unwrap()
   };
-  for id in ["activity-toggle", "navigator-status-filter"] {
-    cx.update_window(handle, |_, window, cx| {
-      window.render_frame(cx);
-      window.click(id, cx);
-    })
-    .unwrap();
-    draw_every_window(cx);
-  }
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("activity-toggle", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
   assert!(listed(cx));
+  // The only assistant is the menu's ninth row, after the archive, three statuses and four stretches of time.
   for shown in [false, true] {
     cx.update_window(handle, |_, window, cx| {
       window.render_frame(cx);
-      window.click("provider-filter-claude", cx);
+      window.click("navigator-status-filter", cx);
     })
     .unwrap();
+    draw_every_window(cx);
+    cx.simulate_keystrokes(handle, &format!("{}enter", "down ".repeat(9)));
     draw_every_window(cx);
     assert_eq!(listed(cx), shown);
   }

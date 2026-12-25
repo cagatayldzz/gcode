@@ -237,7 +237,9 @@ impl Workspace {
           .px_2()
           .gap_1()
           .items_center()
-          .border_t_1()
+          // Above the drawer the handle of the split already draws a line, and a second one would look brighter than the one
+          // below. Maximized, the drawer has no handle and draws its own.
+          .when(maximized, |row| row.border_t_1())
           .border_b_1()
           .border_color(palette.border)
           .child(h_flex().id("drawer-tabs").min_w_0().gap_1().items_center().overflow_x_scroll().children(tabs))

@@ -1,12 +1,13 @@
 //! The filter of the thread column, behind the funnel at the end of its search field: the archive, the status, when a thread
-//! began and which assistant works in it. The status and the assistants take several choices, so the panel stays open.
+//! began and which assistant works in it. It is the system's own menu, so it closes at each choice; several statuses or
+//! assistants are chosen by opening it again.
 
 use super::activity::Session;
 use super::*;
 use crate::assistants::configured_one;
-use crate::components::KeyboardStop as _;
-use crate::strings::{tr, uppercase};
-use gpui_kit::component::popover::Popover;
+use crate::menu::{Menu, MenuButton as _};
+use crate::strings::tr;
+use gpui_kit::component::{menu::PopupMenuItem, Side};
 use ws_conversation::Status;
 
 /// How long ago a thread may have begun to be listed.
@@ -19,7 +20,7 @@ pub(super) enum Period {
   Month,
 }
 
-// The choices in the order the panel lists them, with their names and what each lets through.
+// The choices in the order the menu lists them, with their names and what each lets through.
 impl Period {
   /// Every choice, the widest first.
   const ALL: [Self; 4] = [Self::All, Self::Today, Self::Week, Self::Month];
@@ -51,38 +52,13 @@ impl Period {
   }
 }
 
-/// The name of a group of choices.
-fn heading(words: &str, cx: &App) -> Div {
-  div().px_3().pt_2().pb_1().text_xs().font_weight(FontWeight::SEMIBOLD).text_color(cx.theme().muted_foreground).child(uppercase(words))
-}
-
-/// One choice: what stands before its name, the name, and a check at the end while it is chosen.
-fn choice(id: impl Into<SharedString>, lead: Option<AnyElement>, words: SharedString, chosen: bool, cx: &App) -> Stateful<Div> {
-  let palette = colors(cx);
-  h_flex()
-    .id(id.into())
-    .keyboard_row(cx)
-    .mx_1()
-    .px_2()
-    .min_h_8()
-    .gap_2()
-    .items_center()
-    .rounded_md()
-    .cursor_pointer()
-    .hover(move |row| row.bg(palette.hover))
-    .aria_label(words.clone())
-    .children(lead)
-    .child(div().flex_1().min_w_0().truncate().child(words))
-    .children(chosen.then(|| Icon::empty().path("icons/check.svg").size_4().flex_none()))
-}
-
 impl Workspace {
-  /// Whether a choice of the panel, the archive aside, leaves threads out.
+  /// Whether a choice of the menu, the archive aside, leaves threads out.
   pub(super) fn sessions_narrowed(&self) -> bool {
     !self.navigator_statuses.is_empty() || self.navigator_period != Period::All || !self.navigator_hidden_providers.is_empty()
   }
 
-  /// The funnel and its panel. The funnel is tinted while a choice changes what is listed.
+  /// The funnel and its menu. The funnel is tinted while a choice changes what is listed.
   pub(super) fn render_session_filter(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let filtering = self.sessions_narrowed() || self.navigator_archived;
     let tint = if filtering { cx.theme().primary } else { cx.theme().muted_foreground };
@@ -93,83 +69,66 @@ impl Workspace {
       .icon(Icon::empty().path("icons/funnel.svg").text_color(tint))
       .tooltip(tr("commonFilter"))
       .accessibility_label(tr("commonFilter"));
-    let workspace = cx.entity();
-    // A popover rather than a menu: a menu closes at the first choice. It is built again with every frame, so the checks follow.
-    Popover::new("navigator-status-popover")
-      .anchor(Anchor::TopRight)
-      .p_0()
-      .rounded_md()
-      .trigger(trigger)
-      .content(move |_, _, cx| workspace.update(cx, |this, cx| this.render_session_choices(cx)))
+    let workspace = cx.entity().downgrade();
+    trigger.native_dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, cx| {
+      // The menu is built when it opens, so its ticks are those of that moment.
+      let Some(workspace) = workspace.upgrade() else { return menu };
+      workspace.update(cx, |this, cx| this.session_choices(menu, cx))
+    })
   }
 
-  /// The choices of the panel, group by group.
-  fn render_session_choices(&self, cx: &mut Context<Self>) -> Div {
-    let archived = choice("status-filter-archived", None, tr("commonArchived").into(), self.navigator_archived, cx).test_support().on_click(
-      cx.listener(|this, _, _, cx| {
-        this.navigator_archived = !this.navigator_archived;
-        cx.notify();
-      }),
-    );
-    let statuses: Vec<AnyElement> = Status::SHOWN
-      .into_iter()
-      .map(|status| {
-        let chosen = self.navigator_statuses.contains(&status);
-        choice(format!("status-filter-{}", status.title()), None, status.title().into(), chosen, cx)
-          .test_support()
-          .on_click(cx.listener(move |this, _, _, cx| {
-            // A second click on a status takes it out of the choice again.
-            if !this.navigator_statuses.remove(&status) {
-              this.navigator_statuses.insert(status);
-            }
-            cx.notify();
-          }))
-          .into_any_element()
+  /// The choices of the menu, group by group.
+  fn session_choices(&self, menu: Menu, cx: &mut Context<Self>) -> Menu {
+    let workspace = cx.entity().downgrade();
+    // A row with a tick that changes the workspace when it is chosen.
+    let choice = |words: SharedString, chosen: bool, change: Rc<dyn Fn(&mut Workspace)>| {
+      let workspace = workspace.clone();
+      PopupMenuItem::new(words).checked(chosen).on_click(move |_, _, cx| {
+        let _ = workspace.update(cx, |this, cx| {
+          change(this);
+          cx.notify();
+        });
       })
-      .collect();
-    let periods: Vec<AnyElement> = Period::ALL
-      .into_iter()
-      .map(|period| {
-        choice(format!("time-filter-{period:?}"), None, period.title().into(), self.navigator_period == period, cx)
-          .test_support()
-          .on_click(cx.listener(move |this, _, _, cx| {
-            this.navigator_period = period;
-            cx.notify();
-          }))
-          .into_any_element()
-      })
-      .collect();
+    };
+    let mut menu = menu.check_side(Side::Right).item(choice(
+      tr("commonArchived").into(),
+      self.navigator_archived,
+      Rc::new(|this| this.navigator_archived = !this.navigator_archived),
+    ));
+    menu = menu.separator().label(tr("commonStatus"));
+    for status in Status::SHOWN {
+      // A second choice of a status takes it out again.
+      let toggle = Rc::new(move |this: &mut Workspace| {
+        if !this.navigator_statuses.remove(&status) {
+          this.navigator_statuses.insert(status);
+        }
+      });
+      menu = menu.item(choice(status.title().into(), self.navigator_statuses.contains(&status), toggle));
+    }
+    menu = menu.separator().label(tr("filterTime"));
+    for period in Period::ALL {
+      let pick = Rc::new(move |this: &mut Workspace| this.navigator_period = period);
+      menu = menu.item(choice(period.title().into(), self.navigator_period == period, pick));
+    }
     // Only assistants some thread was started with are offered; every one is chosen until the user takes it out.
     let mut ids: Vec<String> =
       self.sessions(cx).into_iter().map(|session: Session| session.assistant).filter(|assistant| !assistant.is_empty()).collect();
     ids.sort();
     ids.dedup();
-    let providers: Vec<AnyElement> = ids
-      .into_iter()
-      .map(|id| {
-        let assistant = configured_one(&self.settings.read(cx).preferences.agents, &id);
-        let name: SharedString = assistant.as_ref().map_or_else(|| id.clone(), |assistant| assistant.name.clone()).into();
-        let logo = crate::model_card::agent_icon(assistant.and_then(|assistant| assistant.icon.clone()).as_deref(), cx).size_4();
-        let chosen = !self.navigator_hidden_providers.contains(&id);
-        choice(format!("provider-filter-{id}"), Some(logo.into_any_element()), name, chosen, cx)
-          .test_support()
-          .on_click(cx.listener(move |this, _, _, cx| {
-            if !this.navigator_hidden_providers.remove(&id) {
-              this.navigator_hidden_providers.insert(id.clone());
-            }
-            cx.notify();
-          }))
-          .into_any_element()
-      })
-      .collect();
-    v_flex()
-      .w_56()
-      .py_1()
-      .child(archived)
-      .child(heading(tr("commonStatus"), cx))
-      .children(statuses)
-      .child(heading(tr("filterTime"), cx))
-      .children(periods)
-      .when(!providers.is_empty(), |panel| panel.child(heading(tr("filterProvider"), cx)).children(providers))
+    if !ids.is_empty() {
+      menu = menu.separator().label(tr("filterProvider"));
+    }
+    for id in ids {
+      let assistant = configured_one(&self.settings.read(cx).preferences.agents, &id);
+      let name: SharedString = assistant.map_or_else(|| id.clone(), |assistant| assistant.name.clone()).into();
+      let chosen = !self.navigator_hidden_providers.contains(&id);
+      let toggle = Rc::new(move |this: &mut Workspace| {
+        if !this.navigator_hidden_providers.remove(&id) {
+          this.navigator_hidden_providers.insert(id.clone());
+        }
+      });
+      menu = menu.item(choice(name, chosen, toggle));
+    }
+    menu
   }
 }

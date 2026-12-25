@@ -2,7 +2,7 @@
 //! threads, and the Git and project actions in the header of a conversation or of one being written.
 
 use super::*;
-use crate::components::{quiet, server_rows, CardAct};
+use crate::components::quiet;
 use crate::strings::{tr, trf};
 use crate::{
   account_names,
@@ -16,7 +16,6 @@ use gpui_kit::{
   component::{button::ButtonCustomVariant, popover::Popover},
   Anchor,
 };
-use std::rc::Rc;
 use ws_conversation::{reset_time, Limit, Usage};
 use ws_storage::ProjectAction;
 
@@ -122,7 +121,7 @@ impl Workspace {
     Some(h_flex().gap_1().items_center().child(buttons).child(div().w_px().h_4().bg(colors(cx).border)))
   }
 
-  /// The button that lists the project's local servers, to open or stop one. `None` while there are none.
+  /// The button whose menu lists the project's local servers, to open or stop one. `None` while there are none.
   fn render_footer_servers(&self, anchor: Anchor, cx: &mut Context<Self>) -> Option<AnyElement> {
     let project = self.card_project(cx).filter(|_| !self.servers.is_empty())?;
     let trigger = quiet(Button::new("footer-servers"), cx).small().cursor_pointer().icon(Icon::empty().path("icons/globe.svg")).label(format!(
@@ -130,17 +129,31 @@ impl Workspace {
       tr("componentsServers"),
       self.servers.len()
     ));
-    let workspace = cx.entity();
-    let popover = Popover::new("footer-servers-popover").anchor(anchor).rounded_md().trigger(trigger).content(move |_, _, cx| {
-      workspace.update(cx, |this, cx| {
-        let (workspace, project) = (cx.entity().downgrade(), project.clone());
-        let act: CardAct = Rc::new(move |request, window, cx| {
-          let _ = workspace.update(cx, |this, cx| this.card_request(project.clone(), request, window, cx));
-        });
-        div().w(rems(17.)).children(server_rows(&this.servers, act, cx))
+    let workspace = cx.entity().downgrade();
+    let menu = trigger.native_dropdown_menu_with_anchor(anchor, move |menu, window, cx| {
+      let Some(entity) = workspace.upgrade() else { return menu };
+      let servers = entity.read(cx).servers.clone();
+      // One row for each server, which opens to what can be done with it.
+      servers.iter().fold(menu, |menu: Menu, server| {
+        let (port, stoppable, stopping) = (server.port, server.stoppable, server.stopping);
+        let state = if stopping { tr("commonStopping").to_string() } else { server.program.clone() };
+        let icon = Icon::empty().path("icons/globe.svg");
+        menu.submenu_with_icon(Some(icon), format!("localhost:{port} · {state}"), window, cx, |menu, _, _| {
+          let act = |request: fn(u16) -> CardRequest| {
+            let (workspace, project) = (workspace.clone(), project.clone());
+            move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
+              let _ = workspace.update(cx, |this, cx| this.card_request(project.clone(), request(port), window, cx));
+            }
+          };
+          let menu = menu.item(PopupMenuItem::new(tr("commonOpen")).on_click(act(CardRequest::Open)));
+          if !stoppable {
+            return menu;
+          }
+          menu.item(PopupMenuItem::new(tr("componentsStopServer")).disabled(stopping).on_click(act(CardRequest::Stop)))
+        })
       })
     });
-    Some(popover.into_any_element())
+    Some(menu.into_any_element())
   }
 
   /// The meter of the account's limits, which opens its popover, and the button that asks for them again, in one area. `None`
