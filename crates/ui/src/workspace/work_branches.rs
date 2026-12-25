@@ -741,6 +741,27 @@ impl Workspace {
     );
   }
 
+  /// Commits what the conversation changed to its branch and sends nothing. A dialog asks only about doubtful files.
+  pub(super) fn commit_conversation(&mut self, chat: Entity<Chat>, window: &mut Window, cx: &mut Context<Self>) {
+    if !self.can_change_branch(&chat, window, cx) {
+      return;
+    }
+    self.plan_work(
+      chat,
+      |this, chat, plan, window, cx| {
+        if plan.offers.is_empty() {
+          window.push_notification(Notification::info(trf("branchesAllWorkAlready", &[&plan.branch])), cx);
+        } else if plan.offers.iter().any(|offer| !offer.notes.is_empty()) {
+          this.confirm_branch(chat, plan, After::Wait, window, cx);
+        } else {
+          this.commit_plan(chat, plan, After::Wait, window, cx);
+        }
+      },
+      window,
+      cx,
+    );
+  }
+
   /// The user approves the next step of a conversation's work: its changed code, or its pull request. Nothing more has to be confirmed; a dialog asks only about
   /// uncommitted files that may hold a secret or the work of others.
   pub(super) fn approve(&mut self, chat: Entity<Chat>, window: &mut Window, cx: &mut Context<Self>) {

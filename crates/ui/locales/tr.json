@@ -2910,5 +2910,8 @@
   "terminalWrongSize": "Terminal yeniden boyutlandırılamadı",
   "terminalWrongSizeAdvice": "Program hâlâ önceki boyutu kullanıyor. Yeniden denemek için bölmeyi boyutlandırın.",
   "terminalHostLost": "Oturum sunucusu durdu",
-  "terminalHostLostAdvice": "Girdiler artık bu terminaldeki programa ulaşamıyor. Terminali kapatıp yenisini açın."
+  "terminalHostLostAdvice": "Girdiler artık bu terminaldeki programa ulaşamıyor. Terminali kapatıp yenisini açın.",
+  "summaryGitActions": "Git eylemleri",
+  "summaryCommit": "Commit",
+  "summaryPull": "Çek"
 }

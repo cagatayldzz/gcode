@@ -134,6 +134,16 @@ impl Workspace {
       }
       ChatEvent::Stalled(step) => this.tell_stalled(chat, step, window, cx),
       ChatEvent::Approve => this.approve(chat.clone(), window, cx),
+      ChatEvent::Git(GitAction::Commit) => this.commit_conversation(chat.clone(), window, cx),
+      // The other two act on the project's folder, which has to be the open one.
+      ChatEvent::Git(action) => {
+        let project = chat.read(cx).conversation.project.clone();
+        this.open_chat_project(project, window, cx);
+        match action {
+          GitAction::Pull => this.pull_remote(window, cx),
+          _ => this.new_branch(String::new(), window, cx),
+        }
+      }
       ChatEvent::Restore(at) => this.confirm_restore(chat.clone(), *at, window, cx),
       ChatEvent::UpdateBase(base) => {
         let folder = chat.read(cx).conversation.folder.clone();
