@@ -149,6 +149,14 @@ pub use menus::menus;
 pub use profiles::{open_last_window, open_window, quit};
 pub use workspace::{Workspace, TOOLBAR_HEIGHT};
 
+/// Takes out of this process's environment the account folders it was started with, so that the agent's own sign-in is read as
+/// its own; see `terminal_accounts::inherited`. Call it at startup, before any thread runs.
+pub fn forget_inherited_accounts() {
+  for name in terminal_accounts::inherited(std::env::vars_os()) {
+    std::env::remove_var(name);
+  }
+}
+
 actions!(
   app,
   [
