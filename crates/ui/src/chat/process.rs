@@ -57,6 +57,10 @@ impl Chat {
     if let Some(note) = self.conversation.take_branch_note() {
       outgoing = format!("{note}\n\n{outgoing}");
     }
+    // In front of everything, so that the new assistant reads what happened before what is asked now.
+    if let Some(note) = self.conversation.carried_note() {
+      outgoing = format!("{note}\n\n{outgoing}");
+    }
     self.queued.push(self.protocol().user_line(&outgoing));
     // Before anything reaches the assistant, so that nothing of this turn is in it. Combining conflicts happens elsewhere.
     if self.resolving.is_none() {

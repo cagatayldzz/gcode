@@ -3,7 +3,7 @@
 use super::*;
 use crate::strings::{tr, trf};
 use crate::{
-  chat::{Chat, ChatEvent},
+  chat::{Chat, ChatEvent, GitAction},
   trust_gate::Permission,
 };
 use ws_conversation::{load_reporting, remove, Conversation, Start, Unreadable};

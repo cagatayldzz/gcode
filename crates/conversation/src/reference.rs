@@ -26,7 +26,7 @@ pub fn with_references(message: &str, store: &Path, own: &str) -> String {
        request.\nTitle: {}\nFolder: {}\n\n{}\n</referenced-thread>",
       saved.title,
       saved.folder.display(),
-      transcript(&saved)
+      transcript(&saved.items)
     ))
   });
   std::iter::once(message.to_string()).chain(found.take(REFERENCES)).collect::<Vec<_>>().join("\n\n")
@@ -38,9 +38,8 @@ fn is_id(word: &str) -> bool {
 }
 
 /// What was said and done, as plain text.
-fn transcript(conversation: &Conversation) -> String {
-  let lines: Vec<String> = conversation
-    .items
+pub(crate) fn transcript(items: &[Item]) -> String {
+  let lines: Vec<String> = items
     .iter()
     .filter_map(|item| match item {
       Item::User { text, .. } => Some(format!("User: {text}")),

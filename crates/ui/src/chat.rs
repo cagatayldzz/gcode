@@ -7,6 +7,8 @@ mod cite;
 mod completion;
 mod composer;
 mod edit_queue;
+mod git_actions;
+pub(crate) use git_actions::GitAction;
 mod header;
 mod inline_edit;
 mod process;
@@ -27,7 +29,6 @@ use crate::mentions::{readable_title, split_attachments};
 use crate::{
   activity_state::age,
   assistants::{configured_one, named, Assistant},
-  components::{approval_label, status_look},
   message_box::{attach_button, message_card_with},
   model_card::{options_button, options_card, AgentModels, CardAction, CardView, OnAction, Options},
   settings::SettingsModel,
@@ -108,6 +109,13 @@ pub(crate) enum ChatEvent {
   StopTasks,
   /// The user approves the work, which merges it.
   Approve,
+  /// Another git step was picked in the thread details.
+  Git(GitAction),
+  /// A changed file of a turn was chosen; its diff is shown beside the conversation. `path` is relative to `root`.
+  ShowChange {
+    root: PathBuf,
+    path: PathBuf,
+  },
   /// The user asked to put the files back to how they were before the message at this position.
   Restore(usize),
   /// The user asked to bring this branch of the folder up to `origin`.
@@ -147,6 +155,8 @@ pub(crate) struct Chat {
   task_parent: Option<TaskRow>,
   /// Where conversations are saved.
   store: PathBuf,
+  /// The assistants its project has turned off, which a conversation never moves to; set when it is shown.
+  pub(crate) assistants_off: Vec<String>,
   /// The profile's settings, for what the user changed on the assistant.
   settings: Entity<SettingsModel>,
   process: Option<Process>,
@@ -178,6 +188,8 @@ pub(crate) struct Chat {
   glide: Option<Task<()>>,
   /// The turns whose tool calls the user unfolded, by the position of their first entry.
   open_turns: HashSet<usize>,
+  /// The turns whose whole list of changed files the user asked for, by the position of their first entry.
+  open_changes: HashSet<usize>,
   /// The thoughts the user unfolded, by their position.
   open_thoughts: HashSet<usize>,
   /// When the running turn last showed a sign of life, and whether the user was already told that it went quiet.
@@ -419,6 +431,8 @@ impl Chat {
       self.later.push(message);
       cx.notify();
     } else {
+      // The user's message goes to what is chosen for the app, which may not be where the conversation was held so far.
+      self.adopt_selection(cx);
       self.send(message, cx);
     }
   }
@@ -436,6 +450,10 @@ impl Chat {
   /// Applies what was done in the card of the model. A new model, reasoning or mode takes effect with the next message, which starts a
   /// process that goes on with the same session.
   fn card_action(&mut self, action: CardAction, cx: &mut Context<Self>) {
+    // A choice made in the card is about the assistant the card shows, so the conversation moves there first.
+    if matches!(action, CardAction::Model { .. } | CardAction::Effort(_) | CardAction::Mode(_)) {
+      self.adopt_selection(cx);
+    }
     match action {
       CardAction::Show(tab) => self.card.tab = Some(tab),
       CardAction::Permissions(open) => self.card.permissions_open = open,
@@ -460,7 +478,7 @@ impl Chat {
       }
       CardAction::Effort(name) => self.choose(|conversation| conversation.effort = name, cx),
       CardAction::Mode(name) => self.choose(|conversation| conversation.mode = name, cx),
-      // A conversation stays with its assistant, so its card does not offer this.
+      // The assistant of a conversation follows the choice made for the app, so its card does not offer this.
       CardAction::AddAgent => {}
     }
     cx.notify();

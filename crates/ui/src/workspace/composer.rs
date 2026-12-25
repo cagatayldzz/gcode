@@ -11,7 +11,7 @@ use crate::model_card::{
 };
 use crate::strings::{tr, trf};
 use crate::{
-  account_names::{masked, masked_label, read_name, sign_in_file, told_apart},
+  account_names::{self, read_name, sign_in_file, AccountNames},
   agent_accounts::Key as AccountKey,
   agent_settings::update_agents,
   assistants::{command_line, default_mode, enabled, named, quoted, Assistant, Choice},
@@ -187,6 +187,7 @@ impl Workspace {
       window.push_notification(crate::failure(tr("composerTaskNeeds")), cx);
       return;
     }
+    let (agent, signed_in) = (assistant.id.clone(), account.as_ref().map(|account| account.id.clone()));
     if let Some(mut conversation) = conversation {
       let name = self.composer_branch.read(cx).value().trim().to_string();
       // Outside a repository there is no field, and whatever it still holds says nothing.
@@ -197,6 +198,8 @@ impl Workspace {
         }
         conversation.name_branch(&name);
       }
+      // What a conversation is started with is the newest choice, so its follow-ups go there too.
+      self.choose_for_app(agent, signed_in, cx);
       self.clear_composer(window, cx);
       match parent {
         Some(parent) => self.delegate(conversation, parent, message, window, cx),
@@ -525,8 +528,8 @@ impl Workspace {
     });
     self._account_names = cx.spawn(async move |this, cx| {
       let names = work.await;
-      let _ = this.update(cx, |this, cx| {
-        this.account_names = names;
+      let _ = this.update(cx, |_, cx| {
+        cx.set_global(AccountNames(names));
         cx.notify();
       });
     });
@@ -536,23 +539,12 @@ impl Workspace {
   /// name, so that neither a name nor an email can be read off a shared screen.
   fn account_picker(&self, composer: &Composer, cx: &mut Context<Self>) -> Option<AnyElement> {
     let agents = &self.settings.read(cx).preferences.agents;
-    // An account whose name is not known, or not read yet, keeps its label with any email in it masked.
-    let shown = |id: Option<String>, label: &str| {
-      let name = self.account_names.get(&(composer.assistant.clone(), id.clone()));
-      (id, name.map_or_else(|| masked_label(label), |name| masked(name)))
-    };
-    let added: Vec<(Option<String>, String)> = agents
-      .accounts
-      .iter()
-      .filter(|account| account.agent == composer.assistant)
-      .map(|account| shown(Some(account.id.clone()), &account.name))
-      .collect();
-    if added.is_empty() {
+    let choices = account_names::labels(agents, &composer.assistant, cx);
+    // With only the agent's own sign-in there is nothing to choose.
+    if choices.len() < 2 {
       return None;
     }
     let chosen = composer_account(composer, agents, &composer.assistant).map(|account| account.id.clone());
-    let (ids, labels): (Vec<_>, Vec<_>) = std::iter::once(shown(None, tr("commonBuiltIn"))).chain(added).unzip();
-    let choices: Vec<(Option<String>, String)> = ids.into_iter().zip(told_apart(labels)).collect();
     let label = choices.iter().find(|(id, _)| *id == chosen).map_or_else(String::new, |(_, name)| name.clone());
     let workspace = cx.entity();
     Some(

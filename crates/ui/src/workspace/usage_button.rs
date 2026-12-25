@@ -3,7 +3,7 @@
 use super::*;
 use crate::strings::tr;
 use crate::{
-  account_names::{masked, masked_label, told_apart},
+  account_names,
   agent_accounts::{read_usage, Key},
   assistants::enabled,
   components::{LARGE_MODAL_HEIGHT_SHARE, LARGE_MODAL_MAX_REMS, LARGE_MODAL_WIDTH_SHARE},
@@ -34,11 +34,7 @@ impl Workspace {
           if by_itself {
             // The card names the account, which may not have been read since the window opened.
             this.read_account_names(cx);
-            // The conversation shown can be on another account than new ones use, and the card tells about that one.
-            let shown = this.active_account(cx);
-            let agents = &this.settings.read(cx).preferences.agents;
-            let selected = |key: &Key| agents.selected_account(&key.0).map(|account| account.id.as_str()) == key.1.as_deref();
-            this.usage_questions(true, cx).into_iter().filter(|(key, ..)| selected(key) || shown.as_ref() == Some(key)).collect()
+            this.usage_questions(false, cx)
           } else {
             Vec::new()
           }
@@ -105,57 +101,34 @@ impl Workspace {
       .collect()
   }
 
-  /// The agent and the added account in use: those of the conversation shown, else of the one being written, else the ones a new
-  /// conversation would start with.
-  fn active_account(&self, cx: &App) -> Option<Key> {
-    if let Some(chat) = &self.shown_chat {
-      let conversation = &chat.read(cx).conversation;
-      return Some((conversation.assistant.clone(), conversation.account.clone()));
-    }
-    self.new_conversation_account(cx)
+  /// The agent and the added account chosen for the app. Neither the conversation shown nor the one being written changes it.
+  fn global_account(&self, cx: &App) -> Option<Key> {
+    let (assistant, account) = crate::assistants::chosen(&self.settings.read(cx).preferences.agents)?;
+    Some((assistant.id, account))
   }
 
-  /// The agent and the added account a new conversation starts on: those chosen in the one being written, else the defaults.
+  /// The agent and the added account a new conversation starts on: those chosen in the one being written, else the global ones.
   pub(crate) fn new_conversation_account(&self, cx: &App) -> Option<Key> {
+    let Some(composer) = &self.composer else { return self.global_account(cx) };
     let agents = &self.settings.read(cx).preferences.agents;
-    if let Some(composer) = &self.composer {
-      let account = super::composer::composer_account(composer, agents, &composer.assistant);
-      return Some((composer.assistant.clone(), account.map(|account| account.id.clone())));
-    }
-    let offered = enabled(agents);
-    let agent = offered.iter().find(|assistant| assistant.id == agents.default_agent).or_else(|| offered.first())?.id.clone();
-    let account = agents.selected_account(&agent).map(|account| account.id.clone());
-    Some((agent, account))
+    let account = super::composer::composer_account(composer, agents, &composer.assistant);
+    Some((composer.assistant.clone(), account.map(|account| account.id.clone())))
   }
 
-  /// What the card and the window call each sign-in of an assistant, its own first. People are shown by their masked name, as in
-  /// the box of a new conversation.
-  fn account_labels(&self, agent: &str, cx: &App) -> Vec<(Option<String>, String)> {
-    let added = self.settings.read(cx).preferences.agents.accounts.iter().filter(|account| account.agent == agent);
-    let accounts = std::iter::once((None, tr("commonBuiltIn"))).chain(added.map(|account| (Some(account.id.clone()), account.name.as_str())));
-    let (ids, labels): (Vec<_>, Vec<_>) = accounts
-      .map(|(id, label)| {
-        let person = self.account_names.get(&(agent.to_string(), id.clone()));
-        (id, person.map_or_else(|| masked_label(label), |person| masked(person)))
-      })
-      .unzip();
-    ids.into_iter().zip(told_apart(labels)).collect()
-  }
-
-  /// The row under the search field: which account is in use and how much of its 5-hour and weekly limits is taken. It is as tall
+  /// The row under the search field: which account is selected for the app and how much of its 5-hour and weekly limits is taken. It is as tall
   /// as the search field, the times the limits start over are under the pointer, and a click opens the usage window.
   pub(super) fn render_usage_card(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
     let palette = colors(cx);
     let muted = palette.text_secondary;
     let now = crate::usage_window::now();
-    let active = self.active_account(cx);
+    let active = self.global_account(cx);
     let agents = &self.settings.read(cx).preferences.agents;
     let assistant = active.as_ref().and_then(|key| enabled(agents).into_iter().find(|assistant| assistant.id == key.0));
     let name: SharedString = assistant.as_ref().map_or_else(|| tr("usageButtonUsage").into(), |assistant| assistant.name.clone().into());
     let icon: SharedString = assistant.and_then(|assistant| assistant.icon.clone()).map_or_else(|| "icons/gauge.svg".into(), Into::into);
     // Which account, when the assistant has more than one to be told apart.
     let account = active.as_ref().and_then(|key| {
-      let labels = self.account_labels(&key.0, cx);
+      let labels = account_names::labels(agents, &key.0, cx);
       (labels.len() > 1).then(|| labels.into_iter().find(|(id, _)| *id == key.1)).flatten().map(|(_, label)| label)
     });
     // Answers are kept by account, so one about another account is never taken for this one's.
@@ -225,12 +198,17 @@ impl Workspace {
       .on_click(cx.listener(|this, _, window, cx| this.show_usage(window, cx)))
   }
 
-  /// Makes `account` of `agent` the one new conversations start on, as picked in the usage window. A conversation being written
-  /// moves to it too; conversations already held stay on their own.
-  pub(crate) fn use_account(&mut self, agent: String, account: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+  /// Keeps `agent` and `account` as the choice for the whole app.
+  pub(crate) fn choose_for_app(&mut self, agent: String, account: Option<String>, cx: &mut Context<Self>) {
     let store = crate::settings::Store(self.settings.clone());
     crate::agent_accounts::use_for_new(&store, agent.clone(), account, cx);
     crate::agent_settings::update_agents(&store, cx, |agents| agents.default_agent = agent.clone());
+  }
+
+  /// Chooses `account` of `agent` for the app, as picked in the usage window. A conversation being written moves to it too;
+  /// conversations already held move with the next message the user sends in them.
+  pub(crate) fn use_account(&mut self, agent: String, account: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+    self.choose_for_app(agent.clone(), account, cx);
     if let Some(composer) = &mut self.composer {
       // An account picked in the box would otherwise stand over the choice made here.
       composer.account = None;
@@ -253,7 +231,7 @@ impl Workspace {
       let icon: SharedString = assistant.icon.clone().unwrap_or_else(|| "icons/sparkles.svg".to_string()).into();
       let name: SharedString = assistant.name.clone().into();
       // One entry for each sign-in; an agent with only its own needs no name to be told apart.
-      let labels = self.account_labels(&assistant.id, cx);
+      let labels = account_names::labels(agents, &assistant.id, cx);
       let several = labels.len() > 1;
       let entries = labels.into_iter().map(move |(account, label)| crate::usage_window::Assistant {
         agent,

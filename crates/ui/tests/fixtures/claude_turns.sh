@@ -80,6 +80,14 @@ while read -r line; do
           printf '%s\n' "$answer" >> answers
           result false
           ;;
+        *script*)
+          # A command changes the file, so that no writing tool names it.
+          printf 'after\nmore\n' > notes.txt
+          echo '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"s1","name":"Bash","input":{"command":"./edit"}}]}}'
+          echo '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"s1","content":"ok"}]}}'
+          sleep 1
+          result false
+          ;;
         *change*)
           echo after > notes.txt
           echo '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"w1","name":"Write","input":{"file_path":"notes.txt"}}]}}'
