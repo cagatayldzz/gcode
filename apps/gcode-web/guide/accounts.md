@@ -53,7 +53,7 @@ The arrow at the left of an account shows the permissions gCode uses its token f
 
 **Reconnect** opens the connect dialog for that account with its service and host already filled in: paste a new token and it replaces the old one in the Keychain, keeping the account in the list. Use it when the token expired, was revoked, or is missing from the Keychain.
 
-When a push fails because no login could be given to Git (no account serves the remote, or its token is missing from the Keychain) or the host refused the token, the error notification has a **Reconnect account** button that opens the same dialog.
+When a push fails because no login could be given to Git (no account serves the remote, or its token is missing from the Keychain) or the host refused the token, the error notification has a **Reconnect account** button that opens Settings → Git accounts and the same dialog over it. This also applies to a push made from a conversation.
 
 **Disconnect** removes the account and its token from the Keychain.
 

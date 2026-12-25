@@ -481,7 +481,7 @@ impl Workspace {
         }
         match result {
           Ok(result) => done(this, result, window, cx),
-          Err(error) => window.push_notification(crate::failure(error), cx),
+          Err(error) => this.branch_job_failure(&key, error, window, cx),
         }
         // A job may have committed, pushed, fetched or merged.
         this.check_bases(cx);
@@ -491,6 +491,22 @@ impl Workspace {
     self.branch_jobs.insert(id, job);
     // The lists show a push that begins.
     cx.notify();
+  }
+
+  /// Shows why a conversation's branch job failed. A login the host turned down, or the lack of one, is shown like a failed push
+  /// from the Git panel: the account is marked and the notification offers to connect it again.
+  fn branch_job_failure(&mut self, id: &str, error: String, window: &mut Window, cx: &mut Context<Self>) {
+    if !needs_reconnect(&error) {
+      window.push_notification(crate::failure(error), cx);
+      return;
+    }
+    // The conversation's folder may belong to another project than the one on screen.
+    let folder = self.chats.iter().map(|chat| &chat.read(cx).conversation).find(|found| found.id == id).map(|found| found.folder.clone());
+    let url = folder.and_then(|folder| ws_git::remote_url(&folder)).unwrap_or_default();
+    if let Some(kind) = refusal_kind(&error) {
+      self.flag_account_issue(&url, kind, cx);
+    }
+    self.push_remote_failure(error, &url, window, cx);
   }
 
   /// Asks which files of a turn to commit when they could not be committed by themselves.

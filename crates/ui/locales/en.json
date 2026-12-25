@@ -311,7 +311,6 @@
   "editQueueWaitingTurn": "Waiting for its turn on {file}",
   "editQueueHolderChanging": "{holder} is changing it. The work goes on by itself when that turn ends.",
   "headerNewConversation": "New conversation",
-  "headerConflictsBase": "Conflicts with its base",
   "headerToggleThread": "Toggle thread details",
   "commonToggleTerminal": "Toggle terminal drawer",
   "commonToggleRightPanel": "Toggle right panel",

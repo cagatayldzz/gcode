@@ -155,6 +155,8 @@ pub(crate) struct Chat {
   task_parent: Option<TaskRow>,
   /// Where conversations are saved.
   store: PathBuf,
+  /// The assistants its project has turned off, which a conversation never moves to; set when it is shown.
+  pub(crate) assistants_off: Vec<String>,
   /// The profile's settings, for what the user changed on the assistant.
   settings: Entity<SettingsModel>,
   process: Option<Process>,

@@ -88,7 +88,8 @@ impl Workspace {
   }
 
   /// Shows a failed push, pull or fetch. When connecting the account again would fix it, the notification has a **Reconnect
-  /// account** button that opens the connect dialog for the account that serves `url` (or an empty one when none does).
+  /// account** button that opens Settings on Git accounts and, over it, the connect dialog for the account that serves `url` (or an
+  /// empty one when none does).
   pub(super) fn push_remote_failure(&mut self, message: String, url: &str, window: &mut Window, cx: &mut Context<Self>) {
     let mut notification = crate::failure(message.clone());
     if needs_reconnect(&message) {
@@ -104,7 +105,11 @@ impl Workspace {
             move |this, _, window, cx| {
               this.dismiss(window, cx);
               let account = account.clone();
-              let _ = workspace.update(cx, |workspace, cx| workspace.open_connect_account(account, window, cx));
+              let _ = workspace.update(cx, |workspace, cx| {
+                // The settings stay behind the dialog, so the accounts are at hand once it closes.
+                workspace.open_settings_page("Git accounts", window, cx);
+                workspace.open_connect_account(account, window, cx);
+              });
             },
           )))
           .into_any_element()
