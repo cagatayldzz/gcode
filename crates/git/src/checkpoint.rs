@@ -1,4 +1,4 @@
-//! Snapshots of the working tree that can be put back, file by file. A snapshot is a commit under a reference of its own, so
+//! Snapshots of the working tree that can be put back, file by file (see `restore.rs`). A snapshot is a commit under a reference of its own, so
 //! nothing of it shows on a branch or is pushed, and the index and HEAD of the repository are never touched.
 
 use crate::guard::git_command;
@@ -51,43 +51,6 @@ pub fn take_checkpoint(path: &Path, reference: &str) -> Result<(), String> {
   let commit = repository.commit(None, &signature, &signature, "Checkpoint", &tree, &parents).map_err(message)?;
   repository.reference(reference, commit, true, "checkpoint").map_err(message)?;
   Ok(())
-}
-
-/// Puts `files` (absolute) back to how the checkpoint at `reference` has them; one it does not have is removed. Files outside
-/// the repository are left alone. Returns those that differed and were changed.
-pub fn restore_checkpoint(path: &Path, reference: &str, files: &[PathBuf]) -> Result<Vec<PathBuf>, String> {
-  let repository = Repository::discover(path).map_err(message)?;
-  let root = workdir(&repository)?;
-  let settled = root.canonicalize().map_err(|error| error.to_string())?;
-  let commit = repository.find_reference(reference).and_then(|reference| reference.peel_to_commit()).map_err(message)?;
-  let tree = commit.tree().map_err(message)?;
-  let mut changed = Vec::new();
-  for file in files {
-    // The folder may be named through a link, so the file's own folder is resolved too; the file itself may be gone.
-    let resolved = file.parent().and_then(|folder| folder.canonicalize().ok()).zip(file.file_name()).map(|(folder, name)| folder.join(name));
-    let inside = file.strip_prefix(&root).or_else(|_| resolved.as_deref().unwrap_or(file).strip_prefix(&settled));
-    let Ok(relative) = inside else { continue };
-    // A path that climbs out of the repository is nothing of it.
-    if relative.components().any(|part| !matches!(part, std::path::Component::Normal(_))) {
-      continue;
-    }
-    let target = root.join(relative);
-    match tree.get_path(relative) {
-      Ok(entry) => {
-        // Compared as Git would store it, so that line ending settings do not count as a change.
-        if target.is_file() && repository.blob_path(&target).is_ok_and(|id| id == entry.id()) {
-          continue;
-        }
-        let mut command = git_command(&root)?;
-        command.args(["--literal-pathspecs", "restore", "--worktree"]).arg(format!("--source={}", commit.id())).arg("--").arg(relative);
-        output(command)?;
-      }
-      Err(_) if target.is_file() || target.is_symlink() => std::fs::remove_file(&target).map_err(|error| error.to_string())?,
-      Err(_) => continue,
-    }
-    changed.push(file.clone());
-  }
-  Ok(changed)
 }
 
 /// Removes every checkpoint whose reference starts with `prefix`, which ends in `/`.

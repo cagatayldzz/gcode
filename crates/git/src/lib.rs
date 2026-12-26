@@ -6,7 +6,11 @@ pub use guard::set_trusted_projects;
 
 // Snapshots of the working tree that can be put back.
 mod checkpoint;
-pub use checkpoint::{drop_checkpoints, restore_checkpoint, take_checkpoint};
+pub use checkpoint::{drop_checkpoints, take_checkpoint};
+
+// Putting files back from a snapshot, and recovering what that replaced.
+mod restore;
+pub use restore::{recover_files, restore_checkpoint, RestoreFailure, Restored};
 
 // Stopping a running `git` program.
 mod cancel;
