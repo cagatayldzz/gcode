@@ -14,7 +14,7 @@ workspace = true
 
 [features]
 # Builds the native frame-delivery profile and the profiler of GPUI it reads. Never part of a release of the app.
-frame-profile = ["gpui-kit/profiler"]
+frame-profile = ["gpui-kit/profiler", "dep:roxmltree"]
 
 [lib]
 doctest = false
@@ -68,6 +68,8 @@ tree-sitter-sequel = "0.3.13"
 tree-sitter-swift = "0.7.4"
 tree-sitter-verilog = "1.0.3"
 tree-sitter-xml = "0.7.0"
+# Reads the tables exported from a Metal trace, for the frame profile only.
+roxmltree = { version = "0.21.3", optional = true }
 
 # The Recycle Bin of Windows and the trash of the Linux desktop; macOS uses its own file manager API.
 [target.'cfg(not(target_os = "macos"))'.dependencies]

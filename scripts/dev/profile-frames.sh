@@ -29,7 +29,8 @@ done
 
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 cargo build --release -p ws-ui --features frame-profile --bin frame-profile
-binary=$(cargo metadata --format-version 1 --no-deps | python3 -I -c 'import json, sys; print(json.load(sys.stdin)["target_directory"])')/release/frame-profile
+# cargo writes its metadata on one line, from which the target folder is cut out.
+binary=$(cargo metadata --format-version 1 --no-deps | sed -n 's/.*"target_directory":"\([^"]*\)".*/\1/p')/release/frame-profile
 
 # The machine the figures belong to. Its name is left out.
 {
@@ -62,7 +63,7 @@ for layout in editor chat; do
         xcrun xctrace export --input "$work/run.trace" --output "$work/$table.xml" \
           --xpath "/trace-toc/run[@number=\"1\"]/data/table[@schema=\"$table\"]"
       done
-      python3 -I scripts/dev/gpu-times.py "$pid" "$work/toc.xml" "$work/$layout-$load.summary.txt" "$seconds" "$work/metal-gpu-intervals.xml" "$work/displayed-surfaces-interval.xml" |
+      "$binary" gpu-times "$pid" "$work/toc.xml" "$work/$layout-$load.summary.txt" "$seconds" "$work/metal-gpu-intervals.xml" "$work/displayed-surfaces-interval.xml" |
         tee "$out/$layout-$load.gpu.txt"
       # The trace names other running programs, so it is not left among the results.
       rm -rf "$work"

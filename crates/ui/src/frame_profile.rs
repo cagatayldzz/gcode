@@ -8,6 +8,9 @@ use std::{
   time::Duration,
 };
 
+// The figures of a Metal trace, which the script records around a run.
+pub mod gpu_times;
+
 /// The stand-in for the assistant, written into the scratch folder and configured as the assistant's program.
 const REPLAY_ASSISTANT: &str = include_str!("frame_profile/replay_assistant.sh");
 
@@ -124,13 +127,20 @@ fn prepare(data: &Path) -> Result<PathBuf> {
   Ok(project)
 }
 
-/// Runs one profile and ends the process: with 0 when every keystroke, output line and permission request arrived.
+/// Runs one profile and ends the process: with 0 when every keystroke, output line and permission request arrived. With
+/// `gpu-times` first, it only summarizes the tables of a Metal trace.
 pub fn run(arguments: impl IntoIterator<Item = OsString> + Clone) {
   // The assistant's relay is this executable too, and it opens no window.
   if crate::run_relay(arguments.clone().into_iter()) {
     return;
   }
-  let code = match profile(arguments) {
+  // The same executable reads the tables of a Metal trace, so the script needs no other program for it.
+  let words: Vec<OsString> = arguments.clone().into_iter().skip(1).collect();
+  let result = match words.split_first() {
+    Some((first, rest)) if first == "gpu-times" => gpu_times::print(rest),
+    _ => profile(arguments),
+  };
+  let code = match result {
     Ok(()) => 0,
     Err(error) => {
       eprintln!("frame profile: {error:#}");
