@@ -158,6 +158,8 @@ pub(crate) struct Chat {
   pub(crate) assistants_off: Vec<String>,
   /// The window's actions for the header; none for a conversation no window shows.
   pub(crate) header_actions: Option<AnyView>,
+  /// The window's meter of the account's limits, for the row under the box; none for a conversation no window shows.
+  pub(crate) usage_meter: Option<AnyView>,
   /// The profile's settings, for what the user changed on the assistant.
   settings: Entity<SettingsModel>,
   process: Option<Process>,

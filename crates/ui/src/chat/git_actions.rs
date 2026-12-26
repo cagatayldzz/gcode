@@ -97,6 +97,8 @@ impl Chat {
     quiet(Button::new("footer-git"), cx)
       .small()
       .cursor_pointer()
+      // Marked like the servers button beside it; the spinner of a push takes the icon's place.
+      .icon(Icon::empty().path("icons/git-branch.svg"))
       .label(tr("componentsGitAction"))
       .dropdown_caret(true)
       .loading(self.conversation.pushing)
