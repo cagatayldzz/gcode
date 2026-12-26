@@ -8,7 +8,7 @@ use super::{
 };
 use crate::{
   diff_view::{parse_patch, ShownDiff},
-  inbox_filter::{task_text, ItemState},
+  inbox_filter::ItemState,
   markdown_safety,
   strings::{tr, trf, trn},
   theme::{colors, FONT_SIZE_SM},
@@ -24,13 +24,12 @@ use gpui_kit::{
     scroll::ScrollableElement as _,
     spinner::Spinner,
     tab::{Tab, TabBar},
-    text::TextView,
+    text::{TextView, TextViewStyle},
     v_flex, ActiveTheme as _, Disableable as _, Icon, Sizable as _, WindowExt as _,
   },
   *,
 };
 use std::sync::Arc;
-use ws_conversation::TaskContext;
 use ws_hosting::{Check, Provider};
 
 /// Which part of a pull request is shown.
@@ -73,6 +72,8 @@ fn markdown(id: String, text: &str, entry: &Entry) -> impl IntoElement {
   let folder = entry.source.project.path.clone();
   TextView::markdown(SharedString::from(id), SharedString::from(text.to_owned()))
     .selectable(true)
+    .style(TextViewStyle::default().code_block(crate::components::code_block_room()))
+    .code_block_actions(crate::components::code_block_actions)
     .image_source(move |uri| markdown_safety::image_source(folder.clone(), uri.to_string(), 0))
     .on_link_click(|url, _, _, cx| {
       if markdown_safety::is_safe_link(url) {
@@ -262,8 +263,7 @@ impl InboxPage {
     // A finished item has nothing left to work on or review.
     let start = (linked.is_none() && issue.open).then(|| {
       let project = entry.source.project.path.clone();
-      let context =
-        TaskContext { pull: issue.pull.is_some(), number: issue.number, url: issue.url.clone(), title: issue.title.clone(), text: task_text(issue) };
+      let context = entry.task_context();
       Button::new("inbox-open-session")
         .primary()
         .small()

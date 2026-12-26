@@ -42,6 +42,7 @@ use std::path::PathBuf;
 use ws_storage::{FontChoice, Preferences, DEFAULT_TERMINAL_SCROLLBACK, FONT_SIZES, MAX_WINDOW_OPACITY, MIN_WINDOW_OPACITY, TERMINAL_SCROLLBACK};
 
 mod appearance;
+mod archive;
 mod general;
 mod layout;
 mod library;
@@ -50,6 +51,7 @@ mod mobile;
 mod models;
 mod profile;
 mod shortcuts;
+mod storage;
 mod system;
 
 /// The pages of Settings.
@@ -110,7 +112,11 @@ impl Page {
 
   /// Name the settings page in navigation and search results, in the interface language.
   fn label(self) -> &'static str {
-    tr(self.english())
+    match self {
+      // The English name is also what the archive action of a conversation says, which other languages word as a verb.
+      Self::Archive => tr("settingsNameArchive"),
+      _ => tr(self.english()),
+    }
   }
 
   /// The page's English name: what callers ask for it by, whatever language is shown.
@@ -227,7 +233,7 @@ impl Page {
       Self::ComputerUse => "computer use desktop accessibility screen recording",
       Self::AppSnap => "appsnap screenshot window capture",
       Self::Mobile => "mobile phone iphone ios remote pair qr code",
-      Self::Storage => "storage disk size data folder conversations attachments",
+      Self::Storage => "storage disk size data folder conversations attachments space clean cleanup cache logs target node_modules build free",
       Self::Archive => "archive archived conversations restore",
       Self::Privacy => "privacy analytics telemetry environment variables updates",
       Self::General => {
@@ -239,7 +245,7 @@ impl Page {
       Self::Terminal => "terminal shell integration history scrollback zsh bash command",
       Self::Commits => "git commit conventional message branch merge pull request turn conversation automatic",
       Self::LanguageServers => "lsp language server rust analyzer typescript python pyright go gopls swift sourcekit clangd c++ install restart",
-      Self::ProjectsFolder => "folder directory location path clone new create add all repositories change reset disk space size storage clean cleanup target node_modules build cache free",
+      Self::ProjectsFolder => "folder directory location path clone new create add all repositories change reset",
       Self::Profiles => "profile window accounts separate",
       Self::Agents => "agent assistant claude codex opencode model effort permission mode plan chat command provider default",
       Self::Usage => "usage limits five hour week cost price spend tokens sessions statistics",
@@ -916,8 +922,11 @@ impl SettingsWindow {
       Page::Models => cx.new(|cx| models::ModelsPage::new(model, workspace, window, cx)).into(),
       Page::Skills => cx.new(|cx| library::SkillsPage::new(workspace, cx)).into(),
       Page::Connectors => cx.new(|cx| library::ConnectorsPage::new(model, workspace, window, cx)).into(),
-      Page::Storage => cx.new(library::StoragePage::new).into(),
-      Page::Archive => cx.new(|cx| library::ArchivePage::new(workspace, cx)).into(),
+      Page::Storage => {
+        let disk = self.disk.clone();
+        cx.new(|cx| storage::StoragePage::new(disk, window, cx)).into()
+      }
+      Page::Archive => cx.new(|cx| archive::ArchivePage::new(workspace, window, cx)).into(),
       _ => cx.new(|cx| profile::ProfilePage::new(model, cx)).into(),
     };
     self.view = Some((self.page, view.clone()));
@@ -948,7 +957,7 @@ impl Render for SettingsWindow {
       Page::Terminal => self.terminal(cx).into_any_element(),
       Page::Commits => self.commits(cx).into_any_element(),
       Page::LanguageServers => self.language_servers.clone().into_any_element(),
-      Page::ProjectsFolder => v_flex().gap_6().child(self.projects_folder_page(cx)).child(self.disk.clone()).into_any_element(),
+      Page::ProjectsFolder => self.projects_folder_page(cx).into_any_element(),
       Page::Profiles => self.profiles.clone().into_any_element(),
       Page::Accounts => self.accounts.clone().into_any_element(),
       Page::Secrets => self.secrets.clone().into_any_element(),
@@ -994,6 +1003,7 @@ impl Render for SettingsWindow {
       .child(
         div()
           .id("settings-body")
+          .test_support()
           .size_full()
           .overflow_y_scroll()
           .track_scroll(&self.scroll)

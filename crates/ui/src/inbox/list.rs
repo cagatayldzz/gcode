@@ -5,7 +5,7 @@ use crate::{
   chat::Chat,
   components::{avatar_look, soft_input},
   inbox_filter::{Filter, ItemState, Since},
-  menu::MenuButton as _,
+  menu::{Menu, MenuButton as _, MenuOnRightClick as _},
   strings::{tr, trf},
   theme::{colors, FONT_SIZE, FONT_SIZE_SM},
 };
@@ -13,16 +13,24 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
   component::{
     button::{Button, ButtonVariants as _},
+    checkbox::Checkbox,
     empty::{Empty, EmptyDescription, EmptyHeader},
     h_flex,
     menu::PopupMenuItem,
+    popover::Popover,
+    radio::Radio,
     scroll::ScrollableElement as _,
+    separator::Separator,
     spinner::Spinner,
     v_flex, ActiveTheme as _, Icon, Selectable as _, Sizable as _,
   },
   *,
 };
-use std::{collections::BTreeSet, sync::Arc};
+use std::{
+  collections::{BTreeSet, HashMap},
+  rc::Rc,
+  sync::Arc,
+};
 use ws_hosting::Provider;
 
 /// How many seconds ago a service's date was; `None` when it cannot be read.
@@ -117,8 +125,11 @@ impl InboxPage {
           cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
             // Looked up once for all the cards of this frame.
             let linked = this.linked(cx);
+            // What a right click on a picked card starts: every picked item that still has work to start.
+            let picked: Rc<Vec<Arc<Entry>>> =
+              Rc::new(visible.iter().filter(|entry| this.picked.contains(&entry.key) && startable(entry, &linked)).cloned().collect());
             let shown = range.filter_map(|at| visible.get(at));
-            shown.map(|entry| this.render_card(entry, linked.get(&entry.issue.url).cloned(), cx)).collect::<Vec<_>>()
+            shown.map(|entry| this.render_card(entry, &linked, &picked, cx)).collect::<Vec<_>>()
           }),
         )
         .track_scroll(&self.scroll)
@@ -221,63 +232,125 @@ impl InboxPage {
     cx.notify();
   }
 
-  /// The menu of the filter button.
+  /// The filter button with its choices. They are in a popover rather than a system menu, which closes on every choice, so that
+  /// several can be made in one go; it closes on a click outside it or Escape.
   fn filter_menu(&self, button: Button, cx: &mut Context<Self>) -> impl IntoElement {
-    let page = cx.entity().downgrade();
-    let filter = self.filter.clone();
-    let projects: BTreeSet<String> = self.entries.iter().map(|entry| entry.source.project.name()).collect();
-    button.native_dropdown_menu(move |menu, _, _| {
-      let item = |words: SharedString, chosen: bool, change: Arc<dyn Fn(&mut Filter)>| {
+    let page = cx.entity();
+    Popover::new("inbox-filter-popover")
+      .p_1()
+      .rounded_md()
+      .open(self.filter_open)
+      .on_open_change({
         let page = page.clone();
-        PopupMenuItem::new(words).checked(chosen).on_click(move |_, _, cx| {
-          let _ = page.update(cx, |this, cx| this.choose(|filter| change(filter), cx));
-        })
-      };
-      let mut menu = menu.label(tr("inboxFilter")).item(item(
+        move |open, _, cx| {
+          let open = *open;
+          page.update(cx, |this, cx| {
+            this.filter_open = open;
+            cx.notify();
+          })
+        }
+      })
+      .trigger(button)
+      .content(move |_, _, cx| page.update(cx, |this, cx| this.render_filter_choices(cx)))
+  }
+
+  /// The choices of the filter: boxes for those that add up, dots for the age, of which one holds.
+  fn render_filter_choices(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    let muted = cx.theme().muted_foreground;
+    let page = cx.entity().downgrade();
+    let filter = &self.filter;
+    let change = |change: Arc<dyn Fn(&mut Filter)>| {
+      let page = page.clone();
+      move |_: &bool, _: &mut Window, cx: &mut App| {
+        let _ = page.update(cx, |this, cx| this.choose(|filter| change(filter), cx));
+      }
+    };
+    let check = |id: String, words: SharedString, chosen: bool, apply: Arc<dyn Fn(&mut Filter)>| {
+      div().px_2().py_1().child(Checkbox::new(SharedString::from(id)).label(words).checked(chosen).on_click(change(apply)))
+    };
+    let heading = |words: &'static str| div().px_2().pt_1().text_size(FONT_SIZE_SM).text_color(muted).child(words);
+    let mut choices = v_flex()
+      .id("inbox-filter-choices")
+      .w_56()
+      .max_h_128()
+      .overflow_y_scroll()
+      .text_size(FONT_SIZE)
+      .child(heading(tr("inboxFilter")))
+      .child(check(
+        "inbox-filter-mine".into(),
         tr("viewAssignedToMe").into(),
         filter.assigned_to_me,
         Arc::new(|filter| filter.assigned_to_me = !filter.assigned_to_me),
-      ));
-      menu = menu.separator().label(tr("toolUpdateCardUpdated"));
-      for (since, words) in [
-        (Since::Any, tr("inboxAnyTime")),
-        (Since::Day, tr("navigatorSessionsToday")),
-        (Since::Week, tr("navLast7Days")),
-        (Since::Month, tr("filterLast30Days")),
-      ] {
-        menu = menu.item(item(words.into(), filter.since == since, Arc::new(move |filter| filter.since = since)));
+      ))
+      .child(Separator::horizontal())
+      .child(heading(tr("toolUpdateCardUpdated")));
+    for (id, since, words) in [
+      ("any", Since::Any, tr("inboxAnyTime")),
+      ("day", Since::Day, tr("navigatorSessionsToday")),
+      ("week", Since::Week, tr("navLast7Days")),
+      ("month", Since::Month, tr("filterLast30Days")),
+    ] {
+      let pick = change(Arc::new(move |filter| filter.since = since));
+      let radio = Radio::new(SharedString::from(format!("inbox-filter-since-{id}"))).label(words).checked(filter.since == since).on_click(pick);
+      choices = choices.child(div().px_2().py_1().child(radio));
+    }
+    choices = choices.child(Separator::horizontal()).child(heading(tr("commonStatus")));
+    for (id, state, words) in [
+      ("open", ItemState::Open, tr("commonOpen")),
+      ("draft", ItemState::Draft, tr("viewDraft")),
+      ("closed", ItemState::Closed, tr("viewClosed")),
+      ("merged", ItemState::Merged, tr("viewMerged")),
+    ] {
+      let apply = Arc::new(move |filter: &mut Filter| filter.toggle_state(state));
+      choices = choices.child(check(format!("inbox-filter-state-{id}"), words.into(), filter.states.contains(&state), apply));
+    }
+    choices = choices
+      .child(Separator::horizontal())
+      .child(heading(tr("viewType")))
+      .child(check("inbox-filter-issues".into(), tr("commonIssues").into(), filter.issues, Arc::new(|filter| filter.issues = !filter.issues)))
+      .child(check("inbox-filter-pulls".into(), tr("inboxPullRequests").into(), filter.pulls, Arc::new(|filter| filter.pulls = !filter.pulls)));
+    let projects: BTreeSet<String> = self.entries.iter().map(|entry| entry.source.project.name()).collect();
+    if projects.len() > 1 {
+      choices = choices.child(Separator::horizontal()).child(heading(tr("commonProjects")));
+      for project in &projects {
+        let name = project.clone();
+        let apply = Arc::new(move |filter: &mut Filter| filter.toggle_project(&name));
+        choices = choices.child(check(format!("inbox-filter-project-{project}"), project.clone().into(), filter.projects.contains(project), apply));
       }
-      menu = menu.separator().label(tr("commonStatus"));
-      for (state, words) in [
-        (ItemState::Open, tr("commonOpen")),
-        (ItemState::Draft, tr("viewDraft")),
-        (ItemState::Closed, tr("viewClosed")),
-        (ItemState::Merged, tr("viewMerged")),
-      ] {
-        menu = menu.item(item(words.into(), filter.states.contains(&state), Arc::new(move |filter| filter.toggle_state(state))));
-      }
-      menu = menu
-        .separator()
-        .label(tr("viewType"))
-        .item(item(tr("commonIssues").into(), filter.issues, Arc::new(|filter| filter.issues = !filter.issues)))
-        .item(item(tr("inboxPullRequests").into(), filter.pulls, Arc::new(|filter| filter.pulls = !filter.pulls)));
-      if projects.len() > 1 {
-        menu = menu.separator().label(tr("commonProjects"));
-        for project in &projects {
-          let name = project.clone();
-          menu = menu.item(item(project.clone().into(), filter.projects.contains(project), Arc::new(move |filter| filter.toggle_project(&name))));
-        }
-      }
-      menu.separator().item(item(tr("viewClearFilters").into(), false, Arc::new(|filter| *filter = Filter::default())))
-    })
+    }
+    choices.child(Separator::horizontal()).child(
+      Button::new("inbox-filter-clear")
+        .ghost()
+        .small()
+        .cursor_pointer()
+        .label(tr("viewClearFilters"))
+        .on_click(cx.listener(|this, _, _, cx| this.choose(|filter| *filter = Filter::default(), cx))),
+    )
   }
 
   /// One item of the list.
-  fn render_card(&self, entry: &Arc<Entry>, linked: Option<Entity<Chat>>, cx: &mut Context<Self>) -> Stateful<Div> {
+  fn render_card(
+    &self,
+    entry: &Arc<Entry>,
+    linked: &HashMap<String, Entity<Chat>>,
+    picked: &Rc<Vec<Arc<Entry>>>,
+    cx: &mut Context<Self>,
+  ) -> Stateful<Div> {
     let palette = colors(cx);
     let muted = cx.theme().muted_foreground;
     let issue = &entry.issue;
-    let chosen = self.selected.as_ref().is_some_and(|selected| selected.key == entry.key);
+    // While items are picked, the highlight shows the pick rather than the item on the right.
+    let is_picked = self.picked.contains(&entry.key);
+    let chosen = match self.picked.is_empty() {
+      true => self.selected.as_ref().is_some_and(|selected| selected.key == entry.key),
+      false => is_picked,
+    };
+    // A right click on a picked card acts on all of them, on another one only on that one.
+    let targets = match is_picked {
+      true => picked.clone(),
+      false => Rc::new(if startable(entry, linked) { vec![entry.clone()] } else { Vec::new() }),
+    };
+    let page = cx.entity().downgrade();
     let unread = issue.open && self.read.unread(&entry.key, &issue.updated);
     let kind = if issue.pull.is_some() { "inboxPullRequestNumber" } else { "inboxIssueNumber" };
     let look = avatar_look(&entry.source.project, false, cx);
@@ -295,7 +368,7 @@ impl InboxPage {
         None => div().text_size(FONT_SIZE_SM).child(look.letter).into_any_element(),
       });
     // The way to its conversation, without choosing the item first.
-    let session = linked.map(|chat| {
+    let session = linked.get(&entry.issue.url).cloned().map(|chat| {
       Button::new("inbox-card-session")
         .ghost()
         .xsmall()
@@ -311,46 +384,59 @@ impl InboxPage {
     });
     let hover = palette.hover;
     let entry_for_click = entry.clone();
-    div().id(SharedString::from(entry.key.clone())).w_full().px_2().py_0p5().child(
-      v_flex()
-        .id("inbox-card")
-        .w_full()
-        .p_2()
-        .gap_1()
-        .rounded_md()
-        .cursor_pointer()
-        .when(chosen, |card| card.bg(palette.explorer_selected))
-        .when(!chosen, |card| card.hover(move |card| card.bg(hover)))
-        .on_click(cx.listener(move |this, _, window, cx| this.select(entry_for_click.clone(), window, cx)))
-        .child(
-          h_flex()
-            .gap_1p5()
-            .items_center()
-            .text_size(FONT_SIZE_SM)
-            .text_color(muted)
-            .child(Icon::empty().path(crate::connections::provider_icon(entry.source.provider())).size_3p5())
-            .child(state_mark(entry, cx).0)
-            .child(trf(kind, &[&issue.number]))
-            .child(div().flex_1())
-            .when(issue.comments > 0, |row| {
-              row.child(
-                h_flex().gap_1().items_center().child(Icon::empty().path("icons/message-square.svg").size_3()).child(issue.comments.to_string()),
-              )
-            })
-            .child(ago(&issue.updated))
-            .when(unread, |row| row.child(div().flex_none().size_2().rounded_full().bg(cx.theme().primary))),
-        )
-        .child(div().w_full().truncate().text_size(FONT_SIZE).font_weight(FontWeight::SEMIBOLD).child(issue.title.clone()))
-        .child(
-          h_flex()
-            .h_5()
-            .gap_1p5()
-            .items_center()
-            .child(avatar)
-            .child(div().flex_1().min_w_0().truncate().text_size(FONT_SIZE_SM).text_color(muted).child(entry.source.name.clone()))
-            .children(issue.labels.iter().take(2).map(|label| label_chip(label, entry, cx)))
-            .children(session),
-        ),
-    )
+    let card = v_flex()
+      .id("inbox-card")
+      .w_full()
+      .p_2()
+      .gap_1()
+      .rounded_md()
+      .cursor_pointer()
+      .when(chosen, |card| card.bg(palette.explorer_selected))
+      .when(!chosen, |card| card.hover(move |card| card.bg(hover)))
+      .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| this.click_card(entry_for_click.clone(), event.modifiers(), window, cx)))
+      .child(
+        h_flex()
+          .gap_1p5()
+          .items_center()
+          .text_size(FONT_SIZE_SM)
+          .text_color(muted)
+          .child(Icon::empty().path(crate::connections::provider_icon(entry.source.provider())).size_3p5())
+          .child(state_mark(entry, cx).0)
+          .child(trf(kind, &[&issue.number]))
+          .child(div().flex_1())
+          .when(issue.comments > 0, |row| {
+            row
+              .child(h_flex().gap_1().items_center().child(Icon::empty().path("icons/message-square.svg").size_3()).child(issue.comments.to_string()))
+          })
+          .child(ago(&issue.updated))
+          .when(unread, |row| row.child(div().flex_none().size_2().rounded_full().bg(cx.theme().primary))),
+      )
+      .child(div().w_full().truncate().text_size(FONT_SIZE).font_weight(FontWeight::SEMIBOLD).child(issue.title.clone()))
+      .child(
+        h_flex()
+          .h_5()
+          .gap_1p5()
+          .items_center()
+          .child(avatar)
+          .child(div().flex_1().min_w_0().truncate().text_size(FONT_SIZE_SM).text_color(muted).child(entry.source.name.clone()))
+          .children(issue.labels.iter().take(2).map(|label| label_chip(label, entry, cx)))
+          .children(session),
+      );
+    let menu = move |menu: Menu, _: &mut Window, _: &mut App| {
+      let words = match targets.len() {
+        0 | 1 => tr("inboxStartConversation").to_string(),
+        count => trf("inboxStartConversations", &[&count]),
+      };
+      let (page, targets) = (page.clone(), targets.clone());
+      menu.item(PopupMenuItem::new(words).icon(Icon::empty().path("icons/bot.svg")).disabled(targets.is_empty()).on_click(move |_, _, cx| {
+        let _ = page.update(cx, |this, cx| this.start_each(&targets, cx));
+      }))
+    };
+    div().id(SharedString::from(entry.key.clone())).w_full().px_2().py_0p5().child(card.native_context_menu(menu, cx))
   }
+}
+
+/// Whether a conversation can be started for the item: it is still open and has none yet.
+fn startable(entry: &Entry, linked: &HashMap<String, Entity<Chat>>) -> bool {
+  entry.issue.open && !linked.contains_key(&entry.issue.url)
 }

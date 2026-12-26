@@ -28,12 +28,12 @@ This page covers the sidebar, the title band, the sessions list and the project 
 
 **Left sidebar.** One column from the top of the window to the bottom (`TITLE_BAR_INSET`, `sidebar_edge`): the window buttons and the
 project filter at its top, the rail's buttons down its left edge (`render_project_rail`) and the view of the selected button beside them.
-The buttons are Activity, Code (the Explorer and the editor), Git, Inbox, Terminal, then Extensions with the enabled extension shortcuts (Automations, Notes);
+The buttons are Inbox, Activity, Code (the Explorer and the editor), Git, Terminal, then Extensions with the enabled extension shortcuts (Automations, Notes);
 at the bottom the update badges (the assistant programs', then the app's own), the profile's mark (a menu of profiles, *Manage Profiles…*, Settings and *Log out*), with a
 warning badge while an account needs attention. All six views have the same width (`sidebar_width` in `preferences.json`, saved when a drag
 ends), so widening the column in one widens it in the others.
 
-**Inbox** (`inbox.rs`, `inbox/`, `workspace/inbox.rs`). A rail page over the whole main area, under Git: the issues and pull requests
+**Inbox** (`inbox.rs`, `inbox/`, `workspace/inbox.rs`). A rail page over the whole main area, at the top of the rail: the issues and pull requests
 of every project whose remote a connected account serves, in a list as wide as the other left columns, and the chosen one beside it
 (comments, a comment field, and for a GitHub pull request its changes and checks). `inbox_filter.rs` holds what the filter menu does. The filter's choices are in a
 popover, which stays open while several are made. ⌘ clicks pick several cards, and *Start conversations* of their right click starts

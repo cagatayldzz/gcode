@@ -1,8 +1,9 @@
 //! What the inbox asks the hosting services. Everything here reads the disk, the Keychain or the network, so it runs off the
 //! interface thread.
 
-use crate::strings::trf;
+use crate::{inbox_filter::task_text, strings::trf};
 use std::{collections::HashMap, sync::Arc};
+use ws_conversation::TaskContext;
 use ws_hosting::{repository_api_path, repository_request, Accounts, Connection, Provider, RepoRef};
 use ws_storage::Project;
 use ws_tracker::{Comment, Issue, Query, Requester, Service, State, Tracker};
@@ -68,6 +69,15 @@ pub(super) struct Entry {
   pub(super) key: String,
   /// The colors of its repository's labels, by name.
   pub(super) colors: Arc<HashMap<String, String>>,
+}
+
+// What a conversation is told about an item.
+impl Entry {
+  /// The item as it is added to the message a conversation about it starts with.
+  pub(super) fn task_context(&self) -> TaskContext {
+    let issue = &self.issue;
+    TaskContext { pull: issue.pull.is_some(), number: issue.number, url: issue.url.clone(), title: issue.title.clone(), text: task_text(issue) }
+  }
 }
 
 /// What a refresh brought.

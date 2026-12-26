@@ -295,7 +295,7 @@ fn settings_open_in_a_modal_that_the_command_and_escape_close(cx: &mut TestAppCo
   .unwrap();
 }
 
-/// The Backup page asks where the copy in R2 goes, and nothing can be uploaded before that is saved.
+/// The Backup page connects R2 with two buttons; the fields for typing the keys are behind their own line.
 #[gpui_kit::test]
 fn the_backup_page_offers_cloudflare_r2(cx: &mut TestAppContext) {
   let (data, handle) = open_window_with_project(cx);
@@ -303,11 +303,11 @@ fn the_backup_page_offers_cloudflare_r2(cx: &mut TestAppContext) {
   draw_every_window(cx);
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
-    // The form is behind its section, which starts closed.
-    assert!(window.try_find("r2-save").is_none());
-    window.click("backup-cloud", cx);
+    assert!(window.try_find("r2-open-cloudflare").is_some() && window.try_find("r2-connect").is_some());
+    assert!(window.try_find("r2-save").is_none() && window.try_find("r2-upload").is_none());
+    window.click("r2-manual", cx);
     window.render_frame(cx);
-    assert!(window.try_find("r2-save").is_some() && window.try_find("r2-upload").is_some());
+    assert!(window.try_find("r2-save").is_some());
   })
   .unwrap();
   assert!(!data.path().join("r2.json").exists(), "opening the page sets nothing up");
@@ -397,6 +397,10 @@ fn the_sections_of_the_backup_page_open_and_close(cx: &mut TestAppContext) {
     for (section, inside) in [("backup-options", "backup-newest-less"), ("backup-included", "backup-history")] {
       window.render_frame(cx);
       assert!(!shows(window, inside), "{section} starts closed");
+      // The sections are at the foot of the page, below what the window shows at first.
+      let down = gpui_kit::ScrollDelta::Pixels(gpui_kit::point(gpui_kit::px(0.), gpui_kit::px(-4000.)));
+      window.scroll("settings-body", down, cx);
+      window.render_frame(cx);
       window.click(section, cx);
       window.render_frame(cx);
       assert!(shows(window, inside), "{section} shows what it holds");
@@ -448,4 +452,41 @@ fn every_settings_page_opens_and_draws(cx: &mut TestAppContext) {
     })
     .unwrap();
   }
+}
+
+/// The archive page draws the archived conversations, brings a ticked one back and opens another by its title.
+#[gpui_kit::test]
+fn the_archive_page_restores_a_ticked_conversation_and_opens_another(cx: &mut TestAppContext) {
+  let other = serde_json::json!({ "id": "8", "title": "Ticket", "archived": true });
+  let (data, _repository, handle) = open_project_with_threads(cx, serde_json::json!({ "archived": true }), &[other]);
+  cx.dispatch_action(handle, ws_ui::OpenSettings);
+  draw_every_window(cx);
+  show_settings_page(cx, handle, "Archive");
+  cx.run_until_parked();
+  draw_every_window(cx);
+  let press = |cx: &mut TestAppContext, id: &'static str| {
+    cx.update_window(handle, |_, window, cx| {
+      window.render_frame(cx);
+      window.click(id, cx);
+    })
+    .unwrap();
+    draw_every_window(cx);
+  };
+  let shown = |cx: &mut TestAppContext, id: &'static str| {
+    cx.update_window(handle, |_, window, cx| {
+      window.render_frame(cx);
+      window.try_find(id).is_some()
+    })
+    .unwrap()
+  };
+
+  press(cx, "archive-pick-7");
+  press(cx, "archive-restore-picked");
+  assert!(!shown(cx, "archive-pick-7"), "the restored conversation left the list");
+  assert!(shown(cx, "archive-pick-8"), "the other one is still there");
+
+  press(cx, "archive-open-8");
+  assert!(!shown(cx, "archive-pick-8"), "Settings gave way to the conversation");
+  let saved: serde_json::Value = serde_json::from_str(&ws_conversation::saved_text(&data.path().join("conversations"), "8").unwrap()).unwrap();
+  assert_eq!(saved["archived"], true, "reading it does not bring it back");
 }

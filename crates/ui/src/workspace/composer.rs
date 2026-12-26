@@ -175,6 +175,63 @@ impl Workspace {
     self.run_conversation(project, line(), window, cx);
   }
 
+  /// Starts one conversation for each item, in its project, with the assistant and choices a new conversation would offer, and
+  /// shows the first. Nothing is started until every project may be: a half started pick would be hard to tell from a whole one.
+  pub(super) fn start_each_about(&mut self, items: Vec<(PathBuf, ws_conversation::TaskContext)>, window: &mut Window, cx: &mut Context<Self>) {
+    // The assistant must not start reading files while a switch is replacing them.
+    if let Some(branch) = &self.switching_branch {
+      window.push_notification(crate::failure(trf("composerStillSwitching", &[&branch])), cx);
+      return;
+    }
+    let agents = self.settings.read(cx).preferences.agents.clone();
+    if !agents.chat {
+      window.push_notification(crate::failure(tr("inboxNeedsChat")), cx);
+      return;
+    }
+    let mut planned = Vec::new();
+    for (project, context) in &items {
+      let offered = self.enabled_assistants(project, cx);
+      // Only an assistant that talks in conversations can run several at once without a terminal for each.
+      let mut chatting = offered.iter().filter(|assistant| !assistant.chat.is_empty());
+      let preferred = chatting.clone().find(|assistant| assistant.id == agents.default_agent);
+      let Some(assistant) = preferred.or_else(|| chatting.next()) else {
+        window.push_notification(crate::failure(tr("composerEveryAssistant")), cx);
+        return;
+      };
+      let chosen = agents.provider(&assistant.id);
+      let mode = default_mode(assistant, &agents).and_then(|at| assistant.modes.get(at));
+      let unrestricted = mode.is_some_and(|mode| mode.unrestricted);
+      if let Some(permission) = crate::trust_gate::needed(&self.settings.read(cx).trust, project, project, unrestricted) {
+        let items = items.clone();
+        // Agreeing comes back here, which asks for the next project that needs it.
+        self.ask_permission(permission, move |this, window, cx| this.start_each_about(items.clone(), window, cx), window, cx);
+        return;
+      }
+      let mut conversation = Conversation::new(project.clone(), project.clone(), &assistant.id);
+      conversation.model = named(&assistant.models, &chosen.model).and_then(|at| assistant.models.get(at)).map(|choice| choice.name.clone());
+      conversation.mode = mode.map(|choice| choice.name.clone());
+      conversation.effort = named(&assistant.efforts, &chosen.effort).and_then(|at| assistant.efforts.get(at)).map(|choice| choice.name.clone());
+      conversation.account = agents.selected_account(&assistant.id).map(|account| account.id.clone());
+      planned.push((conversation, context.message("")));
+    }
+    let mut first = None;
+    for (conversation, message) in planned {
+      let chat = self.add_chat(conversation, window, cx);
+      chat.update(cx, |chat, cx| chat.send(message.clone(), cx));
+      self.name_chat(&chat, message, cx);
+      first.get_or_insert(chat);
+    }
+    let Some(chat) = first else { return };
+    if let Some(page) = &self.inbox_page {
+      page.update(cx, |page, cx| page.clear_picked(cx));
+    }
+    self.show_chat(&chat, window, cx);
+    // Starting one is a choice of its project, as with a single new conversation.
+    let project = chat.read(cx).conversation.project.clone();
+    self.open_chat_project(project, window, cx);
+    self.check_bases(cx);
+  }
+
   /// Opens `folder`, starts a terminal in it and types the line that begins the conversation.
   fn run_conversation(&mut self, folder: PathBuf, line: String, window: &mut Window, cx: &mut Context<Self>) {
     self.clear_composer(window, cx);

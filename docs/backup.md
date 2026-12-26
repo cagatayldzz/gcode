@@ -8,7 +8,8 @@ is made from **Settings → Backup**, from the command palette (**Backup: Back U
 
 - **By hand.** Settings → Backup → **Back up now**, or `ws-cli backup create`. The tool writes `./<name>-backup-<date>.json` unless you give
   `--output`. Add `--include-secrets` to seal the secrets under a password (and `--recovery-key` for a second way to open them).
-- **Automatically.** Choose a destination folder in Settings → Backup, then a schedule (daily or weekly), a backup when the app quits, or one a few
+- **Automatically.** Choose a destination folder in Settings → Backup (a cloud folder found on this computer is one press; the app
+  writes a small file there to check the permission), then a schedule (daily or weekly), a backup when the app quits, or one a few
   minutes after settings, projects or secrets change. The work runs on a background thread owned by the app, so typing and opening files do not wait
   for it. A folder you already sync (iCloud Drive, Dropbox, a NAS, an external disk) is a good destination: the file is written under a hidden name
   and renamed when complete, so a sync client never uploads half an archive.
@@ -93,6 +94,8 @@ and you can enter the secrets again.
 | `backup_settings.json` | no | the destination and schedule of this machine |
 | `r2.json` | no | the bucket this machine copies its backups to; the secret access key is in the credential store |
 | `r2-download` | no | a backup fetched from the bucket to be restored |
+| `retired_sessions.json` | no | which session logs of this machine belonged to deleted conversations |
+| `profile_usage.json` | no | the figures of the Profile page, counted again from the logs |
 | `agent-accounts/` | no | sign-ins of coding agents on this machine |
 
 A test compares this table with the files a backup carries and the exclusion list, so a new file cannot be added to one and forgotten in the other.
@@ -104,9 +107,15 @@ backup is written there first, and the copy is the same file, so secrets are onl
 upload replaces, so two machines that share a bucket overwrite each other. A failed upload leaves the local backup in place, is shown on the
 page and is tried again an hour later.
 
-1. In the Cloudflare dashboard make a private bucket, then an R2 API token with **Object Read & Write** for that bucket only.
-2. Enter the account ID, the bucket, the access key ID and the secret access key, then **Save** and **Upload now**.
-3. On a new machine enter the same values and press **Restore from R2…**, which opens the usual review.
+1. Press **Open Cloudflare**: the dashboard opens the token page with R2 storage (edit) and account settings (read) already chosen.
+   Create the token and copy it.
+2. Press **Paste and connect**. The app takes the token from the clipboard and shows each check as it runs: the token, the account (you
+   choose when the token reaches several), the bucket (`<name>-backups`, made when missing) and reading from it. The S3 keys are
+   derived from the token (its id, and the SHA-256 of its value); the token itself is kept nowhere and leaves the clipboard.
+3. On a new machine connect the same way and press **Restore from R2…**, which opens the usual review.
+
+Such a token reaches every bucket of the accounts it covers. For keys that reach one bucket only, make an R2 API token with
+**Object Read & Write** for it in the dashboard, open **Enter keys by hand** and type the account ID, the bucket and the two keys.
 
 Jurisdiction-specific buckets are entered by writing the account ID with its suffix, such as `<account>.eu`.
 

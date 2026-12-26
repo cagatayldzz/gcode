@@ -15,7 +15,7 @@ use gpui_kit::{
   *,
 };
 use std::{
-  collections::HashMap,
+  collections::{HashMap, HashSet},
   path::PathBuf,
   sync::Arc,
   time::{Duration, Instant},
@@ -37,6 +37,8 @@ pub(crate) enum InboxEvent {
   Accounts,
   /// List the projects again, which only the window knows.
   Refresh,
+  /// Start a conversation of its own for each of these items, in its project, and send it right away.
+  StartEach(Vec<(PathBuf, TaskContext)>),
 }
 
 /// The page and what it has read.
@@ -54,6 +56,10 @@ pub(crate) struct InboxPage {
   provider: Option<Provider>,
   search: Entity<InputState>,
   selected: Option<Arc<Entry>>,
+  /// The items picked together with ⌘ clicks, by key.
+  picked: HashSet<String>,
+  /// Whether the choices of the filter are open.
+  filter_open: bool,
   detail: detail::Detail,
   comment: Entity<TextareaState>,
   /// What was written under other items and not sent.
@@ -97,6 +103,8 @@ impl InboxPage {
       provider: None,
       search,
       selected: None,
+      picked: HashSet::new(),
+      filter_open: false,
       detail: Default::default(),
       comment,
       drafts: HashMap::new(),
@@ -187,6 +195,35 @@ impl InboxPage {
   /// The conversation of each item that has one, by the item's address.
   fn linked(&self, cx: &App) -> HashMap<String, Entity<Chat>> {
     self.workspace.upgrade().map(|workspace| workspace.read(cx).linked_chats(cx)).unwrap_or_default()
+  }
+
+  /// Takes a click on a card: ⌘ adds the item to the pick or takes it out, a plain click lets go of the pick and shows the item.
+  fn click_card(&mut self, entry: Arc<Entry>, modifiers: Modifiers, window: &mut Window, cx: &mut Context<Self>) {
+    if !modifiers.platform {
+      self.picked.clear();
+      self.select(entry, window, cx);
+      return;
+    }
+    // The item on screen is what was chosen before the first ⌘ click.
+    if self.picked.is_empty() {
+      self.picked.extend(self.selected.as_ref().filter(|shown| shown.key != entry.key).map(|shown| shown.key.clone()));
+    }
+    if !self.picked.remove(&entry.key) {
+      self.picked.insert(entry.key.clone());
+    }
+    cx.notify();
+  }
+
+  /// Asks the window for a conversation about each of `entries`.
+  fn start_each(&mut self, entries: &[Arc<Entry>], cx: &mut Context<Self>) {
+    let items = entries.iter().map(|entry| (entry.source.project.path.clone(), entry.task_context())).collect();
+    cx.emit(InboxEvent::StartEach(items));
+  }
+
+  /// Lets go of the picked items, once their conversations have started.
+  pub(crate) fn clear_picked(&mut self, cx: &mut Context<Self>) {
+    self.picked.clear();
+    cx.notify();
   }
 
   /// Marks every listed item as read.

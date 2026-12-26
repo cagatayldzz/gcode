@@ -2940,7 +2940,7 @@
   "profileCurrentStreak": "Current streak",
   "profileLongestStreak": "Longest streak",
   "profileTopModel": "Most used model",
-  "profileFromLogs": "Read from the Claude Code and Codex session logs on this computer. Nothing is sent.",
+  "profileFromLogs": "What was used through {}, read from the session logs on this computer. Nothing is sent.",
   "skillsNone": "No skills were found.",
   "connectorsAddress": "Address (https://…) or command",
   "connectorsSaveFailed": "Could not save the servers: {}",

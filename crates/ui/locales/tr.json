@@ -2940,7 +2940,7 @@
   "profileCurrentStreak": "Mevcut seri",
   "profileLongestStreak": "En uzun seri",
   "profileTopModel": "En çok kullanılan model",
-  "profileFromLogs": "Bu bilgisayardaki Claude Code ve Codex oturum kayıtlarından okunur. Hiçbir şey gönderilmez.",
+  "profileFromLogs": "Yalnızca {} üzerinden kullanılanlar; bu bilgisayardaki oturum kayıtlarından okunur. Hiçbir şey gönderilmez.",
   "skillsNone": "Beceri bulunamadı.",
   "connectorsAddress": "Adres (https://…) veya komut",
   "connectorsSaveFailed": "Sunucular kaydedilemedi: {}",
