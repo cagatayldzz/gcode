@@ -507,3 +507,35 @@ fn the_side_diff_shows_a_file_only_while_it_is_chosen(cx: &mut TestAppContext) {
   click_row(cx);
   assert!(!shown(cx), "clicking the chosen file again closes its diff");
 }
+
+/// The split button of the title band opens the second group while no file is open and nothing holds the keyboard focus.
+#[gpui_kit::test]
+fn the_split_button_works_without_an_open_file(cx: &mut TestAppContext) {
+  let data = scratch_data_dir();
+  let project = data.path().join("project");
+  fs::create_dir(&project).unwrap();
+  let mut projects = ws_storage::ProjectList::default();
+  projects.add(project);
+  projects.save(&data.path().join("projects.json")).unwrap();
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  draw_every_window(cx);
+  let handle = cx.windows()[0];
+  // What held the focus can leave the screen, as a closed tab or a conversation does: the button must not depend on it.
+  cx.update_window(handle, |_, window, cx| {
+    window.blur(cx);
+    window.render_frame(cx);
+    window.click("split-editor-from-tabs", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("surface-terminal").is_some());
+  })
+  .unwrap();
+}
