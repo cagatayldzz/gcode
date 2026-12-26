@@ -145,10 +145,8 @@ impl Workspace {
     let workspace = cx.entity().downgrade();
     Button::new("drawer-add")
       .ghost()
-      .small()
-      .size_7()
+      .xsmall()
       .flex_none()
-      .rounded_md()
       .icon(IconName::Plus)
       .tooltip(tr("drawerOpenInTheDrawer"))
       .accessibility_label(tr("drawerOpenInTheDrawer"))
@@ -244,29 +242,34 @@ impl Workspace {
           // Above the drawer the handle of the split already draws a line, and a second one would look brighter than the one
           // below. Maximized, the drawer has no handle and draws its own.
           .when(maximized, |row| row.border_t_1())
-          .border_b_1()
+          // No line under the row: the tabs and what they show read as one surface.
           .border_color(palette.border)
           .child(h_flex().id("drawer-tabs").min_w_0().gap_1().items_center().overflow_x_scroll().children(tabs))
           .child(self.drawer_add_button(cx))
           .child(div().flex_1())
-          .child(Button::new("drawer-maximize").ghost().small().size_7().rounded_md().icon(Icon::empty().path(icon)).tooltip(tip).on_click(
-            cx.listener(move |this, _, _, cx| {
-              this.drawer_maximized = !maximized;
-              cx.notify();
-            }),
-          ))
-          // Closes the drawer; its shells and pages keep running.
+          // The same small buttons, set as far apart as those of the side panel, so that the two panels match.
           .child(
-            Button::new("drawer-close")
-              .ghost()
-              .small()
-              .size_7()
-              .rounded_md()
-              .cursor_pointer()
-              .icon(IconName::Close)
-              .tooltip(tr("drawerCloseDrawer"))
-              .accessibility_label(tr("drawerCloseDrawer"))
-              .on_click(cx.listener(|this, _, window, cx| this.hide_terminal(window, cx))),
+            h_flex()
+              .flex_none()
+              .gap_2()
+              .items_center()
+              .child(Button::new("drawer-maximize").ghost().xsmall().icon(Icon::empty().path(icon)).tooltip(tip).on_click(cx.listener(
+                move |this, _, _, cx| {
+                  this.drawer_maximized = !maximized;
+                  cx.notify();
+                },
+              )))
+              // Closes the drawer; its shells and pages keep running.
+              .child(
+                Button::new("drawer-close")
+                  .ghost()
+                  .xsmall()
+                  .cursor_pointer()
+                  .icon(IconName::Close)
+                  .tooltip(tr("drawerCloseDrawer"))
+                  .accessibility_label(tr("drawerCloseDrawer"))
+                  .on_click(cx.listener(|this, _, window, cx| this.hide_terminal(window, cx))),
+              ),
           ),
       )
       .child(div().flex_1().min_h_0().w_full().child(content))
