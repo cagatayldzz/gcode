@@ -9,7 +9,16 @@ mod assistants;
 mod model_catalog;
 
 use assistants::{assistants, command_line, configured, configured_one, default_mode, enabled, folder_instructions, named, quoted, Choice};
+use std::sync::{Mutex, MutexGuard};
 use ws_storage::{AgentPreferences, AgentProvider};
+
+/// The model catalog is process-wide and tests run side by side: one that publishes it must not run during one that expects it unchanged.
+static CATALOG: Mutex<()> = Mutex::new(());
+
+/// Holds the catalog for one test; a test that failed while holding it must not fail the next one too.
+fn hold_catalog() -> MutexGuard<'static, ()> {
+  CATALOG.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
 
 /// The message stays one word whatever it holds, and the setup runs first.
 #[test]
@@ -79,6 +88,8 @@ fn the_users_changes_are_applied() {
 /// The list is kept between calls, so a change of the preferences or of the catalog has to show on the next one.
 #[test]
 fn a_change_of_the_preferences_or_the_catalog_shows_at_once() {
+  // Publishing below changes the catalog for every test.
+  let _catalog = hold_catalog();
   let mut preferences = AgentPreferences::default();
   let before = configured_one(&preferences, "codex").expect("codex is built in");
   preferences.providers.insert("codex".into(), AgentProvider { label: "Renamed".into(), ..Default::default() });
@@ -95,6 +106,8 @@ fn a_change_of_the_preferences_or_the_catalog_shows_at_once() {
 /// Asking for one assistant again hands out the same one: the sidebars ask for every conversation in every frame.
 #[test]
 fn asking_for_an_assistant_does_not_copy_it() {
+  // A publish between the two calls would rightly build a new list.
+  let _catalog = hold_catalog();
   let preferences = Default::default();
   let id = &assistants()[0].id;
   let first = configured_one(&preferences, id).unwrap();
