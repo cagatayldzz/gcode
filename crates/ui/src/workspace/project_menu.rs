@@ -5,6 +5,7 @@ use super::*;
 use crate::strings::{tr, trf};
 use crate::theme::Colors;
 use gpui_kit::component::checkbox::Checkbox;
+use gpui_kit::ExternalPaths;
 
 /// A row of a filter's choices: a box to tick and what follows it. It is shared by the activity list's two filters, the projects and
 /// the statuses, which stay open while boxes are ticked.
@@ -311,6 +312,9 @@ impl Workspace {
           .inset_0()
           .occlude()
           .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| this.set_projects_menu(false, window, cx)))
+          // A file dragged in from another app closes the menu: this layer covers the window, so the message box under it could not
+          // take the drop. The drag is heard wherever the pointer is, before anything is released.
+          .on_drag_move(cx.listener(|this, _: &DragMoveEvent<ExternalPaths>, window, cx| this.set_projects_menu(false, window, cx)))
           .child(
             div()
               .id("projects-menu")

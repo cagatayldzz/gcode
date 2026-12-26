@@ -1,5 +1,5 @@
-//! The changes of the panel at the right: the branch, a box to commit and push, a filter, and the changed files, each ticked while
-//! the commit takes it. The diff of the file chosen among them opens in a column of its own at the right of the list. Beside a conversation only that conversation's own files are
+//! The changes of the panel at the right: the branch, a box to commit and push, and the changed files under their filter, each
+//! ticked while the commit takes it. The diff of the file chosen among them opens in a column of its own at the right of the list. Beside a conversation only that conversation's own files are
 //! listed, and once its work left the folder those its branch changes. It is apart from the diffs of the main area, so choosing a
 //! file here moves nothing there.
 
@@ -510,8 +510,20 @@ impl SideDiff {
     div().relative().flex_1().min_h_0().w_full().child(list).child(div().absolute().inset_0().child(scrollbar))
   }
 
-  /// The branch, the message of the next commit, the button that commits and pushes with the commit alone in its menu, and the
-  /// filter of the list.
+  /// The line between the heading and the files that narrows them. It has no box of its own, so that it reads as a part of the list
+  /// and not as one more field of the commit.
+  fn filter_row(&self, cx: &App) -> Div {
+    let search = Icon::new(IconName::Search).size_3p5().text_color(cx.theme().muted_foreground);
+    div()
+      .flex_none()
+      .px_1()
+      .pb_1()
+      .border_b_1()
+      .border_color(colors(cx).border)
+      .child(Input::new(&self.filter).small().appearance(false).prefix(search))
+  }
+
+  /// The branch, the message of the next commit, and the button that commits and pushes with the commit alone in its menu.
   fn commit_box(&self, listing: &Listing, cx: &mut Context<Self>) -> Div {
     let palette = colors(cx);
     let muted = cx.theme().muted_foreground;
@@ -521,11 +533,10 @@ impl SideDiff {
       .text_size(FONT_SIZE_SM)
       .child(Icon::empty().path("icons/git-branch.svg").size_3p5().text_color(muted))
       .child(div().min_w_0().truncate().font_weight(FontWeight::SEMIBOLD).child(listing.head.clone()));
-    let filter = Input::new(&self.filter).small().prefix(Icon::new(IconName::Search).size_3p5().text_color(muted));
     let top = v_flex().flex_none().gap_2().p_2().border_b_1().border_color(palette.border).child(head);
     // Work that left the folder is on its branch already, so there is nothing to commit here.
     if self.branch.is_some() {
-      return top.child(filter);
+      return top;
     }
     let count = self.included_count();
     let ready = !self.busy && count > 0;
@@ -540,7 +551,10 @@ impl SideDiff {
         let files = this.committed_files();
         cx.emit(CommitAsk::Generate { root: this.root.clone(), files });
       }));
+    // Filled only while it can act (or is acting), so that it stands apart from the fields around it without a washed-out fill.
+    let filled = ready || self.busy;
     let commit = Button::new("side-diff-commit")
+      .when(filled, |button| button.primary())
       .small()
       .flex_1()
       .icon(IconName::Check)
@@ -550,6 +564,7 @@ impl SideDiff {
       .on_click(cx.listener(|this, _, _, cx| this.ask_commit(true, cx)));
     let view = cx.weak_entity();
     let more = Button::new("side-diff-commit-more")
+      .when(filled, |button| button.primary())
       .small()
       .icon(IconName::ChevronDown)
       .accessibility_label(tr("summaryGitActions"))
@@ -560,7 +575,7 @@ impl SideDiff {
           let _ = view.update(cx, |this, cx| this.ask_commit(false, cx));
         }))
       });
-    top.child(Input::new(&self.message).small().suffix(generate)).child(h_flex().w_full().gap_1().child(commit).child(more)).child(filter)
+    top.child(Input::new(&self.message).small().suffix(generate)).child(h_flex().w_full().gap_1().child(commit).child(more))
   }
 
   /// The column of the chosen file: its tab, the folders to it, the size of the change with the steps through it, and the diff.
@@ -689,7 +704,8 @@ impl Render for SideDiff {
     }
     let top = self.commit_box(listing, cx);
     let heading = self.heading(listing, cx);
+    let filter = self.filter_row(cx);
     let list = self.list(listing, cx);
-    v_flex().size_full().min_h_0().child(top).child(heading).child(list).into_any_element()
+    v_flex().size_full().min_h_0().child(top).child(heading).child(filter).child(list).into_any_element()
   }
 }

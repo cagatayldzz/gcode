@@ -268,13 +268,11 @@ fn android_support() -> Support {
 }
 
 /// The control at the end of the right panel's row that closes the panel; what was open in it stays.
+// It has the size and the hover of the buttons over the column of a changed file, which stands right next to it.
 pub(super) fn side_close_button(on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Button {
   Button::new("side-panel-close")
     .ghost()
-    .small()
-    .size_7()
-    .rounded_md()
-    .cursor_pointer()
+    .xsmall()
     .icon(IconName::Close)
     .tooltip(tr("devicePaneClosePanel"))
     .accessibility_label(tr("devicePaneClosePanel"))
@@ -479,17 +477,18 @@ impl Workspace {
     let icon = if maximized { "icons/minimize-2.svg" } else { "icons/maximize-2.svg" };
     let close = cx.entity();
     let panel = div().relative().size_full().child(content).child(
+      // As tall as the row of tabs it lies over, so the buttons are centred in it.
       h_flex()
         .absolute()
-        .top_1()
+        .top_0()
         .right_2()
-        .gap_1()
+        .h_10()
+        .gap_2()
+        .items_center()
         .child(
           Button::new("chat-side-maximize")
             .ghost()
-            .small()
-            .size_7()
-            .rounded_md()
+            .xsmall()
             .icon(Icon::empty().path(icon))
             .tooltip(if maximized { tr("devicePaneRestorePanel") } else { tr("commonMaximizePanel") })
             .on_click(move |_, _, cx| {

@@ -727,10 +727,13 @@ impl Workspace {
     let above = if side_open {
       let close = cx.entity();
       let panel = div().relative().size_full().child(self.render_side_panel(cx)).child(
-        div()
+        // As tall as the row of tabs it lies over, so the button is centred in it.
+        h_flex()
           .absolute()
-          .top_1()
+          .top_0()
           .right_2()
+          .h_10()
+          .items_center()
           .child(super::device_pane::side_close_button(move |_, _, cx| close.update(cx, |this, cx| this.set_side_open(false, cx)))),
       );
       // A file chosen in the changes opens at the right of the panel.

@@ -4,6 +4,7 @@ use super::*;
 use crate::components::KeyboardStop as _;
 use crate::menu::MenuOnRightClick as _;
 use crate::strings::{tr, trf};
+use gpui_kit::ExternalPaths;
 
 impl Workspace {
   /// Give a menu list a scrollbar strip only when its content exceeds the viewport.
@@ -357,6 +358,9 @@ impl Workspace {
           .inset_0()
           .occlude()
           .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| this.set_branch_menu(false, window, cx)))
+          // A file dragged in from another app closes the menu: this layer covers the window, so the message box under it could not
+          // take the drop. The drag is heard wherever the pointer is, before anything is released.
+          .on_drag_move(cx.listener(|this, _: &DragMoveEvent<ExternalPaths>, window, cx| this.set_branch_menu(false, window, cx)))
           .child(
             div()
               .id("branch-menu")
