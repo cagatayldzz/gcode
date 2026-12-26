@@ -11,7 +11,6 @@ use gpui_kit::{
   component::{
     h_flex,
     input::{InputEvent, InputState, TextareaState},
-    v_flex, Icon,
   },
   *,
 };
@@ -187,32 +186,14 @@ impl InboxPage {
 }
 
 impl Render for InboxPage {
-  /// The title row over the list and the chosen item.
+  /// The list beside the chosen item. No title row stands over them: the rail already shows that the Inbox is chosen.
   fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-    let palette = crate::theme::colors(cx);
     let width = crate::settings::sidebar_width(&self.settings, cx);
-    v_flex()
+    h_flex()
       .size_full()
+      .items_start()
       .text_size(crate::theme::FONT_SIZE)
-      .child(
-        h_flex()
-          .flex_none()
-          .h_10()
-          .px_4()
-          .gap_2()
-          .items_center()
-          .border_b_1()
-          .border_color(palette.border)
-          .child(Icon::empty().path("icons/inbox.svg").size_4())
-          .child(div().font_weight(FontWeight::SEMIBOLD).child(tr("inboxTitle"))),
-      )
-      .child(
-        h_flex()
-          .flex_1()
-          .min_h_0()
-          .items_start()
-          .child(div().w(width).h_full().flex_none().child(self.render_list(cx)))
-          .child(div().flex_1().min_w_0().h_full().child(self.render_detail(cx))),
-      )
+      .child(div().w(width).h_full().flex_none().child(self.render_list(cx)))
+      .child(div().flex_1().min_w_0().h_full().child(self.render_detail(cx)))
   }
 }
