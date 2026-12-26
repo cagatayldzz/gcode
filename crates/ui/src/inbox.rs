@@ -5,7 +5,7 @@ pub(crate) mod data;
 mod detail;
 mod list;
 
-use crate::{inbox_filter::Filter, settings::SettingsModel, strings::tr};
+use crate::{chat::Chat, inbox_filter::Filter, settings::SettingsModel, strings::tr, workspace::Workspace};
 use data::{Entry, Listing};
 use gpui_kit::{
   component::{
@@ -31,6 +31,8 @@ const FRESH: Duration = Duration::from_secs(60);
 pub(crate) enum InboxEvent {
   /// Start a conversation about an item, in its project.
   Compose { project: PathBuf, context: TaskContext },
+  /// Go to the conversation that was started about an item.
+  Open(Entity<Chat>),
   /// Show the page on which accounts are connected.
   Accounts,
   /// List the projects again, which only the window knows.
@@ -40,6 +42,9 @@ pub(crate) enum InboxEvent {
 /// The page and what it has read.
 pub(crate) struct InboxPage {
   settings: Entity<SettingsModel>,
+  /// The window, which holds the conversations that items are linked to. Read while drawing, so that a started or deleted
+  /// conversation shows at once.
+  workspace: WeakEntity<Workspace>,
   entries: Vec<Arc<Entry>>,
   failures: Vec<String>,
   read: InboxRead,
@@ -64,7 +69,13 @@ impl EventEmitter<InboxEvent> for InboxPage {}
 // Reading the list, and what counts as listed and as unread.
 impl InboxPage {
   /// An empty page that keeps its read marks in `read_file`.
-  pub(crate) fn new(settings: Entity<SettingsModel>, read_file: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
+  pub(crate) fn new(
+    settings: Entity<SettingsModel>,
+    workspace: WeakEntity<Workspace>,
+    read_file: PathBuf,
+    window: &mut Window,
+    cx: &mut Context<Self>,
+  ) -> Self {
     let search = cx.new(|cx| InputState::new(window, cx).placeholder(tr("inboxFilter")));
     let comment = cx.new(|cx| TextareaState::new(window, cx).rows(3).placeholder(tr("inboxLeaveComment")));
     let subscriptions = vec![
@@ -77,6 +88,7 @@ impl InboxPage {
     ];
     Self {
       settings,
+      workspace,
       entries: Vec::new(),
       failures: Vec::new(),
       read: InboxRead::load(&read_file),
@@ -170,6 +182,11 @@ impl InboxPage {
       self.provider.is_none_or(|provider| entry.source.provider() == provider) && self.filter.matches(&subject, search.trim())
     });
     entries.cloned().collect()
+  }
+
+  /// The conversation of each item that has one, by the item's address.
+  fn linked(&self, cx: &App) -> HashMap<String, Entity<Chat>> {
+    self.workspace.upgrade().map(|workspace| workspace.read(cx).linked_chats(cx)).unwrap_or_default()
   }
 
   /// Marks every listed item as read.

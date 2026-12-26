@@ -2,6 +2,7 @@
 
 use super::{data::Entry, InboxEvent, InboxPage};
 use crate::{
+  chat::Chat,
   components::{avatar_look, soft_input},
   inbox_filter::{Filter, ItemState, Since},
   menu::MenuButton as _,
@@ -114,7 +115,10 @@ impl InboxPage {
           "inbox-list",
           count,
           cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
-            range.filter_map(|at| visible.get(at)).map(|entry| this.render_card(entry, cx)).collect::<Vec<_>>()
+            // Looked up once for all the cards of this frame.
+            let linked = this.linked(cx);
+            let shown = range.filter_map(|at| visible.get(at));
+            shown.map(|entry| this.render_card(entry, linked.get(&entry.issue.url).cloned(), cx)).collect::<Vec<_>>()
           }),
         )
         .track_scroll(&self.scroll)
@@ -269,7 +273,7 @@ impl InboxPage {
   }
 
   /// One item of the list.
-  fn render_card(&self, entry: &Arc<Entry>, cx: &mut Context<Self>) -> Stateful<Div> {
+  fn render_card(&self, entry: &Arc<Entry>, linked: Option<Entity<Chat>>, cx: &mut Context<Self>) -> Stateful<Div> {
     let palette = colors(cx);
     let muted = cx.theme().muted_foreground;
     let issue = &entry.issue;
@@ -290,6 +294,21 @@ impl InboxPage {
         Some(icon) => Icon::empty().path(icon).size_3p5().into_any_element(),
         None => div().text_size(FONT_SIZE_SM).child(look.letter).into_any_element(),
       });
+    // The way to its conversation, without choosing the item first.
+    let session = linked.map(|chat| {
+      Button::new("inbox-card-session")
+        .ghost()
+        .xsmall()
+        .flex_none()
+        .cursor_pointer()
+        .icon(Icon::empty().path("icons/bot.svg"))
+        .tooltip(tr("inboxShowSession"))
+        .on_click(cx.listener(move |_, _, _, cx| {
+          // The card under the button would choose the item as well.
+          cx.stop_propagation();
+          cx.emit(InboxEvent::Open(chat.clone()));
+        }))
+    });
     let hover = palette.hover;
     let entry_for_click = entry.clone();
     div().id(SharedString::from(entry.key.clone())).w_full().px_2().py_0p5().child(
@@ -329,7 +348,8 @@ impl InboxPage {
             .items_center()
             .child(avatar)
             .child(div().flex_1().min_w_0().truncate().text_size(FONT_SIZE_SM).text_color(muted).child(entry.source.name.clone()))
-            .children(issue.labels.iter().take(2).map(|label| label_chip(label, entry, cx))),
+            .children(issue.labels.iter().take(2).map(|label| label_chip(label, entry, cx)))
+            .children(session),
         ),
     )
   }

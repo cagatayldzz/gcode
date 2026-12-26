@@ -250,8 +250,17 @@ impl InboxPage {
       Some(trf("inboxUpdated", &[&ago(&issue.updated)])),
       branches,
     ];
+    // An item that has a conversation leads to it instead of starting another, also once it is finished.
+    let linked = self.linked(cx).remove(&issue.url).map(|chat| {
+      Button::new("inbox-show-session")
+        .primary()
+        .small()
+        .cursor_pointer()
+        .label(tr("inboxShowSession"))
+        .on_click(cx.listener(move |_, _, _, cx| cx.emit(InboxEvent::Open(chat.clone()))))
+    });
     // A finished item has nothing left to work on or review.
-    let start = issue.open.then(|| {
+    let start = (linked.is_none() && issue.open).then(|| {
       let project = entry.source.project.path.clone();
       let context =
         TaskContext { pull: issue.pull.is_some(), number: issue.number, url: issue.url.clone(), title: issue.title.clone(), text: task_text(issue) };
@@ -290,6 +299,7 @@ impl InboxPage {
       .child(
         h_flex()
           .gap_2()
+          .children(linked)
           .children(start)
           .child(
             Button::new("inbox-copy-link")

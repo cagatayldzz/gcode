@@ -1,5 +1,5 @@
 //! The column beside the rail: a search field with the new thread button, and the sessions of every project below it, one row each:
-//! the unfinished ones first, then the done ones by day, the latest begun on top. The filter stands at the end of the search field, the project filter under it.
+//! the running ones first, then the other unfinished ones, then the done ones by day, the latest begun on top. The filter stands at the end of the search field, the project filter under it.
 
 use super::activity::{Session, Target};
 use super::*;
@@ -258,14 +258,17 @@ impl Workspace {
     sessions
   }
 
-  /// The sessions the list shows, in its order: those with one of the chosen statuses; pinned ones first, then the unfinished,
-  /// then the done ones, each with the latest begun on top.
+  /// The sessions the list shows, in its order: those with one of the chosen statuses; pinned ones first, then the running,
+  /// then the other unfinished ones, then the done ones, each with the latest begun on top.
   pub(super) fn listed_sessions(&self, cx: &App) -> Vec<Session> {
     let mut sessions = self.navigator_sessions(cx);
     // No chosen status limits nothing.
     sessions.retain(|session| self.navigator_statuses.is_empty() || self.navigator_statuses.contains(&session.status.shown()));
-    // By when a session began, not by its last activity, so that rows do not trade places while their assistants work.
-    sessions.sort_by_key(|session| (!session.pinned, session.status.finished(), std::cmp::Reverse(session.started)));
+    // By when a session began, not by its last activity, so that rows of one group do not trade places while their assistants
+    // work: a row only moves when its turn starts or ends. Pinned rows never move for that.
+    sessions.sort_by_key(|session| {
+      (!session.pinned, session.status.finished(), !(running(session) && !session.pinned), std::cmp::Reverse(session.started))
+    });
     sessions
   }
 
@@ -280,9 +283,12 @@ impl Workspace {
     let mut shown = None;
     let mut cards = Vec::new();
     for session in sessions {
-      // Unfinished work stays together however old it is; only finished sessions are parted by the day they began.
+      // What runs stands apart from what stopped. Unfinished work stays together however old it is; only finished sessions are
+      // parted by the day they began.
       let period = if session.pinned {
         tr("navPinned")
+      } else if running(&session) {
+        tr("commonInProgress")
       } else if !session.status.finished() {
         tr("navRecent")
       } else {
@@ -628,6 +634,11 @@ impl Workspace {
       .native_context_menu(menu, cx);
     card
   }
+}
+
+/// Whether the session's turn is still going: its assistant works, or waits for an answer before it can go on.
+fn running(session: &Session) -> bool {
+  matches!(session.state, SessionState::Working | SessionState::NeedsYou)
 }
 
 /// The heading of a done session begun at `started` (seconds since the epoch), by the calendar days of `zone` as seen at `now`.

@@ -33,9 +33,11 @@ const FIND: &str = include_str!("browser/find.js");
 const ANNOTATE: &str = include_str!("browser/annotate.js");
 
 /// A function that does what an assistant asks of the page: reading it and acting on its elements.
+#[cfg(target_os = "macos")]
 const AGENT: &str = include_str!("browser/agent.js");
 
 /// How long a script of an assistant may take to answer.
+#[cfg(target_os = "macos")]
 const SCRIPT_LIMIT: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// Takes the toolbar of the marks out of the picture.
@@ -258,16 +260,19 @@ impl Browser {
   }
 
   /// Whether a page is still on its way.
+  #[cfg(target_os = "macos")]
   pub(crate) fn loading(&self) -> bool {
     self.loading
   }
 
   /// Whether nothing listens at the address.
+  #[cfg(target_os = "macos")]
   pub(crate) fn unreachable(&self) -> bool {
     self.unreachable
   }
 
   /// Runs a script in the page and gives its value as JSON; empty when the script failed.
+  #[cfg(target_os = "macos")]
   fn evaluate(&self, script: &str, cx: &App) -> Task<Result<String, String>> {
     let Some(view) = &self.view else { return Task::ready(Err(tr("browserPageShownFailed").to_string())) };
     let answer = view.evaluate(script);
@@ -282,6 +287,7 @@ impl Browser {
   }
 
   /// Does one thing an assistant asked of the page (see `browser/agent.js`) and gives its answer.
+  #[cfg(target_os = "macos")]
   pub(crate) fn act(&self, request: &serde_json::Value, cx: &App) -> Task<Result<String, String>> {
     let answer = self.evaluate(&format!("{}({request})", AGENT.trim_end()), cx);
     cx.foreground_executor().spawn(async move {
@@ -294,6 +300,7 @@ impl Browser {
   }
 
   /// Goes back, forward or loads the page again.
+  #[cfg(target_os = "macos")]
   pub(crate) fn travel(&mut self, action: &str, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
     let script = match action {
       "back" => BACK,
@@ -307,6 +314,7 @@ impl Browser {
 
   /// Saves a picture of the page for an assistant and gives its path. Only what is on screen can be pictured, and only with the
   /// window in front: otherwise the picture would be of whatever covers it.
+  #[cfg(target_os = "macos")]
   pub(crate) fn picture(&self, window: &Window, cx: &App) -> Task<Result<String, String>> {
     let view = self.view.as_ref().filter(|view| view.shown() && window.is_window_active());
     let Some(page) = view.and_then(|view| view.on_screen(window, cx)) else {
@@ -864,16 +872,6 @@ impl View {
   /// Nothing to run.
   fn run(&self, _: &str) -> Result<(), String> {
     Ok(())
-  }
-
-  /// Nothing to ask.
-  fn evaluate(&self, _: &str) -> Result<futures::channel::oneshot::Receiver<String>, String> {
-    Err(tr("browserBuiltBrowser").to_string())
-  }
-
-  /// Never on screen.
-  fn shown(&self) -> bool {
-    false
   }
 
   /// Nothing to scale.

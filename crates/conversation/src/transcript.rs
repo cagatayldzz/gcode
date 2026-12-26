@@ -214,6 +214,22 @@ pub fn linked_issue(items: &[Item], repository: &str) -> Option<u64> {
   })
 }
 
+/// The addresses of the issues and pull requests a conversation was started about: those its first message names on a line
+/// `Issue #N: <address>` or `Pull request #N: <address>`. Unlike [`linked_issue`] it needs no repository, since the whole
+/// address tells one item from another.
+pub fn linked_addresses(items: &[Item]) -> impl Iterator<Item = &str> {
+  let first = items.iter().find_map(|item| match item {
+    Item::User { text, .. } => Some(text.as_str()),
+    _ => None,
+  });
+  first.into_iter().flat_map(str::lines).filter_map(|line| {
+    // Only a numbered line counts, so that an address merely mentioned in talk links nothing.
+    let rest = line.strip_prefix("Issue #").or_else(|| line.strip_prefix("Pull request #"))?;
+    let (number, address) = rest.split_once(": ")?;
+    number.parse::<u64>().ok().map(|_| address.trim())
+  })
+}
+
 /// The name a conversation takes from its first message.
 pub(crate) fn title_of(message: &str) -> String {
   message.lines().next().unwrap_or_default().chars().take(80).collect()

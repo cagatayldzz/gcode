@@ -32,8 +32,8 @@ pub use reference::with_references;
 pub use relay::{busy_elsewhere, run_relay, set_busy};
 pub use store::{revisions_of, saved_text, saved_texts, Unreadable, TRANSCRIPT_VERSION};
 pub use transcript::{
-  linked_issue, load, load_all, load_reporting, named_issues, remove, save, written_in, Conversation, IssueStage, Item, NamedIssue, Reach, Status,
-  Unsent, WorkBranch,
+  linked_addresses, linked_issue, load, load_all, load_reporting, named_issues, remove, save, written_in, Conversation, IssueStage, Item, NamedIssue,
+  Reach, Status, Unsent, WorkBranch,
 };
 pub use turn_changes::{TurnChanges, TurnFile};
 pub use usage::{parse_claude, parse_codex, read_claude, read_codex, reset_time, LimitAlert, Usage, CLAUDE_ARGUMENTS};

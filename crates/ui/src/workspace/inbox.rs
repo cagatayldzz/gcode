@@ -5,7 +5,7 @@ use crate::{
   inbox::{InboxEvent, InboxPage},
   strings::tr,
 };
-use std::time::Duration;
+use std::{collections::HashMap, time::Duration};
 
 /// How long after the window opens the first look is taken, so that it does not compete with the start.
 const FIRST_LOOK: Duration = Duration::from_secs(15);
@@ -36,6 +36,22 @@ impl Workspace {
     })
   }
 
+  /// The conversation of each issue and pull request that has one, by the item's address. An active conversation goes before an
+  /// archived one, and among equals the one changed last.
+  pub(crate) fn linked_chats(&self, cx: &App) -> HashMap<String, Entity<crate::chat::Chat>> {
+    let mut chats: Vec<_> = self.chats.iter().collect();
+    // The preferred one comes last, so that it replaces the others of its item.
+    chats.sort_by_key(|chat| {
+      let conversation = &chat.read(cx).conversation;
+      (!conversation.archived, conversation.updated)
+    });
+    let linked = chats.into_iter().flat_map(|chat| {
+      let addresses = ws_conversation::linked_addresses(&chat.read(cx).conversation.items);
+      addresses.map(move |address| (address.to_string(), chat.clone()))
+    });
+    linked.collect()
+  }
+
   /// The projects whose repositories the inbox lists.
   fn inbox_projects(&self) -> Vec<Project> {
     self.navigator_projects().into_iter().cloned().collect()
@@ -47,11 +63,13 @@ impl Workspace {
       return page.clone();
     }
     let (settings, file) = (self.settings.clone(), self.profile.dir().join("inbox.json"));
-    let page = cx.new(|cx| InboxPage::new(settings, file, window, cx));
+    let workspace = cx.weak_entity();
+    let page = cx.new(|cx| InboxPage::new(settings, workspace, file, window, cx));
     self._inbox = vec![
       cx.observe(&page, |_, _, cx| cx.notify()),
       cx.subscribe_in(&page, window, |this, _, event: &InboxEvent, window, cx| match event {
         InboxEvent::Compose { project, context } => this.compose_about(project.clone(), context.clone(), window, cx),
+        InboxEvent::Open(chat) => this.show_chat(chat, window, cx),
         InboxEvent::Accounts => this.open_settings_page("Git accounts", window, cx),
         InboxEvent::Refresh => this.refresh_inbox(window, cx),
       }),

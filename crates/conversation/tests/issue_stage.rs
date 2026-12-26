@@ -79,3 +79,14 @@ fn a_message_names_its_issue_with_address_and_title() {
   assert_eq!(found, [(7, "https://example.com/owner/name/issues/7", "A title")]);
   assert_eq!(named_issues("Pull request #7: https://example.com/7").next(), None);
 }
+
+// The inbox finds the conversation of an item by the address its first message names, for issues and pull requests alike.
+#[test]
+fn a_conversation_is_linked_to_what_its_first_message_names() {
+  let said = |text: &str| ws_conversation::Item::User { text: text.to_string(), at: 0 };
+  let items =
+    [said("Review this pull request.\n\nPull request #7: https://example.com/o/n/pull/7\nA fix"), said("Issue #8: https://example.com/o/n/issues/8")];
+  let linked: Vec<_> = ws_conversation::linked_addresses(&items).collect();
+  assert_eq!(linked, ["https://example.com/o/n/pull/7"]);
+  assert_eq!(ws_conversation::linked_addresses(&[said("See https://example.com/o/n/issues/7")]).next(), None);
+}
