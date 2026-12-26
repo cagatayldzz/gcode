@@ -15,8 +15,9 @@ impl Workspace {
     let branch = branch.map(|branch| {
       h_flex().gap_1p5().items_center().text_color(muted).child(Icon::empty().path("icons/git-branch.svg").size_3p5()).child(Label::new(branch))
     });
-    // Read from the text being written, so that removing the lines there also removes the link.
-    let issue = crate::components::issue_place(&self.composer_input.read(cx).value());
+    // Read from the added item, or else from the text being written, so that removing either also removes the link.
+    let typed = self.composer_input.read(cx).value();
+    let issue = crate::components::issue_place(self.composer_context.as_ref().map_or(typed.as_ref(), |context| context.text.as_str()));
     // As wide as the message box, inset so that the icons line up with those inside it.
     h_flex().w_full().max_w(rems(46.)).px_2().gap_2().items_center().children(branch).children(issue).into_any_element()
   }

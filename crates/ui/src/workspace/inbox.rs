@@ -51,7 +51,7 @@ impl Workspace {
     self._inbox = vec![
       cx.observe(&page, |_, _, cx| cx.notify()),
       cx.subscribe_in(&page, window, |this, _, event: &InboxEvent, window, cx| match event {
-        InboxEvent::Compose { project, text } => this.compose_in(project.clone(), text.clone(), window, cx),
+        InboxEvent::Compose { project, context } => this.compose_about(project.clone(), context.clone(), window, cx),
         InboxEvent::Accounts => this.open_settings_page("Git accounts", window, cx),
         InboxEvent::Refresh => this.refresh_inbox(window, cx),
       }),

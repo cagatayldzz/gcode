@@ -15,6 +15,7 @@ use gpui_kit::{
     empty::{Empty, EmptyDescription, EmptyHeader},
     h_flex,
     menu::PopupMenuItem,
+    scroll::ScrollableElement as _,
     spinner::Spinner,
     v_flex, ActiveTheme as _, Icon, Selectable as _, Sizable as _,
   },
@@ -109,18 +110,24 @@ impl InboxPage {
       .children(empty)
       .when(!visible.is_empty(), |column| {
         let count = visible.len();
+        let cards = uniform_list(
+          "inbox-list",
+          count,
+          cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
+            range.filter_map(|at| visible.get(at)).map(|entry| this.render_card(entry, cx)).collect::<Vec<_>>()
+          }),
+        )
+        .track_scroll(&self.scroll)
+        .size_full();
+        // The bar lies over the list, which keeps its full width.
         column.child(
-          uniform_list(
-            "inbox-list",
-            count,
-            cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
-              range.filter_map(|at| visible.get(at)).map(|entry| this.render_card(entry, cx)).collect::<Vec<_>>()
-            }),
-          )
-          .track_scroll(&self.scroll)
-          .flex_1()
-          .min_h_0()
-          .w_full(),
+          div()
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .child(cards)
+            .child(div().id("inbox-list-scrollbar").absolute().inset_0().vertical_scrollbar(&self.scroll)),
         )
       })
   }

@@ -2,6 +2,7 @@
 //! conversation in the project's folder, or runs the assistant in a terminal there.
 
 use super::*;
+use crate::chat::box_strip;
 use crate::components::{layout_switch, status_mark};
 use crate::menu::MenuButton as _;
 use crate::message_box::{message_card_with, plus_button};
@@ -129,6 +130,11 @@ impl Workspace {
     }
     // What is attached goes as mentions of the files, after the text, as in a conversation.
     let message = crate::pasted::expanded(self.composer_input.read(cx).value().trim_end(), &self.composer_pasted);
+    // The added issue or pull request leads, so that the line that names it links the conversation to it.
+    let message = match &self.composer_context {
+      Some(context) => context.message(&message),
+      None => message,
+    };
     let message = crate::chat::with_attachments(message, &self.composer_attachments, &project);
     // A terminal gets the chosen account as a variable in front of the program.
     // The agent's own sign-in, picked while another account is in use, has to set that one aside.
@@ -484,7 +490,7 @@ impl Workspace {
   pub(super) fn render_composer(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
     let Some(composer) = self.composer.as_ref() else { return div().into_any_element() };
     let workspace = cx.entity();
-    let written = !self.composer_input.read(cx).value().trim().is_empty() || !self.composer_attachments.is_empty();
+    let written = !self.composer_input.read(cx).value().trim().is_empty() || !self.composer_attachments.is_empty() || self.composer_context.is_some();
     // The model button with its card, then the send button; the paperclip is at the left.
     let model = self.composer_options(composer, cx).map(|options| {
       let (opened, content) = (workspace.downgrade(), workspace.clone());
@@ -581,7 +587,20 @@ impl Workspace {
       });
       folded.unwrap_or(false)
     };
-    let message = div()
+    // The added issue or pull request sits on the top edge of the box, as the answer replied to does in a conversation.
+    let context = self.composer_context.as_ref().map(|context| {
+      let cancel = Button::new("composer-context-remove").tooltip(tr("commonRemove")).on_click(cx.listener(|this, _, _, cx| {
+        this.composer_context = None;
+        this.keep_draft(cx);
+        cx.notify();
+      }));
+      let (icon, title) = match context.pull {
+        true => ("icons/git-pull-request.svg", tr("inboxPullRequest")),
+        false => ("icons/circle-dot.svg", tr("inboxIssue")),
+      };
+      box_strip(icon, title, &format!("#{} {}", context.number, context.title), None, cancel, true, cx)
+    });
+    let message = v_flex()
       .w_full()
       .max_w(rems(46.))
       .capture_action(cx.listener(|this, _: &Copy, _, cx| {
@@ -592,6 +611,7 @@ impl Workspace {
           this.composer_input.update(cx, |input, cx| input.replace("", window, cx));
         }
       }))
+      .children(context)
       .child(message_card_with(attached, &self.composer_input, left, send, on_paste, on_mark_hover, window, cx));
     // Said before the first message, which would start the work from old files.
     let behind = self.base_checks.behind.get(&composer.project).map(|behind| {

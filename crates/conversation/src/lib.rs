@@ -18,7 +18,7 @@ mod usage;
 // Only the tests of concurrent reads pause one.
 #[doc(hidden)]
 pub use database::between_reads;
-pub use draft::{load_drafts, save_draft, ThreadDraft};
+pub use draft::{load_drafts, save_draft, TaskContext, ThreadDraft};
 pub use edits::{EditLocks, Turn};
 pub use history::{claude_entries, codex_entries, cost, parse_time, report, scan, Agent, Cache, Cost, Entry, Report, Sum, Tokens};
 pub use process::{Handoff, Process, Relayed, Start};

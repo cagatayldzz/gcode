@@ -50,6 +50,7 @@ impl Workspace {
       text: self.composer_input.read(cx).value().to_string(),
       attachments: self.composer_attachments.clone(),
       pasted: self.composer_pasted.clone(),
+      context: self.composer_context.clone(),
       assistant: composer.assistant.clone(),
       account: composer.account.clone().map(Option::unwrap_or_default),
       ..ThreadDraft::default()
@@ -154,6 +155,7 @@ impl Workspace {
   pub(super) fn empty_composer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     self.composer_attachments.clear();
     self.composer_pasted.clear();
+    self.composer_context = None;
     self.composer_input.update(cx, |input, cx| input.set_value("", window, cx));
   }
 
@@ -189,6 +191,7 @@ impl Workspace {
     self.composer_attachments = draft.attachments;
     // Before the text, which holds their marks: changing it saves the draft again.
     self.composer_pasted = draft.pasted;
+    self.composer_context = draft.context;
     self.composer_input.update(cx, |input, cx| {
       crate::message_box::write(input, draft.text, window, cx);
       if let Some(cursor) = left_at {

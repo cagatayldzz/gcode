@@ -92,6 +92,18 @@ impl Workspace {
     self.keep_draft(cx);
   }
 
+  /// Opens the box of a new conversation in `project` with an issue or pull request added over it.
+  pub(super) fn compose_about(&mut self, project: PathBuf, context: ws_conversation::TaskContext, window: &mut Window, cx: &mut Context<Self>) {
+    // A message that is about another item stays as its own draft, so that each item keeps what was written about it.
+    if self.composer.is_some() && self.composer_context.as_ref().is_some_and(|held| held.url != context.url) {
+      self.set_draft_aside(window, cx);
+    }
+    self.open_composer(project, window, cx);
+    // Set after opening, which empties a box that was closed.
+    self.composer_context = Some(context);
+    self.keep_draft(cx);
+  }
+
   /// Makes the screen of a conversation and listens to it.
   pub(super) fn add_chat(&mut self, conversation: Conversation, window: &mut Window, cx: &mut Context<Self>) -> Entity<Chat> {
     let settings = self.settings.clone();

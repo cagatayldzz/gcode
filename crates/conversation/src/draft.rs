@@ -7,6 +7,33 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
+/// An issue or pull request added to a message for a new conversation. It is shown as a strip over the box instead of as text in
+/// it, and goes in front of what the user wrote when the conversation starts.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TaskContext {
+  /// Whether it is a pull request rather than an issue.
+  pub pull: bool,
+  pub number: u64,
+  /// Its web address, which tells one item from another.
+  pub url: String,
+  pub title: String,
+  /// What the assistant is told about it, including the line that links the conversation to an issue.
+  pub text: String,
+}
+
+/// How a task context and the user's words become one message.
+impl TaskContext {
+  /// The first message of the conversation: the item, then what the user wrote about it.
+  pub fn message(&self, written: &str) -> String {
+    if written.trim().is_empty() {
+      self.text.clone()
+    } else {
+      format!("{}\n\n{written}", self.text)
+    }
+  }
+}
+
 /// A message for a new conversation that was not sent yet, with everything needed to go on writing it.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -21,6 +48,8 @@ pub struct ThreadDraft {
   pub attachments: Vec<PathBuf>,
   /// The long pastes behind the `[Pasted text #N …]` marks of the text, in the order of their numbers.
   pub pasted: Vec<String>,
+  /// The issue or pull request the message is about.
+  pub context: Option<TaskContext>,
   pub assistant: String,
   /// The names of the chosen model, mode and effort; `None` leaves them to the assistant.
   pub model: Option<String>,
@@ -50,14 +79,20 @@ impl ThreadDraft {
     }
   }
 
-  /// Whether there is nothing in it worth keeping: no text and nothing attached.
+  /// Whether there is nothing in it worth keeping: no text, nothing attached and no issue added.
   pub fn is_empty(&self) -> bool {
-    self.text.trim().is_empty() && self.attachments.is_empty()
+    self.text.trim().is_empty() && self.attachments.is_empty() && self.context.is_none()
   }
 
-  /// The name it is listed under: its first written line, as a started conversation is named.
+  /// The name it is listed under: its first written line, as a started conversation is named, or else the added item's title.
   pub fn title(&self) -> String {
-    match title_of(self.text.trim_start()) {
+    let written = title_of(self.text.trim_start());
+    // Before anything is written, the added item is what tells this draft from the others.
+    let title = match &self.context {
+      Some(context) if written.is_empty() => title_of(&context.title),
+      _ => written,
+    };
+    match title {
       title if title.is_empty() => "New thread".to_string(),
       title => title,
     }

@@ -538,6 +538,8 @@ pub struct Workspace {
   composer_hovered_mark: crate::attachment_view::HoveredMark,
   /// The long pastes behind the marks in the box of a new conversation (see `pasted.rs`).
   composer_pasted: Vec<String>,
+  /// The issue or pull request added to the message of a new conversation.
+  composer_context: Option<ws_conversation::TaskContext>,
   /// The messages for new conversations that were not sent yet, listed as drafts until they start a conversation.
   thread_drafts: Vec<ws_conversation::ThreadDraft>,
   /// The drafts whose files are out of date, and the task that writes them once typing pauses.

@@ -509,7 +509,7 @@ impl Chat {
 
 /// One strip on the top edge of the message box: its icon and title, the text on one line, what else can be done with it, and the
 /// button that takes it away. `top` rounds the corners of the strip that has no other strip above it.
-fn box_strip(icon: &'static str, title: &'static str, text: &str, action: Option<Button>, cancel: Button, top: bool, cx: &App) -> Div {
+pub(crate) fn box_strip(icon: &'static str, title: &'static str, text: &str, action: Option<Button>, cancel: Button, top: bool, cx: &App) -> Div {
   let muted = cx.theme().muted_foreground;
   let preview = text.split_whitespace().collect::<Vec<_>>().join(" ");
   h_flex()

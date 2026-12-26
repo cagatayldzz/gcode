@@ -1,6 +1,6 @@
 //! Messages that were written but not sent, from the first letter to the saved file.
 
-use ws_conversation::{load_drafts, remove, save_draft, ThreadDraft};
+use ws_conversation::{load_drafts, remove, save_draft, TaskContext, ThreadDraft};
 
 /// A draft comes back from its file as it was left, and is gone once it is removed.
 #[test]
@@ -63,4 +63,15 @@ fn writing_on_in_a_draft_keeps_when_it_was_begun() {
   let mut older = ThreadDraft { created: 0, updated: 5, ..ThreadDraft::new() };
   assert!(older.revise(ThreadDraft { text: "Hello".into(), ..ThreadDraft::default() }));
   assert_eq!(older.started(), 5);
+}
+
+#[test]
+fn an_added_issue_leads_the_message_and_keeps_the_draft() {
+  let context =
+    TaskContext { number: 7, title: "A crash".into(), text: "Issue #7: https://example.com/o/n/issues/7".into(), ..TaskContext::default() };
+  assert_eq!(context.message("  "), context.text);
+  assert_eq!(context.message("Only the parser"), format!("{}\n\nOnly the parser", context.text));
+  let draft = ThreadDraft { context: Some(context), ..ThreadDraft::default() };
+  assert!(!draft.is_empty());
+  assert_eq!(draft.title(), "A crash");
 }

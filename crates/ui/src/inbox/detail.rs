@@ -30,6 +30,7 @@ use gpui_kit::{
   *,
 };
 use std::sync::Arc;
+use ws_conversation::TaskContext;
 use ws_hosting::{Check, Provider};
 
 /// Which part of a pull request is shown.
@@ -251,13 +252,15 @@ impl InboxPage {
     ];
     // A finished item has nothing left to work on or review.
     let start = issue.open.then(|| {
-      let (project, text) = (entry.source.project.path.clone(), task_text(issue));
+      let project = entry.source.project.path.clone();
+      let context =
+        TaskContext { pull: issue.pull.is_some(), number: issue.number, url: issue.url.clone(), title: issue.title.clone(), text: task_text(issue) };
       Button::new("inbox-open-session")
         .primary()
         .small()
         .cursor_pointer()
         .label(tr("inboxOpenSession"))
-        .on_click(cx.listener(move |_, _, _, cx| cx.emit(InboxEvent::Compose { project: project.clone(), text: text.clone() })))
+        .on_click(cx.listener(move |_, _, _, cx| cx.emit(InboxEvent::Compose { project: project.clone(), context: context.clone() })))
     });
     let (copied, opened) = (issue.url.clone(), issue.url.clone());
     v_flex()

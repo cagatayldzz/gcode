@@ -21,6 +21,7 @@ use std::{
   sync::Arc,
   time::{Duration, Instant},
 };
+use ws_conversation::TaskContext;
 use ws_hosting::Provider;
 use ws_storage::{InboxRead, Project};
 
@@ -30,7 +31,7 @@ const FRESH: Duration = Duration::from_secs(60);
 /// What the page asks of the window.
 pub(crate) enum InboxEvent {
   /// Start a conversation about an item, in its project.
-  Compose { project: PathBuf, text: String },
+  Compose { project: PathBuf, context: TaskContext },
   /// Show the page on which accounts are connected.
   Accounts,
   /// List the projects again, which only the window knows.

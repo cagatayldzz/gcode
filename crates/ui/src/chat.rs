@@ -8,6 +8,7 @@ pub(crate) mod completion;
 mod composer;
 mod edit_queue;
 mod git_actions;
+pub(crate) use composer::box_strip;
 pub(crate) use git_actions::GitAction;
 mod header;
 mod inline_edit;
