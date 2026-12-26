@@ -36,6 +36,7 @@ fn preferences_survive_a_save_and_load() {
     branch_after_turn: true,
     merge_after_turn: true,
     comment_on_issues: false,
+    verify_issues: false,
     check_updates: false,
     welcome_shown: true,
     locale: "tr".into(),

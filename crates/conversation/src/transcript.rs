@@ -214,6 +214,16 @@ pub fn linked_issue(items: &[Item], repository: &str) -> Option<u64> {
   })
 }
 
+/// The description of a commit or pull request that delivers the work on `issue`: the hosting service closes the issue once
+/// that reaches its default branch, also when it is pushed outside the app. The line is added only once.
+pub fn closing_description(description: &str, issue: Option<u64>) -> String {
+  let Some(line) = issue.map(|number| format!("Closes #{number}")) else { return description.to_string() };
+  if description.lines().any(|written| written.trim() == line) {
+    return description.to_string();
+  }
+  format!("{description}\n\n{line}").trim().to_string()
+}
+
 /// The addresses of the issues and pull requests a conversation was started about: those its first message names on a line
 /// `Issue #N: <address>` or `Pull request #N: <address>`. Unlike [`linked_issue`] it needs no repository, since the whole
 /// address tells one item from another.
@@ -313,6 +323,9 @@ pub struct Conversation {
   /// The commit that brought its work to the base on the remote. Set when a push or a merge did, and cleared once its issue is in
   /// progress again; work that only stopped waiting has none.
   pub delivered: Option<String>,
+  /// Whether the pushed base resolves its issue, as far as the assistant was asked.
+  #[serde(skip_serializing_if = "crate::IssueCheck::is_empty")]
+  pub issue_check: crate::IssueCheck,
   /// The message being written; none while the box is empty.
   #[serde(skip_serializing_if = "Option::is_none")]
   pub unsent: Option<Unsent>,
@@ -632,6 +645,8 @@ impl Conversation {
       // New code, also a fix after the review, is work in progress again.
       (_, Status::Changed) => IssueStage::InProgress,
       (_, Status::PullRequest) if self.open_branch().is_some_and(|branch| branch.pull_request.is_some()) => IssueStage::InReview,
+      // The assistant found the issue resolved in what was pushed, also when the app did not push it or nothing had to change.
+      (_, Status::Done | Status::Chat) if !self.discarded && self.issue_check.resolved.is_some() => IssueStage::Done,
       // Finished means a commit reached the base, with or without a pull request: discarded work also ends as done.
       (_, Status::Done) if !self.discarded && self.delivered.is_some() => IssueStage::Done,
       _ => return None,

@@ -912,6 +912,11 @@ impl View {
     Ok(())
   }
 
+  /// Never on screen.
+  fn shown(&self) -> bool {
+    false
+  }
+
   /// Nothing to keep.
   fn keep_sign_ins(&self) -> bool {
     true

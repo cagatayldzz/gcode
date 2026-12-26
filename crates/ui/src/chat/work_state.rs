@@ -1,6 +1,7 @@
 //! What the workspace tells a conversation about its work: files, branch, pull request and place in the list.
 
 use super::*;
+use crate::strings::trf;
 use ws_conversation::TurnFile;
 
 impl Chat {
@@ -71,8 +72,37 @@ impl Chat {
     // Work that goes on again has to reach the base anew before its issue is closed a second time.
     if stage == ws_conversation::IssueStage::InProgress {
       self.conversation.delivered = None;
+      self.conversation.issue_check.resolved = None;
     }
     self.changed(cx);
+  }
+
+  /// Asks the assistant whether `tip`, the pushed `branch`, resolves the issue, when a push since the last look calls for it.
+  pub fn check_issue(&mut self, branch: &str, tip: &str, cx: &mut Context<Self>) {
+    let before = self.conversation.issue_check.clone();
+    let due = self.conversation.issue_check_due(tip);
+    // A question nobody asked for must not raise a dialog or bring work back into the folder; a later look tries again.
+    let blocked = self.works_elsewhere()
+      || (self.process.is_none() && self.relay_folder(cx).is_some_and(|folder| ws_conversation::busy_elsewhere(&folder)))
+      || (self.process.is_none() && self.permission_needed(cx).is_some())
+      || self.conversation.open_branch().is_some_and(|branch| branch.aside);
+    if let Some(number) = self.conversation.named_issue().filter(|_| due && !blocked) {
+      self.conversation.ask_issue_check(tip);
+      let short = tip.get(..8).unwrap_or(tip);
+      self.send(trf("issueCheckRequest", &[&branch, &short, &number]), cx);
+    }
+    if self.conversation.issue_check != before {
+      self.changed(cx);
+    }
+  }
+
+  /// Takes in the answer to that question once it is there.
+  pub fn read_issue_answer(&mut self, cx: &mut Context<Self>) -> bool {
+    let read = self.conversation.answer_issue_check();
+    if read {
+      self.changed(cx);
+    }
+    read
   }
 
   /// Remembers the commit that brought the work to the base. Called before [`Chat::settle`], which reports the change.

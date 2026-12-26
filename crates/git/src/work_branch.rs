@@ -185,6 +185,20 @@ pub fn remote_branch_tip(path: &Path, name: &str) -> Option<String> {
   remote_tip(&repository, name).map(|id| id.to_string())
 }
 
+/// The branch `origin` delivers to by default, with the commit it is at as last fetched or pushed.
+pub fn remote_default_tip(path: &Path) -> Option<(String, String)> {
+  let repository = Repository::discover(path).ok()?;
+  // A clone notes the default branch; a repository that got its remote later does not, so the usual names follow.
+  let noted = repository
+    .find_reference("refs/remotes/origin/HEAD")
+    .ok()
+    .and_then(|head| head.symbolic_target().ok().flatten().and_then(|target| target.strip_prefix("refs/remotes/origin/").map(str::to_string)));
+  noted.into_iter().chain(["main", "master"].map(str::to_string)).find_map(|name| {
+    let tip = remote_tip(&repository, &name)?.to_string();
+    Some((name, tip))
+  })
+}
+
 /// The commit of `origin`'s `base` that `branch` goes on from, as last fetched; `None` once `origin` has the branch.
 pub fn unpushed_fork_point(path: &Path, branch: &str, base: &str) -> Option<String> {
   let repository = Repository::discover(path).ok()?;

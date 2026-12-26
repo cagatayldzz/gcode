@@ -4,7 +4,8 @@
 #
 # Reads the job logs of a run and opens one issue, labelled `log`, for every distinct warning in them. The Release workflow runs it
 # after a successful publication; by hand it takes the id of any run (the number in the run's address). `--dry-run` only prints what
-# would be opened. A warning that already has an open issue, or one closed as "not planned", is not opened again.
+# would be opened or closed. A warning that already has an open issue, or one closed as "not planned", is not opened again. An open
+# issue is closed as completed once a later run no longer prints its warning in any of the jobs the issue lists.
 # The script can be sourced (the tests do) without running anything.
 
 set -euo pipefail
@@ -124,6 +125,38 @@ open_issues() {
   echo "Warnings: $((n - 1)) checked, $opened new."
 }
 
+# close_fixed <repository> <run-id> <directory> <dry-run or empty>: close the issues whose warning a later run no longer has.
+close_fixed() {
+  local repository="$1" run="$2" directory="$3" dry="$4" passed open number title body found jobs job ran closed=0
+  # Only a job that succeeded shows that a warning is gone; a failed or skipped one may have stopped before reaching it.
+  passed="$(gh api "repos/$repository/actions/runs/$run/jobs?per_page=100" \
+    --jq '.jobs[] | select(.conclusion == "success") | .name')" || fail "Could not read the jobs of run $run."
+  open="$(gh issue list --repo "$repository" --label "$log_label" --state open --limit 1000 --json number --jq '.[].number')" ||
+    fail "Could not read the open issues."
+  for number in $open; do
+    title="$(gh issue view "$number" --repo "$repository" --json title --jq .title)" || fail "Could not read issue $number."
+    ! cat "$directory"/*.title 2>/dev/null | grep -Fxq -- "$title" || continue
+    body="$(gh issue view "$number" --repo "$repository" --json body --jq .body | tr -d '\r')" || fail "Could not read issue $number."
+    # An issue written by hand names no run, and a run older than the one that reported it proves nothing.
+    found="$(sed -n '1s|^Found in the logs of https://github.com/.*/actions/runs/\([0-9][0-9]*\)$|\1|p' <<<"$body")"
+    [[ -n "$found" ]] && ((run > found)) || continue
+    jobs="$(awk '/^```/ { exit } listed && /^- / { print substr($0, 3) } /^Jobs:$/ { listed = 1 }' <<<"$body")"
+    ran="$jobs"
+    while IFS= read -r job; do
+      grep -Fxq -- "$job" <<<"$passed" || ran=""
+    done <<<"$jobs"
+    [[ -n "$ran" ]] || continue
+    if [[ -n "$dry" ]]; then
+      echo "Would close: #$number $title"
+    else
+      gh issue close "$number" --repo "$repository" --reason completed \
+        --comment "No longer in the logs of https://github.com/$repository/actions/runs/$run" || fail "Could not close issue $number."
+    fi
+    closed=$((closed + 1))
+  done
+  echo "Fixed warnings: $closed."
+}
+
 # Take the run from the argument, or from the workflow that is running.
 main() {
   local dry="" run repository directory
@@ -142,6 +175,7 @@ main() {
   fetch_logs "$repository" "$run" >"$directory/logs"
   collect_warnings "$directory" <"$directory/logs"
   open_issues "$repository" "$run" "$directory" "$dry"
+  close_fixed "$repository" "$run" "$directory" "$dry"
 }
 
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then

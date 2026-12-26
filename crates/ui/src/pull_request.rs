@@ -41,6 +41,8 @@ pub(crate) struct PullRequestForm {
   error: Option<SharedString>,
   /// The service says beforehand that the token may not open a pull request here.
   refused: Option<SharedString>,
+  /// See [`PullRequestTarget::conversations`].
+  conversations: Vec<Vec<ws_conversation::Item>>,
 }
 
 /// What the form needs to know about the repository and the branch.
@@ -50,6 +52,8 @@ pub(crate) struct PullRequestTarget {
   pub unpushed: usize,
   pub published: bool,
   pub suggested_title: String,
+  /// The transcripts of the conversations whose work is on the branch; the request closes the issues they were started from.
+  pub conversations: Vec<Vec<ws_conversation::Item>>,
 }
 
 impl PullRequestForm {
@@ -76,6 +80,7 @@ impl PullRequestForm {
       busy: false,
       error: None,
       refused: None,
+      conversations: target.conversations,
     };
     // The branch the repository's pull requests go into by default fills the target field.
     let url = target.remote_url;
@@ -136,9 +141,9 @@ impl PullRequestForm {
       cx.notify();
       return;
     }
-    let new =
+    let mut new =
       NewPullRequest { title, description: self.description.read(cx).value().to_string(), source: self.source.clone(), target, draft: self.draft };
-    let (accounts, url) = (self.accounts.clone(), self.remote_url.clone());
+    let (accounts, url, conversations) = (self.accounts.clone(), self.remote_url.clone(), self.conversations.clone());
     self.busy = true;
     self.error = None;
     cx.notify();
@@ -146,6 +151,11 @@ impl PullRequestForm {
       let (connection, repository) = accounts
         .for_remote(&url, &accounts.keychain())
         .ok_or_else(|| ws_hosting::HostingError::new(ws_hosting::ErrorKind::Auth, tr("prAccountRepository")))?;
+      // Added only now, when the repository is known: an issue of another one must not be named by number here.
+      let name = format!("{}/{}", repository.namespace, repository.name);
+      for items in &conversations {
+        new.description = ws_conversation::closing_description(&new.description, ws_conversation::linked_issue(items, &name));
+      }
       ws_hosting::create_pull_request(&connection, &repository, &new)
     });
     cx.spawn(async move |this, cx| {

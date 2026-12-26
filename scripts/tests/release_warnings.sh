@@ -44,6 +44,29 @@ gh() {
 open_issues owner/repository 1 "$work" "" >/dev/null
 assert_eq "Build warning: An action is deprecated." "$(cat "$work/created")" "only warnings without an issue are opened"
 
+# Stand in again, for closing: issue 1 is still in the logs, 2 is gone, 3 lists a job that did not pass, 4 was written by hand and
+# 5 was reported by a later run.
+found() { printf 'Found in the logs of https://github.com/owner/repository/actions/runs/%s\n\nJobs:\n%s\n\n```text\n- no job\n```\n' "$@"; }
+gh() {
+  case "$1 $2 ${7:-}" in
+    api*) printf 'Build / Linux\nBuild / Windows\n' ;;
+    "issue list "*) printf '1\n2\n3\n4\n5\n' ;;
+    "issue view title") if [[ "$3" == 1 ]]; then cat "$work/1.title"; else echo "Build warning: gone $3"; fi ;;
+    "issue view body")
+      case "$3" in
+        2) found 10 $'- Build / Linux\n- Build / Windows' ;;
+        3) found 10 $'- Build / Linux\n- Tests / macOS' ;;
+        4) echo "Seen on my machine." ;;
+        5) found 30 '- Build / Linux' ;;
+      esac ;;
+    "issue close "*) echo "$3" >>"$work/closed" ;;
+    *) echo "unexpected gh $*" >&2; return 1 ;;
+  esac
+}
+
+close_fixed owner/repository 20 "$work" "" >/dev/null
+assert_eq "2" "$(cat "$work/closed")" "only a warning that its jobs no longer print is closed"
+
 assert_contains "bash scripts/release/report-warnings.sh" "$(sed -n '/^  report:$/,$p' .github/workflows/release.yml)" \
   "a release reports its warnings"
 assert_contains "needs: publish" "$(sed -n '/^  report:$/,$p' .github/workflows/release.yml)" "only a published release is reported"

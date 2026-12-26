@@ -386,7 +386,17 @@ impl Workspace {
     cx.notify();
     let (Some(root), Some(git), Some((url, _))) = (self.projects.active.clone(), self.git.as_ref(), self.hosted_remote(cx)) else { return };
     let Some(sync) = git.sync.as_ref() else { return };
+    let conversations = self
+      .chats
+      .iter()
+      .filter_map(|chat| {
+        let conversation = &chat.read(cx).conversation;
+        let on_branch = conversation.project == root && conversation.open_branch().is_some_and(|branch| branch.name == git.branch);
+        on_branch.then(|| conversation.items.clone())
+      })
+      .collect();
     let target = PullRequestTarget {
+      conversations,
       remote_url: url,
       source: git.branch.clone(),
       unpushed: sync.ahead,

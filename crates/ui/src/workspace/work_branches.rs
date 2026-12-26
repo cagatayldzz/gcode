@@ -898,9 +898,7 @@ impl Workspace {
         // The conversation is named after what the user typed, which is not for others to read; the commits say what was done.
         let (title, mut description) = ws_git::branch_message(&folder, &source, &base)?;
         let name = format!("{}/{}", repository.namespace, repository.name);
-        if let Some(number) = ws_conversation::linked_issue(&items, &name) {
-          description = format!("{description}\n\nCloses #{number}").trim().to_string();
-        }
+        description = ws_conversation::closing_description(&description, ws_conversation::linked_issue(&items, &name));
         let new = ws_hosting::NewPullRequest { title, description, source, target: base, draft: false };
         ws_hosting::create_pull_request(&connection, &repository, &new)
           .map(|request| request.number)

@@ -134,7 +134,8 @@ Check where a download came from with `gh attestation verify <file> --repo <owne
 
 After a successful publication the **Report warnings** job (`scripts/release/report-warnings.sh`) reads the logs of the run and opens one
 issue, labelled `log`, for every distinct warning, listing the jobs that showed it. A warning with an open issue, or one closed as *not
-planned*, is not opened again. A run opens at most 20 issues, and a failure of this job does not fail the release. By hand:
+planned*, is not opened again. An open one is closed as completed when a later run no longer prints its warning and every job the issue
+lists succeeded there. A run opens at most 20 issues, and a failure of this job does not fail the release. By hand:
 `bash scripts/release/report-warnings.sh [--dry-run] <run-id>`.
 
 ### Jobs that get no runner

@@ -185,15 +185,26 @@ impl SettingsWindow {
     );
     let issues = card(
       &palette,
-      vec![self.switch_row(
-        "icons/circle-dot.svg",
-        "comment-on-issues",
-        tr("generalCommentIssue"),
-        tr("generalWhenWork"),
-        preferences.comment_on_issues,
-        |preferences, value| preferences.comment_on_issues = value,
-        cx,
-      )],
+      vec![
+        self.switch_row(
+          "icons/circle-dot.svg",
+          "verify-issues",
+          tr("generalVerifyIssue"),
+          tr("generalVerifyIssueHint"),
+          preferences.verify_issues,
+          |preferences, value| preferences.verify_issues = value,
+          cx,
+        ),
+        self.switch_row(
+          "icons/circle-dot.svg",
+          "comment-on-issues",
+          tr("generalCommentIssue"),
+          tr("generalWhenWork"),
+          preferences.comment_on_issues,
+          |preferences, value| preferences.comment_on_issues = value,
+          cx,
+        ),
+      ],
     );
     v_flex()
       .gap_8()

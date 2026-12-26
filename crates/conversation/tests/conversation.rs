@@ -553,3 +553,12 @@ fn background_work_is_read_as_a_whole_list() {
   let ended = r#"{"type":"system","subtype":"background_tasks_changed","tasks":[]}"#;
   assert_eq!(StreamJsonProtocol.parse(ended), [Event::Background(Vec::new())]);
 }
+
+/// A delivering commit names its issue once, and work without one is described as it was.
+#[test]
+fn closing_line_is_added_once() {
+  assert_eq!(ws_conversation::closing_description("Fix it", Some(7)), "Fix it\n\nCloses #7");
+  assert_eq!(ws_conversation::closing_description("", Some(7)), "Closes #7");
+  assert_eq!(ws_conversation::closing_description("Fix it\n\nCloses #7", Some(7)), "Fix it\n\nCloses #7");
+  assert_eq!(ws_conversation::closing_description("Fix it", None), "Fix it");
+}
