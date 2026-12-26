@@ -31,7 +31,7 @@ impl Workspace {
       .track_focus(&self.picked.focus)
       // The resizable panel around it gives the width and draws the line beside it.
       .size_full()
-      .pt_2()
+      // No padding above the search row, so that the line under it meets the one under the conversation's header.
       .gap_2()
       .bg(rail)
       .child(self.render_navigator_header(cx))
