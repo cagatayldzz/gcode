@@ -1,6 +1,7 @@
 //! The database the conversations are kept in: one file for each folder, shared by every running app.
 
 use std::{
+  cell::RefCell,
   collections::HashMap,
   path::{Path, PathBuf},
   sync::{LazyLock, Mutex, PoisonError},
@@ -12,6 +13,7 @@ use turso::{transaction::TransactionBehavior, Builder, Connection, Database};
 pub(crate) const FILE: &str = "conversations.db";
 
 /// The files the engine keeps for one database, by what follows its name.
+#[cfg(unix)]
 const COMPANIONS: [&str; 3] = ["", "-wal", "-tshm"];
 
 /// How long a statement waits for another writer before it gives up.
@@ -65,6 +67,20 @@ const DELETE_CONVERSATION: &str = include_str!("sql/delete_conversation.sql");
 /// The databases this run has opened, by file. Opening one again for every save would cost more than the save.
 static OPEN: LazyLock<Mutex<HashMap<PathBuf, Database>>> = LazyLock::new(Mutex::default);
 
+/// What a test runs while a read is between its two statements.
+type Pause = Box<dyn FnOnce()>;
+
+// The pause of each thread, so that tests running side by side do not take each other's.
+thread_local! {
+  static BETWEEN_READS: RefCell<Option<Pause>> = const { RefCell::new(None) };
+}
+
+/// Runs `pause` once, in the next read of this thread that has the fields of a conversation and not yet its entries. It is there
+/// for tests, which have no other way to write at exactly that moment.
+pub fn between_reads(pause: impl FnOnce() + 'static) {
+  BETWEEN_READS.set(Some(Box::new(pause)));
+}
+
 /// One conversation as its rows hold it: the fields and the entries apart, each as JSON.
 pub(crate) struct Row {
   pub version: u64,
@@ -85,10 +101,10 @@ pub(crate) fn now() -> u64 {
 }
 
 /// Leaves the files of the database readable by the user only, as the engine makes them with the usual mode.
+#[cfg(unix)]
 fn keep_private(path: &Path) {
-  #[cfg(unix)]
+  use std::os::unix::fs::PermissionsExt as _;
   for companion in COMPANIONS {
-    use std::os::unix::fs::PermissionsExt as _;
     let mut name = path.as_os_str().to_owned();
     name.push(companion);
     // A file the engine has not made yet has nothing to protect.
@@ -129,6 +145,8 @@ pub(crate) async fn connect(folder: &Path) -> Result<Connection, String> {
           }
         }
       };
+      // Only Unix has file modes to tighten.
+      #[cfg(unix)]
       keep_private(&path);
       OPEN.lock().unwrap_or_else(PoisonError::into_inner).insert(path, database.clone());
       database
@@ -139,8 +157,19 @@ pub(crate) async fn connect(folder: &Path) -> Result<Connection, String> {
   Ok(connection)
 }
 
-/// The rows of one conversation, if it is there.
-pub(crate) async fn read(connection: &Connection, id: &str) -> Result<Option<Row>, String> {
+/// The rows of one conversation, if it is there, all of one revision: another app may save or delete it at any moment.
+pub(crate) async fn read_snapshot(connection: &mut Connection, id: &str) -> Result<Option<Row>, String> {
+  // The two statements of a read see the same revision only inside one transaction. A deferred one takes no write lock, so it
+  // neither waits for a writer nor holds one up.
+  let transaction = connection.transaction_with_behavior(TransactionBehavior::Deferred).await.map_err(failed)?;
+  // On a failure it is dropped, and the next transaction of the connection rolls it back first.
+  let row = read(&transaction, id).await?;
+  transaction.commit().await.map_err(failed)?;
+  Ok(row)
+}
+
+/// The rows of one conversation, if it is there. The caller holds the transaction that keeps them of one revision.
+async fn read(connection: &Connection, id: &str) -> Result<Option<Row>, String> {
   let mut rows = connection.query(SELECT_CONVERSATION, (id,)).await.map_err(failed)?;
   let Some(row) = rows.next().await.map_err(failed)? else { return Ok(None) };
   let mut found = Row {
@@ -151,6 +180,10 @@ pub(crate) async fn read(connection: &Connection, id: &str) -> Result<Option<Row
   };
   // The first statement is finished before the next one starts.
   while rows.next().await.map_err(failed)?.is_some() {}
+  // Taken out before it runs, so that the pause may set the next one.
+  if let Some(pause) = BETWEEN_READS.take() {
+    pause();
+  }
   let mut rows = connection.query(SELECT_ITEMS, (id,)).await.map_err(failed)?;
   while let Some(row) = rows.next().await.map_err(failed)? {
     found.items.push(row.get(0).map_err(failed)?);
