@@ -7,7 +7,7 @@ use std::{
   path::{Path, PathBuf},
   process::Command,
 };
-use ws_git::{merge_work_branch, prepare_work_commit, FolderWatch, Part};
+use ws_git::{merge_work_branch, part_line_counts, prepare_work_commit, FolderWatch, Part};
 
 /// Ten lines, so that changes at both ends do not touch each other.
 const LINES: &str = "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n";
@@ -133,4 +133,41 @@ fn a_switched_branch_is_nobodys_work() {
   git(root, &["switch", "--detach", "HEAD~1"]);
   assert!(watch.claim(None).unwrap().is_empty());
   assert!(FolderWatch::begin(tempfile::tempdir().unwrap().path()).is_err());
+}
+
+/// The numbers beside a conversation are its own lines: what another one changed in the same file is not among them, and a change
+/// that is committed counts no more.
+#[test]
+fn a_conversation_counts_only_its_own_lines_of_a_shared_file() {
+  let dir = repository();
+  let root = dir.path();
+  let mut watch = FolderWatch::begin(root).unwrap();
+  let shared = root.join("shared.txt");
+  edit(root, "shared.txt", "1\n", "first\nmore\n");
+  let first = watch.claim(Some(&shared)).unwrap();
+  edit(root, "shared.txt", "10\n", "second\nand\nmore\n");
+  let second = watch.claim(Some(&shared)).unwrap();
+
+  let count = |parts: &[Part]| part_line_counts(root, parts).unwrap()[Path::new("shared.txt")];
+  assert_eq!(count(&first), Some((2, 1)));
+  assert_eq!(count(&second), Some((3, 1)));
+  assert!(commit(root, "gc-1", &first).is_empty());
+  merge_work_branch(root, "gc-1", "main").unwrap();
+  assert_eq!(count(&first), Some((0, 0)));
+  assert_eq!(count(&second), Some((3, 1)));
+}
+
+/// A change of a line that only another conversation's uncommitted work has cannot be counted on its own.
+#[test]
+fn lines_that_build_on_others_are_not_counted_alone() {
+  let dir = repository();
+  let root = dir.path();
+  let mut watch = FolderWatch::begin(root).unwrap();
+  let shared = root.join("shared.txt");
+  edit(root, "shared.txt", "5\n", "theirs\n");
+  watch.claim(Some(&shared)).unwrap();
+  edit(root, "shared.txt", "theirs\n", "mine\n");
+  let mine = watch.claim(Some(&shared)).unwrap();
+
+  assert_eq!(part_line_counts(root, &mine).unwrap()[Path::new("shared.txt")], None);
 }

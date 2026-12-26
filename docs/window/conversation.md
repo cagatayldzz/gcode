@@ -28,7 +28,9 @@ box is the one of the new conversation (`message_box.rs`): it grows with its tex
 `[Pasted text #1 +561 lines]` (`pasted.rs`), so the box never lays all of it out; sending puts the text back, and a draft keeps it.
 
 **Changes button** (`chat/header.rs`). In the title band, left of the drawer and panel switches, in a repository: it opens the diff and shows the lines the
-conversation's work added and removed, counted while the conversation is on screen.
+conversation's work added and removed, counted while the conversation is on screen. The same numbers are on its row in the list. Only
+its own lines count: what other conversations changed in the same files is left out, by applying the changes its turns recorded to the
+current commit (`ws_git::part_line_counts`). Where its lines build on another's uncommitted ones, its turns' numbers are added up.
 
 **Usage** (`workspace/status_footer.rs`). In the column of threads, in a row of its own right under the search field, with a tooltip naming each share: the account's
 5-hour and weekly limits, with a refresh button; a click opens the limits and, one step further, the assistant's accounts to

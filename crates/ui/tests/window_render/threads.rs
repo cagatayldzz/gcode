@@ -853,6 +853,31 @@ fn a_written_message_is_a_draft_until_it_is_emptied(cx: &mut TestAppContext) {
   .unwrap();
 }
 
+/// Leaving the window of a new conversation for another page and coming back with the Activity button goes on with its draft.
+#[gpui_kit::test]
+fn the_activity_button_returns_to_the_draft_that_was_left(cx: &mut TestAppContext) {
+  let (data, handle) = open_window_with_project(cx);
+  cx.dispatch_action(handle, ws_ui::NewThread);
+  draw_every_window(cx);
+  cx.simulate_input(handle, "fix");
+  draw_every_window(cx);
+  cx.dispatch_action(handle, ws_ui::ShowInbox);
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("activity-toggle", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  // More typing lands in the same draft, after what was there.
+  cx.simulate_input(handle, " it");
+  draw_every_window(cx);
+  cx.executor().advance_clock(std::time::Duration::from_millis(500));
+  draw_every_window(cx);
+  let drafts = ws_conversation::load_drafts(&data.path().join("drafts"));
+  assert_eq!(drafts.iter().map(|draft| draft.text.as_str()).collect::<Vec<_>>(), ["fix it"]);
+}
+
 /// Sending a draft turns it into a conversation: its card and its file go, and the conversation takes their place.
 #[gpui_kit::test]
 fn a_sent_draft_becomes_a_conversation(cx: &mut TestAppContext) {
@@ -1605,6 +1630,25 @@ fn the_rail_opens_the_inbox(cx: &mut TestAppContext) {
     window.render_frame(cx);
     assert!(window.try_find("inbox-add-connection").is_some());
     assert!(window.try_find("inbox-refresh").is_some() || window.try_find("inbox-mark-read").is_some());
+  })
+  .unwrap();
+}
+
+// The filter of the Inbox stays open after a choice, so that several can be made in one go.
+#[gpui_kit::test]
+fn the_inbox_filter_stays_open_after_a_choice(cx: &mut TestAppContext) {
+  let (_data, handle) = open_window_with_project_trust(cx, true);
+  for id in ["inbox-view", "inbox-filter-menu", "inbox-filter-mine", "inbox-filter-issues"] {
+    cx.update_window(handle, |_, window, cx| {
+      window.render_frame(cx);
+      window.click(id, cx);
+    })
+    .unwrap();
+    draw_every_window(cx);
+  }
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("inbox-filter-pulls").is_some());
   })
   .unwrap();
 }

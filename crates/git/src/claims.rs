@@ -5,7 +5,7 @@ use crate::commit::run;
 use crate::work_branch::{changed_files, in_tree, message, Version};
 use git2::{build::TreeUpdateBuilder, merge_file, FileMode, MergeFileInput, Oid, Repository, Tree};
 use std::{
-  collections::{BTreeMap, HashSet},
+  collections::{BTreeMap, HashMap, HashSet},
   fs, io,
   path::{Path, PathBuf},
 };
@@ -128,6 +128,33 @@ pub fn version_line_counts(root: &Path, before: Option<&str>, after: Option<&str
   let patch = git2::Patch::from_buffers(&old, None, &new, None, None).map_err(message)?;
   let (_, added, removed) = patch.line_stats().map_err(message)?;
   Ok((added, removed))
+}
+
+/// How many lines the changes in `parts` still add to and remove from the current commit, file by file, so that what others left in
+/// the same files is not counted. The parts of a file are taken in their order; their modes are not looked at. `None` is a file whose
+/// changes cannot be told apart from lines the commit lacks, or whose versions can no longer be read.
+pub fn part_line_counts(root: &Path, parts: &[Part]) -> Result<HashMap<PathBuf, Option<(usize, usize)>>, String> {
+  let repository = Repository::open(root).map_err(message)?;
+  // Before the first commit there is no tree, so every file starts as not there.
+  let head = repository.head().ok().and_then(|head| head.peel_to_tree().ok());
+  let mut files: BTreeMap<&Path, Vec<&Part>> = BTreeMap::new();
+  for part in parts {
+    files.entry(&part.file).or_default().push(part);
+  }
+  let count = |file: &Path, parts: Vec<&Part>| -> Option<(usize, usize)> {
+    let committed = head.as_ref().and_then(|tree| in_tree(tree, file));
+    // One mode for all versions, so that only contents decide how they combine.
+    let mode = committed.map_or(0o100644, |(_, mode)| mode);
+    let level = |version: Version| version.map(|(id, _)| (id, mode));
+    let mut now = committed;
+    for part in parts {
+      let part = Part { file: part.file.clone(), before: level(part.before), after: level(part.after) };
+      now = combine(&repository, &part, now).ok()??;
+    }
+    let id = |version: Version| version.map(|(id, _)| id.to_string());
+    version_line_counts(root, id(committed).as_deref(), id(now).as_deref()).ok()
+  };
+  Ok(files.into_iter().map(|(file, parts)| (file.to_owned(), count(file, parts))).collect())
 }
 
 /// The path of a file in the repository, also when it was named through a link; `None` outside it.

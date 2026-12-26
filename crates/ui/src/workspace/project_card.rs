@@ -3,6 +3,7 @@
 use super::git_panel::{LINE_COUNTS_INTERVAL, LINE_COUNTS_LIMIT};
 use super::*;
 use crate::{chat::Chat, components::CardRequest, side_diff::resolved};
+use ws_conversation::TurnChanges;
 
 /// How often the local servers are looked for while a card is on screen.
 const LOOK_EVERY: Duration = Duration::from_secs(3);
@@ -29,23 +30,42 @@ fn folder_lines(folder: &Path) -> Option<FolderLines> {
   Some((root, counts))
 }
 
-/// What of a folder's uncommitted lines is in a conversation's own files; `None` when nothing is.
-fn own_lines((root, counts): &FolderLines, own: &[PathBuf]) -> Option<(usize, usize)> {
+/// What of a folder's uncommitted lines a conversation made itself; `None` when nothing is. Several conversations can change one
+/// file, so what was recorded of its own changes is counted, and the whole file only where nothing was recorded.
+fn own_lines((root, counts): &FolderLines, own: &[PathBuf], recorded: &[TurnChanges]) -> Option<(usize, usize)> {
   let own: HashSet<PathBuf> = own.iter().map(|file| resolved(file)).collect();
-  counts
-    .iter()
-    .filter(|(file, _)| own.contains(&resolved(&root.join(file))))
-    .map(|(_, lines)| *lines)
+  let dirty: HashMap<&PathBuf, (usize, usize)> =
+    counts.iter().filter(|(file, _)| own.contains(&resolved(&root.join(file)))).map(|(file, lines)| (file, *lines)).collect();
+  let place = resolved(root);
+  // The turns are in the order they ran, which is the order their changes build on each other.
+  let (mut parts, mut turns) = (Vec::new(), HashMap::<&PathBuf, (usize, usize)>::new());
+  for record in recorded.iter().filter(|record| resolved(&record.root) == place) {
+    for file in record.files.iter().filter(|file| dirty.contains_key(&file.path)) {
+      let version = |id: &Option<String>| id.as_deref().and_then(|id| id.parse().ok()).map(|id| (id, 0o100644));
+      parts.push(ws_git::Part { file: file.path.clone(), before: version(&file.before), after: version(&file.after) });
+      let sum = turns.entry(&file.path).or_default();
+      *sum = (sum.0 + file.added, sum.1 + file.removed);
+    }
+  }
+  let net = ws_git::part_line_counts(root, &parts).unwrap_or_default();
+  dirty
+    .into_iter()
+    .map(|(file, whole)| match turns.get(file) {
+      // Changes that build on another conversation's lines cannot be taken out alone; its turns still say how much it did.
+      Some(sum) => net.get(file).copied().flatten().unwrap_or(*sum),
+      None => whole,
+    })
     .reduce(|(added, removed), (more, less)| (added + more, removed + less))
+    .filter(|lines| *lines != (0, 0))
 }
 
 /// The lines added and removed in the uncommitted ones of a conversation's own files.
-fn changed_lines(folder: &Path, own: &[PathBuf]) -> Option<(usize, usize)> {
+fn changed_lines(folder: &Path, own: &[PathBuf], recorded: &[TurnChanges]) -> Option<(usize, usize)> {
   // A conversation that changed nothing has nothing to count, whatever others left in the folder.
   if own.is_empty() {
     return None;
   }
-  own_lines(&folder_lines(folder)?, own)
+  own_lines(&folder_lines(folder)?, own, recorded)
 }
 
 /// What the lines of one conversation are counted from.
@@ -53,6 +73,8 @@ struct Counting {
   chat: WeakEntity<Chat>,
   folder: PathBuf,
   own: Vec<PathBuf>,
+  /// What its turns changed, oldest first.
+  recorded: Vec<TurnChanges>,
   /// Its branch and base, while its work is out of the folder.
   aside: Option<(String, String)>,
 }
@@ -65,11 +87,11 @@ fn count_lines(waiting: Vec<Counting>) -> Vec<Counted> {
   let mut folders: HashMap<PathBuf, Option<FolderLines>> = HashMap::new();
   waiting
     .into_iter()
-    .map(|Counting { chat, folder, own, aside }| {
+    .map(|Counting { chat, folder, own, recorded, aside }| {
       let totals = match aside {
         Some((branch, base)) => branch_lines(&folder, &branch, &base),
         None if own.is_empty() => None,
-        None => folders.entry(folder).or_insert_with_key(|folder| folder_lines(folder)).as_ref().and_then(|lines| own_lines(lines, &own)),
+        None => folders.entry(folder).or_insert_with_key(|folder| folder_lines(folder)).as_ref().and_then(|lines| own_lines(lines, &own, &recorded)),
       };
       (chat, totals)
     })
@@ -178,11 +200,12 @@ impl Workspace {
           // Where file events report every change of the folder, nothing is read again until they led to a new read.
           let read = (this.watched && this.projects.active.as_ref() == Some(&folder)).then_some(this.refresh_shown);
           let aside = chat.conversation.open_branch().filter(|branch| branch.aside).map(|branch| (branch.name.clone(), branch.base.clone()));
-          Some((folder, read, chat.conversation.own_files(), aside))
+          let recorded: Vec<TurnChanges> = chat.conversation.turn_changes.values().cloned().collect();
+          Some((folder, read, chat.conversation.own_files(), recorded, aside))
         });
-        let Ok(Some((folder, read, own, aside))) = folder else { return };
-        // A file can become the conversation's after the read that saw it change, so the files are compared too.
-        let counting = (read, own.clone(), aside.clone());
+        let Ok(Some((folder, read, own, recorded, aside))) = folder else { return };
+        // A change can become the conversation's after the read that saw it, so its files and records are compared too.
+        let counting = (read, own.clone(), recorded.clone(), aside.clone());
         if read.is_some() && counted_after.as_ref() == Some(&counting) {
           cx.background_executor().timer(LINE_COUNTS_INTERVAL).await;
           continue;
@@ -203,7 +226,7 @@ impl Workspace {
         let totals = cx.background_executor().spawn(async move {
           match aside {
             Some((branch, base)) => branch_lines(&folder, &branch, &base),
-            None => changed_lines(&folder, &own),
+            None => changed_lines(&folder, &own, &recorded),
           }
         });
         let totals = totals.await;
@@ -237,7 +260,9 @@ impl Workspace {
               return None;
             }
             let aside = conversation.open_branch().filter(|branch| branch.aside).map(|branch| (branch.name.clone(), branch.base.clone()));
-            Some(Counting { chat: entity.downgrade(), folder: conversation.folder.clone(), own: conversation.own_files(), aside })
+            let (folder, own) = (conversation.folder.clone(), conversation.own_files());
+            let recorded = conversation.turn_changes.values().cloned().collect();
+            Some(Counting { chat: entity.downgrade(), folder, own, recorded, aside })
           })
           .collect::<Vec<_>>()
       });

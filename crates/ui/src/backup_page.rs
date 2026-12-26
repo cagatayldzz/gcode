@@ -1,13 +1,13 @@
-//! The Backup page of Settings: what the last backup was and where it went, the buttons to back up, restore and verify, and the options of
-//! automatic backups. Every choice is written to `backup_settings.json` as soon as it is made.
+//! The Backup page of Settings: what the last backup was, what is set up and what is not, then where backups are kept (a cloud folder
+//! in one press, with the access checked), the copy in R2, when backups run and what they hold. Every choice is written to `backup_settings.json` as soon as it is made.
 
-use crate::settings_window::look::tile;
+use crate::settings_window::look::{badge, tile};
 use crate::strings::{tr, trf};
 use crate::{
   backup_service::{BackupEvent, BackupService},
   components::{display_path, size_label},
   components::{icon_tile, segmented, Segment},
-  settings_window::{card, row},
+  settings_window::{card, row, section},
   theme::{colors, FONT_SIZE_SM},
 };
 use gpui_kit::{
@@ -16,14 +16,18 @@ use gpui_kit::{
     h_flex,
     input::InputState,
     label::Label,
+    spinner::Spinner,
     switch::Switch,
     v_flex, ActiveTheme as _, Disableable as _, Icon, Sizable as _,
   },
   *,
 };
-use std::rc::Rc;
+use std::{path::PathBuf, rc::Rc};
 use ws_hosting::secrets_backup::{forget_schedule_password, remember_schedule_password, schedule_password, schedule_store};
-use ws_storage::{data_dir, estimate_extras, BackupSettings, BackupState, Extras, Health, Interval};
+use ws_storage::{
+  check_writable, cloud_folders, data_dir, estimate_extras, prepare_cloud_destination, BackupSettings, BackupState, CloudFolder, CloudService,
+  Extras, Health, Interval,
+};
 
 /// The choices of retention that the steppers move through.
 const COUNTS: [(&str, &str, usize, usize); 3] = [
@@ -31,6 +35,25 @@ const COUNTS: [(&str, &str, usize, usize); 3] = [
   ("Then one a week for", "Weeks that keep their newest backup after those.", 0, 52),
   ("Then one a month for", "Months that keep their newest backup after those.", 0, 60),
 ];
+
+/// Whether the destination can be written to.
+enum Access {
+  /// No destination, or not looked at yet.
+  Unknown,
+  Checking,
+  Granted,
+  Denied(SharedString),
+}
+
+/// The name and the button id of a cloud service.
+fn service_names(service: CloudService) -> (&'static str, &'static str) {
+  match service {
+    CloudService::ICloud => ("iCloud Drive", "backup-use-icloud"),
+    CloudService::GoogleDrive => ("Google Drive", "backup-use-google-drive"),
+    CloudService::Dropbox => ("Dropbox", "backup-use-dropbox"),
+    CloudService::OneDrive => ("OneDrive", "backup-use-onedrive"),
+  }
+}
 
 /// The page: the settings, the state of the last backup and the sizes of the optional sections.
 pub(crate) struct BackupPage {
@@ -52,6 +75,10 @@ pub(crate) struct BackupPage {
   open: std::collections::HashSet<&'static str>,
   /// The copy of the newest backup in Cloudflare R2.
   r2: Entity<crate::backup_r2::R2Section>,
+  /// The cloud folders found on this computer.
+  clouds: Vec<CloudFolder>,
+  access: Access,
+  _r2_changes: Subscription,
 }
 
 impl BackupPage {
@@ -66,6 +93,9 @@ impl BackupPage {
       })
     });
     let password = cx.new(|cx| InputState::new(window, cx).masked(true).placeholder(tr("backupPasswordSealed")));
+    let r2 = cx.new(|cx| crate::backup_r2::R2Section::new(window, cx));
+    // The checklist at the top follows the connection.
+    let _r2_changes = cx.observe(&r2, |_, _, cx| cx.notify());
     let mut page = Self {
       settings: BackupSettings::load(&data_dir()),
       state: BackupState::load(&data_dir()),
@@ -77,8 +107,13 @@ impl BackupPage {
       jobs: Vec::new(),
       _service_events: events,
       open: Default::default(),
-      r2: cx.new(|cx| crate::backup_r2::R2Section::new(window, cx)),
+      r2,
+      clouds: Vec::new(),
+      access: Access::Unknown,
+      _r2_changes,
     };
+    page.find_clouds(cx);
+    page.check_access(cx);
     page.measure(cx);
     page.look_up_password(cx);
     page
@@ -246,8 +281,7 @@ impl BackupPage {
   fn section(&self, id: &'static str, title: &'static str, summary: String, cx: &mut Context<Self>) -> impl IntoElement {
     let icon = match id {
       "backup-options" => "icons/settings-2.svg",
-      "backup-included" => "icons/list-checks.svg",
-      _ => "icons/cloud.svg",
+      _ => "icons/list-checks.svg",
     };
     let muted = cx.theme().muted_foreground;
     let chevron = if self.open.contains(id) { "icons/chevron-down.svg" } else { "icons/chevron-right.svg" };
@@ -272,6 +306,56 @@ impl BackupPage {
       }))
   }
 
+  /// Looks for the folders of cloud services.
+  fn find_clouds(&mut self, cx: &mut Context<Self>) {
+    let job = cx.background_spawn(async move { std::env::home_dir().map(|home| cloud_folders(&home)).unwrap_or_default() });
+    self.jobs.push(cx.spawn(async move |this, cx| {
+      let clouds = job.await;
+      let _ = this.update(cx, |this, cx| {
+        this.clouds = clouds;
+        cx.notify();
+      });
+    }));
+  }
+
+  /// Tries writing to the chosen folder, which also has the system ask for the permission it needs.
+  fn check_access(&mut self, cx: &mut Context<Self>) {
+    let Some(folder) = self.settings.destination.clone() else {
+      self.access = Access::Unknown;
+      cx.notify();
+      return;
+    };
+    // A folder that is not there is left alone: an unplugged disk must not be replaced by a new folder.
+    self.settle(cx.background_spawn(async move { check_writable(&folder).map(|()| folder) }), cx);
+  }
+
+  /// Makes the folder for backups in a cloud folder and takes it as the destination.
+  fn use_cloud(&mut self, cloud: CloudFolder, cx: &mut Context<Self>) {
+    self.settle(cx.background_spawn(async move { prepare_cloud_destination(&cloud) }), cx);
+  }
+
+  /// Shows the check while `work` runs; the folder it returns becomes the destination.
+  fn settle(&mut self, work: Task<std::io::Result<PathBuf>>, cx: &mut Context<Self>) {
+    self.access = Access::Checking;
+    cx.notify();
+    self.jobs.push(cx.spawn(async move |this, cx| {
+      let outcome = work.await;
+      let _ = this.update(cx, |this, cx| {
+        match outcome {
+          Ok(folder) => {
+            this.access = Access::Granted;
+            if this.settings.destination.as_ref() != Some(&folder) {
+              this.settings.destination = Some(folder);
+              this.changed(cx);
+            }
+          }
+          Err(error) => this.access = Access::Denied(error.to_string().into()),
+        }
+        cx.notify();
+      });
+    }));
+  }
+
   /// Opens the folder picker and keeps the chosen folder as the destination.
   fn choose_destination(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     let picked =
@@ -282,8 +366,104 @@ impl BackupPage {
       let _ = this.update(cx, |this, cx| {
         this.settings.destination = Some(path);
         this.changed(cx);
+        this.check_access(cx);
       });
     }));
+  }
+
+  /// The places a backup can go: each cloud folder found, any other folder, and how the access check of the chosen one went.
+  fn places(&self, cx: &mut Context<Self>) -> Div {
+    let palette = colors(cx);
+    let destination = self.settings.destination.as_deref();
+    let checking = matches!(self.access, Access::Checking);
+    let mut rows: Vec<Div> = self
+      .clouds
+      .iter()
+      .map(|cloud| {
+        let (name, id) = service_names(cloud.service);
+        let control = if destination.is_some_and(|folder| folder.starts_with(&cloud.path)) {
+          badge(tr("agentAccountsInUse"), cx).into_any_element()
+        } else {
+          let cloud = cloud.clone();
+          Button::new(id)
+            .small()
+            .outline()
+            .label(tr("backupUseThis"))
+            .disabled(checking)
+            .on_click(cx.listener(move |this, _, _, cx| this.use_cloud(cloud.clone(), cx)))
+            .into_any_element()
+        };
+        row("icons/cloud.svg", name, tr("backupCloudKept"), control, cx)
+      })
+      .collect();
+    let other = h_flex()
+      .gap_2()
+      .child(
+        Button::new("backup-choose")
+          .small()
+          .outline()
+          .label(tr("backupChooseEllipsis"))
+          .on_click(cx.listener(|this, _, window, cx| this.choose_destination(window, cx))),
+      )
+      .child(Button::new("backup-clear").small().ghost().label(tr("commonClear")).disabled(destination.is_none()).on_click(cx.listener(
+        |this, _, _, cx| {
+          this.settings.destination = None;
+          this.access = Access::Unknown;
+          this.changed(cx);
+        },
+      )));
+    let chosen = destination.map_or(tr("backupNoFolderChosen").to_owned(), display_path);
+    rows.push(row("icons/folder.svg", tr("backupOtherFolder"), chosen, other, cx));
+    let theme = cx.theme();
+    let line =
+      |mark: AnyElement, text: SharedString| h_flex().gap_3().px_4().py_3().items_center().child(mark).child(div().flex_1().min_w_0().child(text));
+    let icon = |path: &'static str, color: Hsla| Icon::empty().path(path).size_4().text_color(color).into_any_element();
+    match &self.access {
+      Access::Unknown => {}
+      Access::Checking => rows.push(line(Spinner::new().small().into_any_element(), tr("backupCheckingPermission").into())),
+      Access::Granted => rows.push(line(icon("icons/circle-check.svg", theme.success), tr("backupPermissionGranted").into())),
+      Access::Denied(reason) => {
+        let mut denied = line(icon("icons/circle-x.svg", theme.danger), trf("backupPermissionDenied", &[reason]).into());
+        if cfg!(target_os = "macos") {
+          denied = denied.child(
+            Button::new("backup-system-settings")
+              .small()
+              .outline()
+              .label(tr("systemOpenSettings"))
+              .on_click(|_, _, cx| cx.open_url("x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders")),
+          );
+        }
+        rows.push(
+          denied.child(
+            Button::new("backup-check-again")
+              .small()
+              .ghost()
+              .label(tr("commonCheckAgain"))
+              .on_click(cx.listener(|this, _, _, cx| this.check_access(cx))),
+          ),
+        );
+      }
+    }
+    card(&palette, rows)
+  }
+
+  /// What is set up, so that what is missing is seen at once.
+  fn checklist(&self, cx: &App) -> Div {
+    let theme = cx.theme();
+    let items = [
+      ("commonFolder", self.settings.destination.is_some() && !matches!(self.access, Access::Denied(_))),
+      ("backupReadySchedule", self.settings.interval.is_some() || self.settings.on_quit || self.settings.after_changes),
+      ("backupReadyBackup", self.state.last_backup.is_some()),
+      ("backupReadyCloud", self.r2.read(cx).healthy()),
+    ];
+    h_flex().flex_wrap().gap_4().children(items.map(|(title, done)| {
+      let (path, color) = if done { ("icons/circle-check.svg", theme.success) } else { ("icons/circle-dot.svg", theme.muted_foreground) };
+      h_flex()
+        .gap_1p5()
+        .items_center()
+        .child(Icon::empty().path(path).size_4().text_color(color))
+        .child(Label::new(tr(title)).text_size(FONT_SIZE_SM))
+    }))
   }
 }
 
@@ -338,6 +518,7 @@ impl Render for BackupPage {
             ),
           ),
       )
+      .child(self.checklist(cx))
       .child(
         h_flex()
           .gap_2()
@@ -357,7 +538,6 @@ impl Render for BackupPage {
             }),
           )),
       );
-    let destination = self.settings.destination.as_deref().map_or(tr("backupNoFolderChosen").to_owned(), display_path);
     let choices = [None, Some(Interval::Daily), Some(Interval::Weekly)];
     let chosen = choices.iter().position(|choice| *choice == self.settings.interval).unwrap_or(0);
     let page = cx.entity();
@@ -379,30 +559,7 @@ impl Render for BackupPage {
       cx,
     );
     let schedule = vec![
-      row(
-        "icons/folder.svg",
-        tr("backupPageDestination"),
-        destination,
-        h_flex()
-          .gap_2()
-          .child(
-            Button::new("backup-choose")
-              .small()
-              .outline()
-              .label(tr("backupChooseEllipsis"))
-              .on_click(cx.listener(|this, _, window, cx| this.choose_destination(window, cx))),
-          )
-          .child(Button::new("backup-clear").small().ghost().label(tr("commonClear")).disabled(self.settings.destination.is_none()).on_click(
-            cx.listener(|this, _, _, cx| {
-              this.settings.destination = None;
-              this.changed(cx);
-            }),
-          )),
-        cx,
-      ),
       row("icons/calendar-clock.svg", tr("backupPageSchedule"), self.next_run(), interval, cx),
-    ];
-    let mut options = vec![
       row(
         "icons/power.svg",
         tr("backupWhenAppQuits2"),
@@ -417,14 +574,14 @@ impl Render for BackupPage {
         self.flag("backup-changes", tr("backupAfterChanges2"), self.settings.after_changes, |s, v| s.after_changes = v, cx),
         cx,
       ),
-      row(
-        "icons/battery-medium.svg",
-        tr("backupNotWhileSaving"),
-        tr("backupScheduledBackups"),
-        self.flag("backup-power", tr("backupNotWhileSaving"), self.settings.skip_on_battery_saver, |s, v| s.skip_on_battery_saver = v, cx),
-        cx,
-      ),
     ];
+    let mut options = vec![row(
+      "icons/battery-medium.svg",
+      tr("backupNotWhileSaving"),
+      tr("backupScheduledBackups"),
+      self.flag("backup-power", tr("backupNotWhileSaving"), self.settings.skip_on_battery_saver, |s, v| s.skip_on_battery_saver = v, cx),
+      cx,
+    )];
     let steppers = [
       ("backup-newest", self.settings.keep_newest, COUNTS[0], (|s: &mut BackupSettings, v| s.keep_newest = v) as fn(&mut BackupSettings, usize)),
       ("backup-weekly-count", self.settings.keep_weekly, COUNTS[1], |s, v| s.keep_weekly = v),
@@ -528,15 +685,12 @@ impl Render for BackupPage {
     if self.open.contains("backup-included") {
       holds.extend(content);
     }
-    let cloud = self.r2.read(cx).status();
-    let cloud = card(&palette, vec![div().child(self.section("backup-cloud", tr("backupPageCloudflareR2"), cloud, cx))]);
     v_flex()
-      .gap_3()
+      .gap_6()
       .child(card(&palette, vec![div().child(hero)]))
-      .child(card(&palette, schedule))
-      .child(card(&palette, advanced))
-      .child(card(&palette, holds))
-      .child(cloud)
-      .children(self.open.contains("backup-cloud").then(|| self.r2.clone()))
+      .child(section(tr("backupWhereTitle"), self.places(cx)))
+      .child(section(tr("backupCloudTitle"), self.r2.clone()))
+      .child(section(tr("backupWhenTitle"), card(&palette, schedule)))
+      .child(v_flex().gap_3().child(card(&palette, advanced)).child(card(&palette, holds)))
   }
 }
