@@ -80,7 +80,7 @@ impl Workspace {
       .into_any_element()
   }
 
-  /// The row under the search field: the project filter and the new-thread button at the right.
+  /// The row under the search field: the project filter at the left and the new-thread button at the right.
   fn render_threads_toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let muted = cx.theme().muted_foreground;
     let new_thread = Button::new("threads-add")
@@ -90,7 +90,8 @@ impl Workspace {
       .tooltip(tr("navNewThreadO"))
       .accessibility_label(tr("commonNewThread"))
       .on_click(cx.listener(|this, _, window, cx| this.new_thread(&crate::NewThread, window, cx)));
-    h_flex().flex_none().gap_1().px_2().items_center().justify_end().child(self.render_project_filter(true, cx)).child(new_thread)
+    // The two buttons sit at opposite ends of the row; the project menu opens rightward from the filter, so it has the room there.
+    h_flex().flex_none().gap_1().px_2().items_center().justify_between().child(self.render_project_filter(true, cx)).child(new_thread)
   }
 
   /// The search field: a row of its own with a line under it, with the filter at its end.

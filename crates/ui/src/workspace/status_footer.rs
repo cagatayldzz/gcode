@@ -167,8 +167,8 @@ impl Workspace {
     Some(menu.into_any_element())
   }
 
-  /// The meter of the account's limits, which opens its popover, and the button that asks for them again, in one area. `None`
-  /// without an account whose limits can be asked for.
+  /// The meter of the account's limits, which opens its popover. It follows what conversations report and the regular questions,
+  /// so it has no refresh button of its own; that one is in the popover. `None` without an account whose limits can be asked for.
   pub(super) fn render_footer_usage(&self, cx: &mut Context<Self>) -> Option<Div> {
     let (assistant, account) = self.footer_account(cx)?;
     // Only an assistant with an adapter can say what its limits are.
@@ -182,7 +182,7 @@ impl Workspace {
     // Under the pointer each share is named, with when its window starts over.
     let explained =
       SharedString::from(format!("{}: {} · {}: {}", tr("footerFiveHourLimit"), line(&five_hours), tr("footerWeeklyLimit"), line(&week)));
-    // The meter paints no background of its own: the area around it and the refresh button does, so that they read as one.
+    // The meter paints no background of its own: the area around it does, so that it stays lit while its popover is open.
     let bare = ButtonCustomVariant::new(cx).foreground(cx.theme().foreground);
     let trigger =
       Button::new("footer-usage").custom(bare).small().cursor_pointer().tooltip(explained).accessibility_label(tr("usageButtonUsage")).child(
@@ -221,28 +221,9 @@ impl Workspace {
       })
       .trigger(trigger)
       .content(move |_, _, cx| workspace.update(cx, |this, cx| this.render_usage_popover(cx)));
-    let refresh = SpinButton::new(
-      "footer-usage-refresh",
-      Button::new("footer-usage-refresh").ghost().xsmall().cursor_pointer().tooltip(tr("commonRefresh")),
-      palette.text_secondary,
-      {
-        let workspace = cx.entity();
-        move |_, _, cx| workspace.update(cx, |this, cx| this.refresh_usage(cx))
-      },
-    )
-    .small_mark();
     // The area stays lit while the popover it opened is on screen.
     let open = self.footer_usage.is_some();
-    Some(
-      h_flex()
-        .items_center()
-        .pr_0p5()
-        .rounded_md()
-        .when(open, |area| area.bg(palette.hover))
-        .hover(|area| area.bg(palette.hover))
-        .child(popover)
-        .child(refresh),
-    )
+    Some(h_flex().items_center().rounded_md().when(open, |area| area.bg(palette.hover)).hover(|area| area.bg(palette.hover)).child(popover))
   }
 
   /// The content of the popover: the limits of the account in use, or the accounts to choose from.
@@ -264,11 +245,29 @@ impl Workspace {
     let label = labels.into_iter().find(|(id, _)| *id == account).map(|(_, label)| label).unwrap_or_default();
     // An account that was only reported by a conversation has not answered, so there is no time to tell.
     let updated = (usage.read_at > 0).then(|| trf("footerUpdated", &[&(now().saturating_sub(usage.read_at) / 60)]));
-    let head = h_flex().gap_2p5().items_center().child(crate::model_card::agent_icon(assistant.icon.as_deref(), cx).size_5()).child(
-      v_flex()
-        .child(div().font_weight(FontWeight::SEMIBOLD).child(trf("footerUsageTitle", &[&assistant.name])))
-        .children(updated.map(|updated| div().text_color(muted).child(updated))),
-    );
+    // Asks for the figures again, beside the time of the last answer that it renews.
+    let refresh = SpinButton::new(
+      "footer-usage-refresh",
+      Button::new("footer-usage-refresh").ghost().xsmall().cursor_pointer().tooltip(tr("commonRefresh")).accessibility_label(tr("commonRefresh")),
+      muted,
+      {
+        let workspace = cx.entity();
+        move |_, _, cx| workspace.update(cx, |this, cx| this.refresh_usage(cx))
+      },
+    )
+    .small_mark();
+    let head = h_flex()
+      .gap_2p5()
+      .items_center()
+      .child(crate::model_card::agent_icon(assistant.icon.as_deref(), cx).size_5())
+      .child(
+        v_flex()
+          .flex_1()
+          .min_w_0()
+          .child(div().font_weight(FontWeight::SEMIBOLD).child(trf("footerUsageTitle", &[&assistant.name])))
+          .children(updated.map(|updated| div().text_color(muted).child(updated))),
+      )
+      .child(refresh);
     let choose = h_flex()
       .id("footer-usage-account")
       .gap_2()

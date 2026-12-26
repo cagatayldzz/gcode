@@ -1542,6 +1542,7 @@ fn the_footer_opens_the_usage(cx: &mut TestAppContext) {
   draw_every_window(cx);
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
+    assert!(window.try_find("footer-usage-refresh").is_some(), "the popover asks for the limits again");
     window.click("footer-usage-account", cx);
   })
   .unwrap();
