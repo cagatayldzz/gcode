@@ -1,9 +1,11 @@
 //! The band over the conversation: its title, status and the switches of the panels.
 
 use super::*;
-use crate::components::{layout_switch, status_mark};
+use crate::components::{layout_switch, status_about, status_icon, status_mark};
+use crate::menu::MenuButton as _;
 use crate::strings::tr;
-use gpui_kit::component::separator::Separator;
+use gpui_kit::component::{menu::PopupMenuItem, separator::Separator, Side};
+use ws_conversation::Status;
 
 impl Chat {
   /// The header: the status, the project and the title as one path.
@@ -31,7 +33,7 @@ impl Chat {
           .gap_2()
           .items_center()
           // Where the conversation stands leads the path, as an icon alone.
-          .child(status_mark(self.conversation.board_status(), self.conflicted, cx).test_support())
+          .child(self.status_control(cx))
           .children(self.project.as_ref().map(|project| {
             let look = crate::components::avatar_look(project, false, cx);
             div()
@@ -52,6 +54,34 @@ impl Chat {
           .child(div().min_w_0().truncate().font_weight(FontWeight::SEMIBOLD).child(title)),
       )
       .children(self.header_actions.clone())
+  }
+
+  /// The mark of the status. Where the user decides between open and done, it is a button with a menu of the two.
+  fn status_control(&self, cx: &mut Context<Self>) -> AnyElement {
+    let status = self.conversation.board_status();
+    // Work that runs, waits or was merged says itself where it stands, so there is nothing to choose.
+    if !self.conversation.closable() {
+      return status_mark(status, self.conflicted, cx).test_support().into_any_element();
+    }
+    let chat = cx.entity().downgrade();
+    Button::new("chat-status")
+      .ghost()
+      .xsmall()
+      .flex_none()
+      .cursor_pointer()
+      .icon(status_icon(status, false, cx))
+      .tooltip(status_about(status))
+      .accessibility_label(status.title())
+      .native_dropdown_menu_with_anchor(Anchor::TopLeft, move |menu, _, _| {
+        // The menu is built when it opens, so its tick is that of the moment.
+        [Status::Chat, Status::Done].into_iter().fold(menu.check_side(Side::Right), |menu, choice| {
+          let chat = chat.clone();
+          menu.item(PopupMenuItem::new(choice.title()).checked(choice == status).on_click(move |_, _, cx| {
+            let _ = chat.update(cx, |chat, cx| chat.set_marked_done(choice == Status::Done, cx));
+          }))
+        })
+      })
+      .into_any_element()
   }
 
   /// The button of the title band that opens the changes, with how many lines the conversation's work added and removed.

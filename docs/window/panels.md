@@ -28,6 +28,17 @@ up a page adds a row that attaches the marked picture with the words written abo
 that the window's focus leaves whatever field had it; cut, copy, paste and select all then reach the page through the menu bar's
 **Edit** menu.
 
+**A window of its own.** *Open in New Window* in the page's menu moves the tab into a separate window (`workspace/browser_window.rs`).
+The page is loaded again there, as a native view cannot change windows; it stays a tab of its conversation, and closing the window
+closes it. An address of this computer where nothing listens shows a message with *Try Again* instead of an empty page.
+
+**Driven by assistants** (macOS). Every conversation's assistant is given the tool server `app_browser`: the app's executable run with
+`--browser-tools`, which speaks the Model Context Protocol (`ws-browser-tools`) and passes each call over `<data dir>/browser.sock`
+(mode 0600) to the app. `workspace/browser_agent.rs` runs it on the tabs of that conversation, in the panel or in windows of their
+own, never those of the drawer or second group; `browser/agent.js` reads the page and acts on its elements. Elements in frames of
+another origin are out of reach. Screenshots need the tab on screen in the window in front. The assistant's own permission mode
+decides whether each call is asked about.
+
 **Panel tabs.** The right panel has one row of tabs: one for each of its shells and pages, one for the devices, and one each for
 **Diff** and **Code** (`workspace/side_views.rs`). Those two are the panel's own, one per conversation and project: the working tree's changes, and
 the project's folder tree with search, refresh and collapse. A file chosen in either opens in a column at the right of the panel: its diff,

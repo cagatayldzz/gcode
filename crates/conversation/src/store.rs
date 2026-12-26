@@ -78,6 +78,7 @@ const CONVERSATION: Shape = Shape::Fields(&[
   ("branch", BRANCH),
   ("branch_name", Shape::Value),
   ("branch_named", Shape::Value),
+  ("marked_done", Shape::Value),
   ("archived", Shape::Value),
   ("restored", Shape::Value),
   ("pinned", Shape::Value),

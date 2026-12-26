@@ -13,7 +13,8 @@ pub(crate) fn now() -> u64 {
   SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |time| time.as_secs())
 }
 
-/// Where a conversation stands on its way from a first draft to merged work. It follows from what happened; nobody sets it by hand.
+/// Where a conversation stands on its way from a first draft to merged work. It follows from what happened, except that talk is only
+/// done once the user says so.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Status {
   /// Something was written, but nothing was sent yet.
@@ -26,25 +27,26 @@ pub enum Status {
   Changed,
   /// Its branch is on the remote: a pull request brings it to the base once the user approves that too.
   PullRequest,
-  /// Its work was merged or taken back. A new message starts over.
+  /// Its work was merged or taken back, or the user marked its talk as done. A new message starts over.
   Done,
-  /// It was only talk: no code was changed, so there is no work that could be done.
+  /// It was only talk: no code was changed. It stays open until the user marks it as done.
   Chat,
 }
 
 // The statuses in their order and with their names.
 impl Status {
   /// The statuses the user is told apart and can filter by, in the order a conversation goes through them.
-  pub const SHOWN: [Self; 3] = [Self::Working, Self::Approval, Self::Done];
+  pub const SHOWN: [Self; 4] = [Self::Working, Self::Approval, Self::Chat, Self::Done];
 
   /// The status as the user is told it. The finer ones decide what can be done next: whatever waits for the user needs their
-  /// approval, and talk that changed no code is done. A draft stays apart, since nothing was sent yet.
+  /// approval. Talk that changed no code stays open, and a draft stays apart, since nothing was sent yet.
   pub fn shown(self) -> Self {
     match self {
       Self::Draft => Self::Draft,
       Self::Working => Self::Working,
       Self::Approval | Self::Changed | Self::PullRequest => Self::Approval,
-      Self::Done | Self::Chat => Self::Done,
+      Self::Done => Self::Done,
+      Self::Chat => Self::Chat,
     }
   }
 
@@ -54,6 +56,7 @@ impl Status {
       Self::Draft => "Draft",
       Self::Working => "Working",
       Self::Done => "Done",
+      Self::Chat => "Open",
       _ => "Needs approval",
     }
   }
@@ -64,13 +67,14 @@ impl Status {
       Self::Draft => "Nothing was sent yet.",
       Self::Working => "The assistant is at work.",
       Self::Done => "The work is finished. A new message starts it again.",
+      Self::Chat => "Mark it as done once you are finished with it.",
       _ => "It waits for your approval.",
     }
   }
 
   /// Whether nothing is left to happen until the user writes again.
   pub fn finished(self) -> bool {
-    matches!(self, Self::Done | Self::Chat)
+    self == Self::Done
   }
 }
 
@@ -310,6 +314,8 @@ pub struct Conversation {
   /// It moved to another assistant or account, whose session has not heard what was said before: messages carry it along until a
   /// turn completes.
   pub carried: bool,
+  /// The user marked its talk as done. A new message opens it again.
+  pub marked_done: bool,
   /// Set aside by the user: hidden from the active list and the board, and listed under Archived.
   pub archived: bool,
   /// Kept at the top of the sessions list.
@@ -371,6 +377,8 @@ impl Conversation {
       self.title = title_of(message);
     }
     self.items.push(Item::User { text: message.to_string(), at: now() });
+    // Going on with a conversation takes back that the user was finished with it.
+    self.marked_done = false;
     (self.working, self.unseen, self.updated) = (true, false, now());
   }
 
@@ -559,10 +567,20 @@ impl Conversation {
       Status::PullRequest
     } else if self.items.is_empty() {
       Status::Draft
-    } else if self.worked_on_code() {
+    } else if self.marked_done || self.worked_on_code() {
+      // The user's mark is only read here, after everything that still runs or waits, so that it never hides any of that.
       Status::Done
     } else {
       Status::Chat
+    }
+  }
+
+  /// Whether the user decides between open and done: talk with nothing running or waiting, and no code work to tell it by.
+  pub fn closable(&self) -> bool {
+    match self.board_status() {
+      Status::Chat => true,
+      Status::Done => self.marked_done && !self.worked_on_code(),
+      _ => false,
     }
   }
 

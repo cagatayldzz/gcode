@@ -58,10 +58,11 @@ button (in the row under the search field, with the account's limits at the left
 project, else in the open one. Pictures dropped on the window of a new conversation wait above its text as thumbnails. A click on a card opens the
 conversation.
 
-The status follows from what happens to a conversation;
-nobody sets it by hand. A message that was written but not sent is a **Draft**. Apart from that there are three statuses to see
+The status follows from what happens to a conversation,
+with one choice left to the user. A message that was written but not sent is a **Draft**. Apart from that there are four statuses to see
 and filter by (`Status::shown`): **Working** while the assistant is busy; **Needs approval** while it asks for permission, while changed code waits for
-the user and while a pull request waits to be merged; and **Done** otherwise, talk that changed no code included. The finer state behind
+the user and while a pull request waits to be merged; **Open** for talk that changed no code; and **Done** for work that was merged or
+taken back. Talk is **Done** only when the user says so: the status mark in the header is then a menu of **Open** and **Done**. The finer state behind
 **Needs approval** still decides what comes next: approving changed code pushes its branch and opens a pull request, and a second approval merges it.
 A new message starts over. What a turn changed is told by looking at the folder after each tool call
 (`workspace/folder_claims.rs`, `ws-git`'s `claims.rs`): a tool that names its file takes the changes in that file, a command takes all that nobody

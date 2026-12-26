@@ -146,6 +146,12 @@ impl Chat {
     self.changed(cx);
   }
 
+  /// Marks the talk of the conversation as done, or opens it again, as the user chose.
+  pub fn set_marked_done(&mut self, done: bool, cx: &mut Context<Self>) {
+    self.conversation.marked_done = done;
+    self.changed(cx);
+  }
+
   /// Sets the conversation aside, or brings it back to the active list.
   pub fn set_archived(&mut self, archived: bool, cx: &mut Context<Self>) {
     self.conversation.set_archived(archived);

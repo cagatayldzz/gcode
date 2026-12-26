@@ -72,3 +72,10 @@ The same dialog opens the project's `AGENTS.md` and `CLAUDE.md`, the files that 
 
 **Restart to Update** hands running turns over to the new version, which continues them. Any other quit ends the assistant; the
 conversation is saved and can go on later.
+
+## The browser
+
+On macOS an assistant in a conversation can use the built-in browser: open pages and tabs, read them, click, type, scroll and take
+screenshots. Ask it, for example, to open a page and check what is missing. The tabs are the ones beside the conversation, so you
+see what it does, and a page you have signed in to there is signed in for it too. It is told not to type passwords; sign in
+yourself. **Open in New Window** in the browser's menu moves a tab into a window of its own, where the assistant can still use it.

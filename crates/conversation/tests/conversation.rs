@@ -260,12 +260,20 @@ fn talk_is_told_apart_from_finished_work() {
   let mut talk = Conversation::new("/project".into(), "/project".into(), "helper");
   turn(&mut talk, None);
   assert_eq!(talk.board_status(), Status::Chat);
-  assert!(talk.board_status().finished() && !talk.awaits_user());
+  assert!(!talk.board_status().finished() && !talk.awaits_user());
+  // Only the user finishes talk, and the next message opens it again.
+  assert!(talk.closable());
+  talk.marked_done = true;
+  assert_eq!(talk.board_status(), Status::Done);
+  assert!(talk.closable());
+  talk.said("one more thing");
+  assert!(!talk.marked_done && !talk.closable());
   let mut work = Conversation::new("/project".into(), "/project".into(), "helper");
   turn(&mut work, Some("a.rs"));
   work.settle();
   turn(&mut work, None);
   assert_eq!(work.board_status(), Status::Done);
+  assert!(!work.closable(), "merged work is done by itself");
 }
 
 /// Only a turn that wrote inside the working folder counts as changed code; talking and notes elsewhere do not.

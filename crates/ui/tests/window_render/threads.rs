@@ -968,8 +968,8 @@ fn the_status_filter_keeps_the_statuses_ticked_one_after_another(cx: &mut TestAp
   })
   .unwrap();
   draw_every_window(cx);
-  // The archive is the first row and the statuses follow it: "Working" is the second, "Done" the fourth.
-  for keys in ["down down enter", "down down down down enter"] {
+  // The archive is the first row and the statuses follow it: "Working" is the second, "Done" the fifth.
+  for keys in ["down down enter", "down down down down down enter"] {
     cx.update_window(handle, |_, window, cx| {
       window.render_frame(cx);
       window.click("navigator-status-filter", cx);
@@ -1504,7 +1504,7 @@ fn the_filter_takes_an_assistant_out_of_the_thread_list(cx: &mut TestAppContext)
   .unwrap();
   draw_every_window(cx);
   assert!(listed(cx));
-  // The only assistant is the menu's ninth row, after the archive, three statuses and four stretches of time.
+  // The only assistant is the menu's tenth row, after the archive, four statuses and four stretches of time.
   for shown in [false, true] {
     cx.update_window(handle, |_, window, cx| {
       window.render_frame(cx);
@@ -1512,7 +1512,7 @@ fn the_filter_takes_an_assistant_out_of_the_thread_list(cx: &mut TestAppContext)
     })
     .unwrap();
     draw_every_window(cx);
-    cx.simulate_keystrokes(handle, &format!("{}enter", "down ".repeat(9)));
+    cx.simulate_keystrokes(handle, &format!("{}enter", "down ".repeat(10)));
     draw_every_window(cx);
     assert_eq!(listed(cx), shown);
   }

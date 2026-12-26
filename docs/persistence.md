@@ -23,6 +23,7 @@ Everything gCode owns lives in one data directory:
 ├── models.json                the models the installed assistants last reported, shown at once at the next start
 ├── drafts/<id>.json         messages for new conversations that were not sent yet (mode 0600), each until it is sent, emptied or deleted
 ├── relays/<id>/             the running assistant of a conversation (see Conversations); mode 0700
+├── browser.sock             the socket assistants' browser tools reach the app through (`browser-dev.sock` for a development build)
 ├── tool_servers.json        the profile's tool servers, as an `mcpServers` object, edited by the user
 ├── edits/                   which conversation has which file, and who waits for it (see Conversations)
 ├── attachments/<time>-<name>   copies of the pictures and videos attached in a message box, so that a sent message still shows them after the original is gone; removed with the only conversation that names them, or 30 days after being made when nothing names them

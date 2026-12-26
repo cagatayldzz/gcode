@@ -674,6 +674,7 @@ pub(crate) fn status_look(status: ws_conversation::Status, conflicted: bool, cx:
     Status::Draft => ("status/draft.svg", theme.muted_foreground),
     Status::Working => ("status/in-progress.svg", theme.warning),
     Status::Done => ("status/done.svg", theme.success),
+    Status::Chat => ("status/open.svg", theme.muted_foreground),
     _ => ("status/in-review.svg", theme.primary),
   }
 }
@@ -684,14 +685,16 @@ pub(crate) fn status_icon(status: ws_conversation::Status, conflicted: bool, cx:
   Icon::empty().path(icon).text_color(tint)
 }
 
+/// What a conversation's status says about itself in a tooltip: its name and what it means.
+pub(crate) fn status_about(status: ws_conversation::Status) -> SharedString {
+  format!("{}: {}", status.title(), status.description()).into()
+}
+
 /// A conversation's status as its icon alone, for the row that names it. The tooltip says the name and what it means.
 pub(crate) fn status_mark(status: ws_conversation::Status, conflicted: bool, cx: &App) -> Stateful<Div> {
   // A conflict is what holds a pull request back, so it is said instead of the usual sentence.
-  let about: SharedString = if conflicted && status == ws_conversation::Status::PullRequest {
-    tr("componentsPullRequest").into()
-  } else {
-    format!("{}: {}", status.title(), status.description()).into()
-  };
+  let about: SharedString =
+    if conflicted && status == ws_conversation::Status::PullRequest { tr("componentsPullRequest").into() } else { status_about(status) };
   div()
     .id("chat-status")
     .flex_none()
