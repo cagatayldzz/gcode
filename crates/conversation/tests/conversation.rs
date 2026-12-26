@@ -438,6 +438,25 @@ fn a_conversation_takes_in_another_with_both_histories_in_order() {
   assert!(kept.loose_files().is_empty());
 }
 
+/// A conversation started in the wrong project goes on in the right one: its history goes along and nothing of the old folder does.
+#[test]
+fn a_conversation_moves_to_another_project() {
+  let mut conversation = Conversation::new("/wrong".into(), "/wrong".into(), "helper");
+  conversation.said("first");
+  conversation.session = Some("old".into());
+  conversation.checkpoints.insert(0);
+  conversation.name_branch("ticket");
+
+  conversation.move_to("/right".into(), "Moved".into());
+
+  assert_eq!((conversation.project.clone(), conversation.folder.clone()), (PathBuf::from("/right"), PathBuf::from("/right")));
+  assert!(conversation.session.is_none() && conversation.sessions().any(|session| session == "old"));
+  assert!(conversation.checkpoints.is_empty() && conversation.own_branch().is_none() && !conversation.unmerged());
+  conversation.said("second");
+  let note = conversation.carried_note().expect("the history goes along");
+  assert!(note.contains("first") && note.contains("/right"), "{note}");
+}
+
 /// What can be put back after a message is what was written since it, and a withdrawn message takes its checkpoint with it.
 #[test]
 fn a_checkpoint_covers_what_was_written_since_its_message() {

@@ -495,6 +495,30 @@ impl Workspace {
           }
           None => menu,
         };
+        // For a conversation started in the wrong project: every other one it could go on in.
+        let current = chat.read(cx).conversation.project.clone();
+        let others: Vec<(PathBuf, SharedString)> = workspace
+          .read(cx)
+          .navigator_projects()
+          .into_iter()
+          .filter(|project| project.path != current)
+          .map(|project| (project.path.clone(), project.name().into()))
+          .collect();
+        let menu = if others.is_empty() {
+          menu
+        } else {
+          let (moving, moved) = (workspace.clone(), chat.clone());
+          menu.submenu_with_icon(Some(Icon::empty().path("icons/folder-input.svg")), tr("navMoveToProject"), window, cx, move |mut menu, _, _| {
+            for (path, name) in &others {
+              let (moving, moved, path) = (moving.clone(), moved.clone(), path.clone());
+              menu = menu.item(
+                PopupMenuItem::new(name.clone())
+                  .on_click(move |_, window, cx| moving.update(cx, |this, cx| this.move_chat_to_project(moved.clone(), path.clone(), window, cx))),
+              );
+            }
+            menu
+          })
+        };
         let (archiving, removing, discarding) = (workspace.clone(), workspace.clone(), workspace.clone());
         let has_work = super::discard_work::has_work(chat.read(cx));
         let (archive_chat, discard_chat, remove_chat) = (chat.clone(), chat.clone(), chat);

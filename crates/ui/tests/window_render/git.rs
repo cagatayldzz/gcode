@@ -1281,6 +1281,22 @@ fn discarding_the_work_of_a_thread_is_confirmed_first(cx: &mut TestAppContext) {
   assert!(saved()["branch"].is_null());
 }
 
+/// *Move to project* in the menu of a thread lists the other projects; choosing one takes the thread there.
+#[gpui_kit::test]
+fn a_thread_is_moved_to_another_project(cx: &mut TestAppContext) {
+  let (data, _repository, handle) = open_project_beside(cx, serde_json::json!({ "loose": [] }), &[], &["right"]);
+  cx.update_window(handle, |_, window, cx| window.click("activity-toggle", cx)).unwrap();
+  draw_every_window(cx);
+
+  // Below "Pin thread" and "Copy".
+  open_thread_menu(cx, handle);
+  press(cx, handle, &["down", "down", "down", "right", "enter"]);
+
+  let saved = saved_document(data.path(), "7");
+  let right = serde_json::json!(data.path().join("right"));
+  assert_eq!((&saved["project"], &saved["folder"]), (&right, &right), "{saved}");
+}
+
 /// Commits `text` as the file `made.txt` to a branch that is not checked out, on top of the checked-out commit.
 fn branch_with_file(repository: &git2::Repository, branch: &str, file: &str, text: &str) {
   let signature = git2::Signature::now("Test", "test@example.com").unwrap();

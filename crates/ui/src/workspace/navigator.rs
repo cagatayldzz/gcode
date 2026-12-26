@@ -28,6 +28,42 @@ impl Workspace {
     self.offer_undo(message.into(), (chat, before), window, cx);
   }
 
+  /// Moves a conversation that was started in the wrong project to another one. It is refused while the assistant is busy, and
+  /// while work waits in the old project, which the conversation could no longer commit or discard from the new one.
+  pub(super) fn move_chat_to_project(&mut self, chat: Entity<crate::chat::Chat>, project: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+    let shown = chat.read(cx);
+    let title = super::combine_threads::thread_title(&shown.conversation);
+    let conversation = &shown.conversation;
+    let from = conversation.project.clone();
+    // Work left running beside an idle conversation would be ended with its process, and a waiting move of work still needs it.
+    let busy = self.busy_thread(&[&chat], cx).or_else(|| {
+      let held = !shown.background_tasks().is_empty() || self.combining.as_ref().is_some_and(|pending| pending.involves(&chat));
+      held.then(|| trf("combineThreadsStillWorking", &[&title]))
+    });
+    let waiting = conversation.unmerged() || !conversation.loose_files().is_empty() || !shown.turn_parts.pending().is_empty();
+    if let Some(problem) = busy.or_else(|| waiting.then(|| trf("navMoveWorkWaits", &[&title]))) {
+      window.push_notification(Notification::info(problem), cx);
+      return;
+    }
+    // The folder may have gone since the menu was built.
+    if !project.is_dir() {
+      window.push_notification(crate::failure(trf("commonNotAnyMore", &[&project.display()])), cx);
+      return;
+    }
+    let name = self.projects.projects.iter().find(|entry| entry.path == project).map(ws_storage::Project::name).unwrap_or_default();
+    let notice = trf("navMovedToProject", &[&name]).to_string();
+    chat.update(cx, |chat, cx| chat.move_to_project(project.clone(), notice.clone(), cx));
+    // The one on screen takes its new project along, so that the header, the panel and the drawer show it.
+    if self.shown_chat.as_ref() == Some(&chat) {
+      self.show_chat(&chat, window, cx);
+      self.open_chat_project(project.clone(), window, cx);
+    }
+    self.refresh_job_status(&from, cx);
+    self.refresh_job_status(&project, cx);
+    window.push_notification(Notification::success(notice), cx);
+    cx.notify();
+  }
+
   /// Says what changed in a notification with an Undo button; it goes by itself after a few seconds, or when another change replaces it.
   fn offer_undo(&mut self, message: SharedString, undo: Undo, window: &mut Window, cx: &mut Context<Self>) {
     self.navigator_undo = Some(undo);

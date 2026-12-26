@@ -242,6 +242,16 @@ fn open_project_with_threads(
   thread: serde_json::Value,
   others: &[serde_json::Value],
 ) -> (Scratch, git2::Repository, gpui_kit::AnyWindowHandle) {
+  open_project_beside(cx, thread, others, &[])
+}
+
+/// Like [`open_project_with_threads`], with further projects listed after the open one, as folders of these names.
+fn open_project_beside(
+  cx: &mut TestAppContext,
+  thread: serde_json::Value,
+  others: &[serde_json::Value],
+  beside: &[&str],
+) -> (Scratch, git2::Repository, gpui_kit::AnyWindowHandle) {
   let data = scratch_data_dir();
   let project = data.path().join("project");
   fs::create_dir_all(data.path().join("conversations")).unwrap();
@@ -253,7 +263,12 @@ fn open_project_with_threads(
     repository.commit(Some("HEAD"), &signature, &signature, "start", &tree, &[]).unwrap();
   }
   trust(&data, &project);
-  fs::write(data.path().join("projects.json"), serde_json::json!({ "projects": [{ "path": project }], "active": project }).to_string()).unwrap();
+  let mut listed = vec![serde_json::json!({ "path": project })];
+  for name in beside {
+    fs::create_dir_all(data.path().join(name)).unwrap();
+    listed.push(serde_json::json!({ "path": data.path().join(name), "listed": true }));
+  }
+  fs::write(data.path().join("projects.json"), serde_json::json!({ "projects": listed, "active": project }).to_string()).unwrap();
   let mut saved = serde_json::json!({
     "id": "7", "project": project, "folder": project, "title": "Talk", "assistant": "claude",
     "items": [{ "kind": "user", "text": "Talk", "at": 1 }, { "kind": "reply", "text": "Done", "at": 2 }],

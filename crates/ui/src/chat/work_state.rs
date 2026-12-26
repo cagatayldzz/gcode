@@ -131,6 +131,20 @@ impl Chat {
     self.changed(cx);
   }
 
+  /// Takes the conversation to another project; see [`Conversation::move_to`]. The running assistant works in the old folder, so
+  /// it is ended, and what was counted or remembered about that folder goes.
+  pub fn move_to_project(&mut self, project: PathBuf, notice: String, cx: &mut Context<Self>) {
+    self.end_process();
+    self.conversation.move_to(project, notice);
+    self.turn_parts = Default::default();
+    self.unclear.clear();
+    self.resolving = None;
+    self.fixes = 0;
+    self.changed_lines = None;
+    self.stick_to_end();
+    self.changed(cx);
+  }
+
   /// Remembers whether the work of the open branch is out of the folder.
   pub fn set_aside(&mut self, aside: bool, cx: &mut Context<Self>) {
     if let Some(branch) = self.conversation.branch.as_mut().filter(|branch| branch.aside != aside) {

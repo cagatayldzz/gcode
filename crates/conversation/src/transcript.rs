@@ -546,14 +546,35 @@ impl Conversation {
     self.updated = now();
   }
 
+  /// Lists the conversation under `project` and goes on in its folder, for one that was started in the wrong project. The session
+  /// was tied to the old folder, so a new one is told what was said. Branches, checkpoints, changed files and the issue belong to
+  /// the old repository and are let go; the caller makes sure no work still waits there.
+  pub fn move_to(&mut self, project: PathBuf, notice: String) {
+    // Staying with the same assistant and account, this only starts over the session and carries the history along.
+    let (assistant, account) = (self.assistant.clone(), self.account.clone());
+    self.hand_to(&assistant, account, None, notice);
+    (self.folder, self.project) = (project.clone(), project);
+    (self.branch, self.branch_name, self.adopted_at) = (None, None, None);
+    (self.branch_named, self.branch_renamed, self.changed) = (false, false, false);
+    (self.delivered, self.issue_stage, self.issue_check) = (None, None, crate::IssueCheck::default());
+    // A restore or a list of changes from the old folder must never be applied to the new one.
+    self.checkpoints.clear();
+    self.turn_changes.clear();
+    self.touched.clear();
+    self.loose = Some(Vec::new());
+    // What was always allowed was allowed for the old project.
+    self.allowed_tools.clear();
+  }
+
   /// What goes in front of a message after the conversation moved: everything before the message of the user being sent.
   pub fn carried_note(&self) -> Option<String> {
     let before = self.items.iter().rposition(|item| matches!(item, Item::User { .. }))?;
     let history = crate::reference::transcript(&self.items[..before]);
     (self.carried && !history.is_empty()).then(|| {
       format!(
-        "[This conversation was held with another assistant or account until now, and you have not seen it. What was said and done there \
-         follows as history. Read files again before you rely on them.\n\n{history}]"
+        "[This conversation was held in another session until now (with another assistant or account, or in another project), and you have \
+         not seen it. You now work in {}. What was said and done there follows as history. Read files again before you rely on them.\n\n{history}]",
+        self.folder.display()
       )
     })
   }
