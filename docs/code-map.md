@@ -7,6 +7,7 @@ repository/
 ├── product.toml           the ONE place the product's name is written
 ├── apps/gcode-desktop/    executable entry point (binary ws-desktop), macOS bundle files (Info.plist template, icons)
 ├── apps/gcode-web/        Docusaurus landing page, user guide, and development docs
+├── apps/gcode-ios/        the iPhone and iPad app (SwiftUI; `Core/` is its protocol package, outside the Cargo workspace; see mobile.md)
 ├── crates/
 │   ├── app/               startup, key bindings, menus wiring, windows
 │   ├── ui/                all views  ── the biggest crate
@@ -16,6 +17,7 @@ repository/
 │   │   ├── tests/                    headless tests (window render, highlighting, layouts…)
 │   │   ├── src/frame_profile.rs      native frame profile, feature `frame-profile` (see frame-delivery.md)
 │   │   └── benches/performance.rs    benchmark suite
+│   ├── remote/            ws-remote: TLS server, pairing and protocol of mobile access (see mobile.md)
 │   ├── product/           ws-product: the name, as constants generated from product.toml
 │   ├── debugger/          ws-debugger: debugging through the Debug Adapter Protocol (finding lldb-dap or debugpy, building the test, the session and the breakpoints)
 │   ├── process/           ws-process: how every external program is run and stopped (one invocation, one stop request, bounded output)

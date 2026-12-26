@@ -12,7 +12,7 @@ Write an English explanation immediately above every new Rust item, including tr
 
 # Layout
 
-The product's name is written in `product.toml` only; code, scripts and workflows read it from there (`ws-product` in Rust, `scripts/lib/product.sh` in shell). Never write the product name in code, identifiers, file names or tests: crates and types are named without it. The one exception is the folder of the executable, `apps/gcode-desktop`.
+The product's name is written in `product.toml` only; code, scripts and workflows read it from there (`ws-product` in Rust, `scripts/lib/product.sh` in shell). Never write the product name in code, identifiers, file names or tests: crates and types are named without it. The exceptions are the folders of the apps, `apps/gcode-desktop` and `apps/gcode-ios` (Swift, outside the Cargo workspace; see `docs/mobile.md`).
 
 One language per file: never write shell, AppleScript, SQL or any other language inside a Rust string. Put it in its own file (`.sh`, `.applescript`…) next to the code that uses it, build it in with `include_str!` when the program has to carry it, and run that file. Test doubles of external programs are files in the package's `tests/fixtures/`.
 

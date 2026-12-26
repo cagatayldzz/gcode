@@ -291,9 +291,11 @@ impl Workspace {
     let enabled = self.enabled_assistants(&composer.project, cx);
     let assistant = enabled.iter().find(|assistant| assistant.id == composer.assistant)?.clone();
     let name = |choices: &[Choice], at: Option<usize>| at.and_then(|at| choices.get(at)).map(|choice| choice.name.clone());
+    // With none chosen in the box the conversation starts with the level from the settings, so that one is shown.
+    let preferred = named(&assistant.efforts, &self.settings.read(cx).preferences.agents.provider(&assistant.id).effort);
     Some(Options {
       model: name(&assistant.models, composer.model),
-      effort: name(&assistant.efforts, composer.effort),
+      effort: name(&assistant.efforts, composer.effort.or(preferred)),
       mode: name(&assistant.modes, composer.mode),
       current: assistant.id,
       efforts: assistant.efforts,

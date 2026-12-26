@@ -369,10 +369,7 @@ fn section_row(options: &Options, section: Section, on_action: &OnAction, cx: &A
   let palette = colors(cx);
   let muted = cx.theme().muted_foreground;
   let (id, title, value) = match section {
-    Section::Effort => {
-      let effort = options.effort.as_deref().map_or_else(|| tr("commonDefault").to_string(), |effort| tr(effort).to_string());
-      ("pick-section-effort", tr("agentSettingsEffort"), h_flex().child(effort))
-    }
+    Section::Effort => ("pick-section-effort", tr("agentSettingsEffort"), h_flex().child(effort_name_of(options))),
     Section::Model => {
       let icon = options.agents.iter().find(|agent| agent.id == options.current).and_then(|agent| agent.icon.clone());
       let value = h_flex().gap_1p5().items_center().child(agent_icon(icon.as_deref(), cx).size_3p5()).child(model_name_of(options));
@@ -496,6 +493,11 @@ fn model_name_of(options: &Options) -> String {
   model.or(agent).unwrap_or_else(|| tr("commonDefaultModel").to_string())
 }
 
+/// The chosen reasoning level as it is called; with none chosen, that the assistant's own default applies.
+fn effort_name_of(options: &Options) -> String {
+  options.effort.as_deref().map_or_else(|| tr("commonDefault").to_string(), |effort| tr(effort).to_string())
+}
+
 /// The label of the model button: the model, then how hard it thinks in a lighter color. With no model named, the assistant's name.
 fn model_label(options: &Options, cx: &App) -> Div {
   let muted = cx.theme().muted_foreground;
@@ -503,7 +505,8 @@ fn model_label(options: &Options, cx: &App) -> Div {
     .gap_1()
     .items_center()
     .child(div().child(model_name_of(options)))
-    .children(options.effort.as_deref().map(|effort| div().text_color(muted).child(tr(effort).to_string())))
+    // The level is named also when it is the default, so that the button never leaves it open. An assistant without levels has none.
+    .children((!options.efforts.is_empty()).then(|| div().text_color(muted).child(effort_name_of(options))))
 }
 
 /// The button with the model and its reasoning, opening the card.

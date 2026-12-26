@@ -1,0 +1,129 @@
+import RemoteCore
+import SwiftUI
+
+/// One conversation: what was said and done, what waits for the user, and the field to go on.
+struct ThreadView: View {
+  let thread: String
+
+  @Environment(AppModel.self) private var model
+  @Environment(\.scenePhase) private var phase
+  @State private var detail: ThreadDetail?
+  @State private var revision: String?
+  @State private var text = ""
+  @State private var sending = false
+  /// Whether the end of the transcript is on screen, which is when new text is followed.
+  @State private var atEnd = true
+
+  private static let end = "end"
+
+  var body: some View {
+    ScrollViewReader { proxy in
+      ScrollView {
+        LazyVStack(alignment: .leading, spacing: 12) {
+          if let problem = model.problem {
+            Label(problem, systemImage: "wifi.exclamationmark").font(.footnote).foregroundStyle(.orange)
+          }
+          if let detail {
+            content(detail)
+          }
+          Color.clear.frame(height: 1).id(Self.end)
+            .onAppear { atEnd = true }
+            .onDisappear { atEnd = false }
+        }
+        .padding()
+      }
+      .defaultScrollAnchor(.bottom)
+      .scrollDismissesKeyboard(.interactively)
+      .onChange(of: revision) {
+        if atEnd { proxy.scrollTo(Self.end, anchor: .bottom) }
+      }
+    }
+    .overlay {
+      if detail == nil && model.problem == nil { ProgressView() }
+    }
+    .safeAreaInset(edge: .bottom) { composer }
+    .navigationTitle(detail?.summary.title ?? "")
+    .navigationBarTitleDisplayMode(.inline)
+    .failureAlert()
+    // Follows the reply as it is written, only while this conversation is on screen and the app is in front.
+    .task(id: phase) {
+      while phase == .active && !Task.isCancelled {
+        await look()
+        try? await Task.sleep(for: .seconds(detail?.working == true ? 1 : 3))
+      }
+    }
+  }
+
+  @ViewBuilder
+  private func content(_ detail: ThreadDetail) -> some View {
+    if detail.earlier > 0 {
+      Text("\(detail.earlier) earlier entries are on your computer.").font(.caption).foregroundStyle(.secondary)
+    }
+    ForEach(detail.items) { ItemView(item: $0) }
+    if !detail.writing.isEmpty {
+      MarkdownText(detail.writing)
+    } else if detail.working && detail.requests.isEmpty {
+      HStack(spacing: 8) {
+        ProgressView()
+        Text("Working…").foregroundStyle(.secondary)
+      }
+    }
+    if !detail.changes.isEmpty {
+      ChangesView(changes: detail.changes, branch: detail.branch)
+    }
+    ForEach(detail.requests) { request in
+      RequestCard(thread: thread, request: request) { await look() }
+    }
+    ForEach(Array(detail.queued.enumerated()), id: \.offset) { _, message in
+      Label(message, systemImage: "clock").font(.footnote).foregroundStyle(.secondary)
+    }
+  }
+
+  private var composer: some View {
+    HStack(alignment: .bottom, spacing: 8) {
+      TextField(detail?.working == true ? "Message for after this turn" : "Message", text: $text, axis: .vertical)
+        .lineLimit(1...6)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 18))
+      if detail?.working == true {
+        Button("Stop", systemImage: "stop.circle.fill", role: .destructive) {
+          Task {
+            await model.perform(.stop(thread: thread))
+            await look()
+          }
+        }
+        .font(.title)
+        .labelStyle(.iconOnly)
+      }
+      Button("Send", systemImage: "arrow.up.circle.fill") { send() }
+        .font(.title)
+        .labelStyle(.iconOnly)
+        .disabled(sending || detail == nil || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+    }
+    .padding(.horizontal)
+    .padding(.vertical, 8)
+    .background(.bar)
+  }
+
+  private func send() {
+    let message = text
+    sending = true
+    Task {
+      // The text stays in the field when it could not be sent.
+      if await model.perform(.send(thread: thread, text: message)) {
+        if text == message { text = "" }
+        atEnd = true
+      }
+      sending = false
+      await look()
+    }
+  }
+
+  private func look() async {
+    if let (value, new) = await model.look(at: thread, known: revision) {
+      detail = value
+      revision = new
+    }
+  }
+}

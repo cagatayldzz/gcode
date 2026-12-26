@@ -92,8 +92,12 @@ What the app protects, from whom, and what it assumes. It is deliberately short;
 | A hosting service or a network attacker | receive a token on the wrong host, read it in transit, redirect a request | https only (loopback excepted), no credentials in addresses, redirects only within the same origin ([transport security](./hosting.md#transport-security-transport)) |
 | A model service | receive secrets or code that should stay local | diffs are redacted before they are sent; the key is in the system's credential store |
 | A page shown in the built-in browser | run scripts, lead to another program | the web view has no bridge to the app, and follows `http` and `https` addresses only |
+| Another device on the network, while mobile access is on | read conversations, or make an assistant run commands | off until switched on; TLS with a certificate the phone pins; a 256-bit secret, compared before any request; only listed projects can be named ([mobile access](./mobile.md)) |
 | A malicious or tampered update | replace the app | updates are checked before they are installed ([updates](./updates.md)) |
 | A dependency with a vulnerability | whatever the vulnerability allows | the checks above; `unsafe` is denied in the workspace; sources are limited to crates.io |
+
+**Mobile access.** Whoever holds the pairing code can do with conversations what the user can, including allowing a command. A lost phone
+is cut off with Settings → Mobile → Unpair all phones.
 
 **Assumptions.** The user's account on the computer is not compromised: an attacker who can read the user's Keychain or run code as the user is out
 of scope. Tokens carry the permissions the user gave them; the app asks for what it needs and says what is missing.

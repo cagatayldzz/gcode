@@ -1,0 +1,76 @@
+//! What the paired phone does with a conversation. It does what the controls of the window do, but never asks a question on this
+//! computer: what needs one is refused with the reason, which the phone shows.
+
+use super::*;
+use crate::strings::tr;
+use ws_remote::Decision;
+
+// The actions of the phone.
+impl Chat {
+  /// Sends a message written on the phone, queues it while the assistant works, or takes it as the answer to a waiting question.
+  pub(crate) fn remote_send(&mut self, message: String, cx: &mut Context<Self>) -> Result<(), String> {
+    let asked = self.conversation.waiting.iter().find(|request| request.tool == QUESTION_TOOL).map(|request| request.id.clone());
+    if let Some(id) = asked {
+      self.send_answers(&id, Some(&message), cx);
+      return Ok(());
+    }
+    // `send` would put the message into the box of this window, where the phone's user cannot see it.
+    let elsewhere = self.works_elsewhere() || (self.process.is_none() && self.relay_folder(cx).is_some_and(|folder| busy_elsewhere(&folder)));
+    if elsewhere {
+      return Err(tr("remoteElsewhere").to_string());
+    }
+    // Trusting a project or allowing full access is agreed to at the computer only.
+    if self.process.is_none() && self.permission_needed(cx).is_some() {
+      return Err(tr("remoteNeedsPermission").to_string());
+    }
+    self.stick_to_end();
+    self.deliver(message, cx);
+    Ok(())
+  }
+
+  /// Decides about a permission request or a plan.
+  pub(crate) fn remote_answer(&mut self, id: &str, decision: Decision, cx: &mut Context<Self>) -> Result<(), String> {
+    let Some(request) = self.conversation.waiting.iter().find(|request| request.id == id) else { return Err(tr("remoteAnswered").to_string()) };
+    let plan = request.tool == PLAN_TOOL;
+    // A question takes words, not a yes.
+    if request.tool == QUESTION_TOOL && decision != Decision::Deny {
+      return Err(tr("remoteAnswered").to_string());
+    }
+    match decision {
+      Decision::Deny => self.answer(id, false, cx),
+      _ if plan => self.approve_plan(id, cx),
+      Decision::Always => self.allow_always(id, cx),
+      Decision::Allow => self.answer(id, true, cx),
+    }
+    Ok(())
+  }
+
+  /// Sends the answers to the questions of a request.
+  pub(crate) fn remote_reply(&mut self, id: &str, answers: &[(String, String)], cx: &mut Context<Self>) -> Result<(), String> {
+    let asked = self.conversation.waiting.iter().position(|request| request.id == id && request.tool == QUESTION_TOOL);
+    let Some(at) = asked else { return Err(tr("remoteAnswered").to_string()) };
+    let request = self.conversation.waiting.remove(at);
+    self.picks.retain(|(picked, ..)| picked != id);
+    self.write(&self.protocol().answers_line(&request, answers), cx);
+    self.changed(cx);
+    Ok(())
+  }
+
+  /// Ends the running turn. A turn of another running app is not this one's to end.
+  pub(crate) fn remote_stop(&mut self, cx: &mut Context<Self>) -> Result<(), String> {
+    if self.works_elsewhere() {
+      return Err(tr("remoteElsewhere").to_string());
+    }
+    if self.conversation.working {
+      self.stop(cx);
+    }
+    Ok(())
+  }
+
+  /// Takes the conversation as read, since the phone's user reads it.
+  pub(crate) fn remote_seen(&mut self, cx: &mut Context<Self>) {
+    if std::mem::take(&mut self.conversation.unseen) {
+      self.changed(cx);
+    }
+  }
+}

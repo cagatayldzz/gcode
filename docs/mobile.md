@@ -1,0 +1,59 @@
+# Mobile access
+
+The mobile app (`apps/gcode-ios`, iOS 17 or later) follows and continues the conversations of the desktop app: it lists them by what
+they ask of the user, shows a transcript as it is written, sends messages, answers permission requests, questions and plans, stops a
+turn and starts a conversation in a listed project. The assistants, the files and the credentials stay on the computer.
+
+## Pairing
+
+Settings → Mobile switches access on and shows a QR code. The phone's camera (or the app's scanner, or the pasted link) reads
+`<name in lower case>://pair?host=…&port=…&token=…&pin=…`:
+
+| Part | Meaning |
+| --- | --- |
+| `host` | the computer's `.local` name, its address on the local network and, when Tailscale is up, its Tailscale address |
+| `port` | 47821 (47822 for a development build) |
+| `token` | the pairing secret, 256 random bits |
+| `pin` | SHA-256 of the computer's certificate |
+
+The phone keeps the pairing in its Keychain, for that device only. **Unpair all phones** makes a new secret and closes every
+connection.
+
+## The connection
+
+TCP with TLS. The certificate is self-signed and made on first use; the phone accepts exactly the pinned one. One JSON object per
+line, one request at a time:
+
+```text
+→ {"id":1,"method":"hello","token":"…"}
+← {"id":1,"ok":{"version":1,"name":"…"}}
+→ {"id":2,"method":"thread","thread":"…","known":"<revision>"}
+← {"id":2,"unchanged":true}            or {"id":2,"ok":{…},"revision":"…"}   or {"id":2,"error":"…"}
+```
+
+Methods: `overview`, `thread`, `send`, `start`, `answer`, `reply`, `stop` (`crates/remote/src/protocol.rs`, and
+`apps/gcode-ios/Core` for the other end). The phone asks again every second while a turn runs and every three seconds otherwise; an
+unchanged answer costs a few bytes. Connections, line length and waiting times are limited (`server.rs`).
+
+## In the desktop app
+
+`ws-remote` knows nothing about the interface. `ws_ui` (`remote.rs`) runs each request on the interface thread against the windows:
+`chat/remote.rs` acts on a conversation as its controls would, and `workspace/remote.rs` turns conversations into data. Nothing the
+phone does opens a dialog on the computer: what would need one (trusting a project, full access) is refused and said on the phone.
+
+## Limits
+
+- The desktop app has to run, with a window open, and the computer has to be awake.
+- There are no push notifications: the phone learns of a waiting request while the app is in front.
+- Away from the local network a private network such as Tailscale is needed; nothing goes through a server of ours.
+- Committing, pushing and merging stay on the computer.
+- When the macOS firewall is on, it asks once whether the app may accept connections.
+
+## Building the app
+
+```bash
+brew install xcodegen
+apps/gcode-ios/generate.sh            # writes Mobile.xcodeproj from project.yml and product.toml
+open apps/gcode-ios/Mobile.xcodeproj  # choose your team under Signing, then run on a device or simulator
+swift test --package-path apps/gcode-ios/Core
+```

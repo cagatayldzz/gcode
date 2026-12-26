@@ -19,6 +19,7 @@ gCode is a Cargo workspace of small libraries and one thin executable. The rule 
      ├──► index      project file index, fuzzy ranking, line-based highlighting
      ├──► hosting    GitHub / GitLab / Azure DevOps accounts, repositories, PRs
      ├──► commitgen       commit message generation, commit.json
+     ├──► remote     TLS server the paired mobile app talks to
      ├──► extensions      the extension contract (ws-extensions) and the extension crates in extensions/<id>
      ├──► language    language server client: problems of JavaScript and TypeScript files
      ├──► activity    the activity log (Git commands, requests), shown in a panel at the bottom of the window; also the credential redaction used by the log, crash reports and AI requests
@@ -80,5 +81,6 @@ Rendering is a pure function of state: **no state changes and no focus requests 
 - [Native frame delivery](./frame-delivery.md) — frame and input timings of a real window under load
 - [Distribution and launch](./distribution.md) — package managers, feedback, metrics decision, launch checklist
 - [Forge compiler evaluation](./forge.md) — an experimental release compiler, not used by releases
+- [Mobile access](./mobile.md) — the iPhone app and the door it comes through
 - [Backup and restore](./backup.md) — back up, restore, move to a new machine, recover from a lost password
 - [Remote backup destinations](./backup-destinations.md) — why backups go to a folder, and what a remote would need
