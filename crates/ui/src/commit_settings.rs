@@ -20,7 +20,7 @@ use gpui_kit::{
   },
   *,
 };
-use ws_commitgen::{config_path, Config, DEFAULT_INSTRUCTIONS, DEFAULT_MAX_INPUT_TOKENS, LANGUAGES, MODELS, TOKEN_LIMITS};
+use ws_commitgen::{config_path, Config, Source, DEFAULT_INSTRUCTIONS, DEFAULT_MAX_INPUT_TOKENS, LANGUAGES, MODELS, TOKEN_LIMITS};
 
 /// The tallest the form gets before it scrolls, so the buttons stay in view.
 const BODY_MAX_HEIGHT: Pixels = px(520.);
@@ -40,6 +40,9 @@ pub(crate) struct CommitSettings {
   models: Vec<String>,
   limits: Vec<u32>,
   languages: Vec<(String, String)>,
+  /// The id and name of each agent that can write a message, and the one shown as chosen.
+  agents: Vec<(String, String)>,
+  agent: String,
   instructions: Entity<TextareaState>,
 }
 
@@ -59,7 +62,14 @@ fn token_label(tokens: u32) -> String {
 
 impl CommitSettings {
   /// Seed the form with the saved settings and prompt preferences.
-  pub fn new(config: Config, instructions: Option<String>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+  pub fn new(
+    config: Config,
+    instructions: Option<String>,
+    agents: Vec<(String, String)>,
+    agent: String,
+    window: &mut Window,
+    cx: &mut Context<Self>,
+  ) -> Self {
     let mut models: Vec<String> = MODELS.iter().map(|model| model.to_string()).collect();
     if !models.contains(&config.model) {
       models.insert(0, config.model.clone());
@@ -83,7 +93,7 @@ impl CommitSettings {
     };
     let text = instructions.unwrap_or_else(|| DEFAULT_INSTRUCTIONS.to_string());
     let instructions = cx.new(|cx| TextareaState::new(window, cx).rows(4).placeholder(tr("commitSettingsOptionalInstructions")).default_value(text));
-    Self { config, api_key, api_url, models, limits, languages, instructions }
+    Self { config, api_key, api_url, models, limits, languages, agents, agent, instructions }
   }
 
   /// Validate the form before emitting the settings for the workspace to persist.
@@ -168,15 +178,46 @@ impl Render for CommitSettings {
     let chosen = self.languages.iter().position(|(code, _)| *code == self.config.language).unwrap_or(0);
     let labels = self.languages.iter().map(|(_, label)| label.clone().into()).collect();
     let languages = self.picker("commit-settings-language", labels, chosen, |this, at| this.config.language = this.languages[at].0.clone(), cx);
-    let generation_rows = vec![
-      Self::row(tr("commitSettingsApiKey"), div().w_64().child(crate::components::soft_input(&self.api_key, cx).mask_toggle())),
-      Self::row(tr("commitSettingsApiUrl"), div().w_64().child(crate::components::soft_input(&self.api_url, cx))),
-      Self::row(tr("commonModel"), div().w_64().child(models)),
+    let by_agent = self.config.source == Source::Agent;
+    let labels = vec![tr("commitSettingsApiKey").into(), tr("commitSettingsSourceAgent").into()];
+    let sources = self.picker(
+      "commit-settings-source",
+      labels,
+      usize::from(by_agent),
+      |this, at| this.config.source = if at == 1 { Source::Agent } else { Source::Api },
+      cx,
+    );
+    let mut generation_rows = vec![Self::row(tr("commitSettingsWriteWith"), div().w_64().child(sources))];
+    // Each source shows only what it uses: an agent brings its own sign-in and model.
+    if !by_agent {
+      generation_rows.extend([
+        Self::row(tr("commitSettingsApiKey"), div().w_64().child(crate::components::soft_input(&self.api_key, cx).mask_toggle())),
+        Self::row(tr("commitSettingsApiUrl"), div().w_64().child(crate::components::soft_input(&self.api_url, cx))),
+        Self::row(tr("commonModel"), div().w_64().child(models)),
+      ]);
+    } else if self.agents.is_empty() {
+      generation_rows.push(Self::row(tr("toolStepsAgent"), Label::new(tr("commitSettingsNoAgent")).text_color(muted)));
+    } else {
+      let chosen = self.agents.iter().position(|(id, _)| *id == self.agent).unwrap_or(0);
+      let labels = self.agents.iter().map(|(_, name)| name.clone().into()).collect();
+      let agents = self.picker(
+        "commit-settings-agent",
+        labels,
+        chosen,
+        |this, at| {
+          this.agent = this.agents[at].0.clone();
+          this.config.agent = this.agent.clone();
+        },
+        cx,
+      );
+      generation_rows.push(Self::row(tr("toolStepsAgent"), div().w_64().child(agents)));
+    }
+    generation_rows.extend([
       Self::row(tr("commitSettingsLargestDiff"), div().w_64().child(tokens)),
       Self::row(tr("commonLanguage"), div().w_64().child(languages)),
       Self::row(tr("commitSettingsCommitFormat"), Label::new(tr("commonConventionalCommits")).text_color(muted)),
-    ];
-    let help = tr("commitSettingsLargerDiff");
+    ]);
+    let help = if by_agent { tr("commitSettingsAgentHelp") } else { tr("commitSettingsLargerDiff") };
     let generation = Self::section(tr("commitSettingsGeneration"), generation_rows, Some(help.into()), cx);
     let message = Self::section(
       tr("commitSettingsMessage"),

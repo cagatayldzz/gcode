@@ -144,6 +144,12 @@ impl Provider for StreamJson {
     Some(words.map(str::to_owned).to_vec())
   }
 
+  fn writing_arguments(&self, system: &str) -> Option<Vec<String>> {
+    // The same small model and limits as a question; the request comes on the input, since a diff is too long for an argument.
+    let words = ["-p", "--model", "haiku", "--no-session-persistence", "--system-prompt", system, "--strict-mcp-config", "--tools", ""];
+    Some(words.map(str::to_owned).to_vec())
+  }
+
   fn reads_project_servers(&self) -> bool {
     true
   }

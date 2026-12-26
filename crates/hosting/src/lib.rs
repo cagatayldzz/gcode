@@ -11,6 +11,7 @@ mod device_flow;
 mod reviews;
 // Typed failures of hosting requests.
 pub mod backup;
+pub mod cloudflare;
 mod error;
 mod issue_work;
 mod protection;

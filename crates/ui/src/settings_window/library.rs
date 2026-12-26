@@ -1,7 +1,7 @@
-//! The Skills, Connectors, Storage and Archive pages: what is kept on disk that assistants use or conversations left behind.
+//! The Skills and Connectors pages: what is kept on disk that assistants use.
 
-use super::look::{badge, empty, letter_tile, tile, Mark};
-use super::{card, plain_row, section};
+use super::look::{badge, empty, letter_tile, tile};
+use super::{card, section};
 use crate::settings::SettingsModel;
 use crate::strings::{tr, trf};
 use crate::theme::{colors, FONT_SIZE_SM};
@@ -18,7 +18,7 @@ use gpui_kit::{
   },
   *,
 };
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 /// Servers many people connect, by name and address. An address is only written when its button is pressed.
 const CATALOG: [(&str, &str); 6] = [
@@ -271,146 +271,5 @@ impl Render for ConnectorsPage {
       .children((!offered.is_empty()).then(|| section(tr("connectorsPopular"), card(&palette, offered))))
       .child(section(tr("connectorsOwn"), card(&palette, vec![own])))
       .child(Label::new(tr("connectorsSignIn")).text_size(FONT_SIZE_SM).text_color(palette.text_secondary))
-  }
-}
-
-/// The parts of the data folder that are shown by themselves, by folder name.
-const PARTS: [(&str, &str, Mark); 3] = [
-  ("conversations", "commonConversations", "icons/message-square.svg"),
-  ("attachments", "storageAttachments", "icons/paperclip.svg"),
-  ("agent-accounts", "commonAgentAccounts", "icons/shield.svg"),
-];
-
-/// The bytes of a file or of everything in a folder; links are not followed.
-fn size_of(path: &Path) -> u64 {
-  let Ok(metadata) = std::fs::symlink_metadata(path) else { return 0 };
-  if !metadata.is_dir() {
-    return metadata.len();
-  }
-  std::fs::read_dir(path).map_or(0, |entries| entries.flatten().map(|entry| size_of(&entry.path())).sum())
-}
-
-/// A count of bytes in the largest unit that keeps it above one.
-fn bytes(count: u64) -> String {
-  match count {
-    0..1_000 => format!("{count} B"),
-    1_000..1_000_000 => format!("{:.1} KB", count as f64 / 1e3),
-    1_000_000..1_000_000_000 => format!("{:.1} MB", count as f64 / 1e6),
-    _ => format!("{:.1} GB", count as f64 / 1e9),
-  }
-}
-
-/// The content of the Storage page.
-pub(super) struct StoragePage {
-  /// The whole folder and then each of [`PARTS`]; `None` while it is measured.
-  sizes: Option<(u64, [u64; 3])>,
-  _measuring: Task<()>,
-}
-
-impl StoragePage {
-  /// Measures the data folder off the interface thread.
-  pub(super) fn new(cx: &mut Context<Self>) -> Self {
-    let work = cx.background_executor().spawn(async {
-      let data = ws_storage::data_dir();
-      (size_of(&data), PARTS.map(|(folder, ..)| size_of(&data.join(folder))))
-    });
-    let _measuring = cx.spawn(async move |this, cx| {
-      let sizes = work.await;
-      let _ = this.update(cx, |this: &mut Self, cx| {
-        this.sizes = Some(sizes);
-        cx.notify();
-      });
-    });
-    Self { sizes: None, _measuring }
-  }
-}
-
-impl Render for StoragePage {
-  /// The total over what takes it.
-  fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-    let palette = colors(cx);
-    let Some((total, parts)) = self.sizes else { return h_flex().justify_center().child(Spinner::new()) };
-    let value = |count: u64| div().text_color(palette.text_secondary).child(bytes(count));
-    let data = ws_storage::data_dir();
-    let mut rows = vec![plain_row("icons/hard-drive.svg", tr("storageTotal"), value(total), cx)];
-    rows.extend(PARTS.iter().zip(parts).map(|(&(_, title, mark), size)| plain_row(mark, tr(title), value(size), cx)));
-    rows.push(plain_row("icons/ellipsis.svg", tr("storageOther"), value(total.saturating_sub(parts.iter().sum())), cx));
-    let reveal = Button::new("storage-reveal").small().outline().label(tr("commonRevealInFinder")).on_click(move |_, _, cx| cx.reveal_path(&data));
-    let other = total.saturating_sub(parts.iter().sum());
-    let slices = parts.into_iter().chain([other]).zip([1., 0.7, 0.45, 0.25]);
-    let bar = h_flex().h_3().w_full().gap_px().rounded_full().overflow_hidden().bg(palette.surface_alt).children(slices.map(|(size, strength)| {
-      let share = if total == 0 { 0. } else { size as f32 / total as f32 };
-      div().h_full().w(relative(share)).bg(palette.accent.opacity(strength))
-    }));
-    v_flex().w_full().gap_4().child(bar).child(card(&palette, rows)).child(h_flex().justify_end().child(reveal))
-  }
-}
-
-/// The content of the Archive page.
-pub(super) struct ArchivePage {
-  workspace: Entity<Workspace>,
-  _changes: Subscription,
-}
-
-impl ArchivePage {
-  /// Follows the window's conversations.
-  pub(super) fn new(workspace: Entity<Workspace>, cx: &mut Context<Self>) -> Self {
-    let _changes = cx.observe(&workspace, |_, _, cx| cx.notify());
-    Self { workspace, _changes }
-  }
-}
-
-impl Render for ArchivePage {
-  /// The archived conversations, newest first, each to bring back or delete.
-  fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-    let palette = colors(cx);
-    let mut archived: Vec<_> = self
-      .workspace
-      .read(cx)
-      .conversations()
-      .iter()
-      .filter_map(|chat| {
-        let conversation = &chat.read(cx).conversation;
-        let project = conversation.project.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-        conversation.archived.then(|| (conversation.updated, conversation.id.clone(), conversation.title.clone(), project, chat.clone()))
-      })
-      .collect();
-    archived.sort_by_key(|entry| std::cmp::Reverse(entry.0));
-    let mut rows: Vec<Div> = archived
-      .into_iter()
-      .map(|(_, id, title, project, chat)| {
-        let (restored, deleted, workspace) = (chat.clone(), chat, self.workspace.clone());
-        h_flex()
-          .gap_3()
-          .px_4()
-          .py_3()
-          .items_center()
-          .child(tile("icons/archive.svg", cx))
-          .child(
-            v_flex()
-              .flex_1()
-              .min_w_0()
-              .child(div().truncate().font_weight(FontWeight::MEDIUM).child(title))
-              .child(Label::new(project).text_size(FONT_SIZE_SM).text_color(palette.text_secondary)),
-          )
-          .child(Button::new(SharedString::from(format!("archive-restore-{id}"))).small().outline().label(tr("navUnarchiveConversation")).on_click(
-            cx.listener(move |_, _, _, cx| {
-              restored.update(cx, |chat, cx| chat.set_archived(false, cx));
-              cx.notify();
-            }),
-          ))
-          .child(
-            Button::new(SharedString::from(format!("archive-delete-{id}")))
-              .small()
-              .ghost()
-              .label(tr("commonDelete"))
-              .on_click(move |_, window, cx| workspace.update(cx, |workspace, cx| workspace.confirm_remove_chat(deleted.clone(), window, cx))),
-          )
-      })
-      .collect();
-    if rows.is_empty() {
-      rows.push(div().child(empty("icons/archive.svg", tr("archiveNone"), cx)));
-    }
-    v_flex().w_full().child(card(&palette, rows))
   }
 }

@@ -67,9 +67,6 @@ pub(crate) struct Colors {
   pub explorer_selected: Hsla,
   pub explorer_selected_text: Hsla,
 
-  /// Orange for the open activity log and running terminal commands.
-  pub activity_accent: Hsla,
-
   pub hover: Hsla,
   /// The window title band.
   pub rail: Hsla,
@@ -160,7 +157,6 @@ impl Colors {
       explorer_guide: hex(0x21262d),
       explorer_selected: hex_alpha(0x6e768166),
       explorer_selected_text: hex(0xe6edf3),
-      activity_accent: hex(0xf0883e),
       hover: hex_alpha(0x6e76811a),
       rail: hex(0x0d1117),
       rail_hover: hex(0x151b23),
@@ -222,7 +218,6 @@ impl Colors {
       explorer_guide: hex(0xd8dee4),
       explorer_selected: hex_alpha(0xafb8c133),
       explorer_selected_text: text,
-      activity_accent: hex(0xbc4c00),
       hover: hex_alpha(0xeaeef280),
       rail: hex(0xffffff),
       rail_hover,
@@ -285,7 +280,6 @@ impl Colors {
       explorer_guide: hex_alpha(0xebebeb12),
       explorer_selected: hex_alpha(0xebebeb1a),
       explorer_selected_text: hex(0xebebeb),
-      activity_accent: hex(0xf76b15),
       hover: hex_alpha(0xebebeb0d),
       rail: hex(0x0e0e0e),
       rail_hover: hex(0x1c1c1c),
@@ -345,7 +339,6 @@ impl Colors {
       explorer_guide: hex_alpha(0x11111312),
       explorer_selected: hex_alpha(0x11111311),
       explorer_selected_text: hex(0x111113),
-      activity_accent: hex(0xcc4e00),
       hover: hex_alpha(0x11111308),
       rail: hex(0xfafafa),
       rail_hover: hex(0xf0f0f1),
@@ -407,7 +400,6 @@ impl Colors {
       explorer_guide: hex_alpha(0xf5f5f512),
       explorer_selected: hex_alpha(0xf5f5f51a),
       explorer_selected_text: hex(0xf5f5f5),
-      activity_accent: hex(0xfe9a00),
       hover: hex_alpha(0xf5f5f50d),
       rail: hex(0x000000),
       rail_hover: hex(0x111111),
@@ -467,7 +459,6 @@ impl Colors {
       explorer_guide: hex_alpha(0x27272a12),
       explorer_selected: hex_alpha(0x27272a11),
       explorer_selected_text: hex(0x27272a),
-      activity_accent: hex(0xbb4d00),
       hover: hex_alpha(0x27272a08),
       rail: hex(0xfafafa),
       rail_hover: hex(0xf4f4f5),

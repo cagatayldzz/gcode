@@ -265,6 +265,19 @@ fn logs(folder: &Path, since: u64, found: &mut Vec<(PathBuf, SystemTime, u64)>) 
 
 /// The replies since `since` in the logs of these sign-in folders (`~/.claude`, `~/.codex` and those of added accounts).
 pub fn scan(homes: &[(Agent, PathBuf)], since: u64, cache: &mut Cache) -> Vec<Entry> {
+  scan_logs(homes, since, cache, |_| true)
+}
+
+/// Like [`scan`] for the logs of these sessions only. A log names its session in its path, so the others are never opened.
+pub fn scan_sessions(homes: &[(Agent, PathBuf)], since: u64, cache: &mut Cache, sessions: &HashSet<String>) -> Vec<Entry> {
+  scan_logs(homes, since, cache, |path| {
+    let path = path.to_string_lossy();
+    sessions.iter().any(|session| !session.is_empty() && path.contains(session.as_str()))
+  })
+}
+
+/// The replies of the logs that `wanted` picks by their path.
+fn scan_logs(homes: &[(Agent, PathBuf)], since: u64, cache: &mut Cache, wanted: impl Fn(&Path) -> bool) -> Vec<Entry> {
   let mut entries = Vec::new();
   let mut counted = HashSet::new();
   for (agent, home) in homes {
@@ -273,6 +286,7 @@ pub fn scan(homes: &[(Agent, PathBuf)], since: u64, cache: &mut Cache) -> Vec<En
     for folder in source.folders {
       logs(&home.join(folder), since, &mut files);
     }
+    files.retain(|(path, ..)| wanted(path));
     for (path, modified, length) in files {
       let fresh = cache.files.get(&path).is_some_and(|(at, size, _)| *at == modified && *size == length);
       if !fresh {

@@ -3,7 +3,7 @@
 use super::file_actions::FileActions;
 use super::{
   account_usage, projects, thread_selection, BranchTab, GitView, PullRequests, SidebarTab, Workspace, ACTIVITY_LOG_HEIGHT, BACKGROUND_REFRESH_EVERY,
-  COMMIT_PLACEHOLDER, HISTORY_PAGE, PANEL_REFRESH_EVERY, REFRESH_INTERVAL, RIGHT_PANEL_WIDTH, TERMINAL_PULSE_INTERVAL, WATCHED_REFRESH_EVERY,
+  COMMIT_PLACEHOLDER, HISTORY_PAGE, PANEL_REFRESH_EVERY, REFRESH_INTERVAL, RIGHT_PANEL_WIDTH, WATCHED_REFRESH_EVERY,
 };
 use crate::project_state::Retained;
 use crate::strings::{tr, trf};
@@ -161,6 +161,7 @@ impl Workspace {
       composer_pasted: Vec::new(),
       composer_context: None,
       thread_drafts: Vec::new(),
+      left_draft: None,
       unsaved_drafts: HashSet::new(),
       draft_writer: None,
       composer_model_search: composer_model_search.clone(),
@@ -540,19 +541,6 @@ impl Workspace {
           if refreshed.is_err() {
             break;
           }
-        }
-      }),
-      terminal_pulse: 0,
-      _terminal_pulse_task: cx.spawn_in(window, async move |this, cx| loop {
-        cx.background_executor().timer(TERMINAL_PULSE_INTERVAL).await;
-        let pulsed = this.update_in(cx, |this, _, cx| {
-          if this.projects.active.as_ref().is_some_and(|root| this.project_has_terminal_activity(root, cx)) {
-            this.terminal_pulse += 1;
-            cx.notify();
-          }
-        });
-        if pulsed.is_err() {
-          break;
         }
       }),
       syncing: false,

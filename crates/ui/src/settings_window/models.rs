@@ -112,7 +112,10 @@ impl Render for ModelsPage {
           .child(card(&palette, rows)),
       );
     }
-    let commit = self.store.0.read(cx).commitgen.model.clone();
+    // An agent brings its own model, so the button names the agent then.
+    let settings = self.store.0.read(cx);
+    let commit = crate::workspace::commit_agent::agent_name(&settings.commitgen, &settings.preferences.agents)
+      .unwrap_or_else(|| settings.commitgen.model.clone());
     let workspace = self.workspace.clone();
     let change = Button::new("commit-model")
       .small()

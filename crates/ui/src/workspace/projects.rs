@@ -380,7 +380,11 @@ impl Workspace {
     // The Automations page and the window of a new conversation give way the same way.
     self.automations_open = false;
     self.inbox_open = false;
-    self.composer = None;
+    // The draft in that window is remembered, so that the Activity button can go on with it. A window with nothing written
+    // clears the memory, since it was the last thing the user was on.
+    if let Some(composer) = self.composer.take() {
+      self.left_draft = composer.draft;
+    }
     self.shown_chat = None;
   }
 

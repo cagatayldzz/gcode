@@ -1,0 +1,268 @@
+//! The Storage page: what the data folder takes and what of it can go, then the build folders of the projects.
+
+use super::look::Mark;
+use super::{card, plain_row, row, section};
+use crate::components::{size_label, CenteredModal as _};
+use crate::disk_usage::DiskUsage;
+use crate::strings::{tr, trf};
+use crate::theme::colors;
+use gpui_kit::{
+  component::{
+    button::{Button, ButtonVariant, ButtonVariants as _},
+    h_flex,
+    notification::Notification,
+    spinner::Spinner,
+    v_flex, Disableable as _, Sizable as _, WindowExt as _,
+  },
+  *,
+};
+use std::{path::Path, time::Duration};
+use ws_storage::Leftover;
+
+/// The parts of the data folder that are shown by themselves: folder, title and mark.
+const PARTS: [(&str, &str, Mark); 6] = [
+  ("conversations", "commonConversations", "icons/message-square.svg"),
+  ("attachments", "storageAttachments", "icons/paperclip.svg"),
+  ("agent-accounts", "commonAgentAccounts", "icons/shield.svg"),
+  ("relays", "storageRunOutput", "icons/square-terminal.svg"),
+  ("simulator", "storageEmulatorSetup", "icons/smartphone.svg"),
+  ("worktrees", "storageWorkCopies", "icons/git-branch.svg"),
+];
+
+/// How strongly each part is drawn in the bar and in its row's dot, the rest last.
+const STRENGTHS: [f32; PARTS.len() + 1] = [1., 0.84, 0.7, 0.56, 0.44, 0.33, 0.2];
+
+/// How old an unused attachment has to be before this page offers it: a newer one may belong to a message still being written.
+const ATTACHMENT_AGE: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// Something this page can remove.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Item {
+  /// The output of assistant runs that are over.
+  RunOutput,
+  /// Attached copies that no conversation or draft names.
+  Attachments,
+  /// Files the app makes or downloads again.
+  Leftover(Leftover),
+}
+
+impl Item {
+  /// Every item, in the order of the rows.
+  const ALL: [Self; 5] = [
+    Self::RunOutput,
+    Self::Leftover(Leftover::SetupDownloads),
+    Self::Attachments,
+    Self::Leftover(Leftover::Previews),
+    Self::Leftover(Leftover::CrashReports),
+  ];
+
+  /// The id of the item's button, its title, what removing it means and its mark.
+  fn look(self) -> (&'static str, &'static str, &'static str, Mark) {
+    match self {
+      Self::RunOutput => ("storage-clean-runs", "storageRunOutput", "storageRunOutputHint", "icons/square-terminal.svg"),
+      Self::Attachments => ("storage-clean-attachments", "storageUnusedAttachments", "storageUnusedAttachmentsHint", "icons/paperclip.svg"),
+      Self::Leftover(Leftover::SetupDownloads) => ("storage-clean-downloads", "storageDownloads", "storageDownloadsHint", "icons/download.svg"),
+      Self::Leftover(Leftover::Previews) => ("storage-clean-previews", "storagePreviews", "storagePreviewsHint", "icons/eye.svg"),
+      Self::Leftover(Leftover::CrashReports) => {
+        ("storage-clean-crashes", "storageCrashReports", "storageCrashReportsHint", "icons/triangle-alert.svg")
+      }
+    }
+  }
+
+  /// The bytes removing the item would free now.
+  fn size(self, data: &Path) -> u64 {
+    let paths = match self {
+      Self::RunOutput => ws_conversation::finished_runs(&data.join("relays")),
+      // Without the text of the conversations nothing can be called unused.
+      Self::Attachments => ws_conversation::saved_texts(&data.join("conversations"))
+        .and_then(|saved| ws_storage::unused_attachments(data, ATTACHMENT_AGE, &saved))
+        .unwrap_or_else(|error| {
+          ws_activity::error("attachments", || format!("unused attachments were not counted: {error}"));
+          Vec::new()
+        }),
+      Self::Leftover(kind) => kind.find(data),
+    };
+    paths.iter().map(|path| size_of(path)).sum()
+  }
+
+  /// Removes the item. What is unused is worked out again here, so that nothing named since the page was drawn goes.
+  fn remove(self, data: &Path) -> std::io::Result<()> {
+    match self {
+      Self::RunOutput => ws_conversation::remove_finished_runs(&data.join("relays")),
+      Self::Attachments => ws_conversation::saved_texts(&data.join("conversations"))
+        .and_then(|saved| ws_storage::remove_old_attachments(data, ATTACHMENT_AGE, &saved))
+        .map(drop),
+      Self::Leftover(kind) => kind.remove(data),
+    }
+  }
+}
+
+/// What one measurement found.
+#[derive(Clone, Copy)]
+struct Sizes {
+  total: u64,
+  /// Each of [`PARTS`].
+  parts: [u64; PARTS.len()],
+  /// Each of [`Item::ALL`].
+  items: [u64; Item::ALL.len()],
+}
+
+impl Sizes {
+  /// Walks the data folder; slow, so never on the interface thread.
+  fn measure() -> Self {
+    let data = ws_storage::data_dir();
+    Self { total: size_of(&data), parts: PARTS.map(|(folder, ..)| size_of(&data.join(folder))), items: Item::ALL.map(|item| item.size(&data)) }
+  }
+}
+
+/// The bytes of a file or of everything in a folder; links are not followed.
+fn size_of(path: &Path) -> u64 {
+  let Ok(metadata) = std::fs::symlink_metadata(path) else { return 0 };
+  if !metadata.is_dir() {
+    return metadata.len();
+  }
+  std::fs::read_dir(path).map_or(0, |entries| entries.flatten().map(|entry| size_of(&entry.path())).sum())
+}
+
+/// The content of the Storage page.
+pub(super) struct StoragePage {
+  /// The build folders of the projects, kept by the settings window so that a scan outlives a change of page.
+  projects: Entity<DiskUsage>,
+  /// `None` while the folder is first measured.
+  sizes: Option<Sizes>,
+  /// Whether a cleaning runs, which disables the buttons.
+  cleaning: bool,
+  /// The running measurement or cleaning.
+  job: Option<Task<()>>,
+}
+
+impl StoragePage {
+  /// Measures the data folder off the interface thread.
+  pub(super) fn new(projects: Entity<DiskUsage>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    let mut page = Self { projects, sizes: None, cleaning: false, job: None };
+    page.run(Vec::new(), window, cx);
+    page
+  }
+
+  /// Removes `items` in the background, measures again and, when something was to be removed, says what was freed.
+  fn run(&mut self, items: Vec<Item>, window: &mut Window, cx: &mut Context<Self>) {
+    let before = self.sizes.map_or(0, |sizes| sizes.total);
+    self.cleaning = !items.is_empty();
+    cx.notify();
+    let cleaned = self.cleaning;
+    let work = cx.background_spawn(async move {
+      let data = ws_storage::data_dir();
+      let failed: Vec<String> = items.into_iter().filter_map(|item| item.remove(&data).err().map(|error| error.to_string())).collect();
+      (Sizes::measure(), failed)
+    });
+    self.job = Some(cx.spawn_in(window, async move |this, cx| {
+      let (sizes, failed) = work.await;
+      let _ = this.update_in(cx, |this: &mut Self, window, cx| {
+        this.sizes = Some(sizes);
+        this.cleaning = false;
+        if cleaned {
+          window.push_notification(Notification::info(trf("diskUsageFreed", &[&size_label(before.saturating_sub(sizes.total))])), cx);
+        }
+        if !failed.is_empty() {
+          window.push_notification(crate::failure(trf("storageCleanFailed", &[&(failed.join("; "))])), cx);
+        }
+        cx.notify();
+      });
+    }));
+  }
+
+  /// Asks before removing `items`, naming what goes.
+  fn confirm(&mut self, items: Vec<Item>, bytes: u64, window: &mut Window, cx: &mut Context<Self>) {
+    let title = SharedString::from(trf("storageCleanQuestion", &[&size_label(bytes)]));
+    let names = SharedString::from(items.iter().map(|item| tr(item.look().1)).collect::<Vec<_>>().join(", "));
+    let page = cx.entity();
+    window.open_alert_dialog(cx, move |alert, _, _| {
+      let (page, items) = (page.clone(), items.clone());
+      alert
+        .centered_modal()
+        .title(title.clone())
+        .description(names.clone())
+        .confirm()
+        .ok_text(tr("commonRemove"))
+        .ok_variant(ButtonVariant::Danger)
+        .on_ok(move |_, window, cx| {
+          // Only the confirmed press removes anything.
+          page.update(cx, |this, cx| this.run(items.clone(), window, cx));
+          true
+        })
+    });
+  }
+
+  /// The total, the bar of what takes it and one row per part.
+  fn overview(&self, sizes: Sizes, cx: &App) -> Div {
+    let palette = colors(cx);
+    let data = ws_storage::data_dir();
+    let value = |count: u64| div().text_color(palette.text_secondary).child(size_label(count));
+    let other = sizes.total.saturating_sub(sizes.parts.iter().sum());
+    // Largest first, so that the bar and the list read the same way; the rest stays last.
+    let mut parts: Vec<(&'static str, Mark, u64)> = PARTS.iter().zip(sizes.parts).map(|(&(_, title, mark), size)| (title, mark, size)).collect();
+    parts.sort_by_key(|part| std::cmp::Reverse(part.2));
+    parts.push(("storageOther", "icons/ellipsis.svg", other));
+    parts.retain(|part| part.2 > 0);
+    let bar = h_flex().h_3().w_full().gap_px().rounded_full().overflow_hidden().bg(palette.surface_alt).children(parts.iter().zip(STRENGTHS).map(
+      |(&(_, _, size), strength)| {
+        let share = if sizes.total == 0 { 0. } else { size as f32 / sizes.total as f32 };
+        div().h_full().w(relative(share)).bg(palette.accent.opacity(strength))
+      },
+    ));
+    let mut rows = vec![plain_row("icons/hard-drive.svg", tr("storageTotal"), value(sizes.total), cx)];
+    rows.extend(parts.iter().zip(STRENGTHS).map(|(&(title, mark, size), strength)| {
+      // The dot ties the row to its slice of the bar.
+      let dot = div().size_2().rounded_full().bg(palette.accent.opacity(strength));
+      plain_row(mark, tr(title), h_flex().gap_2().items_center().child(value(size)).child(dot), cx)
+    }));
+    let reveal = Button::new("storage-reveal").small().outline().label(tr("commonRevealInFinder")).on_click(move |_, _, cx| cx.reveal_path(&data));
+    v_flex().gap_4().child(bar).child(card(&palette, rows)).child(h_flex().justify_end().child(reveal))
+  }
+
+  /// What can be removed, each with its size and button, and the button that removes all of it.
+  fn cleanup(&self, sizes: Sizes, cx: &mut Context<Self>) -> Div {
+    let palette = colors(cx);
+    let found: Vec<(Item, u64)> = Item::ALL.into_iter().zip(sizes.items).filter(|(_, size)| *size > 0).collect();
+    let bytes: u64 = found.iter().map(|(_, size)| size).sum();
+    let rows = Item::ALL.into_iter().zip(sizes.items).map(|(item, size)| {
+      let (id, title, hint, mark) = item.look();
+      let button = Button::new(id)
+        .small()
+        .outline()
+        .label(trf("diskUsageClean", &[&size_label(size)]))
+        .disabled(self.cleaning || size == 0)
+        .on_click(cx.listener(move |this, _, window, cx| this.confirm(vec![item], size, window, cx)));
+      row(mark, tr(title), tr(hint), button, cx)
+    });
+    let rows = rows.collect();
+    let all: Vec<Item> = found.iter().map(|(item, _)| *item).collect();
+    let everything = (!all.is_empty()).then(|| {
+      h_flex().justify_end().child(
+        Button::new("storage-clean-all")
+          .small()
+          .primary()
+          .label(trf("diskUsageCleanAll", &[&size_label(bytes)]))
+          .loading(self.cleaning)
+          .disabled(self.cleaning)
+          .on_click(cx.listener(move |this, _, window, cx| this.confirm(all.clone(), bytes, window, cx))),
+      )
+    });
+    v_flex().gap_3().child(card(&palette, rows)).children(everything)
+  }
+}
+
+impl Render for StoragePage {
+  /// What the app takes, what of that can go, and the projects' build folders.
+  fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    let Some(sizes) = self.sizes else { return v_flex().w_full().items_center().child(Spinner::new()) };
+    let overview = self.overview(sizes, cx);
+    let cleanup = self.cleanup(sizes, cx);
+    v_flex()
+      .w_full()
+      .gap_8()
+      .child(overview)
+      .child(section(tr("storageCleanup"), cleanup))
+      .child(section(tr("commonProjects"), self.projects.clone()))
+  }
+}

@@ -27,7 +27,7 @@ use gpui_kit::{
     skeleton::Skeleton,
     spinner::Spinner,
     tab::{Tab, TabBar},
-    text::TextView,
+    text::{TextView, TextViewStyle},
     v_flex, ActiveTheme as _, Disableable as _, Icon, Sizable as _, WindowExt as _,
   },
   *,
@@ -1000,6 +1000,8 @@ fn draw(node: &Node, view: &Entity<PanelView>, data: &PanelView, cx: &App) -> An
       let host = data.slot.host.clone();
       TextView::markdown(SharedString::from(format!("{}-markdown", data.key)), text.clone())
         .selectable(true)
+        .style(TextViewStyle::default().code_block(crate::components::code_block_room()))
+        .code_block_actions(crate::components::code_block_actions)
         .image_source(move |uri| match uri.as_ref().strip_prefix("attachment:").and_then(|name| host.attachment_path(name)) {
           Some(path) => ImageSource::Resource(Resource::Path(path.into())),
           None => ImageSource::Resource(Resource::Uri(uri.clone())),

@@ -392,7 +392,7 @@ impl Chat {
     let conversation = &mut self.conversation;
     if conversation.folder != conversation.project && !conversation.folder.is_dir() && conversation.project.is_dir() {
       conversation.folder = conversation.project.clone();
-      conversation.session = None;
+      conversation.drop_session();
     }
   }
 

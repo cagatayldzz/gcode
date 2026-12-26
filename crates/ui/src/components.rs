@@ -4,6 +4,7 @@ use crate::strings::{tr, trf};
 use crate::theme::{colors, project_color, row_divider, Colors, FONT_SIZE, FONT_SIZE_SM};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
+  base::text::CodeBlock,
   component::{
     button::{Button, ButtonCustomVariant, ButtonVariants as _},
     clipboard::Clipboard,
@@ -892,4 +893,50 @@ pub(crate) fn issue_place(message: &str) -> Option<impl IntoElement> {
         }
       }),
   )
+}
+
+/// Room above the code of a block for its language and copy button, so that neither covers the first line. It is given to every
+/// text view that shows [`code_block_actions`].
+pub(crate) fn code_block_room() -> StyleRefinement {
+  StyleRefinement::default().pt_8()
+}
+
+/// The corner of a fenced code block: its language and a button that copies the whole code. The language is drawn here because a
+/// block with actions no longer draws its own.
+pub(crate) fn code_block_actions(block: &CodeBlock, _: &mut Window, cx: &mut App) -> impl IntoElement {
+  let language = block.lang().filter(|language| !language.is_empty());
+  h_flex()
+    .gap_2()
+    .items_center()
+    .when_some(language, |row, language| row.child(div().text_xs().text_color(cx.theme().muted_foreground).child(language)))
+    // The block scopes the ids of its actions, so one id serves every block.
+    .child(Clipboard::new("copy-code").value(block.code()).tooltip(tr("commonCopy")))
+}
+
+/// The Kit's themed text style with [`code_block_room`], for its base text view, which the transcript uses and which takes a whole
+/// style and not a change to the theme's. The colors are the ones the component layer gives its own text views.
+pub(crate) fn transcript_text_style(cx: &App) -> gpui_kit::base::TextViewStyle {
+  let theme = cx.theme();
+  let radius = theme.semantic_tokens().radius.md;
+  let mut rounded = StyleRefinement::default();
+  rounded.corner_radii.top_left = Some(radius.into());
+  rounded.corner_radii.top_right = Some(radius.into());
+  rounded.corner_radii.bottom_left = Some(radius.into());
+  rounded.corner_radii.bottom_right = Some(radius.into());
+  let mut code_block = code_block_room();
+  code_block.corner_radii = rounded.corner_radii.clone();
+  gpui_kit::base::TextViewStyle::default()
+    .with_foreground(theme.foreground)
+    .with_muted_foreground(theme.muted_foreground)
+    .with_link(theme.link)
+    .with_link_hover(theme.link_hover)
+    .with_selection(theme.selection)
+    .with_code_background(theme.muted)
+    .with_border(theme.border)
+    .with_code_block(code_block)
+    .with_table(rounded)
+    .with_table_head(StyleRefinement::default().bg(theme.table_head).text_color(theme.table_head_foreground))
+    .with_table_row_hover(theme.table_hover)
+    .with_inline_code(HighlightStyle { background_color: Some(theme.accent), ..Default::default() })
+    .with_dark(theme.is_dark())
 }

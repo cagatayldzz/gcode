@@ -380,6 +380,38 @@ impl Workspace {
     });
   }
 
+  /// Asks once before deleting several conversations; a single one is asked about as anywhere else.
+  pub(crate) fn confirm_remove_chats(&mut self, chats: Vec<Entity<Chat>>, window: &mut Window, cx: &mut Context<Self>) {
+    if let [chat] = chats.as_slice() {
+      return self.confirm_remove_chat(chat.clone(), window, cx);
+    }
+    let workspace = cx.entity();
+    let title = SharedString::from(trf("threadsDeleteConversations", &[&chats.len()]));
+    window.open_alert_dialog(cx, move |alert, _, _| {
+      let (workspace, chats) = (workspace.clone(), chats.clone());
+      alert
+        .centered_modal()
+        .title(title.clone())
+        .description(tr("chatsMessagesRemoved"))
+        .confirm()
+        .ok_text(tr("commonDelete"))
+        .ok_variant(ButtonVariant::Danger)
+        .on_ok(move |_, window, cx| {
+          workspace.update(cx, |this, cx| {
+            for chat in &chats {
+              this.remove_chat(chat, window, cx);
+            }
+          });
+          true
+        })
+    });
+  }
+
+  /// Leaves Settings to read an archived conversation, which stays archived.
+  pub(crate) fn open_archived_chat(&mut self, chat: &Entity<Chat>, window: &mut Window, cx: &mut Context<Self>) {
+    self.show_chat(chat, window, cx);
+  }
+
   /// Leaves the running turns of this window to the next version of the app.
   pub(crate) fn hand_over_chats(&mut self, cx: &mut Context<Self>) {
     for chat in &self.chats {
@@ -398,6 +430,10 @@ impl Workspace {
       chat.update(cx, |chat, _| chat.set_deleted(false));
       window.push_notification(crate::failure(trf("chatsDeleteConversationFailed", &[&error])), cx);
       return;
+    }
+    // What its sessions used stays counted as the app's after the conversation is gone.
+    if let Err(error) = ws_storage::retire_sessions(&ws_storage::data_dir(), chat.read(cx).conversation.sessions()) {
+      ws_activity::error("usage", || format!("the sessions of the deleted conversation were not kept: {error}"));
     }
     // A move of work this thread is part of cannot go on without it.
     if self.combining.as_ref().is_some_and(|pending| pending.involves(chat)) {

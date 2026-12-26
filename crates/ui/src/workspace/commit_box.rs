@@ -1,17 +1,13 @@
 //! Workspace actions for the AI commit message generator.
 
+use super::commit_agent::agent_choices;
 use super::*;
 use crate::menu::MenuOnRightClick as _;
 use crate::strings::{tr, trf};
 use gpui_kit::component::dialog::DialogFooter;
-use std::{
-  sync::{
-    atomic::{AtomicBool, Ordering},
-    Arc,
-  },
-  time::Duration,
-};
-use ws_commitgen::{Finding, Message, DEFAULT_INSTRUCTIONS};
+use std::time::Duration;
+use ws_commitgen::{Finding, Message};
+use ws_process::CancelToken;
 
 /// What the background work of a commit message request produced.
 enum Written {
@@ -27,7 +23,7 @@ const CANCEL_OFFER_DELAY: Duration = Duration::from_secs(10);
 
 /// Owns the task and signals the blocking worker when the user leaves or cancels.
 pub(super) struct CommitGeneration {
-  cancelled: Arc<AtomicBool>,
+  cancelled: CancelToken,
   /// Set once the request has run longer than `CANCEL_OFFER_DELAY`; only then does the button turn into a cancel button.
   slow: bool,
   _task: Task<()>,
@@ -39,7 +35,7 @@ pub(super) struct CommitGeneration {
 impl Drop for CommitGeneration {
   /// Prevent the worker from sending more requests after the owner drops the job.
   fn drop(&mut self) {
-    self.cancelled.store(true, Ordering::Relaxed);
+    self.cancelled.cancel();
   }
 }
 
@@ -113,7 +109,8 @@ impl Workspace {
     };
     // The form shows the saved key, so it is read from the credential store now, when the user asks for the settings.
     config.resolve_api_key(&commit_key_store(cx));
-    let form = cx.new(|cx| CommitSettings::new(config, instructions, window, cx));
+    let (agents, agent) = agent_choices(&config, &self.settings.read(cx).preferences.agents);
+    let form = cx.new(|cx| CommitSettings::new(config, instructions, agents, agent, window, cx));
     self._dialog_subscription = Some(cx.subscribe_in(&form, window, |this, _, saved: &CommitSettingsSaved, window, cx| {
       // The key goes to the credential store; `commit.json` keeps only a reference to it.
       let mut saved_config = saved.config.clone();
@@ -150,24 +147,19 @@ impl Workspace {
       return;
     }
     let store = commit_key_store(cx);
-    let (mut config, instructions) = {
-      let model = self.settings.read(cx);
-      (model.commitgen.clone(), model.preferences.commit_instructions.clone().unwrap_or_else(|| DEFAULT_INSTRUCTIONS.to_string()))
-    };
-    if config.needs_api_key() {
+    let generator = self.commit_generator(&root, cx);
+    if generator.needs_api_key() {
       window.push_notification(crate::failure(tr("commitBoxAddApiKey")), cx);
       self.open_commit_settings(window, cx);
       return;
     }
     // The completion task owns the worker, and both share the cancellation signal.
-    let cancelled = Arc::new(AtomicBool::new(false));
+    let cancelled = CancelToken::default();
     let work = cx.background_executor().spawn({
       let root = root.clone();
       let cancelled = cancelled.clone();
       async move {
         let count = files.len();
-        // Reading the key starts a system program, so it happens here, off the interface thread.
-        config.resolve_api_key(&store);
         let diff = ws_activity::timed(
           "ui",
           || format!("build the diff of {count} files for the commit message"),
@@ -187,7 +179,7 @@ impl Workspace {
         ws_activity::timed(
           "ui",
           || "write the commit message".into(),
-          || ws_commitgen::generate_with_status(&config, &instructions, &diff, || cancelled.load(Ordering::Relaxed)),
+          || generator.generate(&store, &diff, &cancelled),
           |result| match result {
             Ok((message, _)) => format!("ok: {}", message.summary),
             Err(error) => format!("failed: {error}"),

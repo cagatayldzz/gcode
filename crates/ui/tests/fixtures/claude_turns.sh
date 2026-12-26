@@ -1,7 +1,7 @@
 #!/bin/sh
 # Stands in for an assistant whose turns end as the message asks, so that a test can steer them through the message and through files
 # in the folder. Each message it is given is noted, whole in `received` and its text alone in `sent.log`:
-# `long` answers with a tall reply, `longreply` with a taller one that goes on once `go` is there, `fail` ends in an error, `refuse`
+# `long` answers with a tall reply, `snippet` with a code block, `longreply` with a taller one that goes on once `go` is there, `fail` ends in an error, `refuse`
 # and `gated` wait for `go` and then fail or complete, `describe` runs a command that says what it is for,
 # `behind` leaves a command running after its turn and, once `go` is there, begins a turn by itself that ends once `done` is there, `change` writes `notes.txt`, `permit` asks to run a command and notes the answer, `hold` and `holdon` run until stopped, `deaf` stops reading, and anything else
 # completes after a short wait, which leaves the test time to queue a message or to scroll.
@@ -56,6 +56,10 @@ while read -r line; do
         *long*)
           paragraphs 30
           reply "$text"
+          result false
+          ;;
+        *snippet*)
+          reply 'run this:\n\n```bash\nenv | grep TOKEN\n```'
           result false
           ;;
         # Runs until it is stopped.

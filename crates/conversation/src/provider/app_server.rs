@@ -69,6 +69,30 @@ impl Provider for AppServer {
     Some(Logs { variable: "CODEX_HOME", home: ".codex", folders: &["sessions", "archived_sessions"], read })
   }
 
+  fn writing_arguments(&self, _system: &str) -> Option<Vec<String>> {
+    // No saved session, no shell and nothing writable. The user's settings are left out so that no tool server or hook of
+    // theirs starts; the sign-in is kept apart from them and still applies. `-` reads the request from the input.
+    let words = [
+      "exec",
+      "--ephemeral",
+      "--skip-git-repo-check",
+      "--ignore-user-config",
+      "--sandbox",
+      "read-only",
+      "--disable",
+      "shell_tool",
+      "--color",
+      "never",
+      "-",
+    ];
+    Some(words.map(str::to_owned).to_vec())
+  }
+
+  fn writing_input(&self, system: &str, request: &str) -> String {
+    // There is no option for the rules, so they stand in front of the request.
+    format!("{system}\n\n{request}")
+  }
+
   // It does not read the project's file of tool servers, so there is nothing to block: the allowed ones are all it gets.
   fn tool_server_arguments(&self, _: &[String], added: &serde_json::Map<String, Value>) -> Vec<String> {
     if added.is_empty() {

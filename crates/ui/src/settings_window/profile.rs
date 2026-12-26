@@ -1,4 +1,5 @@
-//! The Profile page: who is using the app and what the assistants' session logs on this computer say was done.
+//! The Profile page: who is using the app and what was done through it, counted from the assistants' session logs. What the
+//! assistants used outside the app is left out. The last figures are kept, so the page shows them at once and counts again behind.
 
 use super::look::{tile, Mark};
 use super::{card, section};
@@ -10,13 +11,27 @@ use gpui_kit::{
   component::{h_flex, label::Label, spinner::Spinner, v_flex, StyledExt as _},
   *,
 };
-use std::collections::{BTreeMap, HashSet};
+use serde::{Deserialize, Serialize};
+use std::{
+  collections::{BTreeMap, HashSet},
+  path::Path,
+  sync::{Arc, Mutex},
+};
 
 /// How far back the figures and the activity map reach.
 const WEEKS: i32 = 53;
 
-/// What the page tells, added up from the logs.
+/// The file the last figures are kept in, in the data folder.
+const FILE: &str = "profile_usage.json";
+
+/// The logs already read while the app runs, so that counting again only opens what changed.
 #[derive(Default)]
+struct ReadLogs(Arc<Mutex<ws_conversation::Cache>>);
+
+impl Global for ReadLogs {}
+
+/// What the page tells, added up from the logs.
+#[derive(Default, Serialize, Deserialize)]
 struct Figures {
   tokens: u64,
   sessions: usize,
@@ -44,7 +59,7 @@ impl Figures {
 /// The content of the Profile page.
 pub(super) struct ProfilePage {
   model: Entity<SettingsModel>,
-  /// `None` while the logs are being read.
+  /// `None` while the logs are read for the first time ever.
   figures: Option<Figures>,
   _reading: Task<()>,
 }
@@ -55,33 +70,51 @@ fn day_number(seconds: u64, zone: &jiff::tz::TimeZone) -> Option<i32> {
   Some(date.since(jiff::civil::date(1970, 1, 1)).ok()?.get_days())
 }
 
+/// Counts what the app used. Every log of the sign-ins added in the app is its own; of the assistants' own folders, which a
+/// terminal outside the app shares, only the logs of the app's conversations are.
+fn count(accounts: &[(ws_conversation::Agent, std::path::PathBuf)], data: &Path, cache: &mut ws_conversation::Cache) -> Figures {
+  let now = crate::usage_window::now();
+  let since = now.saturating_sub(WEEKS as u64 * 7 * 86_400);
+  let mut own: HashSet<String> = ws_storage::retired_sessions(data).into_iter().collect();
+  own.extend(ws_conversation::load_all(&data.join("conversations")).iter().flat_map(|conversation| conversation.sessions().cloned()));
+  let mut entries = ws_conversation::scan(accounts, since, cache);
+  entries.extend(ws_conversation::scan_sessions(&crate::usage_window::own_homes(), since, cache, &own));
+  let zone = jiff::tz::TimeZone::system();
+  let mut figures = Figures { today: day_number(now, &zone).unwrap_or_default(), ..Figures::default() };
+  let (mut sessions, mut models) = (HashSet::new(), BTreeMap::<String, u64>::new());
+  for entry in &entries {
+    let tokens = entry.tokens.total();
+    figures.tokens += tokens;
+    sessions.insert(entry.session.as_str());
+    *models.entry(entry.model.clone()).or_default() += tokens;
+    if let Some(day) = day_number(entry.at, &zone) {
+      *figures.days.entry(day).or_default() += tokens;
+    }
+  }
+  figures.sessions = sessions.len();
+  figures.model = models.into_iter().max_by_key(|(_, tokens)| *tokens).map(|(model, _)| model);
+  figures
+}
+
 impl ProfilePage {
-  /// Starts reading the logs of every sign-in off the interface thread.
+  /// Shows the figures kept from the last time and counts them again off the interface thread.
   pub(super) fn new(model: Entity<SettingsModel>, cx: &mut Context<Self>) -> Self {
-    let mut homes = crate::usage_window::own_homes();
+    let mut accounts = Vec::new();
     for account in &model.read(cx).preferences.agents.accounts {
       if let Some(provider) = ws_conversation::provider(&account.agent).filter(|provider| provider.logs().is_some()) {
-        homes.push((ws_conversation::Agent(provider.id()), account.folder()));
+        accounts.push((ws_conversation::Agent(provider.id()), account.folder()));
       }
     }
+    let data = ws_storage::data_dir();
+    // A small file of a year of days: read here so that the first frame already has the figures.
+    let figures = std::fs::read(data.join(FILE)).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok());
+    let cache = cx.default_global::<ReadLogs>().0.clone();
     let work = cx.background_executor().spawn(async move {
-      let now = crate::usage_window::now();
-      let since = now.saturating_sub(WEEKS as u64 * 7 * 86_400);
-      let entries = ws_conversation::scan(&homes, since, &mut Default::default());
-      let zone = jiff::tz::TimeZone::system();
-      let mut figures = Figures { today: day_number(now, &zone).unwrap_or_default(), ..Figures::default() };
-      let (mut sessions, mut models) = (HashSet::new(), BTreeMap::<String, u64>::new());
-      for entry in &entries {
-        let tokens = entry.tokens.total();
-        figures.tokens += tokens;
-        sessions.insert(entry.session.as_str());
-        *models.entry(entry.model.clone()).or_default() += tokens;
-        if let Some(day) = day_number(entry.at, &zone) {
-          *figures.days.entry(day).or_default() += tokens;
-        }
+      let figures = count(&accounts, &data, &mut cache.lock().unwrap_or_else(|poisoned| poisoned.into_inner()));
+      let written = serde_json::to_vec(&figures).map_err(std::io::Error::from).and_then(|bytes| ws_storage::write_atomic(&data.join(FILE), &bytes));
+      if let Err(error) = written {
+        ws_activity::error("usage", || format!("the figures of the profile page were not kept: {error}"));
       }
-      figures.sessions = sessions.len();
-      figures.model = models.into_iter().max_by_key(|(_, tokens)| *tokens).map(|(model, _)| model);
       figures
     });
     let _reading = cx.spawn(async move |this, cx| {
@@ -91,7 +124,7 @@ impl ProfilePage {
         cx.notify();
       });
     });
-    Self { model, figures: None, _reading }
+    Self { model, figures, _reading }
   }
 
   /// A year of days, one column a week, each filled according to how much was done on it.
@@ -177,6 +210,6 @@ impl Render for ProfilePage {
       .child(totals)
       .child(section(tr("commonActivity"), card(&palette, vec![Self::activity(figures, cx)])))
       .child(card(&palette, vec![super::plain_row("icons/cpu.svg", tr("profileTopModel"), div().child(model), cx)]))
-      .child(Label::new(tr("profileFromLogs")).text_size(FONT_SIZE_SM).text_color(muted))
+      .child(Label::new(trf("profileFromLogs", &[&ws_product::NAME])).text_size(FONT_SIZE_SM).text_color(muted))
   }
 }

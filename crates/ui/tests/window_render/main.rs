@@ -96,11 +96,7 @@ fn open_saved_conversation(cx: &mut TestAppContext) -> gpui_kit::AnyWindowHandle
   };
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
-    // Activity is the first button of the rail, which is plain elements and so is clicked by position.
-    let title = window.find("title-bar").bounds();
-    let terminal = window.find("terminal-full-toggle").bounds();
-    let point = gpui_kit::point(terminal.center().x, title.bottom() + gpui_kit::rems(1.75).to_pixels(window.rem_size()));
-    click(window, point, cx);
+    window.click("activity-toggle", cx);
   })
   .unwrap();
   draw_every_window(cx);

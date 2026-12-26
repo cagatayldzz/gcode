@@ -249,11 +249,6 @@ pub(crate) struct CompareGroups {
 /// How long the fill of a finished push, pull or fetch takes to reach the right edge.
 const REMOTE_FINISH: Duration = Duration::from_millis(300);
 
-/// How often the terminal's activity dot fades once while a command runs, and how long that fade lasts. Rare on purpose: it only shows that
-/// the work goes on, and nothing redraws between the fades.
-const TERMINAL_PULSE_INTERVAL: Duration = Duration::from_secs(10);
-const TERMINAL_PULSE: Duration = Duration::from_millis(1200);
-
 /// What the empty commit box says.
 const COMMIT_PLACEHOLDER: &str = if cfg!(target_os = "macos") { "Message (⌘↩ to commit)" } else { "Message (Ctrl+Enter to commit)" };
 
@@ -550,6 +545,8 @@ pub struct Workspace {
   composer_context: Option<ws_conversation::TaskContext>,
   /// The messages for new conversations that were not sent yet, listed as drafts until they start a conversation.
   thread_drafts: Vec<ws_conversation::ThreadDraft>,
+  /// The draft that was in the box when the window of a new conversation gave way to another page; the Activity button goes back to it.
+  left_draft: Option<String>,
   /// The drafts whose files are out of date, and the task that writes them once typing pauses.
   unsaved_drafts: HashSet<String>,
   draft_writer: Option<Task<()>>,
@@ -814,9 +811,6 @@ pub struct Workspace {
   _refresh_task: Task<()>,
   /// The open project's changes, the repository's too, arrive as events.
   watched: bool,
-  /// Counts the fades of the terminal's activity dot; a new count restarts its animation.
-  terminal_pulse: usize,
-  _terminal_pulse_task: Task<()>,
   /// A check for projects whose folder was deleted is running.
   syncing: bool,
   /// The listed projects whose folder is gone, found by the last check; they stay listed, and opening one says so.

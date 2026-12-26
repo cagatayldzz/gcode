@@ -172,7 +172,7 @@ compiles every package of the workspace with its tests and benchmarks on each pl
 | `project_setup.rs` | the Add project dialog (New, Clone, Import) |
 | `secrets_list/rows.rs` | the form, rows, groups and import/export panels of the Secrets page |
 | `secrets_list.rs` | the Secrets page of Settings: filter, add, import and export (`ws_hosting::secrets_transfer`: `.env` file or JSON bundle in plain text, or a bundle sealed under a password by `ws_hosting::secrets_vault`; every export is written with mode `0600`), rename, replace, bulk move and delete |
-| `disk_usage.rs` | the Disk usage section of the Projects folder page: measures each project in the background (`ws_disk::scan`) and removes generated folders after a confirmation (`ws_disk::clean`) |
+| `disk_usage.rs` | the Disk usage section of the Storage page: measures each project in the background (`ws_disk::scan`) and removes generated folders after a confirmation (`ws_disk::clean`) |
 | `workspace/project_config.rs` | applies the project's config folder (`ws_storage::ProjectConfig`): editor overrides, recommended extensions, problems; tasks and agent instructions are read where scripts are listed and agents start |
 | `settings.rs` | `SettingsModel`, shared by windows of a profile, and the helpers its pages use |
 | `settings_window.rs` | the Settings modal: pages grouped in a searchable list, each page cards of rows (name, description, control) |

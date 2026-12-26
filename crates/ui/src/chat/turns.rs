@@ -94,6 +94,9 @@ impl Chat {
     // The Kit's base view: the component one does not report what is selected.
     let view = gpui_kit::base::TextView::markdown(SharedString::from(id.clone()), text)
       .selectable(true)
+      // Code is there to be taken along, so every block can be copied whole.
+      .style(crate::components::transcript_text_style(cx))
+      .code_block_actions(crate::components::code_block_actions)
       .image_source(|_| ImageSource::Resource(Resource::Path(PathBuf::new().into())))
       .on_selection_change(move |selection, _, cx| {
         let selected = selection.filter(|found| !found.text.is_empty()).and_then(|found| Some((found.text.clone(), found.position?)));

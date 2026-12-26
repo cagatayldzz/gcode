@@ -143,6 +143,17 @@ pub trait Provider: Sync {
     None
   }
 
+  /// The options that answer one longer request read from the input and print only the answer, without keeping a session or
+  /// using tools, such as for a commit message; `None` when the program has no way to.
+  fn writing_arguments(&self, _system: &str) -> Option<Vec<String>> {
+    None
+  }
+
+  /// What is written to the input of a program started with [`Self::writing_arguments`].
+  fn writing_input(&self, _system: &str, request: &str) -> String {
+    request.to_string()
+  }
+
   /// Whether the program loads the project's own file of tool servers; one that does not is given the allowed ones of it.
   fn reads_project_servers(&self) -> bool {
     false

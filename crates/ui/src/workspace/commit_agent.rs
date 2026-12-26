@@ -1,0 +1,129 @@
+//! Who writes a commit message: the API of `ws_commitgen`, or an AI agent of the app run once for each request.
+
+use super::terminals::Launch;
+use super::*;
+use crate::assistants::{self, Assistant};
+use ws_commitgen::{Config, Message, Source};
+use ws_conversation::Start;
+use ws_process::CancelToken;
+
+/// How long one answer of an agent is waited for; starting the program alone takes seconds.
+const PATIENCE: Duration = Duration::from_secs(120);
+
+/// The agents that are switched on and can write a message.
+fn writing_agents(preferences: &ws_storage::AgentPreferences) -> Vec<Assistant> {
+  let writes = |assistant: &Assistant| ws_conversation::provider(&assistant.id).is_some_and(|provider| provider.writing_arguments("").is_some());
+  assistants::enabled(preferences).into_iter().filter(writes).collect()
+}
+
+/// The agent that writes: the one chosen for commit messages, else the app's default one, else the first that can.
+fn writing_agent(config: &Config, preferences: &ws_storage::AgentPreferences) -> Option<Assistant> {
+  let mut offered = writing_agents(preferences);
+  let at = [&config.agent, &preferences.default_agent].into_iter().find_map(|id| offered.iter().position(|assistant| assistant.id == *id));
+  (!offered.is_empty()).then(|| offered.swap_remove(at.unwrap_or(0)))
+}
+
+/// The id and name of each agent the settings offer, and the one in use.
+pub(super) fn agent_choices(config: &Config, preferences: &ws_storage::AgentPreferences) -> (Vec<(String, String)>, String) {
+  let offered = writing_agents(preferences).into_iter().map(|assistant| (assistant.id, assistant.name)).collect();
+  let chosen = writing_agent(config, preferences).map_or_else(String::new, |assistant| assistant.id);
+  (offered, chosen)
+}
+
+/// The name of the agent in use, when an agent writes and one can.
+pub(crate) fn agent_name(config: &Config, preferences: &ws_storage::AgentPreferences) -> Option<String> {
+  writing_agent(config, preferences).filter(|_| config.source == Source::Agent).map(|assistant| assistant.name)
+}
+
+/// Everything needed to start the agent, gathered on the interface thread.
+struct AgentRun {
+  id: String,
+  program: String,
+  words: Vec<String>,
+  environment: Vec<(String, String)>,
+}
+
+impl AgentRun {
+  /// Runs the agent for one request and returns what it printed.
+  fn ask(&self, system: &str, request: &str, cancel: &CancelToken) -> Result<String, String> {
+    let provider = ws_conversation::provider(&self.id).ok_or("This agent cannot write commit messages.")?;
+    // It starts outside the project, so that no instructions, hooks or tool servers of the repository take part.
+    let invocation = self.environment.iter().fold(
+      ws_process::Invocation::new(self.program.clone())
+        .args(self.words.clone())
+        .current_dir(ws_storage::data_dir())
+        .input(provider.writing_input(system, request))
+        .timeout(PATIENCE)
+        .label("Write a commit message"),
+      |invocation, (name, value)| invocation.env(name.clone(), value.clone()),
+    );
+    let output = ws_process::run(&invocation, Some(cancel)).map_err(|error| format!("The AI agent did not answer: {error}"))?;
+    if !output.success {
+      // Some programs report a failure such as a missing sign-in on the output rather than as an error.
+      let detail = output.last_line();
+      return Err(format!("The AI agent failed. {detail}"));
+    }
+    Ok(output.stdout)
+  }
+}
+
+/// What a message is written with. It can move to a background thread.
+pub(super) struct Generator {
+  config: Config,
+  instructions: String,
+  /// `None` when the API writes.
+  agent: Option<Result<AgentRun, String>>,
+}
+
+impl Generator {
+  /// Whether an API key is still missing, so nothing can be asked.
+  pub(super) fn needs_api_key(&self) -> bool {
+    self.config.needs_api_key()
+  }
+
+  /// Writes the message for `diff`. Blocking: call it off the interface thread.
+  pub(super) fn generate(mut self, store: &impl ws_hosting::TokenStore, diff: &str, cancel: &CancelToken) -> Result<(Message, bool), String> {
+    let cancelled = || cancel.is_cancelled();
+    match self.agent {
+      Some(agent) => {
+        let agent = agent?;
+        ws_commitgen::generate_with_agent(&self.config, &self.instructions, diff, cancelled, |system, request| agent.ask(system, request, cancel))
+      }
+      None => {
+        // Reading the key starts a system program, which is why it happens here.
+        self.config.resolve_api_key(store);
+        ws_commitgen::generate_with_status(&self.config, &self.instructions, diff, cancelled)
+      }
+    }
+  }
+}
+
+impl Workspace {
+  /// Takes the settings as they are now; `project` says which credentials an agent may be started with.
+  pub(super) fn commit_generator(&self, project: &Path, cx: &App) -> Generator {
+    let model = self.settings.read(cx);
+    let config = model.commitgen.clone();
+    let instructions = model.preferences.commit_instructions.clone().unwrap_or_else(|| ws_commitgen::DEFAULT_INSTRUCTIONS.to_string());
+    let agent = (config.source == Source::Agent).then(|| self.agent_run(project, &config, &instructions, cx));
+    Generator { config, instructions, agent }
+  }
+
+  /// The command line and variables of the agent that writes, signed in as the account new conversations use.
+  fn agent_run(&self, project: &Path, config: &Config, instructions: &str, cx: &App) -> Result<AgentRun, String> {
+    let preferences = &self.settings.read(cx).preferences.agents;
+    let assistant = writing_agent(config, preferences).ok_or("No AI agent that can write commit messages is switched on.")?;
+    // The rules are an option of some programs, so they have to be known before the start.
+    let system = ws_commitgen::system_prompt(config, instructions);
+    let arguments = ws_conversation::provider(&assistant.id)
+      .and_then(|provider| provider.writing_arguments(&system))
+      .ok_or("This agent cannot write commit messages.")?;
+    let launch = Launch { project: project.to_path_buf(), kind: ProcessKind::Agent };
+    let (Some((program, words)), mut environment) = self.launch_parts(Some(Start::login_shell(&assistant.program, &arguments)), &launch, cx) else {
+      return Err("The AI agent cannot be started.".into());
+    };
+    if let Some((commands, account)) = assistant.account.as_ref().zip(preferences.selected_account(&assistant.id)) {
+      environment.push((commands.variable.clone(), account.folder().to_string_lossy().into_owned()));
+    }
+    Ok(AgentRun { id: assistant.id, program, words, environment })
+  }
+}

@@ -27,13 +27,7 @@ fn a_thread_card_opens_its_conversation(cx: &mut TestAppContext) {
   draw_every_window(cx);
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
-    // The rail is plain elements, so it is clicked by position: Activity is its first button.
-    let title = window.find("title-bar").bounds();
-    let terminal = window.find("terminal-full-toggle").bounds();
-    let point = gpui_kit::point(terminal.center().x, title.bottom() + gpui_kit::rems(1.75).to_pixels(window.rem_size()));
-    window.pointer_move(point, None, cx);
-    window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
-    window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
+    window.click("activity-toggle", cx);
   })
   .unwrap();
   draw_every_window(cx);
@@ -148,7 +142,7 @@ fn a_clicked_picture_shows_large_until_escape(cx: &mut TestAppContext) {
 /// The thread list holds conversations only: a plain shell is not one.
 #[gpui_kit::test]
 fn the_thread_list_leaves_plain_shells_out(cx: &mut TestAppContext) {
-  use gpui_kit::test::{TestEventExt as _, TestQueryExt as _};
+  use gpui_kit::test::TestQueryExt as _;
 
   allow_shell_threads(cx);
   let (_data, handle) = open_window_with_project(cx);
@@ -156,13 +150,7 @@ fn the_thread_list_leaves_plain_shells_out(cx: &mut TestAppContext) {
   draw_every_window(cx);
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
-    // The rail is plain elements, so it is clicked by position: Activity is its first button.
-    let title = window.find("title-bar").bounds();
-    let terminal = window.find("terminal-full-toggle").bounds();
-    let point = gpui_kit::point(terminal.center().x, title.bottom() + gpui_kit::rems(1.75).to_pixels(window.rem_size()));
-    window.pointer_move(point, None, cx);
-    window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
-    window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
+    window.click("activity-toggle", cx);
   })
   .unwrap();
   draw_every_window(cx);
@@ -206,13 +194,7 @@ fn a_saved_conversation_opens_from_the_thread_list(cx: &mut TestAppContext) {
   draw_every_window(cx);
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
-    // Activity is the first button of the rail, which is plain elements.
-    let title = window.find("title-bar").bounds();
-    let terminal = window.find("terminal-full-toggle").bounds();
-    let point = gpui_kit::point(terminal.center().x, title.bottom() + gpui_kit::rems(1.75).to_pixels(window.rem_size()));
-    window.pointer_move(point, None, cx);
-    window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
-    window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
+    window.click("activity-toggle", cx);
   })
   .unwrap();
   draw_every_window(cx);
@@ -1616,7 +1598,7 @@ fn the_filter_takes_an_assistant_out_of_the_thread_list(cx: &mut TestAppContext)
   }
 }
 
-// The rail opens the Inbox under Git, which offers to connect a service while there is nothing to list.
+// The rail opens the Inbox at its top, which offers to connect a service while there is nothing to list.
 #[gpui_kit::test]
 fn the_rail_opens_the_inbox(cx: &mut TestAppContext) {
   let (_data, handle) = open_window_with_project_trust(cx, true);

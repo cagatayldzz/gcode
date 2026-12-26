@@ -201,6 +201,17 @@ impl Workspace {
     cx.notify();
   }
 
+  /// Goes back to the draft that was being written when another page took its place. With none, or once it was sent or deleted,
+  /// the window of a new conversation opens empty.
+  pub(super) fn resume_or_start_thread(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    match self.left_draft.take().filter(|id| self.thread_drafts.iter().any(|draft| &draft.id == id)) {
+      Some(id) => self.open_draft(&id, window, cx),
+      None => {
+        self.show_new_thread(window, cx);
+      }
+    }
+  }
+
   /// Adds the drafts to the sessions the thread column lists.
   pub(super) fn list_drafts(&self, sessions: &mut Vec<Session>, cx: &App) {
     if self.thread_drafts.is_empty() {

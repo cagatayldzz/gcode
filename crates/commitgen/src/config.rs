@@ -38,9 +38,23 @@ pub const LANGUAGES: [(&str, &str); 10] = [
   ("zh_CN", "简体中文"),
 ];
 
+/// Who writes the message.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Source {
+  /// A chat service, reached with an API key.
+  #[default]
+  Api,
+  /// An AI agent installed and signed in on this computer.
+  Agent,
+}
+
 /// The commit message settings, kept in one JSON file in the data directory.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Config {
+  /// Who writes the message.
+  pub source: Source,
+  /// The id of the agent that writes it; empty for the app's default agent.
+  pub agent: String,
   /// The API key; empty when none is set or while it has not been read from the credential store yet (see
   /// [`Config::resolve_api_key`]). It is never written to `commit.json`.
   pub api_key: String,
@@ -70,6 +84,8 @@ impl Default for Config {
   /// Supply the defaults used for a new profile and for missing settings.
   fn default() -> Self {
     Self {
+      source: Source::Api,
+      agent: String::new(),
       api_key: String::new(),
       api_key_saved: false,
       api_url: String::new(),
@@ -104,7 +120,7 @@ fn flag(map: &Map<String, Value>, key: &str, default: bool) -> bool {
 impl Config {
   /// Tell the settings form whether the service needs a credential that is not set yet.
   pub fn needs_api_key(&self) -> bool {
-    self.api_key.is_empty() && !self.api_key_saved && self.api_url.is_empty()
+    self.source == Source::Api && self.api_key.is_empty() && !self.api_key_saved && self.api_url.is_empty()
   }
 
   /// Reads the key from the credential store into `api_key` when one is saved and it has not been read yet. This starts a
@@ -123,6 +139,9 @@ impl Config {
     let mut config = Self::default();
     let Some(Value::Object(map)) = fs::read_to_string(path).ok().and_then(|text| serde_json::from_str(&text).ok()) else { return config };
     let map = ws_storage::migrate(path, &ws_storage::COMMIT, map);
+    // Anything but the agent, a file of an earlier version included, means the API.
+    config.source = if text(&map, "source").as_deref() == Some("agent") { Source::Agent } else { Source::Api };
+    config.agent = text(&map, "agent").unwrap_or_default();
     config.api_key = text(&map, "api_key").unwrap_or_default();
     config.api_key_saved = text(&map, "api_key_ref").is_some();
     config.api_url = text(&map, "api_url").unwrap_or_default();
@@ -211,6 +230,11 @@ impl Config {
       self.api_key_saved = true;
     }
     let value = json!({
+      "source": match self.source {
+        Source::Api => "api",
+        Source::Agent => "agent",
+      },
+      "agent": self.agent,
       "api_key_ref": self.api_key_saved.then_some(API_KEY_REF),
       "api_url": self.api_url,
       "model": self.model,

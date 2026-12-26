@@ -5,13 +5,13 @@
 //! request is opened. Then the pull request, which the hosting service merges into the base. The app never commits to the local base.
 //! A dialog asks only about files that cannot be told apart from the work of others or may hold a secret.
 
+use super::commit_agent::Generator;
 use super::commit_box::commit_key_store;
 use super::*;
 use crate::strings::{tr, trf, trn};
 use crate::{chat::Chat, connections::credentials_for_repository};
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
-use ws_commitgen::DEFAULT_INSTRUCTIONS;
 use ws_conversation::{Status, WorkBranch};
 use ws_git::Part;
 
@@ -65,27 +65,23 @@ struct Chosen {
   settled: Vec<PathBuf>,
 }
 
-/// What a commit message is written with: the generator's settings and its instructions. It deliberately knows nothing of the
-/// conversation, so that no title or message of the user's can become text of the repository.
+/// What a commit message is written with: the generator. It deliberately knows nothing of the conversation, so that no title or
+/// message of the user's can become text of the repository.
 pub(super) struct MessageWriter {
-  config: ws_commitgen::Config,
-  instructions: String,
+  generator: Generator,
 }
 
 impl MessageWriter {
-  /// A writer with the user's own instructions, or the usual ones.
-  pub(super) fn new(config: ws_commitgen::Config, instructions: Option<String>) -> Self {
-    Self { config, instructions: instructions.unwrap_or_else(|| DEFAULT_INSTRUCTIONS.to_string()) }
+  /// A writer with the settings the generator was made from.
+  pub(super) fn new(generator: Generator) -> Self {
+    Self { generator }
   }
 
-  /// The summary and description for these changes. Without a key, or when the service fails, they are made from the changed files,
-  /// since a commit nobody waits for should not depend on a service.
-  pub(super) fn write(mut self, store: &impl ws_hosting::TokenStore, diff: &str) -> (String, String) {
-    // Reading the key starts a system program, so this belongs off the interface thread.
-    let generated = (!self.config.needs_api_key()).then(|| {
-      self.config.resolve_api_key(store);
-      ws_commitgen::generate_with_status(&self.config, &self.instructions, diff, || false)
-    });
+  /// The summary and description for these changes. Without a key, or when the service or agent fails, they are made from the
+  /// changed files, since a commit nobody waits for should not depend on either.
+  pub(super) fn write(self, store: &impl ws_hosting::TokenStore, diff: &str) -> (String, String) {
+    // This reads the key or runs the agent, so it belongs off the interface thread.
+    let generated = (!self.generator.needs_api_key()).then(|| self.generator.generate(store, diff, &Default::default()));
     let message = match generated {
       Some(Ok((message, _))) => message,
       Some(Err(error)) => {
@@ -707,13 +703,7 @@ impl Workspace {
     let conversation = &chat.read(cx).conversation;
     let (id, folder, project) = (conversation.id.clone(), conversation.folder.clone(), conversation.project.clone());
     let store = commit_key_store(cx);
-    let writer = {
-      let model = self.settings.read(cx);
-      MessageWriter {
-        config: model.commitgen.clone(),
-        instructions: model.preferences.commit_instructions.clone().unwrap_or_else(|| DEFAULT_INSTRUCTIONS.to_string()),
-      }
-    };
+    let writer = MessageWriter::new(self.commit_generator(&project, cx));
     let branch = target.name.clone();
     let Chosen { whole, parts, settled } = chosen;
     let committed = parts.clone();

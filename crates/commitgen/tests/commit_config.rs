@@ -1,7 +1,7 @@
 //! Checks commit settings defaults, persistence, file permissions, and legacy import.
 
 use std::{fs, path::PathBuf};
-use ws_commitgen::{Config, API_KEY_REF, DEFAULT_INSTRUCTIONS, DEFAULT_MAX_INPUT_TOKENS, DEFAULT_MODEL};
+use ws_commitgen::{Config, Source, API_KEY_REF, DEFAULT_INSTRUCTIONS, DEFAULT_MAX_INPUT_TOKENS, DEFAULT_MODEL};
 use ws_hosting::{MemoryStore, TokenStore};
 
 /// A credential store that refuses every write, like a locked or unavailable Keychain.
@@ -188,4 +188,13 @@ fn saving_leaves_no_temporary_file() {
   let path = dir.join("commit.json");
   Config { api_key: "sk-test".into(), ..Config::default() }.save(&path, &MemoryStore::default()).unwrap();
   assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+}
+
+#[test]
+fn the_chosen_agent_is_saved_and_needs_no_key() {
+  let path = temp_dir("agent").join("commit.json");
+  Config { source: Source::Agent, agent: "codex".into(), ..Config::default() }.save(&path, &MemoryStore::default()).unwrap();
+  let loaded = Config::load(&path);
+  assert_eq!((loaded.source, loaded.agent.as_str()), (Source::Agent, "codex"));
+  assert!(!loaded.needs_api_key());
 }

@@ -10,8 +10,10 @@ mod backup_schedule;
 mod backup_settings;
 mod backup_state;
 mod crash_log;
+mod destinations;
 mod files;
 mod launch_guard;
+mod leftovers;
 // The versions that saving replaced.
 mod environments;
 mod inbox;
@@ -26,6 +28,7 @@ mod projects;
 mod recent;
 mod recovery;
 mod restore_points;
+mod retired_sessions;
 mod ssh_profiles;
 mod templates;
 mod terminal_layouts;
@@ -39,7 +42,7 @@ mod trust;
 mod window;
 
 pub use agents::{AgentAccount, AgentPreferences, AgentProvider, Automation, AutomationRun, Every, RunOutcome};
-pub use attachments::{attachments_named_in, remove_old_attachments, remove_unreferenced_attachments, UNUSED_ATTACHMENT_AGE};
+pub use attachments::{attachments_named_in, remove_old_attachments, remove_unreferenced_attachments, unused_attachments, UNUSED_ATTACHMENT_AGE};
 pub use backup::{
   is_valid_name as is_backup_section_name, split_name, Archive, Manifest, ProfileEntry, SectionInfo, Verification,
   FORMAT_VERSION as BACKUP_FORMAT_VERSION, KNOWN_KINDS, MAX_ARCHIVE_BYTES, MAX_SECTIONS, SECRETS_SECTION,
@@ -56,6 +59,7 @@ pub use backup_schedule::{
 pub use backup_settings::{BackupSettings, Interval};
 pub use backup_state::BackupState;
 pub use crash_log::{file_stamp, format_report, install_panic_hook, logs_dir, write_report, KEPT_REPORTS};
+pub use destinations::{check_writable, cloud_folders, prepare_cloud_destination, CloudFolder, CloudService};
 pub use environments::{Environments, ProjectEnvironments, DEFAULT_ENVIRONMENT, MAX_VALUE, MAX_VARIABLES};
 pub use files::{read_json, write_atomic, write_if_current, write_json, write_new, write_private, FileVersion};
 pub use inbox::InboxRead;
@@ -63,6 +67,7 @@ pub use keybindings::{conflicts, normalize_keys, KeyEntry, KeyOverrides, Overrid
 pub use launch_guard::{
   begin_launch, begin_launch_in, finish_launch, finish_launch_in, launch_marker, safe_start_pending, take_safe_start, LaunchOutcome,
 };
+pub use leftovers::Leftover;
 pub use local_history::{LocalHistory, Version, KEPT_VERSIONS, LARGEST_VERSIONED};
 pub use notifications::{Notice, NotificationHistory, KEPT_NOTIFICATIONS, LONGEST_MESSAGE};
 pub use paths::{data_dir, index_dir, make_private, migrate_legacy_data_dir};
@@ -79,6 +84,7 @@ pub use restore_points::{
   begin as begin_restore_point, finish as finish_restore_point, list as restore_points, point_dir as restore_point_dir, recover as recover_restores,
   rollback as rollback_restore_point, undo as undo_restore, PointState, RestorePoint, KEPT_RESTORE_POINTS,
 };
+pub use retired_sessions::{retire_sessions, retired_sessions};
 pub use schema::{
   document_version, migrate, migrate_document, read_document, stamped, write_document, Migration, Schema, ACCOUNTS, COMMIT, ENVIRONMENTS, EXTENSIONS,
   KEYBINDINGS, NOTIFICATIONS, PREFERENCES, PROFILES, PROJECTS, RECENT, SCHEMAS, SSH_PROFILES, TERMINAL_LAYOUTS, TRUST, VERSION_KEY, WINDOW,

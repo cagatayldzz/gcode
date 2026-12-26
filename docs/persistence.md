@@ -126,7 +126,7 @@ profiles do not.
 | --- | --- | --- |
 | `profiles.json` | `ProfileList` (id and name of each profile, the one used last) | when a profile is added, renamed or deleted, and when a window of another profile comes to the front |
 | `recent.json` | `RecentList` (the 20 files saved last and the 20 projects opened last, each with the id of its profile) | when a file is saved or a project is opened, only if the order changed; entries of a removed project or deleted profile are dropped |
-| `commit.json` | `ws_commitgen::Config` (API key reference, API URL, model, language, style, push after commit) | when the commit message settings are saved |
+| `commit.json` | `ws_commitgen::Config` (source and agent, API key reference, API URL, model, language, style, push after commit) | when the commit message settings are saved |
 | `inbox.json` | `InboxRead` (the repositories the Inbox listed once, and when each item was last changed as the user saw it) | when an item is opened or all are marked as read, and at a refresh that brings something new |
 | `remote.json` (`remote-dev.json` for a development build) | `ws_remote::Identity`: whether mobile access is on, the port, the pairing secret and the TLS certificate and key; mode 0600 | when mobile access is first switched on or off, and when all phones are unpaired |
 | `trust.json` | `ws_storage::Trust`: `projects` (canonical folders the user trusts) and `grants` (`{secret, project?, process?}`); a missing or damaged file trusts nothing | when a project is trusted or revoked, or a grant is switched on or off in Settings → Secrets |
@@ -386,6 +386,14 @@ Earlier versions wrote each conversation to `conversations/<id>.json`. Such a fi
 and whenever it is written again, so that an older app running beside this one is still heard; it stays where it is until its
 conversation is deleted. The older app does not see what is saved to the database. A file that is damaged or of a newer format is
 left as it is and reported in a notification. Fields a newer build added are kept, and rows of a newer format are never replaced.
+
+**Profile figures.** The Profile page counts what was used through the app: every session log of the added sign-ins, and of the
+assistants' own folders only the sessions of conversations (`past_sessions` and `session`) and of deleted ones
+(`retired_sessions.json`). The last figures are kept in `profile_usage.json`.
+
+**Cleanup.** Settings → Storage removes, after a confirmation, only what nothing is lost with: the run folders of finished relays
+(not of a conversation that is attached, busy or handed over), unused attachments older than a day, the downloads of the emulator
+setup, thumbnails and crash reports. Agent accounts (the agents' own session logs) and worktrees are only measured.
 
 The attachment cleanup cannot search the database files, so it is handed the saved text (`saved_texts`).
 

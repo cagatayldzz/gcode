@@ -423,7 +423,7 @@ fn closing_projects_and_windows_releases_what_they_own(cx: &mut TestAppContext) 
     work_in(cx, handle, &closed[number]);
     assert_eq!(census(cx, handle).terminals, 4, "three panes beside the home terminal");
     // Half the projects are removed while shown, half after the window moved on.
-    if number % 2 == 0 {
+    if number.is_multiple_of(2) {
       choose_project(cx, handle, &home);
     }
     remove_project(cx, handle, &closed[number]);

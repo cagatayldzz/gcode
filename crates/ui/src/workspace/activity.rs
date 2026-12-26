@@ -137,7 +137,7 @@ impl Workspace {
             this.close_settings(window, cx);
           }
           if this.composer.is_none() {
-            this.show_new_thread(window, cx);
+            this.resume_or_start_thread(window, cx);
             return;
           }
           // A second click stays on the window of a new conversation and returns the keyboard to its message box: the button

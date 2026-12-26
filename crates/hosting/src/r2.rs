@@ -20,6 +20,9 @@ pub const SECRET_KEY: &str = "r2-secret-access-key";
 /// The most bytes a download may have; a backup with saved file versions stays well below.
 const DOWNLOAD_LIMIT: u64 = 1024 * 1024 * 1024;
 
+/// What a download says while nothing was uploaded to the bucket.
+const NO_BACKUP: &str = "The bucket has no backup yet.";
+
 /// How long one transfer may take.
 const TIMEOUT: Duration = Duration::from_secs(120);
 
@@ -179,7 +182,7 @@ fn request(config: &R2Config, secret: &str, endpoint: &str, body: Option<&[u8]>,
   match response.status().as_u16() {
     200 => response.body_mut().with_config().limit(DOWNLOAD_LIMIT).read_to_vec().map_err(|error| format!("Could not read R2's answer: {error}")),
     401 | 403 => Err("R2 refused the key. Check the access key and that its token may read and write this bucket.".into()),
-    404 if body.is_none() => Err("The bucket has no backup yet.".into()),
+    404 if body.is_none() => Err(NO_BACKUP.into()),
     404 => Err("R2 has no bucket of that name.".into()),
     status => Err(format!("R2 answered with HTTP {status}.")),
   }
@@ -193,6 +196,14 @@ pub fn upload(config: &R2Config, secret: &str, endpoint: &str, bytes: &[u8], now
 /// The object's bytes.
 pub fn download(config: &R2Config, secret: &str, endpoint: &str, now: u64) -> Result<Vec<u8>, String> {
   request(config, secret, endpoint, None, now)
+}
+
+/// Whether the keys open the bucket, without writing anything to it.
+pub fn probe(config: &R2Config, secret: &str, endpoint: &str, now: u64) -> Result<(), String> {
+  match download(config, secret, endpoint, now) {
+    Err(error) if error != NO_BACKUP => Err(error),
+    _ => Ok(()),
+  }
 }
 
 /// Uploads the backup file `newest` when R2 is set up and does not have it yet, and records the outcome. A failure waits an hour before

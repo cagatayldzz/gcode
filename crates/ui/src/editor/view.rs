@@ -8,7 +8,7 @@ use crate::structured_view::StructuredView;
 use crate::syntax::language_for;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-  component::text::TextView,
+  component::text::{TextView, TextViewStyle},
   component::{
     button::{Button, ButtonVariants as _},
     empty::{Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyMediaVariant, EmptyTitle},
@@ -114,6 +114,8 @@ impl EditorPanel {
       TextView::markdown(SharedString::from(format!("markdown-preview-{}", path.display())), text.to_string())
         .selectable(true)
         .scrollable(true)
+        .style(TextViewStyle::default().code_block(crate::components::code_block_room()))
+        .code_block_actions(crate::components::code_block_actions)
         // Images come only from the document's own folder; anything else is left unresolved rather than fetched.
         .image_source(move |uri| markdown_safety::image_source(folder.clone(), uri.to_string(), opened))
         .on_link_click(|url, _, _, cx| {

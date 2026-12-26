@@ -80,8 +80,6 @@ pub(crate) struct UsageView {
   /// The replies of the last 90 days; `None` while they are first being read.
   entries: Option<Arc<Vec<Entry>>>,
   report: Report,
-  /// The last seven days, told under the limits whichever period is chosen for the figures.
-  week: Report,
   /// The place in [`DAYS`] of the chosen period.
   period: usize,
   page: Page,
@@ -113,7 +111,6 @@ impl UsageView {
       logs,
       entries: None,
       report: Report::default(),
-      week: Report::default(),
       period: 1,
       page: Page::Limits,
       by_day: false,
@@ -142,11 +139,10 @@ impl UsageView {
     });
   }
 
-  /// Adds the replies up for the chosen period, and for the week the limits page tells about.
+  /// Adds the replies up for the chosen period.
   fn add_up(&mut self) {
     let Some(entries) = &self.entries else { return };
     self.report = Self::report_of(entries, DAYS[self.period]);
-    self.week = Self::report_of(entries, 7);
   }
 
   /// The replies of the last `days`: by the hour for one day, else by the day.
@@ -314,44 +310,7 @@ impl UsageView {
       return div().py_6().text_color(palette.text_secondary).child(tr("usageWindowNoAssistant")).into_any_element();
     }
     let note = tr("usageWindowMarkBar");
-    v_flex()
-      .gap_3()
-      .children(cards)
-      .child(div().text_size(FONT_SIZE_SM).text_color(palette.text_secondary).child(note))
-      .child(self.week_summary(cx))
-      .into_any_element()
-  }
-
-  /// What the last seven days came to, under the limits: the totals and a bar for each day, with a way to the full figures.
-  fn week_summary(&self, cx: &mut Context<Self>) -> Div {
-    let palette = colors(cx);
-    let muted = palette.text_secondary;
-    let more = Button::new("usage-see-costs").ghost().small().label(tr("usageWindowSeeCosts")).on_click(cx.listener(|this, _, _, cx| {
-      // The page opens on the period that was summed up here.
-      this.page = Page::Cost;
-      this.period = 1;
-      this.add_up();
-      cx.notify();
-    }));
-    let head = h_flex().pt_3().justify_between().items_center().child(div().font_weight(FontWeight::SEMIBOLD).child(tr("navLast7Days"))).child(more);
-    let section = v_flex().gap_3().child(head);
-    // The logs may still be on their way, or hold nothing for the week.
-    if self.entries.is_none() {
-      return section.child(h_flex().gap_2().text_color(muted).child(Spinner::new()).child(tr("usageWindowReadingSession")));
-    }
-    let total = &self.week.total;
-    if total.tokens.total() == 0 {
-      return section.child(div().text_color(muted).child(tr("usageWindowNothingUsed")));
-    }
-    let stats = h_flex()
-      .rounded_md()
-      .border_1()
-      .border_color(palette.border)
-      .child(stat("icons/circle-dollar-sign.svg", tr("usageWindowCostEstimate"), money(total.cost.total()), cx))
-      .child(stat("icons/cpu.svg", tr("usageWindowProcessed"), short(total.tokens.total()), cx))
-      .child(stat("icons/messages-square.svg", tr("usageWindowSessions"), total.sessions().to_string(), cx))
-      .child(stat("icons/piggy-bank.svg", tr("usageWindowCacheSavings"), money(total.cost.saved), cx));
-    section.child(stats).child(self.chart(&self.week, true, cx))
+    v_flex().gap_3().children(cards).child(div().text_size(FONT_SIZE_SM).text_color(palette.text_secondary).child(note)).into_any_element()
   }
 
   /// The figures of the period: totals, the chart over time, the kinds of tokens and the table.

@@ -20,7 +20,7 @@ mod usage;
 pub use database::between_reads;
 pub use draft::{load_drafts, save_draft, TaskContext, ThreadDraft};
 pub use edits::{EditLocks, Turn};
-pub use history::{claude_entries, codex_entries, cost, parse_time, report, scan, Agent, Cache, Cost, Entry, Report, Sum, Tokens};
+pub use history::{claude_entries, codex_entries, cost, parse_time, report, scan, scan_sessions, Agent, Cache, Cost, Entry, Report, Sum, Tokens};
 pub use process::{Handoff, Process, Relayed, Start};
 pub use protocol::{
   allow_always_line, allow_line, answers_line, deny_line, initialize_line, interrupt_line, is_heartbeat, parse, proceed_line, questions_of,
@@ -29,7 +29,7 @@ pub use protocol::{
 pub use provider::{provider, AppServerProtocol, Found, Logs, Opening, Protocol, Provider, StreamJsonProtocol, PROVIDERS};
 pub use queue::{event_queue, EventSender, Events, COALESCE_LIMIT, QUEUE_LIMIT};
 pub use reference::with_references;
-pub use relay::{busy_elsewhere, run_relay, set_busy};
+pub use relay::{busy_elsewhere, finished_runs, remove_finished_runs, run_relay, set_busy};
 pub use store::{revisions_of, saved_text, saved_texts, Unreadable, TRANSCRIPT_VERSION};
 pub use transcript::{
   linked_addresses, linked_issue, load, load_all, load_reporting, named_issues, remove, save, written_in, Conversation, IssueStage, Item, NamedIssue,

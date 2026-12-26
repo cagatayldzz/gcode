@@ -275,6 +275,9 @@ pub struct Conversation {
   pub assistant: String,
   /// The assistant's own id for it, to go on with later.
   pub session: Option<String>,
+  /// The sessions it had before the current one, so that what they used is still counted as the app's.
+  #[serde(skip_serializing_if = "Vec::is_empty")]
+  pub past_sessions: Vec<String>,
   /// The names of the chosen model and mode; `None` leaves them to the assistant.
   pub model: Option<String>,
   pub mode: Option<String>,
@@ -416,7 +419,7 @@ impl Conversation {
     (self.working, self.unseen, self.updated) = (false, false, now());
     if self.items.is_empty() {
       // Nothing else was said, so the session is dropped and the assistant never hears of the message again.
-      self.session = None;
+      self.drop_session();
       if self.title == title_of(&text) {
         self.title.clear();
       }
@@ -519,7 +522,7 @@ impl Conversation {
       (self.assistant, self.model, self.effort, self.mode) = (assistant.to_string(), None, None, mode);
     }
     self.account = account;
-    self.session = None;
+    self.drop_session();
     self.earlier_cost += self.session_cost.take().unwrap_or_default();
     // What the old session reported does not describe the new one, and limits belong to the account that reported them.
     self.reported_model.clear();
@@ -799,6 +802,18 @@ impl Conversation {
     written_in(&self.items, &self.folder)
   }
 
+  /// Lets go of the assistant's session, remembering that it was one of this conversation.
+  pub fn drop_session(&mut self) {
+    if let Some(session) = self.session.take().filter(|session| !self.past_sessions.contains(session)) {
+      self.past_sessions.push(session);
+    }
+  }
+
+  /// Every session this conversation has had.
+  pub fn sessions(&self) -> impl Iterator<Item = &String> {
+    self.past_sessions.iter().chain(&self.session)
+  }
+
   /// What the whole conversation cost in US dollars; `None` when the assistant never said.
   pub fn reported_cost(&self) -> Option<f64> {
     let total = self.earlier_cost + self.session_cost.unwrap_or_default();
@@ -807,7 +822,7 @@ impl Conversation {
 
   /// The assistant no longer keeps the session, so the next message starts a new one, and the transcript says so.
   pub fn forget_session(&mut self) {
-    self.session = None;
+    self.drop_session();
     self.earlier_cost += self.session_cost.take().unwrap_or_default();
     self.items.push(Item::Notice {
       text: "The assistant no longer has this session. The next message starts a new one, which does not know what was said before.".into(),
@@ -829,6 +844,7 @@ impl Conversation {
         // Each session reports its own running total, so the total of a replaced one is kept apart.
         if self.session.as_ref() != Some(&session) {
           self.earlier_cost += self.session_cost.take().unwrap_or_default();
+          self.drop_session();
         }
         self.session = Some(session);
         self.reported_model = model;

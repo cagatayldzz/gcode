@@ -492,7 +492,7 @@ impl Workspace {
     let sidebar_shown = self.sidebar_visible && !self.full_area_open();
     // Center each compact button in a full-width row.
     let cell = || h_flex().relative().w_full().h_10().flex_none().items_center().justify_center();
-    // Anchor the status dot to the square button so its position follows the button's edges.
+    // Anchor badges to the square button so their position follows the button's edges.
     let button_frame = || div().relative().size_9().flex_none();
     let mut buttons: Vec<AnyElement> = Vec::new();
     // Each button an extension adds, while the extension is switched on.
@@ -518,31 +518,20 @@ impl Workspace {
       let badge = contributed.view.read(cx).badge().filter(|count| *count > 0).map(|count| activity_corner_count(count, cx));
       buttons.push(cell().child(button_frame().child(button).children(badge)).into_any_element());
     }
-    // Surface running commands on the rail even when the terminal is hidden or docked below the editor.
+    // The tooltip says that a command runs, even when the terminal is hidden or docked below the editor.
     let terminal_active =
       [self.projects.active.clone(), std::env::home_dir()].iter().flatten().any(|root| self.project_has_terminal_activity(root, cx));
     let terminal_focus = self.focus_handle.clone();
     let terminal_selected = self.system_terminal && !self.full_terminal_covered();
-    let terminal = button_frame()
-      // The same kind of button as the rest of the rail, so its tooltip appears where theirs do.
-      .child(activity_tab(
-        "terminal-full-toggle",
-        Icon::empty().path("icons/terminal.svg"),
-        if terminal_active { tr("panelsTerminalCommand") } else { "Terminal" },
-        terminal_selected,
-        &palette,
-        move |_, window, cx| terminal_focus.dispatch_action(&ShowFullTerminal, window, cx),
-      ))
-      .when(terminal_active, |cell| {
-        // Pulse the orange corner dot when a terminal command starts.
-        let dot = activity_corner_dot(palette.activity_accent, cx).with_animation(
-          ("terminal-pulse", self.terminal_pulse),
-          // A fading dot needs no more frames than this, and each one draws the whole window.
-          Animation::new(TERMINAL_PULSE).with_max_fps(20.),
-          |dot, delta| dot.opacity(1. - 0.7 * (delta * std::f32::consts::PI).sin()),
-        );
-        cell.child(dot)
-      });
+    // The same kind of button as the rest of the rail, so its tooltip appears where theirs do.
+    let terminal = button_frame().child(activity_tab(
+      "terminal-full-toggle",
+      Icon::empty().path("icons/terminal.svg"),
+      if terminal_active { tr("panelsTerminalCommand") } else { "Terminal" },
+      terminal_selected,
+      &palette,
+      move |_, window, cx| terminal_focus.dispatch_action(&ShowFullTerminal, window, cx),
+    ));
     // The Extensions button starts the group of secondary tools.
     let extensions = cell().child(activity_tab(
       "extensions-toggle",
@@ -593,11 +582,11 @@ impl Workspace {
       .w_full()
       // Together with the first row's inset, this matches the space beside its button.
       .pt_2()
-      // What runs in every project: fixed at the top of the rail.
+      // What waits from outside comes first, then what runs in every project.
+      .child(cell().child(self.render_inbox_button(cx)))
       .child(cell().child(self.render_sessions_button(cx)))
       .child(code)
       .child(git)
-      .child(cell().child(self.render_inbox_button(cx)))
       .child(cell().child(terminal))
       // Terminals are apart from the pages that follow.
       .child(gpui_kit::component::separator::Separator::horizontal().w_5().h_px().my_1().flex_none().color(palette.border))

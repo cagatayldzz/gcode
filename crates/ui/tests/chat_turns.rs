@@ -621,11 +621,7 @@ fn open_with_claimed_change(desk: &mut Desk, assistant: &str, cx: &mut TestAppCo
   draw(cx);
   cx.update_window(desk.handle(), |_, window, cx| {
     window.render_frame(cx);
-    // Activity is the first button of the rail, which is plain elements and so is clicked by position.
-    let title = window.find("title-bar").bounds();
-    let terminal = window.find("terminal-full-toggle").bounds();
-    let point = gpui_kit::point(terminal.center().x, title.bottom() + gpui_kit::rems(1.75).to_pixels(window.rem_size()));
-    click_at(window, point, cx);
+    window.click("activity-toggle", cx);
   })
   .unwrap();
   draw(cx);
@@ -676,4 +672,19 @@ fn a_write_that_fails_ends_the_turn(cx: &mut TestAppContext) {
   desk.say("hello", cx);
   wait_for_the_commit(&desk, cx);
   assert!(desk.transcript_has("cannot be reached"), "the write is what failed: {:?}", desk.saved());
+}
+
+/// A code block of a reply names its language and copies exactly its code.
+#[gpui_kit::test]
+fn a_code_block_of_a_reply_can_be_copied(cx: &mut TestAppContext) {
+  let (_data, handle) = open_conversation(cx);
+  say(cx, handle, "snippet");
+  wait_for_the_turn_to_end(cx, handle);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("copy-code", cx);
+  })
+  .unwrap();
+  draw(cx);
+  assert_eq!(cx.read_from_clipboard().and_then(|item| item.text()).as_deref(), Some("env | grep TOKEN"));
 }

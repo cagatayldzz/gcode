@@ -219,14 +219,46 @@ pub fn generate(config: &Config, instructions: &str, diff: &str) -> Result<Messa
 /// An in-flight blocking HTTP call ends on its response or transport timeout.
 pub fn generate_with_status(config: &Config, instructions: &str, diff: &str, cancelled: impl Fn() -> bool) -> Result<(Message, bool), String> {
   check_cancelled(&cancelled)?;
-  if diff.trim().is_empty() {
-    return Err("There are no changes to describe.".into());
-  }
-  if config.needs_api_key() {
+  if config.needs_api_key() && !diff.trim().is_empty() {
     return Err("Add your API key in the commit message settings first.".into());
   }
   // Refuse an address that would send the diff or the key in the clear before any work is done.
   ws_hosting::transport::check_endpoint(&endpoint(config)).map_err(|error| format!("The commit message service address is not allowed. {error}"))?;
+  // Every request of one job, retries included, is charged to the same budget.
+  let mut budget = Budget { requests: REQUEST_LIMIT, bytes: INPUT_LIMIT };
+  write_message(config, instructions, diff, &cancelled, |system, user| complete(config, system, user, &mut budget, &cancelled))
+}
+
+/// Like [`generate_with_status`], but every request goes to `ask`, which gets the rules and the request and returns the answer of
+/// an AI agent. The diff is hidden, split and merged in the same way; running the agent is the caller's job.
+pub fn generate_with_agent(
+  config: &Config,
+  instructions: &str,
+  diff: &str,
+  cancelled: impl Fn() -> bool,
+  mut ask: impl FnMut(&str, &str) -> Result<String, String>,
+) -> Result<(Message, bool), String> {
+  write_message(config, instructions, diff, &cancelled, |system, user| {
+    check_cancelled(&cancelled)?;
+    let answer = ask(system, user);
+    // A stop asked for while the agent ran wins over its late answer or its failure.
+    check_cancelled(&cancelled)?;
+    answer
+  })
+}
+
+/// The part every source shares: hide credentials, wait for the turn, ask, and read the message from the answer.
+fn write_message(
+  config: &Config,
+  instructions: &str,
+  diff: &str,
+  cancelled: &impl Fn() -> bool,
+  ask: impl FnMut(&str, &str) -> Result<String, String>,
+) -> Result<(Message, bool), String> {
+  check_cancelled(cancelled)?;
+  if diff.trim().is_empty() {
+    return Err("There are no changes to describe.".into());
+  }
   // Reserve bounded queue space before scanning and retaining large diffs on a background worker.
   let pending = PENDING_JOBS.fetch_add(1, Ordering::Relaxed);
   let _reservation = QueueReservation;
@@ -242,14 +274,14 @@ pub fn generate_with_status(config: &Config, instructions: &str, diff: &str, can
   }
   // Keep one job in the provider at a time. Waiting jobs can stop without sending their diff.
   let _slot = loop {
-    check_cancelled(&cancelled)?;
+    check_cancelled(cancelled)?;
     match GENERATION_SLOT.try_lock() {
       Ok(slot) => break slot,
       Err(TryLockError::Poisoned(error)) => break error.into_inner(),
-      Err(TryLockError::WouldBlock) => wait_or_cancel(Duration::from_millis(50), &cancelled)?,
+      Err(TryLockError::WouldBlock) => wait_or_cancel(Duration::from_millis(50), cancelled)?,
     }
   };
-  let (answer, truncated) = generate_openai(config, &system, &safe_diff, &cancelled)?;
+  let (answer, truncated) = summarize(config, &system, &safe_diff, ask)?;
   let message = parse_message(&answer, config.one_line);
   if message.summary.is_empty() {
     return Err("The service sent no commit message.".into());
@@ -261,7 +293,7 @@ pub fn generate_with_status(config: &Config, instructions: &str, diff: &str, can
 const SHORT_FILE_LINES: usize = 40;
 
 /// Summarize a bounded set of patches and merge their summaries in one final request.
-fn generate_openai(config: &Config, system: &str, diff: &str, cancelled: &impl Fn() -> bool) -> Result<(String, bool), String> {
+fn summarize(config: &Config, system: &str, diff: &str, mut ask: impl FnMut(&str, &str) -> Result<String, String>) -> Result<(String, bool), String> {
   let limit = (config.max_input_tokens as usize).min(128_000);
   let user_tokens = limit.saturating_sub(estimate_tokens(system) + RESERVED_TOKENS);
   if user_tokens < 32 {
@@ -274,13 +306,12 @@ fn generate_openai(config: &Config, system: &str, diff: &str, cancelled: &impl F
     parts = split_diff(&shorten_files(diff, SHORT_FILE_LINES), user_tokens);
     parts.truncate(MAX_PARTS);
   }
-  let mut budget = Budget { requests: REQUEST_LIMIT, bytes: INPUT_LIMIT };
   if let [only] = parts.as_slice() {
-    return complete(config, system, only, &mut budget, cancelled).map(|answer| (answer, truncated));
+    return ask(system, only).map(|answer| (answer, truncated));
   }
 
   // Summarize sequentially so cancellation stops the remaining requests and only one request uses the provider at a time.
-  let summaries = parts.iter().map(|part| complete(config, system, part, &mut budget, cancelled)).collect::<Result<Vec<_>, _>>()?;
+  let summaries = parts.iter().map(|part| ask(system, part)).collect::<Result<Vec<_>, _>>()?;
   let mut merge =
     format!("These commit messages describe parts of one change. Merge them into a single commit message:\n\n{}", summaries.join("\n\n"));
   // Provider replies can be arbitrarily long. Fit them in the same per-request input budget as the diff.
@@ -288,5 +319,5 @@ fn generate_openai(config: &Config, system: &str, diff: &str, cancelled: &impl F
     merge.truncate(end);
     truncated = true;
   }
-  complete(config, system, &merge, &mut budget, cancelled).map(|answer| (answer, truncated))
+  ask(system, &merge).map(|answer| (answer, truncated))
 }

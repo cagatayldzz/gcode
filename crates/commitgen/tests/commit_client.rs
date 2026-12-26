@@ -6,7 +6,7 @@ use std::{
   sync::mpsc,
   thread,
 };
-use ws_commitgen::{generate, Config};
+use ws_commitgen::{generate, generate_with_agent, Config, Source};
 
 /// Answers each connection with the next `(status, body)` and reports the request text it received.
 fn serve(answers: Vec<(u16, String)>) -> (String, mpsc::Receiver<String>) {
@@ -176,4 +176,26 @@ fn cancelling_during_backoff_stops_retries() {
   let (url, requests) = serve(vec![(429, r#"{"error":{"message":"Please try again in 5s."}}"#.into())]);
   let error = ws_commitgen::generate_with_status(&config(&url), "", DIFF, || requests.try_recv().is_ok()).unwrap_err();
   assert!(error.contains("cancelled"), "{error}");
+}
+
+#[test]
+fn an_agent_needs_no_key_and_gets_the_rules_and_the_hidden_diff() {
+  let config = Config { source: Source::Agent, ..Config::default() };
+  let diff = "diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -0,0 +1 @@\n+password = \"Zq8vN2xLr5TfW9pK\"\n";
+  let mut seen = String::new();
+  let (message, truncated) = generate_with_agent(
+    &config,
+    "",
+    diff,
+    || false,
+    |system, request| {
+      assert!(system.contains("Conventional Commits"));
+      seen = request.to_string();
+      Ok("feat: add a setting\n".into())
+    },
+  )
+  .unwrap();
+  assert_eq!(message.summary, "feat: add a setting");
+  assert!(!truncated);
+  assert!(!seen.contains("Zq8vN2xLr5TfW9pK"), "{seen}");
 }

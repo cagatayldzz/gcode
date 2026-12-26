@@ -155,6 +155,44 @@ pub(crate) fn new_run(folder: &Path) -> std::io::Result<PathBuf> {
   Ok(run)
 }
 
+/// The output folders of finished runs below `relays`, the folder that holds one folder per conversation. A conversation that an
+/// app is attached to, that runs a turn or that waits for the next version to take it over keeps everything.
+pub fn finished_runs(relays: &Path) -> Vec<PathBuf> {
+  conversations(relays).filter(|folder| !attached_app(&folder.join(OWNER))).flat_map(|folder| finished_in(&folder)).collect()
+}
+
+/// Removes what [`finished_runs`] lists, going on past a failure and returning the first one.
+pub fn remove_finished_runs(relays: &Path) -> std::io::Result<()> {
+  let mut failure = Ok(());
+  for folder in conversations(relays) {
+    // Held while removing, so that no app attaches to the conversation in between. Every relayed conversation has this file.
+    let Ok(owner) = OpenOptions::new().read(true).write(true).open(folder.join(OWNER)) else { continue };
+    if owner.try_lock().is_err() {
+      continue;
+    }
+    for run in finished_in(&folder) {
+      failure = failure.and(fs::remove_dir_all(run));
+    }
+  }
+  failure
+}
+
+/// The conversation folders below `relays`.
+fn conversations(relays: &Path) -> impl Iterator<Item = PathBuf> {
+  fs::read_dir(relays).into_iter().flatten().flatten().map(|entry| entry.path()).filter(|path| path.is_dir())
+}
+
+/// The finished runs of one conversation, whoever is attached.
+fn finished_in(folder: &Path) -> Vec<PathBuf> {
+  let entries: Vec<PathBuf> = fs::read_dir(folder).into_iter().flatten().flatten().map(|entry| entry.path()).collect();
+  // Output that is still to be read by the next version is not finished with.
+  let handed_over = entries.iter().any(|path| path.file_name().is_some_and(|name| name.to_string_lossy().starts_with("handoff")));
+  if handed_over || folder.join(BUSY).exists() {
+    return Vec::new();
+  }
+  entries.into_iter().filter(|run| run.is_dir() && run.join(DONE).exists() && !held(&run.join(ALIVE))).collect()
+}
+
 /// Asks the relay of a run to end its assistant.
 pub(crate) fn stop(run: &Path) {
   let _ = append(&run.join(STOP));
