@@ -69,7 +69,16 @@ impl SettingsWindow {
       let awake = row("icons/coffee.svg", tr("generalKeepAwake"), described, control, cx);
       section(tr("generalPower"), card(&palette, vec![awake]))
     });
-    v_flex().gap_8().child(section(tr("commonLanguage"), language)).child(section(tr("commonNotifications"), notifications)).children(power)
+    v_flex()
+      .gap_8()
+      // Updates come first: "Check for Updates" opens this page and its answer has to be in sight.
+      .child(section(tr("generalUpdates"), self.updates_card(cx)))
+      .child(section(tr("commonLanguage"), language))
+      .child(section(tr("commonNotifications"), notifications))
+      .children(power)
+      .child(section(tr("advancedBehavior"), self.behavior_card(cx)))
+      .child(section(tr("advancedTools"), self.tools_card(cx)))
+      .children(self.project_links(cx))
   }
 
   /// Build the settings of new terminals: what their shell records and how much they keep.

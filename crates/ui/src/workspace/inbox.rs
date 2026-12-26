@@ -97,7 +97,7 @@ impl Workspace {
   /// The rail button of the Inbox, under Git, with a dot while something is unread.
   pub(super) fn render_inbox_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let palette = colors(cx);
-    let chosen = self.inbox_open && self.composer.is_none() && self.shown_chat.is_none() && self.app_settings.is_none();
+    let chosen = self.inbox_open && self.composer.is_none() && self.shown_chat.is_none();
     let button = activity_tab("inbox-view", Icon::empty().path("icons/inbox.svg"), tr("inboxTitle"), chosen, &palette, |_, window, cx| {
       window.dispatch_action(Box::new(crate::ShowInbox), cx)
     });

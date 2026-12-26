@@ -38,7 +38,7 @@ pub(crate) const SIDEBAR_MIN_WIDTH: Pixels = px(260.);
 /// How wide the sidebar can be dragged.
 pub(crate) const SIDEBAR_MAX_WIDTH: Pixels = px(960.);
 
-/// The menu and the page of a settings view. The menu has one width: there is nothing in it to widen.
+/// The menu and the page of the Settings modal. The menu has one width: there is nothing in it to widen.
 pub(crate) fn settings_split(menu: impl IntoElement, body: impl IntoElement, cx: &App) -> impl IntoElement {
   h_flex()
     .size_full()

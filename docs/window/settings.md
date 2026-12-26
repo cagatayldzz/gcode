@@ -2,16 +2,16 @@
 
 Settings, project dialogs, assistant updates and the usage figures. Part of the [window layout](../window-layout.md).
 
-**Settings** (`settings_window.rs`). A view in the main area: the title band and the rail stay, and Settings take everything right
-of the rail until they are closed or another view is chosen. Pages in a list at the left with a search, the chosen one at the right as
-headed cards of rows. The list is short: pages that belong together share a line and are listed down the right of its content (`SECTIONS` in
-`settings_window.rs`). The page's title scrolls with the content; that list stays. Without a heading: *Profile* and *Accounts* (agent sign-ins, Git accounts). Under the product's name:
-*General* (General, Privacy, Advanced, About), *Appearance* (Appearance, Layout), *Conversations*,
-*Keyboard shortcuts* and *Code* (Editor, Terminal, Language servers, Commits). Under *Agents*: *Agents* (Agents, Models, Skills),
-*Usage* and *Connections* (Connectors, Computer use, AppSnap). Under *Workspace*: *Storage* and *Archive*. Under *System*: *Projects*
-(Projects folder), *Security*
-(Secrets, Trust) and *Data and profiles* (Profiles, Backup). *General* holds the language,
-notifications and keeping the computer awake; *Editor* saving and the minimap; *Terminal* shell integration and history; *Commits* the message check and what
+**Settings** (`settings_window.rs`). A large modal over the window, drawn by the workspace so that commands keep reaching it
+(`workspace/accounts.rs`); the Kit's dialogs that a setting opens stack above it. Escape, the close button, a click beside it and
+the Settings command close it. Pages in a list at the left with a search, the chosen one at the right as headed cards of rows.
+Every page has its own line under a heading (`SECTIONS` in `settings_window.rs`). *Accounts*: Profile, Agent accounts, Git
+accounts, Profiles. *Application*: General, Appearance, Layout, Conversations, Keyboard shortcuts. *Code*: Editor, Terminal,
+Language servers, Commits. *Agents*: Agents, Models, Skills, Usage. *Connections*: Connectors, Computer use, AppSnap, Mobile.
+*Projects and data*: Projects folder, Storage, Archive, Backup. *Security*: Secrets, Trust, Privacy.
+*General* holds the app's updates,
+the language, notifications, keeping the computer awake, the question before quitting, the data folder, the welcome screen and
+the project's links; *Editor* saving and the minimap; *Terminal* shell integration and history; *Commits* the message check and what
 follows a turn; *Keyboard shortcuts* every command with its key as the keymap has it. *Backup* shows the last backup and **Back up
 now**, then the folder and schedule; the other options, what is included and Cloudflare R2 open from their own lines.
 
@@ -19,14 +19,12 @@ now**, then the folder and schedule; the other options, what is included and Clo
 a map of days). *Skills* lists the `SKILL.md` folders of Claude Code, Codex, `~/.agents` and the open project. *Connectors* adds and
 removes servers in the profile's `tool_servers.json`; a server still has to be allowed for each project. *Storage* measures the data
 folder. *Archive* restores or deletes archived conversations. *AppSnap* runs `screencapture` for a window the user clicks and attaches
-the picture to a new conversation. *Computer use* only says that assistants cannot control the desktop yet. *Advanced* has the
-question before quitting while an assistant works (`confirm_quit`). *General* can keep the computer awake (`keep_awake`: `off`,
+the picture to a new conversation. *Computer use* only says that assistants cannot control the desktop yet. *General* can keep the computer awake (`keep_awake`: `off`,
 `agent` or `on`; macOS only): `keep_awake.rs` asks every window every few seconds and runs one `caffeinate -i` while any wants it.
 
-General, Appearance, Layout, Conversations, Editor, Terminal, Commits and Advanced offer **Restore defaults** while something differs.
+General, Appearance, Layout, Conversations, Editor, Terminal and Commits offer **Restore defaults** while something differs.
 
-**Agents in Settings.** *Agents* is a line under its own heading; the agent sign-ins and the hosting accounts are the two pages of
-*Accounts*. Their values are the `agents` object of `preferences.json`, the same in every profile except the automations; added agent sign-ins live in `agent-accounts/<id>` in the data
+**Agents in Settings.** The values of the agent pages are the `agents` object of `preferences.json`, the same in every profile except the automations; added agent sign-ins live in `agent-accounts/<id>` in the data
 directory, handed to the agent as `CLAUDE_CONFIG_DIR` or `CODEX_HOME`. The account choice of a new conversation shows the masked name
 of the person (`Ad*** Lo***`), read from the agent's own sign-in file and never saved. 
 

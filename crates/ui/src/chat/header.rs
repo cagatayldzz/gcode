@@ -88,7 +88,8 @@ impl Chat {
   }
 
   /// The button of the title band that opens the changes, with how many lines the conversation's work added and removed.
-  fn changes_button(&self, cx: &mut Context<Self>) -> Button {
+  /// It is filled, like the panel switches, while those changes are on screen.
+  fn changes_button(&self, open: bool, cx: &mut Context<Self>) -> Button {
     let palette = colors(cx);
     Button::new("chat-changes")
       .ghost()
@@ -100,6 +101,7 @@ impl Chat {
       .min_w_7()
       .rounded_md()
       .icon(Icon::empty().path("panel/changes.svg"))
+      .selected(open)
       .accessibility_label(tr("commonChanges"))
       .tooltip(tr("commonChanges"))
       // The numbers are in the colors of the diff the button opens; with nothing changed the button stands alone.
@@ -117,12 +119,12 @@ impl Chat {
 
   /// The button of the changes and the switches of the terminal drawer and the panel at the right, which the window shows at the
   /// end of its title band.
-  pub(crate) fn layout_buttons(&self, drawer_open: bool, side_open: bool, cx: &mut Context<Self>) -> impl IntoElement {
+  pub(crate) fn layout_buttons(&self, drawer_open: bool, side_open: bool, changes_open: bool, cx: &mut Context<Self>) -> impl IntoElement {
     h_flex()
       .gap_1()
       .items_center()
       // Outside a repository there is nothing to compare, so there is nothing to open.
-      .children(self.checked_out.is_some().then(|| self.changes_button(cx)))
+      .children(self.checked_out.is_some().then(|| self.changes_button(changes_open, cx)))
       // A line parts the changes from the switches of the panels, which are about the window rather than the work.
       .children(self.checked_out.is_some().then(|| Separator::vertical().h_4().mx_1().color(colors(cx).border)))
       .child(

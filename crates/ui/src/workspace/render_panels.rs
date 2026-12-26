@@ -489,9 +489,7 @@ impl Workspace {
   pub(super) fn render_activity_row(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let palette = colors(cx);
     let workspace = cx.entity();
-    // Under Settings no view of the rail is on screen, so none is shown as chosen.
-    let in_settings = self.app_settings.is_some();
-    let sidebar_shown = self.sidebar_visible && !self.full_area_open() && !in_settings;
+    let sidebar_shown = self.sidebar_visible && !self.full_area_open();
     // Center each compact button in a full-width row.
     let cell = || h_flex().relative().w_full().h_10().flex_none().items_center().justify_center();
     // Anchor the status dot to the square button so its position follows the button's edges.
@@ -564,7 +562,7 @@ impl Workspace {
           "code-view",
           Icon::empty().path("icons/layout-grid.svg"),
           tr("commonCode"),
-          !in_settings && !self.full_area_open() && !matches!(self.sidebar_tab, SidebarTab::Extensions | SidebarTab::Git | SidebarTab::Contributed),
+          !self.full_area_open() && !matches!(self.sidebar_tab, SidebarTab::Extensions | SidebarTab::Git | SidebarTab::Contributed),
           true,
           &palette,
           {
@@ -581,7 +579,7 @@ impl Workspace {
           "git-view",
           Icon::empty().path("icons/git-branch.svg"),
           "Git",
-          !in_settings && !self.full_area_open() && self.sidebar_tab == SidebarTab::Git,
+          !self.full_area_open() && self.sidebar_tab == SidebarTab::Git,
           true,
           &palette,
           |_, window, cx| window.dispatch_action(Box::new(crate::ShowChangesPane), cx),

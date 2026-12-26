@@ -39,6 +39,16 @@ pub struct Command {
   pub description: String,
 }
 
+/// Work the assistant left running beside the conversation, such as a command or an agent, which goes on after its turn ends.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct BackgroundTask {
+  pub id: String,
+  /// What the assistant says it is for.
+  pub description: String,
+  /// When it started, in seconds since the epoch.
+  pub started: u64,
+}
+
 /// The tool by which the assistant asks the user a question.
 pub const QUESTION_TOOL: &str = "AskUserQuestion";
 
@@ -94,6 +104,8 @@ pub enum Event {
   Tool { id: String, name: String, summary: String },
   /// What the assistant says the command of the tool with this id is for, in its own words.
   About { id: String, text: String },
+  /// Everything that now runs in the background; it replaces what was reported before.
+  Background(Vec<BackgroundTask>),
   /// What a tool returned.
   Output { id: String, text: String, failed: bool },
   /// The commands of the assistant, in answer to `initialize_line`.
@@ -168,6 +180,17 @@ pub fn parse(line: &str) -> Vec<Event> {
   let blocks = value.pointer("/message/content").and_then(Value::as_array).cloned().unwrap_or_default();
   match text(&value, "type").as_str() {
     "system" if text(&value, "subtype") == "init" => vec![Event::Started { session: text(&value, "session_id"), model: text(&value, "model") }],
+    // The program sends the whole list on every change, so a lost or repeated line cannot leave a finished task behind.
+    "system" if text(&value, "subtype") == "background_tasks_changed" => {
+      let tasks = value.get("tasks").and_then(Value::as_array).cloned().unwrap_or_default();
+      let task = |task: &Value| BackgroundTask {
+        id: text(task, "task_id"),
+        description: text(task, "description"),
+        // Reported in milliseconds.
+        started: task.get("start_time").and_then(Value::as_u64).unwrap_or_default() / 1000,
+      };
+      vec![Event::Background(tasks.iter().map(task).collect())]
+    }
     "stream_event" => value
       .pointer("/event/delta")
       .and_then(|delta| match text(delta, "type").as_str() {

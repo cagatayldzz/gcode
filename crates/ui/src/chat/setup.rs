@@ -88,6 +88,8 @@ impl Chat {
       position: 0,
       saved: Instant::now(),
       queued: Vec::new(),
+      background: Vec::new(),
+      had_background: false,
       ready: false,
       turn: None,
       checkpoint: None,

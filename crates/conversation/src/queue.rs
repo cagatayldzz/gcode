@@ -263,6 +263,7 @@ fn size(event: &Event) -> usize {
     Event::EditRequest { id, file } => id.len() + file.as_os_str().len(),
     Event::Finished { error, .. } => error.as_ref().map_or(0, String::len),
     Event::Line(events, _) => events.iter().map(size).sum(),
+    Event::Background(tasks) => tasks.iter().map(|task| size_of_val(task) + task.id.len() + task.description.len()).sum(),
     Event::Window(_) | Event::Context(_) | Event::Usage(_) => 0,
   };
   size_of::<Event>() + held

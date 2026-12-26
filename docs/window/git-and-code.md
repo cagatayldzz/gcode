@@ -20,8 +20,8 @@ while there are any (opens the list) at the left, and the number of lines, the e
 
 **Side panel** (`render_sidebar`). Right of the rail's buttons; extension
 views show here too.
-It is *plain workspace content, not a dock panel*, in a Kit `h_resizable` pane. `⌥⌘B` shows or hides it, keeping its view and width. Settings and Zen
-mode leave it out.
+It is *plain workspace content, not a dock panel*, in a Kit `h_resizable` pane. `⌥⌘B` shows or hides it, keeping its view and width. Zen
+mode leaves it out.
 
 **Git tab** (`workspace/git_panel.rs`). The branch button (the branch menu) with the sync, list/tree and `…` buttons at its right; then
 **Uncommitted**, **Branch** (a comparison with another branch) or **History**. Uncommitted lists the changed files with their added and

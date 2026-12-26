@@ -3,7 +3,7 @@
 use crate::{
   event_queue,
   queue::{EventSender, Handle},
-  relay, Event, Events, Protocol, Request, QUEUE_LIMIT,
+  relay, BackgroundTask, Event, Events, Protocol, Request, QUEUE_LIMIT,
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -79,6 +79,8 @@ pub struct Handoff {
   pub waiting: Vec<Request>,
   /// The running turn, for a program that has to be told which one to stop.
   pub turn: Option<String>,
+  /// What runs in the background, which the program only reports again when it changes.
+  pub background: Vec<BackgroundTask>,
   /// Messages that wait for the turn to end.
   pub later: Vec<String>,
   /// Messages that were kept back for the user to send or discard.

@@ -181,6 +181,7 @@ actions!(
     OpenSettings,
     // Puts the keyboard in the search field of Settings.
     FocusSettingsSearch,
+    CloseSettings,
     // Requests a release lookup and shows update status.
     CheckForUpdates,
     // Opens a new issue of the project in the browser, for a problem or a wish.

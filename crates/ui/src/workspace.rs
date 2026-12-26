@@ -97,6 +97,7 @@ mod checkpoints;
 mod combine_threads;
 mod command_palette;
 mod commit;
+pub(crate) mod commit_agent;
 /// The commit box's AI message generation.
 mod commit_box;
 mod commit_graph;
@@ -499,8 +500,6 @@ pub struct Workspace {
   _favorite_subscription: Option<Subscription>,
   /// Retains the active reference query until it returns or is replaced.
   references_task: Option<Task<()>>,
-  /// Makes the workspace draw again when the open settings view changes: the workspace draws the view's parts itself.
-  _settings_view_observer: Option<Subscription>,
   /// The application's Settings, which take the main area the same way while they are open.
   app_settings: Option<Entity<SettingsWindow>>,
   /// The scroll position of the folder tree.

@@ -9,8 +9,8 @@ pub use shortcuts::platform_binding;
 use std::sync::Arc;
 use ws_extensions::{Extension, Info, Registry};
 use ws_ui::{
-  Assets, ClearBuffer, ClearThreadSelection, CloseImagePreview, CopySelection, CutEditorText, MentionProjects, OpenSearchResults, PasteClipboard,
-  Quit, SelectNextRow, SelectPreviousRow,
+  Assets, ClearBuffer, ClearThreadSelection, CloseImagePreview, CloseSettings, CopySelection, CutEditorText, MentionProjects, OpenSearchResults,
+  PasteClipboard, Quit, SelectNextRow, SelectPreviousRow,
 };
 
 /// How long a window must stay up before the launch counts as finished.
@@ -107,6 +107,8 @@ pub fn run() {
       bind("cmd-f", ws_ui::FocusSettingsSearch, Some("Workspace")),
       // The large picture has the keyboard while it is up.
       bind("escape", CloseImagePreview, Some("ImagePreview")),
+      // Escape leaves the Settings modal from anywhere inside it.
+      bind("escape", CloseSettings, Some("SettingsModal")),
       bind("escape", ClearThreadSelection, Some("ThreadSelection")),
       bind("ctrl-space", gpui_kit::base::input::ShowCompletions, Some("Input && mode == editor")),
       bind("cmd-x", CutEditorText, Some("Input && mode == editor")),

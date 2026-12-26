@@ -127,7 +127,6 @@ impl Workspace {
       _dialog_subscription: None,
       _favorite_subscription: None,
       references_task: None,
-      _settings_view_observer: None,
       app_settings: None,
       explorer_scroll: UniformListScrollHandle::default(),
       search_open: false,

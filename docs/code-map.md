@@ -175,11 +175,12 @@ compiles every package of the workspace with its tests and benchmarks on each pl
 | `disk_usage.rs` | the Disk usage section of the Projects folder page: measures each project in the background (`ws_disk::scan`) and removes generated folders after a confirmation (`ws_disk::clean`) |
 | `workspace/project_config.rs` | applies the project's config folder (`ws_storage::ProjectConfig`): editor overrides, recommended extensions, problems; tasks and agent instructions are read where scripts are listed and agents start |
 | `settings.rs` | `SettingsModel`, shared by windows of a profile, and the helpers its pages use |
-| `settings_window.rs` | the Settings view in the main area: pages grouped in a searchable list, each page cards of rows (name, description, control) |
+| `settings_window.rs` | the Settings modal: pages grouped in a searchable list, each page cards of rows (name, description, control) |
 | `profiles.rs` | the profile list, `open_window`, profile menus |
 | `commit_settings.rs` | the commit message dialog |
+| `workspace/commit_agent.rs` | picks who writes a commit message and runs an AI agent for it |
 | `connections.rs`, `connect_account.rs`, `repository_picker.rs`, `pull_request.rs` | accounts list, the Connect dialog, the repository list of Clone, the Create pull request dialog |
-| `updates.rs` | `UpdateState`, `AppUpdate` and the updates block of the About page |
+| `updates.rs` | `UpdateState`, `AppUpdate` and the updates block of the General page |
 | `menus.rs` | the menu bar and Dock menu (recent files on top, recent projects below, then the profiles) |
 | `recent.rs` | the recent files and projects behind the Dock menu, and its commands |
 

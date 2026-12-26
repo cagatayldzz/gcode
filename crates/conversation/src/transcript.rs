@@ -866,6 +866,8 @@ impl Conversation {
       }
       // Kept by whoever offers them; nothing of the conversation changes.
       Event::Commands(_) => return,
+      // Lives only as long as the process, so it is kept beside it and never saved.
+      Event::Background(_) => return,
       // Only the process that reads it needs the name of the running turn.
       Event::Turn(_) => return,
       // Answered by whoever keeps the line for the files.

@@ -2,6 +2,15 @@
 
 use super::*;
 use crate::strings::{tr, trf};
+use gpui_kit::component::FocusTrapElement as _;
+
+/// The share of the window's width the Settings modal takes.
+const MODAL_SHARE_WIDTH: f32 = 0.9;
+/// The share of the window's height the modal takes.
+const MODAL_SHARE_HEIGHT: f32 = 0.88;
+
+/// The widest the Settings modal gets on a large screen.
+const MODAL_MAX_WIDTH: Rems = Rems(80.);
 
 impl Workspace {
   /// The page of the open project's repository on the service that hosts it, and the service's name.
@@ -49,10 +58,55 @@ impl Workspace {
 
   /// Closes the settings and gives the keyboard back to the window.
   pub(super) fn close_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-    self._settings_view_observer = None;
-    self.app_settings = None;
-    self.focus_handle.focus(window, cx);
+    let previous = self.app_settings.take().and_then(|settings| settings.read(cx).previous_focus());
+    match previous {
+      Some(previous) => window.focus(&previous, cx),
+      None => self.focus_handle.focus(window, cx),
+    }
     cx.notify();
+  }
+
+  /// Escape, the close button and a click beside the modal all close Settings.
+  pub(super) fn dismiss_settings(&mut self, _: &crate::CloseSettings, window: &mut Window, cx: &mut Context<Self>) {
+    self.close_settings(window, cx);
+  }
+
+  /// Settings as a large modal over the whole window. It is drawn inside the workspace, so the commands keep reaching it, and the
+  /// Kit's dialogs that a setting opens stack above it.
+  pub(super) fn render_settings_modal(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    let settings = self.app_settings.clone()?;
+    let palette = colors(cx);
+    let focus = settings.read(cx).focus_handle();
+    let panel = v_flex()
+      .w(relative(MODAL_SHARE_WIDTH))
+      .h(relative(MODAL_SHARE_HEIGHT))
+      .max_w(MODAL_MAX_WIDTH)
+      .rounded_xl()
+      .border_1()
+      .border_color(palette.border)
+      .bg(crate::theme::modal_fill().unwrap_or(palette.background))
+      .shadow_lg()
+      .overflow_hidden()
+      // A press inside must not reach the backdrop, which closes.
+      .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+      .child(settings)
+      .focus_trap("settings-focus", &focus);
+    Some(
+      div()
+        .id("settings-view")
+        .test_support()
+        .key_context("SettingsModal")
+        .absolute()
+        .inset_0()
+        .occlude()
+        .flex()
+        .items_center()
+        .justify_center()
+        .bg(cx.theme().overlay)
+        .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| this.close_settings(window, cx)))
+        .child(panel)
+        .into_any_element(),
+    )
   }
 
   /// Puts the keyboard in the search of Settings; elsewhere the key goes on to whatever else uses it.
@@ -63,9 +117,9 @@ impl Workspace {
     }
   }
 
-  /// Opens Settings on the Updates page and looks for a newer release.
+  /// Opens Settings on the General page, where updates are, and looks for a newer release.
   pub fn check_for_updates(&mut self, _: &CheckForUpdates, window: &mut Window, cx: &mut Context<Self>) {
-    self.open_settings_page("About", window, cx);
+    self.open_settings_page("General", window, cx);
     self.settings.update(cx, |model, cx| model.check_update(cx));
   }
 
@@ -221,7 +275,7 @@ impl Workspace {
     .detach();
   }
 
-  /// Opens Settings on one of its pages ("General", "Accounts", …) in the main area; if they are open already, the page changes.
+  /// Opens Settings on one of its pages ("General", "Accounts", …) in a modal; if it is open already, the page changes.
   pub(crate) fn open_settings_page(&mut self, page: &'static str, window: &mut Window, cx: &mut Context<Self>) {
     if let Some(settings) = &self.app_settings {
       settings.update(cx, |settings, cx| settings.show_page(page, cx));
@@ -243,9 +297,7 @@ impl Workspace {
     });
     let settings = self.settings.clone();
     let view = cx.new(|cx| SettingsWindow::new(settings, workspace, fallback, profiles, accounts, updates, page, window, cx));
-    // The settings cover the main area; what was on screen is kept and comes back when they are closed.
-    // The workspace draws the settings view itself, so it draws again when the view changes.
-    self._settings_view_observer = Some(cx.observe(&view, |_, _, cx| cx.notify()));
+    // What was on screen stays as it is under the modal.
     self.app_settings = Some(view);
     cx.notify();
   }

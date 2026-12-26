@@ -7,23 +7,35 @@ use Step::{Act, At, Click, Key, Menu, MenuAt};
 pub type Scenario = (&'static str, &'static str, Start, Vec<Step>);
 
 /// The pages of Settings, by the names its list shows.
-const SETTINGS: [&str; 16] = [
+const SETTINGS: [&str; 28] = [
+  "Profile",
+  "Agent accounts",
+  "Git accounts",
+  "Profiles",
   "General",
   "Appearance",
+  "Layout",
+  "Conversations",
   "Keyboard shortcuts",
   "Editor",
   "Terminal",
   "Language servers",
   "Commits",
-  "Git accounts",
   "Agents",
-  "Agent accounts",
+  "Models",
+  "Skills",
+  "Usage",
+  "Connectors",
+  "Computer use",
+  "AppSnap",
+  "Mobile",
   "Projects folder",
+  "Storage",
+  "Archive",
+  "Backup",
   "Secrets",
   "Trust",
-  "Profiles",
-  "Backup",
-  "About",
+  "Privacy",
 ];
 
 /// Commands that open something over the Code view.

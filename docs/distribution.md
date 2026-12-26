@@ -36,7 +36,7 @@ Debian, RPM and Flatpak packages are not made: the Linux desktop has no validate
 
 ## Feedback
 
-**Send Feedback…** (the application menu, the command palette and Settings → About) opens a new issue of the repository in the
+**Send Feedback…** (the application menu, the command palette and Settings → General) opens a new issue of the repository in the
 browser, filled in with the app's version, the operating system and the processor architecture, and a note that the issue is
 public. The app sends nothing itself: the user sees the text and decides whether to submit it. Submitting needs a GitHub
 account. Vulnerabilities go to private reporting instead ([Security policy](../SECURITY.md)).

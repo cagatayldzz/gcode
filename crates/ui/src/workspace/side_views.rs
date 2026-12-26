@@ -116,6 +116,12 @@ impl Workspace {
     self.select_side_view(SideView::Diff, window, cx);
   }
 
+  /// Whether the changes are what the panel shows now: it is open, and no shell or page was chosen over them.
+  pub(super) fn side_diff_shown(&self, cx: &App) -> bool {
+    let chosen = self.side(cx).is_some_and(|side| side.open && side.browser.is_none() && side.view == Some(SideView::Diff));
+    chosen && self.shown_side_shell(cx).is_none()
+  }
+
   /// The column of the file chosen in the panel's changes.
   fn side_diff_column(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
     let (diff, _) = self.side_views.diffs.get(&self.view_key(cx)?)?;
@@ -175,11 +181,9 @@ impl Workspace {
         return;
       }
     }
-    let (writer, accounts) = {
-      let model = self.settings.read(cx);
-      let instructions = model.preferences.commit_instructions.clone();
-      (super::work_branches::MessageWriter::new(model.commitgen.clone(), instructions), model.accounts.clone())
-    };
+    let (CommitAsk::Generate { root: project, .. } | CommitAsk::Commit { root: project, .. }) = &ask;
+    let writer = super::work_branches::MessageWriter::new(self.commit_generator(project, cx));
+    let accounts = self.settings.read(cx).accounts.clone();
     let store = super::commit_box::commit_key_store(cx);
     let generating = message.is_none();
     self.committing = true;

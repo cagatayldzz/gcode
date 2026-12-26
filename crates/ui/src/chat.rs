@@ -1,5 +1,6 @@
 //! The screen of one conversation: the messages, the requests waiting for an answer, and the box the next message is written in.
 
+mod background;
 mod checkpoint;
 use crate::strings::{tr, trf};
 pub(crate) use checkpoint::checkpoint_prefix;
@@ -173,6 +174,10 @@ pub(crate) struct Chat {
   saved: Instant,
   /// Messages sent before the process was there.
   queued: Vec<String>,
+  /// What the running assistant left working beside the conversation; see `background.rs`.
+  background: Vec<ws_conversation::BackgroundTask>,
+  /// Whether this process ever had such work, after which it may begin a turn by itself.
+  had_background: bool,
   /// Whether the process takes messages yet; some programs name their session first.
   ready: bool,
   /// The running turn, for a program that has to be told which one to stop.

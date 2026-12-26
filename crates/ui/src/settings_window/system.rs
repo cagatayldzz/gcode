@@ -1,4 +1,4 @@
-//! The Privacy, Advanced, Computer use and AppSnap pages.
+//! The Privacy, Computer use and AppSnap pages, and the cards of the General page about quitting and the app's own files.
 
 use super::look::{badge, empty, tile, Mark};
 use super::{card, plain_row, row, section, Page, SettingsWindow};
@@ -131,11 +131,11 @@ impl SettingsWindow {
       .child(section(tr("privacyAccess"), access))
   }
 
-  /// Build the page of the choices that are rarely needed.
-  pub(super) fn advanced(&self, cx: &mut Context<Self>) -> impl IntoElement {
+  /// The choice about leaving the app, shown on the General page.
+  pub(super) fn behavior_card(&self, cx: &mut Context<Self>) -> Div {
     let palette = colors(cx);
     let preferences = self.store.preferences(cx);
-    let behavior = card(
+    card(
       &palette,
       vec![self.switch_row(
         "icons/log-out.svg",
@@ -146,10 +146,15 @@ impl SettingsWindow {
         |preferences, value| preferences.confirm_quit = value,
         cx,
       )],
-    );
+    )
+  }
+
+  /// The data folder and the welcome screen, shown on the General page.
+  pub(super) fn tools_card(&self, cx: &mut Context<Self>) -> Div {
+    let palette = colors(cx);
     let data = ws_storage::data_dir();
     let folder = data.clone();
-    let tools = card(
+    card(
       &palette,
       vec![
         row(
@@ -171,7 +176,6 @@ impl SettingsWindow {
           cx,
         ),
       ],
-    );
-    v_flex().gap_8().child(section(tr("advancedBehavior"), behavior)).child(section(tr("advancedTools"), tools))
+    )
   }
 }

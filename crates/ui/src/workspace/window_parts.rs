@@ -64,22 +64,6 @@ impl Workspace {
       .child(close)
   }
 
-  /// Settings in the main area, right of the rail: the menu at the left, the page at the right and a button that goes back to what
-  /// was on screen before.
-  pub(super) fn render_settings_page(&self, menu: AnyElement, body: AnyElement, cx: &mut Context<Self>) -> AnyElement {
-    let palette = colors(cx);
-    div()
-      .id("settings-view")
-      .relative()
-      .flex_1()
-      .min_w_0()
-      .h_full()
-      .overflow_hidden()
-      .bg(crate::theme::surface(palette.background, cx))
-      .child(crate::settings::settings_split(menu, body, cx))
-      .into_any_element()
-  }
-
   /// The row over the editor: its tabs when they are here.
   pub(super) fn render_tab_row(&self, with_tabs: bool, reviewing: bool, cx: &mut Context<Self>) -> AnyElement {
     h_flex().flex_none().w_full().child(self.render_tab_row_rest(with_tabs, reviewing, cx)).into_any_element()

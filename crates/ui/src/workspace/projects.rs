@@ -376,7 +376,6 @@ impl Workspace {
 
   /// Takes the app's Settings off the main area (the caller decides what is shown instead and where the keyboard goes).
   pub(super) fn leave_settings(&mut self) {
-    self._settings_view_observer = None;
     self.app_settings = None;
     // The Automations page and the window of a new conversation give way the same way.
     self.automations_open = false;
