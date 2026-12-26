@@ -1269,6 +1269,20 @@ fn a_pinned_thread_is_marked_in_the_list(cx: &mut TestAppContext) {
   .unwrap();
 }
 
+/// Every row of the list says how long ago its thread was last updated.
+#[gpui_kit::test]
+fn a_thread_row_says_when_it_was_last_updated(cx: &mut TestAppContext) {
+  use gpui_kit::test::TestQueryExt as _;
+  let (_data, _repository, handle) = open_project_with_thread(cx, serde_json::json!({}));
+  cx.update_window(handle, |_, window, cx| window.click("activity-toggle", cx)).unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.elements().iter().any(|element| format!("{:?}", element.path()).contains("session-updated")));
+  })
+  .unwrap();
+}
+
 /// A thread whose answer was not read is marked in the list until it is opened.
 #[gpui_kit::test]
 fn an_unread_thread_is_marked_until_it_is_opened(cx: &mut TestAppContext) {

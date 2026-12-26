@@ -360,7 +360,7 @@ impl Workspace {
     let unread = state == SessionState::Done;
     let unread_tint = cx.theme().blue;
     // The end of the title's line says only what asks for attention: that it was not started yet, that its work was discarded, that
-    // it waits for the user, or that its answer is unread. How long ago it did anything is told by the headings and the card with the details.
+    // it waits for the user, or that its answer is unread. How long ago it did anything ends the second line.
     let discarded = matches!(&target, Target::Chat(chat) if chat.read(cx).conversation.discarded);
     let (corner, corner_tint): (Option<SharedString>, Hsla) = match status {
       _ if matches!(target, Target::Draft(_)) => (Some(Status::Draft.title().into()), muted),
@@ -387,10 +387,12 @@ impl Workspace {
       };
       h_flex().flex_none().gap_1().items_center().text_color(tint).child(small_icon(icon, tint)).child(format!("#{number}"))
     });
+    // How long ago it last did anything, which the second line ends with and the card with the details repeats.
+    let age = SharedString::from(age);
     // The card with the details, which comes up at the right of the session whichever part of it the pointer is on.
     let detail = {
       let (title, project_name, program, branch, look) = (title.clone(), project_name.clone(), program.clone(), branch.clone(), look);
-      let age = SharedString::from(age);
+      let age = age.clone();
       move |cx: &App| {
         let muted = cx.theme().muted_foreground;
         let line = |icon: AnyElement, text: SharedString| h_flex().gap_2().items_center().child(icon).child(div().min_w_0().child(text));
@@ -557,7 +559,7 @@ impl Workspace {
               .when(unread, |line| line.child(div().id("session-unread").test_support().flex_none().size_2().rounded_full().bg(unread_tint)))
               .children(corner.map(|corner| div().flex_none().text_xs().text_color(corner_tint).child(corner))),
           )
-          // Under it the project and the pull request at the left, and the branch and the changed lines at the right edge.
+          // Under it the project and the pull request at the left, and the branch, the changed lines and the last update at the right edge.
           .child(
             h_flex()
               .gap_3()
@@ -592,7 +594,9 @@ impl Workspace {
                   .gap_1()
                   .child(div().text_color(palette.new).child(format!("+{added}")))
                   .child(div().text_color(palette.deleted).child(format!("-{removed}")))
-              })),
+              }))
+              // Last, so that the times of all rows line up at one edge and can be compared down the list.
+              .child(div().id("session-updated").test_support().flex_none().child(age)),
           ),
       )
       .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| match &open_target {
