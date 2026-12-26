@@ -18,9 +18,9 @@ pub(super) enum Part {
   Writing,
   /// The assistant is at work with nothing to show for it yet.
   Thinking,
-  /// The answer and its actions.
+  /// The answer, the card of the files the turn changed and the actions on the answer.
   Answer,
-  /// The card of the files the turn changed; empty when it changed none.
+  /// That card for a turn without an answer to hold it; empty when it changed none.
   Changes,
   /// After the last turn, the requests and notes that wait on the user.
   Waiting,
@@ -119,11 +119,11 @@ impl Chat {
     if open {
       rows.extend(work.into_iter().map(row));
     }
+    // What the turn changed is shown once it is over, within the answer if there is one. Finding the files takes a while, so that is
+    // left to the item, built only in sight.
     if answer_at.is_some() || notices {
       rows.push(row(Part::Answer));
-    }
-    // What the turn changed, once it is over. Finding the files takes a while, so that is left to the item, built only in sight.
-    if !working {
+    } else if !working {
       rows.push(row(Part::Changes));
     }
   }

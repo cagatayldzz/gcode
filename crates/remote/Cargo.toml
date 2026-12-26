@@ -1,0 +1,29 @@
+# The door the mobile app comes through: a TLS server with a pairing secret and a protocol of one JSON object per line. It knows
+# nothing about the interface; the application answers the calls.
+
+[package]
+name = "ws-remote"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "Lets the paired mobile app follow and continue conversations"
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+rcgen = { version = "0.14.12", default-features = false, features = ["crypto", "ring"] }
+ring = "0.17.14"
+rustls = { version = "0.23.49", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+serde = { version = "1", features = ["derive"] }
+serde_json.workspace = true
+ws-product.workspace = true
+ws-storage.workspace = true
+
+[dev-dependencies]
+tempfile = "3.27.0"

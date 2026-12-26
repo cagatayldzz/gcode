@@ -46,6 +46,7 @@ mod general;
 mod layout;
 mod library;
 pub(crate) mod look;
+mod mobile;
 mod models;
 mod profile;
 mod shortcuts;
@@ -64,6 +65,7 @@ pub(crate) enum Page {
   Connectors,
   ComputerUse,
   AppSnap,
+  Mobile,
   Storage,
   Archive,
   Privacy,
@@ -132,7 +134,7 @@ const SECTIONS: [(&str, &[Entry]); 5] = [
     &[
       entry("Agents", "icons/bot.svg", &[Page::Agents, Page::Models, Page::Skills]),
       entry("Usage", "icons/gauge.svg", &[Page::Usage]),
-      entry("Connections", "icons/plug.svg", &[Page::Connectors, Page::ComputerUse, Page::AppSnap]),
+      entry("Connections", "icons/plug.svg", &[Page::Connectors, Page::ComputerUse, Page::AppSnap, Page::Mobile]),
     ],
   ),
   ("Workspace", &[entry("Storage", "icons/hard-drive.svg", &[Page::Storage]), entry("Archive", "icons/archive.svg", &[Page::Archive])]),
@@ -178,6 +180,7 @@ impl Page {
       Self::Connectors => "Connectors",
       Self::ComputerUse => "Computer use",
       Self::AppSnap => "AppSnap",
+      Self::Mobile => "Mobile",
       Self::Storage => "Storage",
       Self::Archive => "Archive",
       Self::Privacy => "Privacy",
@@ -224,6 +227,7 @@ impl Page {
       Self::Connectors => "icons/plug.svg",
       Self::ComputerUse => "icons/monitor.svg",
       Self::AppSnap => "icons/camera.svg",
+      Self::Mobile => "icons/smartphone.svg",
       Self::ProjectsFolder => "icons/folder-cog.svg",
       Self::Storage => "icons/hard-drive.svg",
       Self::Archive => "icons/archive.svg",
@@ -248,6 +252,7 @@ impl Page {
       Self::Connectors => tr("settingsConnectorsPage").into(),
       Self::ComputerUse => tr("settingsComputerPage").into(),
       Self::AppSnap => tr("settingsAppSnapPage").into(),
+      Self::Mobile => trf("settingsMobilePage", &[&ws_product::NAME]),
       Self::Storage => tr("settingsStoragePage").into(),
       Self::Archive => tr("settingsArchivePage").into(),
       Self::Privacy => tr("settingsPrivacyPage").into(),
@@ -283,6 +288,7 @@ impl Page {
       Self::Connectors => "connectors mcp server linear notion sentry vercel supabase stripe",
       Self::ComputerUse => "computer use desktop accessibility screen recording",
       Self::AppSnap => "appsnap screenshot window capture",
+      Self::Mobile => "mobile phone iphone ios remote pair qr code",
       Self::Storage => "storage disk size data folder conversations attachments",
       Self::Archive => "archive archived conversations restore",
       Self::Privacy => "privacy analytics telemetry environment variables updates",
@@ -378,6 +384,8 @@ impl SettingsWindow {
       }),
       // A change made here or in another window of the profile redraws the controls.
       cx.observe(&model, |_, _, cx| cx.notify()),
+      // The pairing code appears once it is made, and changes with a new secret.
+      cx.observe_global::<crate::remote::RemoteAccess>(|_, cx| cx.notify()),
       cx.subscribe_in(&search, window, |this, _, event: &InputEvent, _, cx| match event {
         InputEvent::Change => cx.notify(),
         // Enter opens the first page that matches.
@@ -1036,6 +1044,7 @@ impl SettingsWindow {
       Page::Conversations => self.conversations(cx).into_any_element(),
       Page::ComputerUse => self.computer_use(cx).into_any_element(),
       Page::AppSnap => self.app_snap(cx).into_any_element(),
+      Page::Mobile => self.mobile(cx).into_any_element(),
       Page::Privacy => self.privacy(cx).into_any_element(),
       Page::Advanced => self.advanced(cx).into_any_element(),
       Page::Profile | Page::Models | Page::Skills | Page::Connectors | Page::Storage | Page::Archive => self.made_view(window, cx).into_any_element(),

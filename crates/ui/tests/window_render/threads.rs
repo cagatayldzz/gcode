@@ -1389,6 +1389,7 @@ fn a_turn_is_taken_back_from_its_checkpoint(cx: &mut TestAppContext) {
 /// A file changed by a command is listed under the turn with its line counts, and choosing it shows its diff at the right.
 #[gpui_kit::test]
 fn a_file_changed_by_a_command_opens_its_diff_from_the_turn(cx: &mut TestAppContext) {
+  use gpui_kit::test::TestQueryExt as _;
   let data = scratch_data_dir();
   let project = data.path().join("project");
   fs::create_dir_all(&project).unwrap();
@@ -1444,6 +1445,19 @@ fn a_file_changed_by_a_command_opens_its_diff_from_the_turn(cx: &mut TestAppCont
   wait_until(cx, "the lines are counted and saved", &|_| {
     let text: String = saved().split_whitespace().collect();
     text.contains(r#""added":2,"removed":1"#)
+  });
+  // The card belongs to the answer: it stands above the actions on it.
+  wait_until(cx, "the answer has its actions under the card", &|cx| {
+    cx.update_window(handle, |_, window, _| {
+      let card = window.try_find("chat-written-0-notes.txt").map(|card| card.bounds().top());
+      let actions = window
+        .elements()
+        .into_iter()
+        .find(|element| element.path().iter().any(|id| id.to_string().starts_with("chat-reply-to-")))
+        .map(|reply| reply.bounds().top());
+      matches!((card, actions), (Some(card), Some(actions)) if card < actions)
+    })
+    .unwrap()
   });
   cx.update_window(handle, |_, window, cx| window.click("chat-written-0-notes.txt", cx)).unwrap();
   wait_until(cx, "the diff of the file is shown", &|cx| {

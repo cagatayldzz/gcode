@@ -167,7 +167,7 @@ impl Chat {
     }
   }
 
-  /// What the turn ended with: the last reply, what went wrong and the actions on the answer.
+  /// What the turn ended with: the last reply, what went wrong, the files it changed and the actions on the answer.
   fn render_answer(&self, start: usize, items: &[Item], last: bool, cx: &mut Context<Self>) -> AnyElement {
     let muted = cx.theme().muted_foreground;
     let working = last && self.conversation.working;
@@ -193,6 +193,10 @@ impl Chat {
         Item::Notice { text } => answer.push(div().text_color(cx.theme().danger).child(text.clone()).into_any_element()),
         _ => {}
       }
+    }
+    // What the turn changed stands between what was said and the actions on it, which therefore end the turn.
+    if !working {
+      answer.extend(self.render_changes(start, items, last, cx));
     }
     if !working && !replies.is_empty() {
       let reply = self.reply_button(format!("chat-reply-to-{answered}"), replies.trim_end().to_string(), tr("turnsReplyResponse"), cx);
@@ -830,7 +834,7 @@ impl Chat {
       .child(div().text_color(palette.deleted).child(format!("-{removed}")))
   }
 
-  /// The card under the answer of a turn that changed files: how much changed, and each file, which opens its diff.
+  /// The card of a turn that changed files: how much changed, and each file, which opens its diff.
   fn render_changes(&self, turn: usize, items: &[Item], last: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
     let (root, files) = self.changes_of(items)?;
     let palette = colors(cx);

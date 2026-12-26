@@ -78,12 +78,15 @@ mod automations;
 // Keeps track of bases that fell behind `origin` and of pull requests that conflict.
 mod base_state;
 mod branches;
-// Counts what a window owns, for the retention test.
-mod browser_agent;
+// What assistants do with the browser. Only macOS has the web view they drive, so elsewhere nothing would call it.
 #[cfg(target_os = "macos")]
+mod browser_agent;
 pub(crate) use browser_agent::run_browser_call;
+#[cfg(target_os = "macos")]
+pub(crate) use remote::{detail as remote_detail, summary as remote_summary};
 mod browser_pane;
 mod browser_window;
+// Counts what a window owns, for the retention test.
 mod census;
 mod changes;
 mod chat_sync;
@@ -157,6 +160,7 @@ mod projects;
 mod pull_request_work;
 mod push_work;
 mod quick_open;
+mod remote;
 mod render_git;
 mod render_history;
 mod render_menus;
