@@ -14,6 +14,7 @@ mod header;
 mod inline_edit;
 mod outline;
 mod process;
+mod remote;
 mod requests;
 mod rows;
 mod saving;

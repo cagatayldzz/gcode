@@ -82,6 +82,8 @@ mod keep_awake;
 mod keymap_view;
 pub mod large_file;
 mod pull_request_review;
+mod remote;
+pub use remote::enable_remote_access;
 mod shortcut_editor;
 pub mod strings;
 // The wording of tool steps in a conversation, public for its tests.

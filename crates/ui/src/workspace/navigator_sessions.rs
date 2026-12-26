@@ -288,7 +288,7 @@ impl Workspace {
       let period = if session.pinned {
         tr("navPinned")
       } else if running(&session) {
-        tr("commonInProgress")
+        tr("commonWorkingNow")
       } else if !session.status.finished() {
         tr("navRecent")
       } else {

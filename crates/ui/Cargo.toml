@@ -34,6 +34,9 @@ ws-git.workspace = true
 ws-disk.workspace = true
 ws-commitgen.workspace = true
 ws-conversation.workspace = true
+ws-remote.workspace = true
+# Draws the code a phone is paired with.
+qrcode = { version = "0.14.1", default-features = false, features = ["svg"] }
 ws-language.workspace = true
 anyhow = "1.0.105"
 lsp-types = { version = "0.97.0", features = ["proposed"] }

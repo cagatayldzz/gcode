@@ -276,7 +276,7 @@ impl Render for RepositoryTool {
     v_flex()
       .gap_3()
       .children(self.notice.clone().map(|(kind, text)| feedback(kind, text, cx)))
-      .when(self.busy, |view| view.child(feedback(Feedback::Loading, tr("gitMaintenanceWorking"), cx)))
+      .when(self.busy, |view| view.child(feedback(Feedback::Loading, tr("commonWorkingNow"), cx)))
       .child(body)
   }
 }
