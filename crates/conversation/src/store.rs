@@ -142,11 +142,12 @@ fn take_in(folder: &Path, path: &Path, known: Option<u64>) -> Result<(), String>
   if path.file_stem().and_then(|stem| stem.to_str()) != Some(id) {
     return Err("Its id does not match the name of its file.".into());
   }
-  let connection = block_on(database::connect(folder))?;
+  let mut connection = block_on(database::connect(folder))?;
   // Rows with later work than the file are kept. A document without the time counts as never used.
   let updated = |document: &Map<String, Value>| document.get(UPDATED).and_then(Value::as_u64).unwrap_or(0);
-  let newer =
-    block_on(database::read(&connection, id))?.and_then(|row| document_of(&row).ok()).is_some_and(|there| updated(&there) > updated(&document));
+  let newer = block_on(database::read_snapshot(&mut connection, id))?
+    .and_then(|row| document_of(&row).ok())
+    .is_some_and(|there| updated(&there) > updated(&document));
   if !newer {
     // What goes in is the conversation as this build writes it, so that an older format is not stored under the current number.
     let mut current = serde_json::to_value(&conversation).map_err(|error| error.to_string())?;
@@ -203,7 +204,7 @@ pub(crate) fn document(folder: &Path, id: &str) -> Result<Option<Map<String, Val
     // A file that cannot be read leaves the rows as they are.
     let _ = take_in(folder, &file, taken(folder)?.get(id).copied());
   }
-  let row = block_on(async { database::read(&database::connect(folder).await?, id).await })?;
+  let row = block_on(async { database::read_snapshot(&mut database::connect(folder).await?, id).await })?;
   row.map(|row| document_of(&row)).transpose()
 }
 
@@ -219,9 +220,10 @@ pub(crate) fn read_all(folder: &Path) -> Result<(Vec<Conversation>, Vec<Unreadab
   if ids.is_empty() {
     return Ok((found, unreadable));
   }
-  let connection = block_on(database::connect(folder))?;
+  let mut connection = block_on(database::connect(folder))?;
+  // Each conversation is a snapshot of its own, so that a long list does not hold one open. One deleted since is left out.
   for id in ids.keys() {
-    let read = block_on(database::read(&connection, id)).and_then(|row| row.map(|row| document_of(&row).and_then(parse)).transpose());
+    let read = block_on(database::read_snapshot(&mut connection, id)).and_then(|row| row.map(|row| document_of(&row).and_then(parse)).transpose());
     match read {
       Ok(conversation) => found.extend(conversation),
       Err(reason) => unreadable.push(Unreadable { path: folder.join(database::FILE), reason: format!("Conversation {id}: {reason}") }),
@@ -285,7 +287,7 @@ pub fn saved_texts(folder: &Path) -> io::Result<Vec<String>> {
   ids
     .keys()
     .map(|id| {
-      let row = block_on(async { database::read(&database::connect(folder).await?, id).await }).map_err(io::Error::other)?;
+      let row = block_on(async { database::read_snapshot(&mut database::connect(folder).await?, id).await }).map_err(io::Error::other)?;
       Ok(row.map_or_else(String::new, |row| format!("{}\n{}", row.header, row.items.join("\n"))))
     })
     .collect()

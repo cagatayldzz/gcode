@@ -19,7 +19,7 @@ waits for the host. `crates/ui/src/session_host.rs` decides which backend a new 
 | Host cannot take it | The shell runs in the app, and a notification says it will end with the app |
 | A pane, tab or window is closed | The program is ended |
 | The app quits or restarts | Shells with a program in the foreground stay; idle shells end; a host left with nothing running is stopped |
-| A project's terminals are next needed | Each kept shell of the project comes back in a tab of its own; one that ended meanwhile is forgotten |
+| A project's terminals are next needed | Each kept shell of the project comes back in a tab of its own, behind the tab in use; one that ended meanwhile is forgotten |
 | Safe mode | Nothing is brought back |
 | The host is gone | The pane says so. Nothing is started again |
 
@@ -27,6 +27,18 @@ The host is available when its executable lies next to the app's (the macOS bund
 terminal settings. A terminal is stored with its project folder and the key of its shell integration marks; the values that an
 export redacts are read again from the project's grants. After reattaching, commands run before are no longer marked as blocks,
 and splits are not restored.
+
+Looking for kept terminals and attaching them happens on the background executor (`crates/ui/src/workspace/kept_terminals.rs`), so
+a slow host does not hold up the window. A shell that would be started for an empty terminal area waits until the answer is known.
+
+| Answer | What the window does |
+| --- | --- |
+| No host runs | Starts the shell that was waited for, and looks again on the next visit |
+| The host lists its terminals, also none | Attaches the project's free ones and does not ask again |
+| The host does not answer, or an attach fails | Asks twice more (after 0.5 and 2 seconds), then says so and starts no shell in its place; the next visit asks again |
+
+A terminal opened by hand does not wait. A terminal attached for a project that has left the window meanwhile is detached, not
+ended.
 
 ## Ownership
 

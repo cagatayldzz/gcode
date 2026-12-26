@@ -144,6 +144,13 @@ impl EventEmitter<TerminalExited> for Terminal {}
 impl EventEmitter<TerminalActivityChanged> for Terminal {}
 
 impl Started {
+  /// Says whether dropping the shell before it has a view leaves its hosted program running. See
+  /// [`Session::leave_running_on_release`].
+  #[cfg(unix)]
+  pub(crate) fn leave_running_on_release(&self, leave: bool) {
+    self.session.leave_running_on_release(leave);
+  }
+
   /// Why the shell could not be handed to the session host, if it was meant to be.
   pub(crate) fn not_kept(&self) -> Option<&std::io::Error> {
     self.not_kept.as_ref()
@@ -209,6 +216,20 @@ impl Terminal {
     owner: crate::session_host::Owner,
     cx: &App,
   ) -> std::io::Result<Started> {
+    Self::starter(directory, program, environment, scrollback, integration, owner, cx)()
+  }
+
+  /// What [`Terminal::start`] does, prepared here and run by the caller, which may be a background thread: starting or attaching a
+  /// hosted shell waits for the session host.
+  pub fn starter(
+    directory: PathBuf,
+    program: Option<(String, Vec<String>)>,
+    environment: Vec<(String, String)>,
+    scrollback: usize,
+    integration: Option<PathBuf>,
+    owner: crate::session_host::Owner,
+    cx: &App,
+  ) -> impl FnOnce() -> std::io::Result<Started> + Send + 'static {
     let (sender, receiver) = futures::channel::mpsc::unbounded::<SessionEvent>();
     let pending = Arc::new(AtomicBool::new(false));
     let notify_pending = pending.clone();
@@ -254,8 +275,10 @@ impl Terminal {
       }
       let _ = sender.unbounded_send(event);
     };
-    let (session, not_kept) = crate::session_host::open(owner, options, notify)?;
-    Ok(Started { session, receiver, pending, queued, title, rang, directory, is_shell, not_kept })
+    move || {
+      let (session, not_kept) = crate::session_host::open(owner, options, notify)?;
+      Ok(Started { session, receiver, pending, queued, title, rang, directory, is_shell, not_kept })
+    }
   }
 
   /// Ask for the shell's folder now, for a reattached shell that moved since it was opened.

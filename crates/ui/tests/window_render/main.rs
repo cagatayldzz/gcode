@@ -14,6 +14,8 @@ mod build_profile;
 mod editor;
 mod git;
 mod idle_profile;
+#[cfg(unix)]
+mod kept_terminals;
 mod settings;
 mod terminal;
 mod threads;

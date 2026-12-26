@@ -133,6 +133,10 @@ impl Workspace {
       self.new_terminal(&NewTerminal, window, cx);
     } else {
       self.show_drawer_terminal(window, cx);
+      // Showing waits for the terminals that were kept; asking for a new one does not.
+      if self.arrangement().is_none() && self.drawer_shown() {
+        self.new_terminal(&NewTerminal, window, cx);
+      }
     }
   }
 

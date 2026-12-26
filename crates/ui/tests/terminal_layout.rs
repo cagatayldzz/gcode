@@ -158,3 +158,13 @@ fn tabs_and_panes_stop_at_their_caps_over_the_whole_project() {
   // A pane that is in no tab is treated as shallow, so a stale request is not blamed on depth.
   assert_eq!(tabs.room_to_split(&42, 4, 24), Ok(()));
 }
+
+/// A tab that arrives by itself is shown only when there was none.
+#[test]
+fn a_tab_added_behind_leaves_the_shown_one() {
+  let mut tabs = Arrangement::new();
+  tabs.add_tab_behind(1);
+  assert_eq!(tabs.current(), Some(&Node::Pane(1)));
+  tabs.add_tab_behind(2);
+  assert_eq!((tabs.active, tabs.panes()), (0, vec![&1, &2]));
+}

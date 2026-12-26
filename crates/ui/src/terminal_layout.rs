@@ -176,6 +176,12 @@ impl<T: PartialEq + Clone> Arrangement<T> {
     self.active = self.tabs.len() - 1;
   }
 
+  /// Opens a tab with one pane behind the shown one, for a pane that arrives by itself and must not take the user's place. In an
+  /// empty arrangement it is the shown one.
+  pub fn add_tab_behind(&mut self, pane: T) {
+    self.tabs.push(Node::Pane(pane));
+  }
+
   /// Shows another tab.
   pub fn select(&mut self, index: usize) {
     if index < self.tabs.len() {

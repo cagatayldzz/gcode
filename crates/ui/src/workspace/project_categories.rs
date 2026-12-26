@@ -11,6 +11,10 @@ impl Workspace {
     // What the project still runs in the background (a push, a search) stops with it.
     self.jobs.cancel_owner(&path.to_string_lossy());
     self.terminal_tabs.remove(path);
+    // A search still under way must not bring terminals to a project that left, and one added again is searched again.
+    self.kept_discoveries.remove(path);
+    #[cfg(unix)]
+    self.adopted_terminals.remove(path);
     self.side_shells.retain(|shell| shell.root != path);
     self.side_views.forget(path);
     if let Some(view) = self.retained.view_mut(path) {

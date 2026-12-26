@@ -100,51 +100,7 @@ impl Workspace {
     if !root.is_dir() {
       return;
     }
-    self.adopt_kept_terminals(&root, window, cx);
-    if self.terminal_tabs.get(&root).is_none_or(Arrangement::is_empty) {
-      if let Some(terminal) = self.start_terminal(root.clone(), window, cx) {
-        self.terminal_tabs.entry(root).or_insert_with(Arrangement::new).add_tab(terminal);
-      }
-    }
-  }
-
-  /// Shows the terminals the session host kept for `root`, each in a tab, once per window. Nothing is started again: a shell
-  /// that ended while the app was closed is forgotten, and one another window shows stays there.
-  fn adopt_kept_terminals(&mut self, root: &Path, window: &mut Window, cx: &mut Context<Self>) {
-    #[cfg(unix)]
-    {
-      let Some(host) = crate::session_host::host_to_adopt_from() else { return };
-      if !self.adopted_terminals.insert(root.to_path_buf()) {
-        return;
-      }
-      for kept in host.kept().into_iter().filter(|kept| kept.owner == root && !kept.in_use) {
-        if kept.ended {
-          host.discard(kept.id);
-          continue;
-        }
-        // What does not fit stays in the host and comes back at the next start.
-        if self.tab_room(root).is_err() {
-          break;
-        }
-        let launch = Launch { project: root.to_path_buf(), kind: ProcessKind::Shell };
-        // The variables are not given to the running shell; they name what an export of its output must leave out.
-        let (_, environment) = self.launch_parts(None, &launch, cx);
-        let scrollback = self.settings.read(cx).preferences.terminal_scrollback as usize;
-        let owner = crate::session_host::Owner::Kept { host: host.clone(), id: kept.id };
-        match Terminal::start(root.to_path_buf(), None, environment, scrollback, None, owner, cx) {
-          Ok(started) => {
-            let terminal = self.wire_terminal(started, root.to_path_buf(), window, cx);
-            terminal.read(cx).refresh_directory();
-            self.terminal_tabs.entry(root.to_path_buf()).or_insert_with(Arrangement::new).add_tab(terminal);
-          }
-          Err(error) => window.push_notification(crate::failure(trf("terminalsReattachTerminalFailed", &[&error])), cx),
-        }
-      }
-    }
-    #[cfg(not(unix))]
-    {
-      let _ = (root, window, cx);
-    }
+    self.ensure_shell_in(root, window, cx);
   }
 
   /// Called while the app quits: running commands stay with the session host, idle shells end as they always did.
@@ -245,7 +201,13 @@ impl Workspace {
   }
 
   /// Makes the view of a started shell and follows what it reports.
-  fn wire_terminal(&mut self, started: crate::terminal::Started, root: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Entity<Terminal> {
+  pub(super) fn wire_terminal(
+    &mut self,
+    started: crate::terminal::Started,
+    root: PathBuf,
+    window: &mut Window,
+    cx: &mut Context<Self>,
+  ) -> Entity<Terminal> {
     let terminal = cx.new(|cx| Terminal::new(started, cx));
     let mut subscriptions = Vec::new();
     // However the pane goes (closed, or its project removed), what follows it goes too.
@@ -446,12 +408,7 @@ impl Workspace {
       window.push_notification(crate::failure(tr("terminalsFindHomeFailed")), cx);
       return;
     };
-    self.adopt_kept_terminals(&root, window, cx);
-    if self.terminal_tabs.get(&root).is_none_or(Arrangement::is_empty) {
-      if let Some(terminal) = self.start_terminal(root.clone(), window, cx) {
-        self.terminal_tabs.entry(root).or_insert_with(Arrangement::new).add_tab(terminal);
-      }
-    }
+    self.ensure_shell_in(root, window, cx);
     self.focus_terminal(window, cx);
     cx.notify();
   }

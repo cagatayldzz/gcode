@@ -50,8 +50,21 @@ pub(crate) fn leave_kept_terminals() {
   SAFE_START.store(true, std::sync::atomic::Ordering::Release);
 }
 
+/// The executable a test names in place of the one shipped with the app.
+static PROGRAM_OVERRIDE: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
+
+/// Makes the windows of this process use a session host in their data directory, started from `program` when none answers; `None`
+/// goes back to the shipped one. For headless tests, which have no app bundle.
+pub fn use_session_host_program(program: Option<PathBuf>) {
+  *PROGRAM_OVERRIDE.lock().unwrap_or_else(|error| error.into_inner()) = program;
+}
+
 /// The host of this data directory, when this build has one.
 pub(crate) fn host() -> Option<SessionHost> {
+  #[cfg(unix)]
+  if let Some(program) = PROGRAM_OVERRIDE.lock().unwrap_or_else(|error| error.into_inner()).clone() {
+    return Some(SessionHost { folder: ws_storage::data_dir().join(FOLDER), program });
+  }
   #[cfg(target_os = "macos")]
   {
     let program = std::env::current_exe().ok()?.parent()?.join(PROGRAM);

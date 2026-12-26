@@ -89,16 +89,25 @@ pub struct KeptTerminal {
 }
 
 impl SessionHost {
-  /// The terminals a running host holds. None is started to ask.
-  pub fn kept(&self) -> Vec<KeptTerminal> {
-    let Ok(terminals) = Client::connect(&self.folder).and_then(|mut client| client.list()) else { return Vec::new() };
-    terminals
-      .into_iter()
-      .filter_map(|terminal| {
-        let (owner, _) = read_note(&terminal.note)?;
-        Some(KeptTerminal { id: terminal.id, owner, ended: terminal.exit.is_some(), in_use: terminal.owned })
-      })
-      .collect()
+  /// The terminals a running host holds, or `None` when no host runs; none is started to ask. An error means that a host may be
+  /// there and did not answer, so its terminals are unknown and it is worth asking again. This waits for the host.
+  pub fn kept(&self) -> io::Result<Option<Vec<KeptTerminal>>> {
+    let mut client = match Client::connect(&self.folder) {
+      Ok(client) => client,
+      // No key or socket, or a socket nobody listens on any more: there is no host.
+      Err(error) if matches!(error.kind(), io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused) => return Ok(None),
+      Err(error) => return Err(error),
+    };
+    let terminals = client.list()?;
+    Ok(Some(
+      terminals
+        .into_iter()
+        .filter_map(|terminal| {
+          let (owner, _) = read_note(&terminal.note)?;
+          Some(KeptTerminal { id: terminal.id, owner, ended: terminal.exit.is_some(), in_use: terminal.owned })
+        })
+        .collect(),
+    ))
   }
 
   /// End a kept terminal that nobody will show.
@@ -189,6 +198,12 @@ impl Session {
     Ok(Self::follow(client, id, attached, commands, options, Arc::new(notify)))
   }
 
+  /// Says whether releasing this session leaves its hosted program running instead of ending it. A session that was attached but
+  /// is not shown yet is released that way, so that dropping it on the way to the interface costs nobody their work.
+  pub fn leave_running_on_release(&self, leave: bool) {
+    self.leave_running.store(leave, Ordering::Release);
+  }
+
   /// Whether the program goes on when the app ends.
   pub fn is_persistent(&self) -> bool {
     matches!(self.sender, Link::Hosted(_))
@@ -250,6 +265,7 @@ impl Session {
       secrets: options.environment.iter().map(|(_, value)| value.clone()).collect(),
       child_id: attached.pid,
       foreground,
+      leave_running: AtomicBool::new(false),
       // The host starts the login shell the way a terminal of this process does, through `login` on macOS.
       #[cfg(target_os = "macos")]
       starts_through_login: true,

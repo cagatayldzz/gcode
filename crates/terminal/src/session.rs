@@ -322,6 +322,9 @@ pub struct Session {
   pub(crate) notify: Notify,
   #[cfg(unix)]
   pub(crate) directory_refresh: Arc<Mutex<DirectoryRefresh>>,
+  /// Set while releasing this session must not end its hosted program.
+  #[cfg(unix)]
+  pub(crate) leave_running: std::sync::atomic::AtomicBool,
 }
 
 /// Keeps the state needed to update the shell's working directory.
@@ -402,6 +405,8 @@ impl Session {
       foreground,
       #[cfg(target_os = "macos")]
       starts_through_login,
+      #[cfg(unix)]
+      leave_running: Default::default(),
       #[cfg(unix)]
       notify: proxy.notify.clone(),
       #[cfg(unix)]
@@ -904,10 +909,11 @@ impl Drop for Session {
       Link::Local(sender) => {
         let _ = sender.send(Msg::Shutdown);
       }
-      // Releasing a hosted terminal ends its program like any other, except while the app quits: then it is what survives.
+      // Releasing a hosted terminal ends its program like any other, except while the app quits (then it is what survives) and for
+      // one that was never shown.
       #[cfg(unix)]
       Link::Hosted(sender) => {
-        if !crate::hosted::keeping() {
+        if !crate::hosted::keeping() && !self.leave_running.load(std::sync::atomic::Ordering::Acquire) {
           let _ = sender.send(crate::hosted::Request::Close(None));
         }
         // Always last: the emulator itself holds a sender, so the thread that carries requests has to be told to stop.
