@@ -790,6 +790,8 @@ impl Conversation {
       Event::Turn(_) => return,
       // Answered by whoever keeps the line for the files.
       Event::EditRequest { .. } => return,
+      // Turned into the end of the turn by whoever wrote the line, who can say it in the user's words.
+      Event::Unwritable(_) => return,
       Event::Permission(request) => self.waiting.push(request),
       Event::Withdrawn(id) => self.waiting.retain(|request| request.id != id),
       Event::Context(tokens) => self.context_used = tokens,

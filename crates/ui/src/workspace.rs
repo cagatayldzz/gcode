@@ -125,7 +125,9 @@ mod backup_actions;
 mod backup_restore;
 mod git_tools;
 mod helpers;
+// Brings back the terminals the session host kept.
 mod history_edit;
+mod kept_terminals;
 mod layout;
 mod lifecycle;
 mod missing_project;
@@ -846,6 +848,8 @@ pub struct Workspace {
   /// Folders whose terminals kept by the session host were already brought back. The host exists on Unix only.
   #[cfg(unix)]
   adopted_terminals: std::collections::HashSet<PathBuf>,
+  /// The projects whose kept terminals are being looked for.
+  kept_discoveries: HashMap<PathBuf, kept_terminals::KeptDiscovery>,
   /// The changes and the code shown inside the panel at the right.
   side_views: side_views::SideViews,
   /// What follows each terminal pane. An entry goes with its pane: a focus listener would otherwise stay with the window for good.

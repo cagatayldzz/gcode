@@ -90,7 +90,7 @@ impl Hosting {
 
   /// The folders whose shells the host holds.
   fn owners(&self) -> Vec<PathBuf> {
-    self.host.kept().into_iter().filter(|kept| !kept.ended).map(|kept| kept.owner).collect()
+    self.host.kept().expect("the host answers").into_iter().flatten().filter(|kept| !kept.ended).map(|kept| kept.owner).collect()
   }
 }
 

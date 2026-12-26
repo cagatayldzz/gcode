@@ -374,7 +374,8 @@ with a notification.
 The conversations are rows of one Turso database, `conversations/conversations.db`, with its `-wal` and `-tshm` files (all mode 0600):
 `conversations` holds the fields of each with its format (`TRANSCRIPT_VERSION`) and the time it was saved, `items` one row per
 transcript entry, and `files` which files of earlier versions were taken in. A save writes only the entries that changed, in one
-transaction. Every running app opens the same database with the multiprocess log, which the engine still calls experimental, and
+transaction, and a conversation is read in one too, so that its fields and entries are of the same revision even while another app
+saves or deletes it. Every running app opens the same database with the multiprocess log, which the engine still calls experimental, and
 looks at the saved times once a second to take in what the others wrote. The statements are in `ws-conversation` `src/sql/`.
 
 Earlier versions wrote each conversation to `conversations/<id>.json`. Such a file is taken into the database when it is first seen
@@ -396,11 +397,25 @@ it to quit, and stops only the app, not the relays.
 Any other quit, closing a window or deleting the conversation ends the assistant; a relay that no app is attached to for ten
 minutes ends it too. Only turns started by a version with relays survive an update.
 
+### Output that waits to be taken in
+
+A thread reads each assistant and passes the events to the interface through a queue bounded in bytes (`ws-conversation`
+`queue.rs`): at most 4 MiB wait (`QUEUE_LIMIT`), and waiting text is joined in pieces of at most 64 KiB. A full queue stops only
+the reading. A direct child then waits on its pipe; a relayed assistant goes on writing to `output.jsonl`, and the app reads on
+from there, also after a hand over, which records the position of the last line taken in. An event larger than the limit is never
+cut or dropped, as a permission request has to be answered with what it carried: it is let in alone, into an empty queue. Outside
+the queue the reading thread holds only the line it is passing on. Lines to a direct child are written by a thread of their own,
+so that the interface never waits for a program that is itself waiting to be read.
+
 Before a message is written to the assistant, the working tree (every file Git does not ignore) is saved as a commit under
 `refs/<name>/checkpoints/<conversation>/<message>` of the project's repository (`ws-git` `checkpoint.rs`), built with a copy of the
 index so that neither the index nor HEAD changes. The message waits until it is saved. *Restore files* on a message puts back the
-files the conversation changed since then, after asking; the state before the restore is saved too, for Undo. The references are
-removed with the conversation. A folder outside Git has no checkpoints.
+files the conversation changed since then, after asking (`ws-git` `restore.rs`). Before writing, the raw content of each file it is
+about to replace, also an ignored one, is saved under a new `…/<message>-recovery-<time>-<n>` reference, which is never written
+over; Undo gives it back. A restore that would remove a file it was not asked for is refused. When a step fails, the earlier ones
+are rolled back; a file that cannot be is named in a notification that stays, with a button to recover. Recovering saves its own
+recovery point and rolls back the same way. The references are removed with the conversation. A folder outside Git has no
+checkpoints.
 
 A conversation started from an issue (*Send to agent* in Code Review) names it in its first message, and the pull request
 opened from it ends with `Closes #N`. On GitHub the issue follows the work (`workspace/issue_stages.rs`): *In progress* when the

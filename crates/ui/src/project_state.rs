@@ -53,6 +53,11 @@ impl<V> Retained<V> {
     (self.views.remove(root), self.drafts.take(root))
   }
 
+  /// How many projects have a view kept for them.
+  pub(crate) fn len(&self) -> usize {
+    self.views.len()
+  }
+
   /// The view of a project that is not open, to follow something that changed meanwhile.
   pub(crate) fn view_mut(&mut self, root: &Path) -> Option<&mut V> {
     self.views.get_mut(root)

@@ -1,7 +1,10 @@
 //! The assistant's process: lines written to it, events read from it.
 
-use crate::{relay, Event, Protocol, Request};
-use futures::channel::mpsc::{unbounded, UnboundedReceiver, UnboundedSender};
+use crate::{
+  event_queue,
+  queue::{EventSender, Handle},
+  relay, Event, Events, Protocol, Request, QUEUE_LIMIT,
+};
 use serde::{Deserialize, Serialize};
 use std::{
   fs::File,
@@ -10,7 +13,7 @@ use std::{
   process::{Child, ChildStdin, Command, Stdio},
   sync::{
     atomic::{AtomicBool, Ordering},
-    Arc,
+    mpsc, Arc,
   },
   time::Instant,
 };
@@ -20,6 +23,9 @@ const LAUNCH: &str = include_str!("../scripts/launch.sh");
 
 /// How much of the error output is kept to explain an early end.
 const ERROR_LIMIT: u64 = 16_000;
+
+/// The most the buffer of a relayed line keeps between lines, so that one huge line does not stay in memory.
+const LINE_BUFFER: usize = 64 * 1024;
 
 /// Where a handed over conversation is described, in its relay folder. Development builds share the folder with releases, but each
 /// takes over only its own turns.
@@ -83,19 +89,23 @@ pub struct Handoff {
 }
 
 /// A running assistant. Dropping it ends the process, unless it was handed over.
-pub struct Process(Link);
+pub struct Process {
+  link: Link,
+  /// Releases the reading thread when it waits for room in the queue.
+  queue: Handle,
+}
 
 /// How the app reaches the assistant.
 enum Link {
-  /// Through pipes of a child of this process.
-  Direct { child: Child, input: ChildStdin },
+  /// Through pipes of a child of this process. Lines are written by a thread of its own, see `write_lines`.
+  Direct { child: Child, input: mpsc::Sender<String> },
   /// Through the files of a relay. `_owner` keeps the relay going for as long as this is held.
   Relayed { run: PathBuf, input: File, _owner: File, relay: Option<Child>, released: Arc<AtomicBool>, handed_over: bool },
 }
 
 impl Process {
   /// Starts the assistant and reads it on a thread of its own until it ends.
-  pub fn start(start: &Start) -> Result<(Self, UnboundedReceiver<Event>), String> {
+  pub fn start(start: &Start) -> Result<(Self, Events), String> {
     match &start.relay {
       Some(relayed) => Self::start_relayed(start, relayed),
       None => Self::start_direct(start),
@@ -103,7 +113,7 @@ impl Process {
   }
 
   /// Starts the assistant as a child that is read through its pipes.
-  fn start_direct(start: &Start) -> Result<(Self, UnboundedReceiver<Event>), String> {
+  fn start_direct(start: &Start) -> Result<(Self, Events), String> {
     let mut child = Command::new(&start.program.0)
       .args(&start.program.1)
       .current_dir(&start.folder)
@@ -116,7 +126,12 @@ impl Process {
     let (Some(input), Some(output), Some(errors)) = (child.stdin.take(), child.stdout.take(), child.stderr.take()) else {
       return Err("The process has no pipes.".into());
     };
-    let (sender, receiver) = unbounded();
+    let (sender, receiver) = event_queue(QUEUE_LIMIT);
+    let (queue, unwritable) = (sender.handle(), sender.handle());
+    // A full queue stops the reading, and a program that cannot write may stop reading too. Writing on a thread of its own keeps
+    // the interface, which is what empties the queue, from waiting for the program then.
+    let (lines, waiting) = mpsc::channel();
+    std::thread::spawn(move || write_lines(input, &waiting, &unwritable));
     let protocol = start.protocol;
     let said = std::thread::spawn(move || {
       let mut text = String::new();
@@ -130,17 +145,17 @@ impl Process {
       for line in BufReader::new(output).lines().map_while(Result::ok) {
         // The events of one line stay together, as in a relayed run. A line that shows nothing is passed on too: the app tells from
         // it that the turn still moves. The position only matters to a relayed run.
-        if !protocol.is_heartbeat(&line) && sender.unbounded_send(Event::Line(protocol.parse(&line), 0)).is_err() {
+        if !protocol.is_heartbeat(&line) && !sender.send(Event::Line(protocol.parse(&line), 0)) {
           return;
         }
       }
-      let _ = sender.unbounded_send(Event::Closed(said.join().unwrap_or_default().trim().to_string()));
+      sender.send(Event::Closed(said.join().unwrap_or_default().trim().to_string()));
     });
-    Ok((Self(Link::Direct { child, input }), receiver))
+    Ok((Self { link: Link::Direct { child, input: lines }, queue }, receiver))
   }
 
   /// Starts the assistant behind a relay of its own.
-  fn start_relayed(start: &Start, relayed: &Relayed) -> Result<(Self, UnboundedReceiver<Event>), String> {
+  fn start_relayed(start: &Start, relayed: &Relayed) -> Result<(Self, Events), String> {
     if relay::busy_elsewhere(&relayed.folder) {
       return Err("This conversation is running in another window of the app.".into());
     }
@@ -166,7 +181,7 @@ impl Process {
   }
 
   /// Takes over the turn an earlier version of the app left running; `None` when there is none or another app has it.
-  pub fn attach(folder: &Path, protocol: &'static dyn Protocol) -> Option<(Self, UnboundedReceiver<Event>, Handoff)> {
+  pub fn attach(folder: &Path, protocol: &'static dyn Protocol) -> Option<(Self, Events, Handoff)> {
     // Renamed first: only one window gets it, and a later start must not apply the same output again.
     let taken = folder.join(format!("{HANDOFF}.{}", std::process::id()));
     std::fs::rename(folder.join(HANDOFF), &taken).ok()?;
@@ -183,27 +198,23 @@ impl Process {
   }
 
   /// Reads the output of a run from `position` on a thread of its own.
-  fn follow(
-    run: PathBuf,
-    owner: File,
-    child: Option<Child>,
-    position: u64,
-    protocol: &'static dyn Protocol,
-  ) -> Result<(Self, UnboundedReceiver<Event>), String> {
+  fn follow(run: PathBuf, owner: File, child: Option<Child>, position: u64, protocol: &'static dyn Protocol) -> Result<(Self, Events), String> {
     let input = relay::append(&run.join(relay::INPUT)).map_err(|error| error.to_string())?;
     let mut output = File::open(run.join(relay::OUTPUT)).map_err(|error| error.to_string())?;
     output.seek(SeekFrom::Start(position)).map_err(|error| error.to_string())?;
-    let (sender, receiver) = unbounded();
+    let (sender, receiver) = event_queue(QUEUE_LIMIT);
+    let queue = sender.handle();
     let released = Arc::new(AtomicBool::new(false));
     let (stopped, folder) = (released.clone(), run.clone());
     std::thread::spawn(move || tail(&folder, output, position, &sender, &stopped, protocol));
-    Ok((Self(Link::Relayed { run, input, _owner: owner, relay: child, released, handed_over: false }), receiver))
+    let link = Link::Relayed { run, input, _owner: owner, relay: child, released, handed_over: false };
+    Ok((Self { link, queue }, receiver))
   }
 
   /// Leaves the turn running for the next version of the app. `handoff` says what was read of it; the run is filled in here. A direct
   /// process cannot be left, which the answer says.
   pub fn hand_over(mut self, mut handoff: Handoff) -> Result<(), String> {
-    let Link::Relayed { run, handed_over, .. } = &mut self.0 else { return Err("This assistant ends with the app.".into()) };
+    let Link::Relayed { run, handed_over, .. } = &mut self.link else { return Err("This assistant ends with the app.".into()) };
     let (Some(folder), Some(name)) = (run.parent(), run.file_name()) else { return Err("The run has no folder.".into()) };
     handoff.run = name.to_string_lossy().into_owned();
     let bytes = serde_json::to_vec(&handoff).map_err(|error| error.to_string())?;
@@ -212,19 +223,31 @@ impl Process {
     Ok(())
   }
 
-  /// Writes one line to the assistant.
+  /// Writes one line to the assistant, without waiting for it to read. A direct process that cannot be written to is also reported
+  /// later, as [`Event::Unwritable`].
   pub fn send(&mut self, line: &str) -> Result<(), String> {
-    let written = match &mut self.0 {
-      Link::Direct { input, .. } => writeln!(input, "{line}").and_then(|()| input.flush()),
+    match &mut self.link {
+      // Fails once an earlier line could not be written.
+      Link::Direct { input, .. } => input.send(line.to_string()).map_err(|_| "The assistant no longer reads its input.".to_string()),
       // One write per line, so that the relay never takes a part for the whole.
-      Link::Relayed { input, .. } => input.write_all(format!("{line}\n").as_bytes()),
-    };
-    written.map_err(|error| error.to_string())
+      Link::Relayed { input, .. } => input.write_all(format!("{line}\n").as_bytes()).map_err(|error| error.to_string()),
+    }
   }
 }
 
-/// Sends the events of a relayed run, each line with the position behind it, until the run ends or nobody listens.
-fn tail(run: &Path, output: File, mut position: u64, sender: &UnboundedSender<Event>, released: &AtomicBool, protocol: &'static dyn Protocol) {
+/// Writes the lines of a direct assistant until it can no longer be written to, which is reported, or is let go.
+fn write_lines(mut input: ChildStdin, lines: &mpsc::Receiver<String>, queue: &Handle) {
+  for line in lines {
+    if let Err(error) = writeln!(input, "{line}").and_then(|()| input.flush()) {
+      queue.report(Event::Unwritable(error.to_string()));
+      return;
+    }
+  }
+}
+
+/// Sends the events of a relayed run, each line with the position behind it, until the run ends or nobody listens. While the queue
+/// is full it reads nothing, and what the assistant writes waits in the file.
+fn tail(run: &Path, output: File, mut position: u64, sender: &EventSender, released: &AtomicBool, protocol: &'static dyn Protocol) {
   let mut reader = BufReader::new(output);
   let mut line = Vec::new();
   let since = Instant::now();
@@ -249,10 +272,11 @@ fn tail(run: &Path, output: File, mut position: u64, sender: &UnboundedSender<Ev
         position += line.len() as u64;
         let text = String::from_utf8_lossy(&line);
         // A heartbeat is not passed on, or a stuck turn would look busy; the next line's position covers it.
-        if !protocol.is_heartbeat(text.trim_end()) && sender.unbounded_send(Event::Line(protocol.parse(text.trim_end()), position)).is_err() {
+        if !protocol.is_heartbeat(text.trim_end()) && !sender.send(Event::Line(protocol.parse(text.trim_end()), position)) {
           return;
         }
         line.clear();
+        line.shrink_to(LINE_BUFFER);
       }
     }
   }
@@ -261,14 +285,16 @@ fn tail(run: &Path, output: File, mut position: u64, sender: &UnboundedSender<Ev
     if let Ok(errors) = File::open(run.join(relay::ERRORS)) {
       let _ = errors.take(ERROR_LIMIT).read_to_end(&mut said);
     }
-    let _ = sender.unbounded_send(Event::Closed(String::from_utf8_lossy(&said).trim().to_string()));
+    sender.send(Event::Closed(String::from_utf8_lossy(&said).trim().to_string()));
   }
 }
 
 impl Drop for Process {
   /// Ends the assistant, except one that was handed over to the next version.
   fn drop(&mut self) {
-    match &mut self.0 {
+    // First, so that a reading thread that waits for room ends too. What already waits can still be taken.
+    self.queue.close();
+    match &mut self.link {
       Link::Direct { child, .. } => {
         let _ = child.kill();
         let _ = child.wait();

@@ -7,6 +7,7 @@ mod history;
 mod process;
 mod protocol;
 mod provider;
+mod queue;
 mod reference;
 mod relay;
 mod store;
@@ -14,6 +15,9 @@ mod transcript;
 mod turn_changes;
 mod usage;
 
+// Only the tests of concurrent reads pause one.
+#[doc(hidden)]
+pub use database::between_reads;
 pub use draft::{load_drafts, save_draft, ThreadDraft};
 pub use edits::{EditLocks, Turn};
 pub use history::{claude_entries, codex_entries, cost, parse_time, report, scan, Agent, Cache, Cost, Entry, Report, Sum, Tokens};
@@ -23,6 +27,7 @@ pub use protocol::{
   reread_line, user_line, Command, Event, Limit, Limits, Question, Request, PLAN_TOOL, QUESTION_TOOL,
 };
 pub use provider::{provider, AppServerProtocol, Found, Logs, Opening, Protocol, Provider, StreamJsonProtocol, PROVIDERS};
+pub use queue::{event_queue, EventSender, Events, COALESCE_LIMIT, QUEUE_LIMIT};
 pub use reference::with_references;
 pub use relay::{busy_elsewhere, run_relay, set_busy};
 pub use store::{revisions_of, saved_text, saved_texts, Unreadable, TRANSCRIPT_VERSION};

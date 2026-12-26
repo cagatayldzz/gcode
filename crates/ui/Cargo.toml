@@ -12,6 +12,10 @@ description = "Interface views built with GPUI Kit"
 [lints]
 workspace = true
 
+[features]
+# Builds the native frame-delivery profile and the profiler of GPUI it reads. Never part of a release of the app.
+frame-profile = ["gpui-kit/profiler"]
+
 [lib]
 doctest = false
 
@@ -70,7 +74,7 @@ tree-sitter-xml = "0.7.0"
 trash = "5"
 
 [target.'cfg(unix)'.dependencies]
-rustix = { version = "1.1.6", features = ["fs"] }
+rustix = { version = "1.1.6", features = ["fs", "time"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # The browser beside a conversation: the system's WebKit view as a child of the window.
@@ -83,6 +87,17 @@ base64 = "0.23.1"
 proptest = "1.12"
 git2.workspace = true
 gpui-kit = { workspace = true, features = ["test-support"] }
+# Tracks every entity handle, so the retention test can tell which ones outlive a closed project.
+gpui-fast = { version = "0.1.23", features = ["leak-detection"] }
+
+# The relay of the kept-terminal tests stands in front of a real session host.
+[target.'cfg(unix)'.dev-dependencies]
+ws-runtime.workspace = true
+
+[[bin]]
+name = "frame-profile"
+path = "src/bin/frame-profile.rs"
+required-features = ["frame-profile"]
 
 [[bench]]
 name = "performance"

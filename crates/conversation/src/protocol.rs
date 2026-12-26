@@ -122,6 +122,8 @@ pub enum Event {
   },
   /// The process ended; the text is what it said on its error output.
   Closed(String),
+  /// A line could not be written to the process; the text says why.
+  Unwritable(String),
   /// What one line of a relayed run reported, and how much of its output is read with it. They are taken in at once, so that a
   /// hand over never splits a line.
   Line(Vec<Event>, u64),

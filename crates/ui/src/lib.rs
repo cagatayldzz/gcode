@@ -151,6 +151,7 @@ pub use extensions::{is_active as extension_active, use_extensions};
 pub use mention_picker::{MentionChoice, MentionPicker, ProjectsChosen};
 pub use menus::menus;
 pub use profiles::{open_last_window, open_window, quit};
+pub use session_host::use_session_host_program;
 pub use workspace::{Workspace, TOOLBAR_HEIGHT};
 
 /// Takes out of this process's environment the account folders it was started with, so that the agent's own sign-in is read as
