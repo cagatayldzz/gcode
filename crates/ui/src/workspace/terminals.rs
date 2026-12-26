@@ -247,11 +247,17 @@ impl Workspace {
   /// Makes the view of a started shell and follows what it reports.
   fn wire_terminal(&mut self, started: crate::terminal::Started, root: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Entity<Terminal> {
     let terminal = cx.new(|cx| Terminal::new(started, cx));
-    self._terminal_subscriptions.push(cx.subscribe_in(&terminal, window, |this, terminal, notice: &SshNotice, window, cx| match notice {
+    let mut subscriptions = Vec::new();
+    // However the pane goes (closed, or its project removed), what follows it goes too.
+    let id = terminal.entity_id();
+    subscriptions.push(cx.observe_release(&terminal, move |this, _, _| {
+      this.terminal_subscriptions.remove(&id);
+    }));
+    subscriptions.push(cx.subscribe_in(&terminal, window, |this, terminal, notice: &SshNotice, window, cx| match notice {
       SshNotice::Reconnect => this.restart_pane(terminal.clone(), window, cx),
       SshNotice::Close => this.close_pane(terminal.clone(), window, cx),
     }));
-    self._terminal_subscriptions.push(cx.subscribe_in(&terminal, window, |this, terminal, exited: &TerminalExited, window, cx| {
+    subscriptions.push(cx.subscribe_in(&terminal, window, |this, terminal, exited: &TerminalExited, window, cx| {
       // A failed SSH connection keeps its pane, so the reason stays readable.
       if terminal.update(cx, |terminal, cx| terminal.keep_after_exit(exited.0, cx)) {
         return;
@@ -261,7 +267,7 @@ impl Workspace {
       }
     }));
     // A bell rung in the pane the user is in asks for nothing.
-    self._terminal_subscriptions.push(cx.subscribe_in(&terminal, window, |this, terminal, _: &TerminalActivityChanged, window, cx| {
+    subscriptions.push(cx.subscribe_in(&terminal, window, |this, terminal, _: &TerminalActivityChanged, window, cx| {
       if this.watches(terminal, window, cx) && terminal.read(cx).needs_attention() {
         terminal.update(cx, |terminal, cx| terminal.mark_seen(cx));
       }
@@ -269,12 +275,12 @@ impl Workspace {
     }));
     let focus = terminal.read(cx).focus_handle(cx);
     let seen = terminal.downgrade();
-    self._terminal_subscriptions.push(cx.on_focus(&focus, window, move |_, _, cx| {
+    subscriptions.push(cx.on_focus(&focus, window, move |_, _, cx| {
       let _ = seen.update(cx, |terminal, cx| terminal.mark_seen(cx));
     }));
     // A long command that ends while the user is looking at something else is announced; one in the focused terminal is not.
     let project = root.clone();
-    self._terminal_subscriptions.push(cx.subscribe_in(&terminal, window, move |this, terminal, finished: &TerminalJobFinished, window, cx| {
+    subscriptions.push(cx.subscribe_in(&terminal, window, move |this, terminal, finished: &TerminalJobFinished, window, cx| {
       let watching = this.watches(terminal, window, cx);
       if !watching {
         terminal.update(cx, |terminal, cx| terminal.mark_done(cx));
@@ -288,6 +294,7 @@ impl Workspace {
         window.push_notification(Notification::info(message), cx);
       }
     }));
+    self.terminal_subscriptions.insert(id, subscriptions);
     terminal
   }
 

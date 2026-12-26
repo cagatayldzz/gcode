@@ -52,6 +52,9 @@ mod explorer;
 mod extensions;
 mod file_icons;
 mod find_bar;
+// The native frame-delivery profile, built only on request.
+#[cfg(all(feature = "frame-profile", unix))]
+pub mod frame_profile;
 mod hosting_listing;
 mod image_menu;
 mod job_scope;
@@ -138,6 +141,8 @@ mod updates;
 mod usage_window;
 mod word_select;
 mod workspace;
+// What a window still owns, read by the retention test.
+pub use workspace::{resource_census, ResourceCensus};
 
 use gpui_kit::*;
 

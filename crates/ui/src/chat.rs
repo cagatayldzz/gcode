@@ -33,7 +33,7 @@ use crate::{
   settings::SettingsModel,
   theme::{colors, FONT_SIZE, FONT_SIZE_SM},
 };
-use futures::{channel::mpsc::UnboundedReceiver, StreamExt as _};
+use futures::StreamExt as _;
 use gpui_kit::{
   component::{
     button::{Button, ButtonVariants as _},
@@ -55,8 +55,8 @@ use std::{
   time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use ws_conversation::{
-  busy_elsewhere, provider, questions_of, save, set_busy, with_references, written_in, Command, Conversation, EditLocks, Event, Handoff, Item,
-  Process, Protocol, Request, Start, StreamJsonProtocol, PLAN_TOOL, QUESTION_TOOL,
+  busy_elsewhere, provider, questions_of, save, set_busy, with_references, written_in, Command, Conversation, EditLocks, Event, Events, Handoff,
+  Item, Process, Protocol, Request, Start, StreamJsonProtocol, PLAN_TOOL, QUESTION_TOOL,
 };
 
 /// What was picked in the card while it could not be applied yet; it is taken up with the next message.
@@ -347,6 +347,12 @@ fn model_name(reported: &str) -> String {
 }
 
 impl Chat {
+  /// What the message box holds, which the frame profile checks its keystrokes against.
+  #[cfg(all(feature = "frame-profile", unix))]
+  pub(crate) fn typed(&self, cx: &App) -> SharedString {
+    self.input.read(cx).value()
+  }
+
   /// The keyboard goes to the message box.
   pub fn focus(&self, window: &mut Window, cx: &mut App) {
     self.input.read(cx).focus_handle(cx).focus(window, cx);

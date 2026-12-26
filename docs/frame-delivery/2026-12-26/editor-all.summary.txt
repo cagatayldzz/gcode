@@ -1,0 +1,21 @@
+run: editor-all
+measured seconds: 20.00
+refresh rate Hz: 120
+frames presented: 1527
+late frames: 3
+missed refreshes: 3
+main thread busy: 66.4 %
+draw (main thread) ms: p50 7.30, p95 7.80, p99 8.07, max 9.31 (1527 samples)
+submit (waits for the display or GPU) ms: p50 0.37, p95 0.41, p99 0.43, max 0.45 (1527 samples)
+work (frame signal to submit) ms: p50 7.31, p95 7.81, p99 8.08, max 9.32 (1527 samples)
+input queue delay ms: p50 0.02, p95 5.79, p99 7.52, max 9.24 (800 samples)
+input to submitted frame ms: p50 13.43, p95 17.88, p99 19.54, max 24.16 (799 samples)
+inputs without a later frame: 1
+window: 1280 x 800
+window active: at start true, at end true
+window began (Unix seconds): 1798243343.833
+typed letters: 334 of 334 arrived
+assistant words: 1000 of 1000 shown once
+permission requests: 6 of 6 answered
+terminal lines: 6000 of 6000 in the history
+load average before the run: { 7.68 4.34 4.48 }

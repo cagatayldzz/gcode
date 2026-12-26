@@ -77,6 +77,7 @@ Rendering is a pure function of state: **no state changes and no focus requests 
 - [Persistence](./persistence.md) — every file gCode writes
 - [Localization](./localization.md) — the language layer and how to add a language
 - [Release profile](./release-profile.md) — measured size and build time of the release settings
+- [Native frame delivery](./frame-delivery.md) — frame and input timings of a real window under load
 - [Distribution and launch](./distribution.md) — package managers, feedback, metrics decision, launch checklist
 - [Forge compiler evaluation](./forge.md) — an experimental release compiler, not used by releases
 - [Backup and restore](./backup.md) — back up, restore, move to a new machine, recover from a lost password

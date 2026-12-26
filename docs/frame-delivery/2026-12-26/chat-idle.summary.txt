@@ -1,0 +1,17 @@
+run: chat-idle
+measured seconds: 20.00
+refresh rate Hz: 120
+frames presented: 39
+late frames: 2
+missed refreshes: 2
+main thread busy: 1.2 %
+draw (main thread) ms: p50 3.86, p95 9.35, p99 9.86, max 9.86 (39 samples)
+submit (waits for the display or GPU) ms: p50 0.17, p95 0.32, p99 0.43, max 0.43 (39 samples)
+work (frame signal to submit) ms: p50 3.87, p95 9.37, p99 9.88, max 9.88 (39 samples)
+input queue delay ms: no samples
+input to submitted frame ms: no samples
+inputs without a later frame: 0
+window: 1280 x 800
+window active: at start true, at end true
+window began (Unix seconds): 1798242474.547
+load average before the run: { 3.93 3.68 5.88 }

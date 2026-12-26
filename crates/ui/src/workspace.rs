@@ -78,7 +78,9 @@ mod automations;
 // Keeps track of bases that fell behind `origin` and of pull requests that conflict.
 mod base_state;
 mod branches;
+// Counts what a window owns, for the retention test.
 mod browser_pane;
+mod census;
 mod changes;
 mod chat_sync;
 mod chat_titles;
@@ -104,6 +106,9 @@ mod file_actions;
 mod folder_claims;
 // The folders shown in a window beside the project's own.
 mod folders;
+// Drives the window of the native frame profile.
+#[cfg(all(feature = "frame-profile", unix))]
+pub(crate) mod frame_profile;
 mod git;
 mod git_history;
 mod git_maintenance;
@@ -172,6 +177,7 @@ mod trust;
 mod window_parts;
 mod window_render;
 
+pub use census::{resource_census, ResourceCensus};
 use file_actions::FileActions;
 use helpers::*;
 use terminals::Launch;
@@ -521,8 +527,6 @@ pub struct Workspace {
   /// The picture shown large over the window, wherever it was opened from.
   image_preview: Option<image_preview::ImagePreview>,
   composer_input: Entity<TextareaState>,
-  /// The optional name of the branch a new conversation's work goes to.
-  composer_branch: Entity<InputState>,
   /// What is attached to the message of a new conversation, in the order of its marks.
   composer_attachments: Vec<PathBuf>,
   /// Which of them had their mark in the message at its last change; one that loses its mark is taken away.
@@ -844,7 +848,8 @@ pub struct Workspace {
   adopted_terminals: std::collections::HashSet<PathBuf>,
   /// The changes and the code shown inside the panel at the right.
   side_views: side_views::SideViews,
-  _terminal_subscriptions: Vec<Subscription>,
+  /// What follows each terminal pane. An entry goes with its pane: a focus listener would otherwise stay with the window for good.
+  terminal_subscriptions: HashMap<EntityId, Vec<Subscription>>,
   /// The welcome screen is drawn instead of the workspace.
   welcome_open: bool,
 }

@@ -14,6 +14,7 @@ repository/
 │   │   │   ├── workspace.rs          the Workspace: one per window
 │   │   │   └── workspace/            `impl Workspace`, split by topic
 │   │   ├── tests/                    headless tests (window render, highlighting, layouts…)
+│   │   ├── src/frame_profile.rs      native frame profile, feature `frame-profile` (see frame-delivery.md)
 │   │   └── benches/performance.rs    benchmark suite
 │   ├── product/           ws-product: the name, as constants generated from product.toml
 │   ├── debugger/          ws-debugger: debugging through the Debug Adapter Protocol (finding lldb-dap or debugpy, building the test, the session and the breakpoints)

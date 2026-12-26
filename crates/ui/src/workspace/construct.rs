@@ -80,7 +80,6 @@ impl Workspace {
       let (fewest, most) = crate::message_box::MESSAGE_LINES;
       TextareaState::new(window, cx).auto_grow(fewest, most).placeholder(tr("commonAskAnythingFiles"))
     });
-    let composer_branch = cx.new(|cx| InputState::new(window, cx).placeholder(tr("constructBranchName")));
     let navigator_search = cx.new(|cx| InputState::new(window, cx).placeholder(tr("constructSearchSessions")));
     let project_filter = cx.new(|cx| InputState::new(window, cx).placeholder(tr("constructFindAProject")));
     let commit_message = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, 8).placeholder(tr(COMMIT_PLACEHOLDER)));
@@ -157,7 +156,6 @@ impl Workspace {
       choice_anchor: None,
       composer: None,
       composer_input: composer_input.clone(),
-      composer_branch: composer_branch.clone(),
       composer_attachments: Vec::new(),
       composer_marked: Vec::new(),
       composer_hovered_mark: None,
@@ -344,7 +342,6 @@ impl Workspace {
             cx.notify();
           }
         }),
-        cx.observe(&composer_branch, |this, _, cx| this.keep_draft(cx)),
         // Every change of the message, typed or put in by the app, is kept in its draft. Observing covers both kinds.
         cx.observe_in(&composer_input, window, |this, input, window, cx| {
           let count = this.composer_attachments.len();
@@ -456,7 +453,7 @@ impl Workspace {
       #[cfg(unix)]
       adopted_terminals: Default::default(),
       side_views: Default::default(),
-      _terminal_subscriptions: Vec::new(),
+      terminal_subscriptions: HashMap::new(),
       _appearance: cx.observe_window_appearance(window, |this, window, cx| {
         let preferences = this.settings.read(cx).preferences.clone();
         apply_theme(&preferences, window, cx)

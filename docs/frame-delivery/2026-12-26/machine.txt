@@ -1,0 +1,8 @@
+commit: 3d526b53, with only the frame profile added
+chip: Apple M1 Pro
+cores: 10, memory GiB: 32
+macOS: 27.2.1
+display: Display Type: Built-in Liquid Retina XDR Display
+display: Resolution: 3024 x 1964 Retina
+power: AC Power
+load average at start: { 3.81 9.02 9.29 }

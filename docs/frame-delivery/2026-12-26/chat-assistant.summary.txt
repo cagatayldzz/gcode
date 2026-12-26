@@ -1,0 +1,19 @@
+run: chat-assistant
+measured seconds: 20.01
+refresh rate Hz: 120
+frames presented: 1446
+late frames: 0
+missed refreshes: 0
+main thread busy: 30.8 %
+draw (main thread) ms: p50 3.85, p95 4.32, p99 4.52, max 6.41 (1446 samples)
+submit (waits for the display or GPU) ms: p50 0.13, p95 0.16, p99 0.18, max 0.23 (1446 samples)
+work (frame signal to submit) ms: p50 3.86, p95 4.33, p99 4.53, max 6.42 (1446 samples)
+input queue delay ms: no samples
+input to submitted frame ms: no samples
+inputs without a later frame: 0
+window: 1280 x 800
+window active: at start true, at end true
+window began (Unix seconds): 1798242574.294
+assistant words: 1000 of 1000 shown once
+permission requests: 6 of 6 answered
+load average before the run: { 3.83 3.68 5.63 }

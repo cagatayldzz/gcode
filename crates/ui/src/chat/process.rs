@@ -189,7 +189,7 @@ impl Chat {
   }
 
   /// Takes in the events of one process until it ends.
-  pub(super) fn read(&mut self, mut events: UnboundedReceiver<Event>, generation: u64, cx: &mut Context<Self>) {
+  pub(super) fn read(&mut self, mut events: Events, generation: u64, cx: &mut Context<Self>) {
     self._reading = Some(cx.spawn(async move |this, cx| {
       while let Some(event) = events.next().await {
         let alive = this.update(cx, |this, cx| {
@@ -221,6 +221,11 @@ impl Chat {
 
   /// Takes in one event; returns whether the process goes on.
   fn take_in(&mut self, event: Event, cx: &mut Context<Self>) -> bool {
+    // A write that failed after it was handed over ends the turn like one that fails at once.
+    if let Event::Unwritable(error) = &event {
+      self.unreachable(error, cx);
+      return false;
+    }
     let ended = matches!(event, Event::Closed(_));
     // Only these change what the list of conversations shows.
     let listed = matches!(event, Event::Permission(_) | Event::Withdrawn(_) | Event::Finished { .. } | Event::Closed(_));
@@ -463,9 +468,14 @@ impl Chat {
     let Some(line) = addressed.filter(|line| !line.is_empty()) else { return };
     let Some(process) = self.process.as_mut() else { return };
     if let Err(error) = process.send(&line) {
-      self.process = None;
-      self.failed(trf("processAssistantReachedFailed", &[&error]), cx);
+      self.unreachable(&error, cx);
     }
+  }
+
+  /// Ends the process and the turn because nothing can be written to the assistant.
+  fn unreachable(&mut self, error: &str, cx: &mut Context<Self>) {
+    self.process = None;
+    self.failed(trf("processAssistantReachedFailed", &[&error]), cx);
   }
 
   /// Asks the assistant to stop the turn.

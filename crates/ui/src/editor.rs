@@ -604,6 +604,39 @@ impl EditorPanel {
     cx.notify();
   }
 
+  /// Lets go of what a removed project had open: its remembered tabs and the buffers only they used. Text that was not saved
+  /// stays, with its tab, so that adding the project again brings it back.
+  pub(crate) fn release_project(&mut self, root: &Path, cx: &mut Context<Self>) {
+    // A folder inside another project shares files with it; what a remaining tab shows is not the removed project's to drop.
+    let shown: std::collections::HashSet<&PathBuf> =
+      self.tabs.items.iter().chain(self.saved.iter().filter(|(project, _)| project.as_path() != root).flat_map(|(_, tabs)| &tabs.items)).collect();
+    let closed = self.saved.get(root).into_iter().flat_map(|tabs| &tabs.items);
+    // Files whose tab was closed earlier are still cached, so the buffers are searched as well as the tabs.
+    let released: std::collections::HashSet<PathBuf> = self
+      .files
+      .keys()
+      .filter(|path| path.starts_with(root))
+      .chain(closed)
+      .filter(|path| !shown.contains(path) && !self.is_dirty(path))
+      .cloned()
+      .collect();
+    for path in &released {
+      self.forget(path, cx);
+      self.evicted.remove(path);
+      self.wrap_switched.remove(path);
+      self.markdown_preview.remove(path);
+      self.structured_preview.remove(path);
+    }
+    if self.saved.get(root).is_some_and(|tabs| tabs.items.is_empty()) {
+      self.saved.remove(root);
+    }
+  }
+
+  /// How many file buffers this group holds, and for how many projects that are not shown it remembers tabs.
+  pub(crate) fn held(&self) -> (usize, usize) {
+    (self.files.len(), self.saved.len())
+  }
+
   /// Whether a file inside `root` has unsaved changes.
   pub fn has_unsaved_under(&self, root: &Path) -> bool {
     self.files.iter().any(|(path, file)| file.dirty && path.starts_with(root))

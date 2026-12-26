@@ -1,0 +1,18 @@
+run: editor-terminal
+measured seconds: 20.00
+refresh rate Hz: 120
+frames presented: 685
+late frames: 21
+missed refreshes: 21
+main thread busy: 19.0 %
+draw (main thread) ms: p50 4.38, p95 7.18, p99 10.22, max 11.48 (685 samples)
+submit (waits for the display or GPU) ms: p50 0.39, p95 0.44, p99 0.48, max 0.51 (685 samples)
+work (frame signal to submit) ms: p50 4.38, p95 7.19, p99 10.23, max 11.49 (685 samples)
+input queue delay ms: no samples
+input to submitted frame ms: no samples
+inputs without a later frame: 0
+window: 1280 x 800
+window active: at start true, at end true
+window began (Unix seconds): 1798242063.208
+terminal lines: 6000 of 6000 in the history
+load average before the run: { 3.74 5.96 7.85 }

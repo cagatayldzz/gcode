@@ -336,7 +336,10 @@ impl Workspace {
       self.persist_projects(cx);
     }
     for panel in self.editor_panels() {
-      panel.update(cx, |editor, cx| editor.clear_editor_preferences(path, cx));
+      panel.update(cx, |editor, cx| {
+        editor.release_project(path, cx);
+        editor.clear_editor_preferences(path, cx);
+      });
     }
     self.close_project_sessions(path, cx);
     self.retained.forget(path);

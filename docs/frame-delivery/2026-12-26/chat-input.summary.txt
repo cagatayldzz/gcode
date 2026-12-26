@@ -1,0 +1,18 @@
+run: chat-input
+measured seconds: 20.01
+refresh rate Hz: 120
+frames presented: 856
+late frames: 1
+missed refreshes: 1
+main thread busy: 31.6 %
+draw (main thread) ms: p50 7.07, p95 7.67, p99 8.01, max 9.45 (856 samples)
+submit (waits for the display or GPU) ms: p50 0.15, p95 0.18, p99 0.23, max 0.33 (856 samples)
+work (frame signal to submit) ms: p50 7.07, p95 7.68, p99 8.02, max 9.47 (856 samples)
+input queue delay ms: p50 0.02, p95 0.04, p99 0.86, max 5.97 (800 samples)
+input to submitted frame ms: p50 11.23, p95 13.61, p99 15.57, max 21.27 (799 samples)
+inputs without a later frame: 1
+window: 1280 x 800
+window active: at start true, at end true
+window began (Unix seconds): 1798243501.205
+typed letters: 334 of 334 arrived
+load average before the run: { 2.80 3.43 4.08 }

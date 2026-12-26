@@ -1,0 +1,17 @@
+run: editor-idle
+measured seconds: 20.01
+refresh rate Hz: 120
+frames presented: 39
+late frames: 13
+missed refreshes: 16
+main thread busy: 2.2 %
+draw (main thread) ms: p50 7.49, p95 18.24, p99 22.94, max 22.94 (39 samples)
+submit (waits for the display or GPU) ms: p50 0.41, p95 0.87, p99 0.88, max 0.88 (39 samples)
+work (frame signal to submit) ms: p50 7.50, p95 18.27, p99 22.98, max 22.98 (39 samples)
+input queue delay ms: no samples
+input to submitted frame ms: no samples
+inputs without a later frame: 0
+window: 1280 x 800
+window active: at start true, at end true
+window began (Unix seconds): 1798241828.596
+load average before the run: { 3.81 9.02 9.29 }
