@@ -76,10 +76,6 @@ impl Workspace {
       .map_or((None, None), |assistant| (named(&assistant.models, &agents.provider(&assistant.id).model), default_mode(assistant, &agents)));
     let assistant = assistant.map(|assistant| assistant.id).unwrap_or_default();
     self.leave_settings();
-    // A branch name belongs to the repository it was entered for.
-    if self.composer.as_ref().is_some_and(|composer| composer.project != project) {
-      self.composer_branch.update(cx, |input, cx| input.set_value("", window, cx));
-    }
     self.composer =
       Some(Composer { project, draft, assistant, model, mode, effort: None, options_open: false, card: CardView::default(), account: None });
     self.read_composer_branch(cx);
@@ -159,16 +155,7 @@ impl Workspace {
       return;
     }
     let (agent, signed_in) = (assistant.id.clone(), account.as_ref().map(|account| account.id.clone()));
-    if let Some(mut conversation) = conversation {
-      let name = self.composer_branch.read(cx).value().trim().to_string();
-      // Outside a repository there is no field, and whatever it still holds says nothing.
-      if !name.is_empty() && crate::chat::Chat::branch(&project).is_some() {
-        if let Err(error) = self.check_branch_name(&project, &name, cx) {
-          window.push_notification(crate::failure(error), cx);
-          return;
-        }
-        conversation.name_branch(&name);
-      }
+    if let Some(conversation) = conversation {
       // What a conversation is started with is the newest choice, so its follow-ups go there too.
       self.choose_for_app(agent, signed_in, cx);
       // The panel opened while writing goes on beside the conversation.

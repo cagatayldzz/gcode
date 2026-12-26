@@ -579,6 +579,71 @@ fn pushed_work_is_merged_once_the_remote_has_it(cx: &mut TestAppContext) {
   assert_eq!(fs::read_to_string(project.join("a.txt")).unwrap(), "two\n");
 }
 
+/// Commit and push of a conversation without a branch asks once, then commits to the checked-out branch and pushes it; no branch is
+/// made or remembered for the conversation.
+#[gpui_kit::test]
+fn commit_and_push_without_a_branch_goes_to_the_checked_out_one(cx: &mut TestAppContext) {
+  use gpui_kit::component::WindowExt as _;
+
+  let data = scratch_data_dir();
+  let project = data.path().join("project");
+  fs::create_dir_all(data.path().join("conversations")).unwrap();
+  fs::create_dir_all(&project).unwrap();
+  let git = |args: &[&str]| {
+    let output = std::process::Command::new("git").arg("-C").arg(&project).args(args).output().unwrap();
+    assert!(output.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&output.stderr));
+    String::from_utf8(output.stdout).unwrap().trim_end().to_owned()
+  };
+  git(&["init", "--initial-branch=main"]);
+  for (key, value) in [("user.name", "Test User"), ("user.email", "test@example.com"), ("commit.gpgsign", "false")] {
+    git(&["config", key, value]);
+  }
+  fs::write(project.join("a.txt"), "one\n").unwrap();
+  git(&["add", "."]);
+  git(&["commit", "-m", "First"]);
+  let remote = data.path().join("remote.git").display().to_string();
+  git(&["init", "--bare", "--initial-branch=main", &remote]);
+  git(&["remote", "add", "origin", &remote]);
+  git(&["push", "--set-upstream", "origin", "main"]);
+  let first = git(&["rev-parse", "main"]);
+  fs::write(project.join("a.txt"), "two\n").unwrap();
+  fs::write(data.path().join("projects.json"), serde_json::json!({ "projects": [{ "path": project }], "active": project }).to_string()).unwrap();
+  let saved = serde_json::json!({
+    "id": "8", "project": project, "folder": project, "title": "Say two", "assistant": "claude", "changed": true,
+    "touched": [project.join("a.txt")], "loose": [project.join("a.txt")],
+    "items": [{ "kind": "user", "text": "Say two", "at": 1 }, { "kind": "reply", "text": "Done", "at": 2 }],
+  });
+  fs::write(data.path().join("conversations/8.json"), saved.to_string()).unwrap();
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  draw_every_window(cx);
+  let handle = cx.windows()[0];
+  click(cx, handle, "activity-toggle");
+  open_thread(cx, handle);
+  cx.executor().advance_clock(std::time::Duration::from_millis(500));
+  draw_every_window(cx);
+  click(cx, handle, "footer-git");
+  // Third from the bottom: the disabled push to a branch is skipped.
+  press(cx, handle, &["up", "up", "up", "enter"]);
+  draw_until(cx, "the push was not confirmed first", |cx| cx.update_window(handle, |_, window, cx| window.has_active_dialog(cx)).unwrap());
+  assert_eq!(git(&["rev-parse", "main"]), first, "nothing is committed before the answer");
+  cx.simulate_keystrokes(handle, "enter");
+  draw_until(cx, "main was not pushed", |_| {
+    let pushed = git(&["ls-remote", "origin", "refs/heads/main"]);
+    pushed.split_whitespace().next().is_some_and(|id| id != first)
+  });
+  let load = || ws_conversation::load_all(&data.path().join("conversations")).remove(0);
+  draw_until(cx, "the conversation is not done", |_| load().board_status() == ws_conversation::Status::Done);
+  assert_eq!(git(&["rev-parse", "main"]), git(&["rev-parse", "origin/main"]));
+  assert_eq!(git(&["branch", "--format=%(refname:short)"]), "main", "no branch is made");
+  assert!(load().branch.is_none(), "the checked-out branch does not become the conversation's own");
+  assert!(git(&["status", "--porcelain"]).is_empty());
+}
+
 /// A stand-in for the hosting service: it serves the repository over HTTP through `git http-backend` and answers a merge by moving
 /// `main` of the bare repository to the branch of the request.
 #[cfg(target_os = "macos")]
@@ -783,14 +848,6 @@ fn a_turn_puts_only_its_own_lines_on_its_branch(cx: &mut TestAppContext) {
   let handle = cx.windows()[0];
   cx.dispatch_action(handle, ws_ui::NewThread);
   draw_every_window(cx);
-  // A turn is committed only to a branch the user asked for.
-  cx.update_window(handle, |_, window, cx| {
-    window.render_frame(cx);
-    window.click("composer-branch", cx);
-  })
-  .unwrap();
-  draw_every_window(cx);
-  cx.simulate_input(handle, "work");
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
     window.click("message-box", cx);
@@ -802,6 +859,33 @@ fn a_turn_puts_only_its_own_lines_on_its_branch(cx: &mut TestAppContext) {
   cx.simulate_keystrokes(handle, "enter");
   let saved = || ws_conversation::load_all(&data.path().join("conversations"));
   let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+  // A turn is committed only to a branch the user asked for, which is made from the header once the first turn has ended.
+  while !saved().iter().any(|conversation| !conversation.working && !conversation.loose_files().is_empty()) {
+    assert!(std::time::Instant::now() < deadline, "the first turn did not end: {:?}", saved());
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    draw_every_window(cx);
+  }
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("footer-git", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  // Create Branch is the last step of the menu.
+  press(cx, handle, &["up", "enter"]);
+  cx.simulate_input(handle, "work");
+  cx.simulate_keystrokes(handle, "enter");
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("message-box", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.simulate_input(handle, "again");
+  draw_every_window(cx);
+  cx.simulate_keystrokes(handle, "enter");
   while !saved().iter().any(|conversation| conversation.open_branch().is_some()) {
     assert!(std::time::Instant::now() < deadline, "the turn was not committed: {:?}", saved());
     std::thread::sleep(std::time::Duration::from_millis(20));
@@ -1003,41 +1087,6 @@ fn the_footer_names_the_branch_of_a_thread(cx: &mut TestAppContext) {
     assert!(window.try_find("footer-own-branch").is_some());
   })
   .unwrap();
-}
-
-/// The card of a new thread takes a branch name, which its draft keeps; a taken name does not start the thread.
-#[gpui_kit::test]
-fn a_new_thread_takes_a_branch_name(cx: &mut TestAppContext) {
-  let (data, _repository, handle) = open_project_with_thread(cx, serde_json::json!({}));
-  cx.update_window(handle, |_, window, cx| window.click("activity-toggle", cx)).unwrap();
-  draw_every_window(cx);
-  cx.update_window(handle, |_, window, cx| {
-    window.render_frame(cx);
-    window.click("threads-add", cx);
-  })
-  .unwrap();
-  draw_every_window(cx);
-  cx.update_window(handle, |_, window, cx| {
-    window.render_frame(cx);
-    window.click("composer-branch", cx);
-  })
-  .unwrap();
-  draw_every_window(cx);
-  cx.simulate_input(handle, "main");
-  cx.update_window(handle, |_, window, cx| {
-    window.render_frame(cx);
-    window.click("message-box", cx);
-  })
-  .unwrap();
-  draw_every_window(cx);
-  cx.simulate_input(handle, "hello");
-  cx.executor().advance_clock(std::time::Duration::from_secs(2));
-  draw_every_window(cx);
-  let drafts = ws_conversation::load_drafts(&data.path().join("drafts"));
-  assert_eq!(drafts.iter().map(|draft| draft.branch.as_str()).collect::<Vec<_>>(), ["main"]);
-  cx.simulate_keystrokes(handle, "enter");
-  draw_every_window(cx);
-  assert_eq!(ws_conversation::load_all(&data.path().join("conversations")).len(), 1, "a taken name starts no thread");
 }
 
 /// A commit of the branch comparison unfolds into all its files, and one that is not the first opens.

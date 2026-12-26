@@ -452,6 +452,7 @@ impl Workspace {
       // Only Unix has a session host to bring terminals back from.
       #[cfg(unix)]
       adopted_terminals: Default::default(),
+      kept_discoveries: Default::default(),
       side_views: Default::default(),
       terminal_subscriptions: HashMap::new(),
       _appearance: cx.observe_window_appearance(window, |this, window, cx| {

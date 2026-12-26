@@ -39,8 +39,7 @@ branch (a click renames it) and **Git Action**, whose menu opens under it with e
 push**, **Push to branch…**, **Create pull request**, **Create Branch**, and **Merge pull request** once there is a request; a step
 that cannot be taken is greyed out), with **Fix conflicts** before it while a pull request conflicts with its base; then the
 project's local servers while there are any, and the project's actions as one **Action** button, with the last one run's icon, whose menu runs,
-changes, deletes and adds them. The header of a new conversation holds the servers and actions; it names the branch its work goes to in the row under the message
-box.
+changes, deletes and adds them. The header of a new conversation holds the servers and actions; the row under the message box shows the project's branch.
 
 **Message box** (`message_box.rs`, `model_card.rs`). At the left the plus button (files, a folder), the model button, whose
 menu opens the reasoning levels or the models beside it, and the permissions button; at the right the send button, which says *Send*
