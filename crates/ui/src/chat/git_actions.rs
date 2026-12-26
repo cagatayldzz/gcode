@@ -97,7 +97,6 @@ impl Chat {
     quiet(Button::new("footer-git"), cx)
       .small()
       .cursor_pointer()
-      .icon(Icon::empty().path("icons/git-merge.svg"))
       .label(tr("componentsGitAction"))
       .dropdown_caret(true)
       .loading(self.conversation.pushing)

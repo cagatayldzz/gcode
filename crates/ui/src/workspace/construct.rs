@@ -447,7 +447,6 @@ impl Workspace {
       shared_actions: HashMap::new(),
       card_changes: None,
       footer_usage: None,
-      last_actions: Default::default(),
       composer_checked_out: None,
       recent_authors: Vec::new(),
       browsers: Vec::new(),

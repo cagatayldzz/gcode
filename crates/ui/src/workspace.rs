@@ -842,8 +842,6 @@ pub struct Workspace {
   card_changes: Option<Task<()>>,
   /// The page of the footer's usage popover that is open; `None` while it is closed.
   footer_usage: Option<status_footer::UsagePage>,
-  /// The action last run from the footer in each project, which its button offers again.
-  last_actions: HashMap<PathBuf, String>,
   /// The branch read for the composer's card, with the project it was read in.
   composer_checked_out: Option<(PathBuf, Option<SharedString>)>,
   /// The authors the commit menu offers as co-authors, read when the history moves so that opening the menu reads nothing.
