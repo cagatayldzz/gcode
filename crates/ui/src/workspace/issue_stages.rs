@@ -31,6 +31,10 @@ impl Workspace {
   /// Moves the issue of a conversation when its work has reached another stage. Called on every change of the conversation, so
   /// everything before the background work is cheap.
   pub(super) fn report_issue_stage(&mut self, chat: Entity<Chat>, window: &mut Window, cx: &mut Context<Self>) {
+    // An answer to the question whether the pushed base resolves the issue is read first; it may finish the issue right here.
+    if chat.update(cx, |chat, cx| chat.read_issue_answer(cx)) {
+      self.check_bases(cx);
+    }
     let conversation = &chat.read(cx).conversation;
     let id = conversation.id.clone();
     // One move at a time, so that a slow one cannot arrive after the next; its end looks again.
@@ -41,6 +45,7 @@ impl Workspace {
     let (folder, items) = (conversation.folder.clone(), conversation.items.clone());
     let pull_request = conversation.branch.as_ref().and_then(|branch| branch.pull_request);
     let delivered = conversation.delivered.clone();
+    let verified = conversation.issue_check.resolved.clone();
     let settings = self.settings.read(cx);
     let (accounts, comments) = (settings.accounts.clone(), settings.preferences.comment_on_issues);
     // Noted before it is asked, so that a refusal is told once and not asked again on every change.
@@ -57,7 +62,7 @@ impl Workspace {
       };
       let failed = |error: ws_hosting::HostingError| trf("issueStagesNotMoved", &[&issue, &status.name(), &error]);
       // A branch removed on the remote also finishes a conversation, though its request may have been closed unmerged.
-      if let Some(number) = pull_request.filter(|_| stage == IssueStage::Done) {
+      if let Some(number) = pull_request.filter(|_| stage == IssueStage::Done && verified.is_none()) {
         if !ws_hosting::pull_request_merged(&connection, &repository, number).map_err(failed)? {
           return Ok(());
         }
@@ -65,7 +70,12 @@ impl Workspace {
       if stage != IssueStage::Done {
         return ws_hosting::set_issue_status(&connection, &repository, issue, status).map_err(failed);
       }
-      let comment = delivered.filter(|_| comments).map(|commit| delivery_comment(&folder, &commit, pull_request));
+      // Without a delivery by the app, the comment says what was checked rather than which commit did the work.
+      let comment = match delivered {
+        Some(commit) => Some(delivery_comment(&folder, &commit, pull_request)),
+        None => verified.map(|commit| format!("Verified as resolved in commit {commit}.")),
+      };
+      let comment = comment.filter(|_| comments);
       let signed = Signed { connection, repository };
       close_issue(&signed, issue, comment)?;
       ws_hosting::set_issue_status(&signed.connection, &signed.repository, issue, status).map_err(failed)

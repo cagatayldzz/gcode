@@ -448,6 +448,12 @@ the base, through a merged pull request or a direct push (`delivered` keeps that
 GitLab, and with `comment_on_issues` a comment names the commit; no tokens are spent. The row under the message box shows the issue
 (`#N`). The stage last sent is kept in the conversation (`issue_stage`). Before the branch is first pushed it is created as a branch linked to the issue. Once a branch the app made is merged it is deleted locally; a branch the user named is kept.
 
+Work the app did not deliver itself (a push from a terminal, or an issue that needed no change) is verified instead
+(`verify_issues`, on by default). `check_bases` notes where `origin`'s default branch stands; once it moves, the assistant of an
+idle conversation with nothing left to commit is asked whether the issue is resolved there and answers `Verdict: resolved` or
+`Verdict: open`. Only the first closes the issue. At most two are asked at a time, each costs a turn, and after an `open` the same
+conversation is asked again only once more was said in it. The state is `issue_check` in the conversation.
+
 Tool servers come from a project's `.mcp.json` and from the profile's `tool_servers.json`. All are off until allowed in Project
 settings; `trust.json` keeps each approval as project, name and exact definition. A start of a conversation rejects the project's
 unapproved servers (the program would otherwise load them without asking when it runs without a terminal) and adds the approved

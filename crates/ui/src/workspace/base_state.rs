@@ -7,6 +7,9 @@ use crate::strings::{tr, trf};
 use std::collections::{HashMap, HashSet};
 use ws_git::BehindBase;
 
+/// How many assistants are asked about their issue at the same time.
+const ISSUE_CHECKS_AT_ONCE: usize = 2;
+
 /// What was last found, and the check that is running.
 #[derive(Default)]
 pub(super) struct BaseChecks {
@@ -28,12 +31,17 @@ impl Workspace {
     let mut folders: HashSet<PathBuf> = self.projects.active.iter().cloned().collect();
     folders.extend(self.composer.as_ref().map(|composer| composer.project.clone()));
     let mut requests = Vec::new();
+    let verify = self.settings.read(cx).preferences.verify_issues;
+    let mut following = Vec::new();
     for chat in &self.chats {
       let conversation = &chat.read(cx).conversation;
       if conversation.archived {
         continue;
       }
       folders.insert(conversation.folder.clone());
+      if verify && conversation.follows_base() {
+        following.push((chat.entity_id(), conversation.project.clone()));
+      }
       let open = conversation.open_branch().filter(|_| conversation.board_status() == ws_conversation::Status::PullRequest);
       if let Some(branch) = open {
         requests.push((chat.entity_id(), conversation.folder.clone(), branch.name.clone(), branch.base.clone()));
@@ -48,10 +56,13 @@ impl Workspace {
         .filter(|(_, folder, branch, base)| ws_git::remote_conflicts(folder, branch, base).is_ok_and(|files| !files.is_empty()))
         .map(|(chat, ..)| chat)
         .collect();
-      (behind, conflicted)
+      // The project's folder is read: a worktree of the conversation may be gone once its work is delivered.
+      let pushed: Vec<(EntityId, String, String)> =
+        following.into_iter().filter_map(|(chat, project)| ws_git::remote_default_tip(&project).map(|(branch, tip)| (chat, branch, tip))).collect();
+      (behind, conflicted, pushed)
     });
     self.base_checks.task = Some(cx.spawn(async move |this, cx| {
-      let (behind, conflicted) = work.await;
+      let (behind, conflicted, pushed) = work.await;
       let _ = this.update(cx, |this, cx| {
         this.base_checks.task = None;
         this.base_checks.behind = behind;
@@ -60,12 +71,33 @@ impl Workspace {
           let conflicted = conflicted.contains(&chat.entity_id());
           chat.update(cx, |chat, cx| chat.set_base_state(behind, conflicted, cx));
         }
+        this.check_issues(pushed, cx);
         cx.notify();
         if std::mem::take(&mut this.base_checks.again) {
           this.check_bases(cx);
         }
       });
     }));
+  }
+
+  /// Asks about the issues whose base was pushed. Only a few at a time: every question is a turn of an assistant, and the answer
+  /// of one brings the next look.
+  fn check_issues(&mut self, pushed: Vec<(EntityId, String, String)>, cx: &mut Context<Self>) {
+    // An answer the app was closed on is read here, so that it does not hold a place among those being asked for good.
+    for chat in self.chats.clone() {
+      if chat.read(cx).conversation.issue_check.asked.is_some() {
+        chat.update(cx, |chat, cx| chat.read_issue_answer(cx));
+      }
+    }
+    for (id, branch, tip) in pushed {
+      let asking = self.chats.iter().filter(|chat| chat.read(cx).conversation.issue_check.asked.is_some()).count();
+      if asking >= ISSUE_CHECKS_AT_ONCE {
+        return;
+      }
+      if let Some(chat) = self.chats.iter().find(|chat| chat.entity_id() == id).cloned() {
+        chat.update(cx, |chat, cx| chat.check_issue(&branch, &tip, cx));
+      }
+    }
   }
 
   /// Brings the checked-out `base` of `folder` up to `origin`, keeping what is not committed. Only the user's own action leads
