@@ -3,7 +3,8 @@
 use futures::{executor::block_on, StreamExt as _};
 use std::{io::Write as _, path::PathBuf, sync::mpsc, time::Duration};
 use ws_conversation::{
-  allow_line, load_all, remove, save, user_line, Conversation, Event, Item, Process, Reach, Request, Start, Status, Unsent, WorkBranch,
+  allow_line, load_all, remove, save, user_line, BackgroundTask, Conversation, Event, Item, Process, Protocol as _, Reach, Request, Start, Status,
+  StreamJsonProtocol, Unsent, WorkBranch,
 };
 
 /// Fails the test run when the returned guard is still held after half a minute. A turn whose request is never answered waits
@@ -541,4 +542,14 @@ fn an_unsent_message_is_kept_until_the_box_is_emptied() {
   conversation.unsent = None;
   save(folder.path(), &conversation).unwrap();
   assert_eq!(load_all(folder.path())[0].unsent, None);
+}
+
+/// The list of background work is read whole, and an empty one says that all of it ended.
+#[test]
+fn background_work_is_read_as_a_whole_list() {
+  let line = r#"{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"b1","description":"Build","start_time":5000}]}"#;
+  let task = BackgroundTask { id: "b1".into(), description: "Build".into(), started: 5 };
+  assert_eq!(StreamJsonProtocol.parse(line), [Event::Background(vec![task])]);
+  let ended = r#"{"type":"system","subtype":"background_tasks_changed","tasks":[]}"#;
+  assert_eq!(StreamJsonProtocol.parse(ended), [Event::Background(Vec::new())]);
 }

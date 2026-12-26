@@ -484,6 +484,25 @@ fn a_running_tool_has_a_line_of_its_own(cx: &mut TestAppContext) {
   assert!(!has(&desk, "chat-running", cx));
 }
 
+/// Work left in the background stays on the box after its turn, and the turn the assistant then begins by itself can be stopped.
+#[gpui_kit::test]
+fn background_work_shows_until_it_ends(cx: &mut TestAppContext) {
+  let mut desk = Desk::new(&stand_in());
+  desk.open(cx);
+  cx.dispatch_action(desk.handle(), ws_ui::NewThread);
+  draw(cx);
+  desk.say("behind", cx);
+  wait(cx, "the end of the turn", |_| desk.transcript_has("Worked"));
+  assert!(has(&desk, "chat-background-b1", cx));
+  assert!(!has(&desk, "chat-stop", cx));
+  fs::write(desk.project.join("go"), "").unwrap();
+  wait(cx, "the turn the assistant begins", |cx| has(&desk, "chat-stop", cx));
+  assert!(!has(&desk, "chat-background-b1", cx));
+  fs::write(desk.project.join("done"), "").unwrap();
+  wait(cx, "the end of that turn", |cx| !has(&desk, "chat-stop", cx));
+  assert!(desk.transcript_has("the build is uploaded"));
+}
+
 /// A turn that completes sends the queued message on its own.
 #[gpui_kit::test]
 fn a_completed_turn_sends_the_queued_message(cx: &mut TestAppContext) {

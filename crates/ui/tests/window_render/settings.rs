@@ -2,8 +2,8 @@
 
 use super::*;
 
-/// Opens the page of this name through the search, since a page may be a tab of a line that is named otherwise.
-fn show_settings_page(cx: &mut TestAppContext, handle: gpui_kit::AnyWindowHandle, name: &str) {
+/// Opens the page of this name through the search, since its line may be out of sight in the list.
+pub(super) fn show_settings_page(cx: &mut TestAppContext, handle: gpui_kit::AnyWindowHandle, name: &str) {
   cx.dispatch_action(handle, ws_ui::FocusSettingsSearch);
   draw_every_window(cx);
   // What an earlier call typed is rubbed out first.
@@ -31,7 +31,7 @@ fn the_trust_page_lists_a_trusted_project_and_revokes_it(cx: &mut TestAppContext
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
     // A menu entry is a plain element, so it is found through the label inside it and clicked there.
-    let page = gpui_kit::ElementId::from("settings-page-Security");
+    let page = gpui_kit::ElementId::from("settings-page-Trust");
     let point =
       window.elements().into_iter().find(|element| element.path().contains(&page)).expect("the line of Trust is in the menu").bounds().center();
     window.pointer_move(point, None, cx);
@@ -62,22 +62,10 @@ fn the_trust_page_lists_a_trusted_project_and_revokes_it(cx: &mut TestAppContext
 /// The agent pages under Settings draw, and a switch on them is kept with the preferences.
 #[gpui_kit::test]
 fn the_agent_settings_pages_draw_and_keep_a_choice(cx: &mut TestAppContext) {
-  use gpui_kit::test::{TestEventExt as _, TestQueryExt as _};
-
   let (data, handle) = open_window_with_project(cx);
   cx.dispatch_action(handle, ws_ui::OpenSettings);
   draw_every_window(cx);
-  let name = "Agents";
-  cx.update_window(handle, |_, window, cx| {
-    window.render_frame(cx);
-    let page = gpui_kit::ElementId::from(gpui_kit::SharedString::from(format!("settings-page-{name}")));
-    let point = window.elements().into_iter().find(|element| element.path().contains(&page)).expect("the page is in the menu").bounds().center();
-    window.pointer_move(point, None, cx);
-    window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
-    window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
-  })
-  .unwrap();
-  draw_every_window(cx);
+  show_settings_page(cx, handle, "Agents");
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
     assert!(window.try_find("default-agent").is_some());
@@ -247,7 +235,7 @@ fn the_language_servers_page_lists_every_family_and_saves_a_switched_off_one(cx:
 }
 
 #[gpui_kit::test]
-fn settings_take_the_area_right_of_the_rail_and_the_command_returns_from_them(cx: &mut TestAppContext) {
+fn settings_open_in_a_modal_that_the_command_and_escape_close(cx: &mut TestAppContext) {
   use gpui_kit::test::{TestEventExt as _, TestQueryExt as _};
 
   let (_data, handle) = open_window_with_project(cx);
@@ -255,14 +243,12 @@ fn settings_take_the_area_right_of_the_rail_and_the_command_returns_from_them(cx
   draw_every_window(cx);
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
-    // The window keeps its rail and title band; Settings are under the band and right of the rail.
+    // The window stays as it was under the modal.
     assert!(window.try_find("code-view").is_some(), "the rail stays");
+    assert!(window.try_find("settings-view").is_some(), "Settings are a modal over it");
     // A menu entry is a plain element, so it is found through the label inside it and clicked there.
     let page = gpui_kit::ElementId::from("settings-page-Appearance");
     let entry = window.elements().into_iter().find(|element| element.path().contains(&page)).expect("Appearance is in the menu");
-    let title = window.find("title-bar").bounds();
-    assert!(entry.bounds().left() > gpui_kit::rems(3.).to_pixels(window.rem_size()), "Settings do not cover the rail: {:?}", entry.bounds());
-    assert!(entry.bounds().top() > title.bottom(), "Settings sit under the title band: {:?}", entry.bounds());
     let point = entry.bounds().center();
     window.pointer_move(point, None, cx);
     window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
@@ -280,6 +266,31 @@ fn settings_take_the_area_right_of_the_rail_and_the_command_returns_from_them(cx
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
     assert!(window.try_find("custom-colors").is_none(), "Settings are left");
+  })
+  .unwrap();
+  // So does Escape, with the keyboard anywhere inside the modal.
+  cx.update(|cx| cx.bind_keys([gpui_kit::KeyBinding::new("escape", ws_ui::CloseSettings, Some("SettingsModal"))]));
+  cx.dispatch_action(handle, ws_ui::OpenSettings);
+  draw_every_window(cx);
+  cx.simulate_keystrokes(handle, "escape");
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("settings-view").is_none(), "Escape closes the modal");
+  })
+  .unwrap();
+  // The close button closes them too.
+  cx.dispatch_action(handle, ws_ui::OpenSettings);
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("settings-close", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("settings-view").is_none(), "the button closes the modal");
   })
   .unwrap();
 }
@@ -426,18 +437,15 @@ fn every_settings_page_opens_and_draws(cx: &mut TestAppContext) {
   cx.dispatch_action(handle, ws_ui::OpenSettings);
   draw_every_window(cx);
   let pages =
-    ["Profile", "Layout", "Conversations", "Models", "Skills", "Connectors", "Computer use", "AppSnap", "Storage", "Archive", "Privacy", "Advanced"];
+    ["Profile", "General", "Layout", "Conversations", "Models", "Skills", "Connectors", "Computer use", "AppSnap", "Storage", "Archive", "Privacy"];
   for name in pages {
     show_settings_page(cx, handle, name);
     cx.run_until_parked();
     draw_every_window(cx);
-    // A page that shares its line shows as the chosen tab, so its tab being there says the page was reached.
-    if !["Profile", "Conversations", "Storage", "Archive"].contains(&name) {
-      cx.update_window(handle, |_, window, cx| {
-        window.render_frame(cx);
-        assert!(window.try_find(gpui_kit::SharedString::from(format!("settings-tab-{name}"))).is_some(), "{name} is shown");
-      })
-      .unwrap();
-    }
+    cx.update_window(handle, |_, window, cx| {
+      window.render_frame(cx);
+      assert!(window.try_find(gpui_kit::SharedString::from(format!("settings-title-{name}"))).is_some(), "{name} is shown");
+    })
+    .unwrap();
   }
 }

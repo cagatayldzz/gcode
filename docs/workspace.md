@@ -43,7 +43,12 @@ sibling takes its place, an empty tab goes) and, if the project has no shell lef
 
 A conversation keeps its assistant process after a turn, so that the next message starts at once. It is ended 30 minutes after the
 last turn (`IDLE_LIMIT`), never during a turn or while a request waits for an answer. The list of `/` commands is kept, and the next
-message resumes the saved session. Ending the process also ends background commands the assistant left running in it.
+message resumes the saved session. Ending the process also ends background work the assistant left running in it.
+
+While such work runs (`Event::Background`, the whole list each time it changes), a strip on the message box names each task and
+how long it has run (`chat/background.rs`), and the process is not ended for resting; the 30 minutes start again when the list
+empties. A turn the assistant then begins by itself counts as a turn like any other: it can be stopped, messages wait for it and its
+changes are tracked. The list is not saved, and quitting or updating the app between turns still ends the work.
 
 ## The refresh loop
 

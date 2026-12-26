@@ -103,7 +103,7 @@ impl Chat {
     self.changed(cx);
   }
 
-  /// Redraws every second until the turn ends.
+  /// Redraws every second until the turn and the work in the background end.
   pub(super) fn tick(&mut self, cx: &mut Context<Self>) {
     self.moved();
     self._ticking = Some(cx.spawn(async move |this, cx| loop {
@@ -112,7 +112,8 @@ impl Chat {
         this.retry_edits(cx);
         this.watch_stall(cx);
         cx.notify();
-        this.conversation.working
+        // The time of background work moves after the turn too.
+        this.conversation.working || !this.background_tasks().is_empty()
       });
       if !matches!(working, Ok(true)) {
         break;
@@ -130,6 +131,7 @@ impl Chat {
     ws_activity::record("chat", || "the assistant started".to_string());
     self.generation += 1;
     self.process = Some(process);
+    self.forget_background();
     self.relay = self.relay_folder(cx);
     self.position = 0;
     // A process started only for the list of commands has no turn to show.
@@ -150,12 +152,13 @@ impl Chat {
   }
 
   /// Ends the assistant after [`IDLE_LIMIT`] without a turn. The list of commands is kept, so `/` still offers it.
-  fn rest(&mut self, cx: &mut Context<Self>) {
+  pub(super) fn rest(&mut self, cx: &mut Context<Self>) {
     self._idle = Some(cx.spawn(async move |this, cx| {
       cx.background_executor().timer(IDLE_LIMIT).await;
       let _ = this.update(cx, |this, _| {
-        // Never under a turn or a question that waits for its answer.
-        if !this.conversation.working && this.conversation.waiting.is_empty() && this.queued.is_empty() {
+        // Never under a turn, a question that waits for its answer, or background work, which would end with the process.
+        let resting = !this.conversation.working && this.conversation.waiting.is_empty() && this.queued.is_empty();
+        if resting && this.background_tasks().is_empty() {
           ws_activity::record("chat", || "an idle assistant was ended".to_string());
           this.end_process();
         }
@@ -246,12 +249,18 @@ impl Chat {
       self.end_process();
     }
     let started = matches!(event, Event::Started { .. });
+    // Before the event is applied, so that what follows belongs to a running turn.
+    if started && self.had_background && !self.conversation.working {
+      self.woke(cx);
+    }
     let answered = if let Event::Output { id, .. } = &event { Some(id.clone()) } else { None };
     if let Event::Withdrawn(id) = &event {
       self.withdraw_edit(id);
     }
     if let Event::EditRequest { id, file } = event {
       self.edit_requested(id, file, cx);
+    } else if let Event::Background(tasks) = event {
+      self.background_changed(tasks, cx);
     } else if let Event::Turn(turn) = event {
       self.turn = Some(turn);
     } else if let Event::Commands(commands) = event {
@@ -337,6 +346,8 @@ impl Chat {
     self.relay = Some(folder);
     self.program_version = self.updates_seen(cx);
     self.position = handoff.position;
+    self.had_background = !handoff.background.is_empty();
+    self.background = handoff.background;
     self.ready = true;
     self.turn = handoff.turn;
     self.later = handoff.later;
@@ -377,6 +388,7 @@ impl Chat {
       pondering: conversation.pondering.clone(),
       waiting: conversation.waiting.clone(),
       turn: self.turn.clone(),
+      background: self.background.clone(),
       later: self.later.clone(),
       // Held messages stay in `later`.
       unsent: Vec::new(),

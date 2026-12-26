@@ -388,21 +388,10 @@ fn a_conversation_on_another_account_says_where_it_goes_on(cx: &mut TestAppConte
 
 /// Opens the settings on their Usage page and draws it.
 fn open_usage_page(handle: gpui_kit::AnyWindowHandle, cx: &mut TestAppContext) {
-  use gpui_kit::test::{TestEventExt as _, TestQueryExt as _};
-
   cx.dispatch_action(handle, ws_ui::OpenSettings);
   draw_every_window(cx);
-  cx.update_window(handle, |_, window, cx| {
-    window.render_frame(cx);
-    // A menu entry is a plain element, so it is found through the label inside it and clicked there.
-    let page = gpui_kit::ElementId::from("settings-page-Usage");
-    let point = window.elements().into_iter().find(|element| element.path().contains(&page)).expect("Usage is in the menu").bounds().center();
-    window.pointer_move(point, None, cx);
-    window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
-    window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
-  })
-  .unwrap();
-  draw_every_window(cx);
+  // The line may be out of sight in the list, so the page is asked for through the search.
+  super::settings::show_settings_page(cx, handle, "Usage");
 }
 
 /// The Usage page of the settings says that an assistant gave no figures, and shows them once it does.

@@ -2,7 +2,8 @@
 # Stands in for an assistant whose turns end as the message asks, so that a test can steer them through the message and through files
 # in the folder. Each message it is given is noted, whole in `received` and its text alone in `sent.log`:
 # `long` answers with a tall reply, `longreply` with a taller one that goes on once `go` is there, `fail` ends in an error, `refuse`
-# and `gated` wait for `go` and then fail or complete, `describe` runs a command that says what it is for, `change` writes `notes.txt`, `permit` asks to run a command and notes the answer, `hold` and `holdon` run until stopped, `deaf` stops reading, and anything else
+# and `gated` wait for `go` and then fail or complete, `describe` runs a command that says what it is for,
+# `behind` leaves a command running after its turn and, once `go` is there, begins a turn by itself that ends once `done` is there, `change` writes `notes.txt`, `permit` asks to run a command and notes the answer, `hold` and `holdon` run until stopped, `deaf` stops reading, and anything else
 # completes after a short wait, which leaves the test time to queue a message or to scroll.
 
 # One finished turn: `false` for success, `true` for an error.
@@ -60,6 +61,17 @@ while read -r line; do
         # Runs until it is stopped.
         *hold*) ;;
         *refuse*) await go; result true ;;
+        *behind*)
+          echo '{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"b1","description":"Build the release","start_time":1000}]}'
+          reply 'started'
+          result false
+          await go
+          echo '{"type":"system","subtype":"background_tasks_changed","tasks":[]}'
+          echo '{"type":"system","subtype":"init","session_id":"s1","model":"m1"}'
+          await done
+          reply 'the build is uploaded'
+          result false
+          ;;
         *describe*)
           echo '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"ls","description":"Look around"}}]}}'
           await go
