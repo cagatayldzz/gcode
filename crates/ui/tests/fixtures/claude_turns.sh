@@ -88,6 +88,7 @@ while read -r line; do
           echo '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"s1","name":"Bash","input":{"command":"./edit"}}]}}'
           echo '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"s1","content":"ok"}]}}'
           sleep 1
+          reply 'done'
           result false
           ;;
         *change*)

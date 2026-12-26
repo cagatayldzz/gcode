@@ -3,7 +3,7 @@
 [workspace]
 resolver = "2"
 members = ["apps/*", "crates/*", "extensions/*"]
-exclude = ["apps/gcode-web"]
+exclude = ["apps/gcode-web", "apps/gcode-ios"]
 default-members = ["apps/gcode-desktop"]
 
 [workspace.package]
@@ -64,6 +64,7 @@ git2 = { version = "0.22.0", default-features = false }
 ws-git = { path = "crates/git" }
 ws-disk = { path = "crates/disk" }
 ws-browser-tools = { path = "crates/browser-tools" }
+ws-remote = { path = "crates/remote" }
 ws-commitgen = { path = "crates/commitgen" }
 ws-conversation = { path = "crates/conversation" }
 ws-automations = { path = "extensions/automations" }
