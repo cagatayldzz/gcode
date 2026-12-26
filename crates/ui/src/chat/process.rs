@@ -419,6 +419,8 @@ impl Chat {
     }
     // Whether it was read is this app's to say, and alone is no change that should end the assistant.
     saved.unseen = current.unseen;
+    // The box on this screen is what its user sees, so it is not replaced by what another app saved.
+    saved.unsent = current.unsent.clone();
     if serde_json::to_value(&saved).ok() == serde_json::to_value(current).ok() {
       return;
     }

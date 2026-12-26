@@ -13,6 +13,7 @@ mod backup_page;
 mod backup_r2;
 mod backup_service;
 mod browser;
+pub mod carried;
 mod change_view;
 mod close_order;
 mod debug_marks;
@@ -70,6 +71,8 @@ mod trust_gate;
 // The limits of the Markdown preview, public for their tests.
 pub mod editor_budget;
 pub mod history_rows;
+mod inbox;
+pub mod inbox_filter;
 pub mod job_board;
 pub mod job_report;
 mod keep_awake;
@@ -287,6 +290,8 @@ actions!(
     ReviewPullRequest,
     ShowFilesPane,
     ShowChangesPane,
+    // Opens the issues and pull requests of every project.
+    ShowInbox,
     ShowTerminalPane,
     // Opens a page in the second editor group, or beside a conversation.
     ShowBrowserPane,

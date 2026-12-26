@@ -155,7 +155,7 @@ pub fn shifted(text: &str, by: usize) -> String {
 }
 
 /// Rewrites every mark with the number `renumber` gives it; `None` drops the mark and the space after it.
-fn renumbered(text: &str, renumber: impl Fn(usize) -> Option<usize>) -> String {
+pub(crate) fn renumbered(text: &str, mut renumber: impl FnMut(usize) -> Option<usize>) -> String {
   let mut out = String::new();
   let mut copied = 0;
   for found in find(text) {

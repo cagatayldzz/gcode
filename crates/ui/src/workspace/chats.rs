@@ -82,7 +82,7 @@ impl Workspace {
   }
 
   /// Opens the box of a new conversation in `project` and puts `line` above what is written there.
-  fn compose_in(&mut self, project: PathBuf, line: String, window: &mut Window, cx: &mut Context<Self>) {
+  pub(super) fn compose_in(&mut self, project: PathBuf, line: String, window: &mut Window, cx: &mut Context<Self>) {
     self.open_composer(project, window, cx);
     self.composer_input.update(cx, |input, cx| {
       // What was already being written stays, under the reference.

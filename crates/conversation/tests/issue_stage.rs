@@ -1,7 +1,7 @@
 //! The issue a conversation was started from follows the conversation's work.
 
 use std::path::PathBuf;
-use ws_conversation::{Conversation, IssueStage, WorkBranch};
+use ws_conversation::{named_issues, Conversation, IssueStage, WorkBranch};
 
 /// A conversation whose first message names an issue and whose turn is at work.
 fn started() -> Conversation {
@@ -35,6 +35,9 @@ fn an_issue_goes_from_progress_over_review_to_done_and_back_for_a_fix() {
   conversation.changed = false;
   assert_eq!(reported(&mut conversation), Some(IssueStage::InReview));
   conversation.branch = branch(true, Some(3), true);
+  // Without a commit that reached the base there is nothing that finished the issue.
+  assert_eq!(reported(&mut conversation), None);
+  conversation.delivered = Some("abc".into());
   assert_eq!(reported(&mut conversation), Some(IssueStage::Done));
   // A question about finished work does not reopen the issue.
   conversation.working = true;
@@ -59,4 +62,20 @@ fn only_a_turn_at_work_on_a_named_issue_starts_the_tracking() {
   let mut plain = Conversation::new(PathBuf::from("/project"), PathBuf::from("/project"), "assistant");
   plain.said("Hello");
   assert_eq!(plain.next_issue_stage(), None);
+}
+
+#[test]
+fn a_commit_pushed_without_a_pull_request_finishes_the_issue() {
+  let mut conversation = started();
+  assert_eq!(reported(&mut conversation), Some(IssueStage::InProgress));
+  (conversation.working, conversation.coded, conversation.delivered) = (false, true, Some("abc".into()));
+  assert_eq!(reported(&mut conversation), Some(IssueStage::Done));
+}
+
+#[test]
+fn a_message_names_its_issue_with_address_and_title() {
+  let message = "Work on this issue.\n\nIssue #7: https://example.com/owner/name/issues/7\nA title";
+  let found: Vec<_> = named_issues(message).map(|issue| (issue.number, issue.address, issue.title)).collect();
+  assert_eq!(found, [(7, "https://example.com/owner/name/issues/7", "A title")]);
+  assert_eq!(named_issues("Pull request #7: https://example.com/7").next(), None);
 }

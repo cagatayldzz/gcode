@@ -155,6 +155,7 @@ pub(crate) fn catalog() -> Vec<Spec> {
     spec("GitHub: Review Pull Request", &["approve", "request changes", "checks", "pr"], crate::ReviewPullRequest).key("cmd-alt-4", None),
     spec("View: Files Pane", &["explorer", "tree", "side panel"], crate::ShowFilesPane).key("cmd-shift-e", None).key("cmd-alt-2", None),
     spec("View: Changes Pane", &["git", "diff", "side panel"], crate::ShowChangesPane).key("cmd-alt-3", None),
+    spec("View: Inbox", &["issues", "pull requests", "notifications"], crate::ShowInbox),
     spec("View: Terminal Pane", &["shell", "console"], crate::ShowTerminalPane).key("cmd-alt-5", None),
     spec("View: Browser Pane", &["web", "page", "preview"], crate::ShowBrowserPane),
     spec("View: Simulator Pane", &["ios", "android", "device"], crate::ShowSimulatorPane).key("cmd-alt-6", None),

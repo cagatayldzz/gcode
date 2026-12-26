@@ -173,19 +173,40 @@ fn interleaved(first: Vec<Item>, second: Vec<Item>) -> Vec<Item> {
   all.into_iter().flat_map(|(_, turn)| turn).collect()
 }
 
-/// The number of the issue a conversation was started from: its first message names it on a line `Issue #N: <address>` whose
-/// address ends in `/issues/N` within `repository` (such as `owner/name`).
+/// An issue a message names: a line `Issue #N: <address>`, followed by the line with its title.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NamedIssue<'a> {
+  pub number: u64,
+  pub address: &'a str,
+  /// Empty when no line follows.
+  pub title: &'a str,
+}
+
+/// The issues `message` names, in order. It also reads a message that is still being written.
+pub fn named_issues(message: &str) -> impl Iterator<Item = NamedIssue<'_>> {
+  let mut lines = message.lines().peekable();
+  std::iter::from_fn(move || {
+    while let Some(line) = lines.next() {
+      let Some((number, address)) = line.strip_prefix("Issue #").and_then(|rest| rest.split_once(": ")) else { continue };
+      let Ok(number) = number.parse() else { continue };
+      let title = lines.peek().map_or("", |title| title.trim());
+      return Some(NamedIssue { number, address: address.trim(), title });
+    }
+    None
+  })
+}
+
+/// The number of the issue a conversation was started from: the first one its first message names whose address ends in
+/// `/issues/N` within `repository` (such as `owner/name`).
 pub fn linked_issue(items: &[Item], repository: &str) -> Option<u64> {
   let first = items.iter().find_map(|item| match item {
     Item::User { text, .. } => Some(text),
     _ => None,
   })?;
-  first.lines().find_map(|line| {
-    let (number, address) = line.strip_prefix("Issue #")?.split_once(": ")?;
-    let number: u64 = number.parse().ok()?;
-    let address = address.trim().to_lowercase();
-    let own = address.contains(&format!("/{}/", repository.to_lowercase())) && address.ends_with(&format!("/issues/{number}"));
-    own.then_some(number)
+  named_issues(first).find_map(|issue| {
+    let address = issue.address.to_lowercase();
+    let own = address.contains(&format!("/{}/", repository.to_lowercase())) && address.ends_with(&format!("/issues/{}", issue.number));
+    own.then_some(issue.number)
   })
 }
 
@@ -204,6 +225,21 @@ pub enum Item {
   Tool { id: String, name: String, summary: String, output: Option<String>, failed: bool },
   Worked { milliseconds: u64 },
   Notice { text: String },
+}
+
+/// What stands in the message box of a conversation and was not sent.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Unsent {
+  /// The text as it stands in the box, with the marks of what is attached and pasted.
+  pub text: String,
+  pub attachments: Vec<PathBuf>,
+  /// The long pastes behind their marks.
+  pub pasted: Vec<String>,
+  /// The answer the message replies to.
+  pub reply: Option<String>,
+  /// Passages picked from answers, each with the comment on it.
+  pub quotes: Vec<(String, String)>,
 }
 
 /// A conversation: what is saved, and what only lasts while its process runs.
@@ -251,6 +287,12 @@ pub struct Conversation {
   pub loose: Option<Vec<PathBuf>>,
   /// The stage its issue was last moved to; `None` until its work on an issue began.
   pub issue_stage: Option<IssueStage>,
+  /// The commit that brought its work to the base on the remote. Set when a push or a merge did, and cleared once its issue is in
+  /// progress again; work that only stopped waiting has none.
+  pub delivered: Option<String>,
+  /// The message being written; none while the box is empty.
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub unsent: Option<Unsent>,
   /// The status versions before saved, which the user could choose. It is only read, to tell work they had merged.
   #[serde(rename = "status", skip_serializing)]
   pub earlier_status: Option<String>,
@@ -547,10 +589,8 @@ impl Conversation {
       // New code, also a fix after the review, is work in progress again.
       (_, Status::Changed) => IssueStage::InProgress,
       (_, Status::PullRequest) if self.open_branch().is_some_and(|branch| branch.pull_request.is_some()) => IssueStage::InReview,
-      // Finished means merged through a pull request: discarded work also ends as done.
-      (_, Status::Done) if !self.discarded && self.branch.as_ref().is_some_and(|branch| branch.merged && branch.pull_request.is_some()) => {
-        IssueStage::Done
-      }
+      // Finished means a commit reached the base, with or without a pull request: discarded work also ends as done.
+      (_, Status::Done) if !self.discarded && self.delivered.is_some() => IssueStage::Done,
       _ => return None,
     };
     (self.issue_stage != Some(next)).then_some(next)

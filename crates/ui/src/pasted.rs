@@ -49,8 +49,14 @@ pub fn folded(message: &str, kept: &mut Vec<String>) -> String {
   }
 }
 
-/// The text with every mark replaced by what it stands for. It reads the text once, so marks inside a pasted text stay as they are.
+/// The text with every mark replaced by what it stands for.
 pub fn expanded(text: &str, kept: &[String]) -> String {
+  replaced(text, kept, str::to_string)
+}
+
+/// The text with every mark replaced by what `with` makes of the text it stands for. It reads the text once, so marks inside a
+/// pasted text stay as they are.
+pub(crate) fn replaced(text: &str, kept: &[String], mut with: impl FnMut(&str) -> String) -> String {
   let mut out = String::new();
   let mut rest = text;
   while let Some(start) = rest.find(OPENING) {
@@ -61,7 +67,7 @@ pub fn expanded(text: &str, kept: &[String]) -> String {
     // Only a mark exactly as it was typed is opened; words that merely look like one stay.
     match known.map(|(number, text)| (mark(number, text), text)).filter(|(mark, _)| rest.starts_with(mark.as_str())) {
       Some((mark, text)) => {
-        out.push_str(text);
+        out.push_str(&with(text));
         rest = &rest[mark.len()..];
       }
       None => {

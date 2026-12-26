@@ -68,7 +68,16 @@ impl Chat {
   /// Remembers the stage its issue was moved to.
   pub fn set_issue_stage(&mut self, stage: ws_conversation::IssueStage, cx: &mut Context<Self>) {
     self.conversation.issue_stage = Some(stage);
+    // Work that goes on again has to reach the base anew before its issue is closed a second time.
+    if stage == ws_conversation::IssueStage::InProgress {
+      self.conversation.delivered = None;
+    }
     self.changed(cx);
+  }
+
+  /// Remembers the commit that brought the work to the base. Called before [`Chat::settle`], which reports the change.
+  pub fn note_delivered(&mut self, commit: Option<String>) {
+    self.conversation.delivered = commit;
   }
 
   /// The work is merged, or there was none: nothing waits any longer.

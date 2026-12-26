@@ -599,6 +599,7 @@ impl Workspace {
       .child(cell().child(self.render_sessions_button(cx)))
       .child(code)
       .child(git)
+      .child(cell().child(self.render_inbox_button(cx)))
       .child(cell().child(terminal))
       // Terminals are apart from the pages that follow.
       .child(gpui_kit::component::separator::Separator::horizontal().w_5().h_px().my_1().flex_none().color(palette.border))

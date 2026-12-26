@@ -24,6 +24,10 @@ pub struct Check {
   pub status: String,
   /// How a completed check ended; `None` while it runs.
   pub conclusion: Option<String>,
+  /// The page of the run, when the service gives one.
+  pub url: Option<String>,
+  /// The app that ran it (`GitHub Actions`); empty when not told.
+  pub app: String,
 }
 
 /// The names of the checks that ended without passing. A skipped or neutral one did not fail, and a running one has not ended.
@@ -142,6 +146,8 @@ pub fn review_status(connection: &Connection, repository: &RepoRef, number: u64)
         name: run["name"].as_str()?.to_owned(),
         status: run["status"].as_str()?.to_owned(),
         conclusion: run["conclusion"].as_str().map(str::to_owned),
+        url: run["html_url"].as_str().map(str::to_owned),
+        app: run["app"]["name"].as_str().unwrap_or_default().to_owned(),
       })
     })
     .collect();

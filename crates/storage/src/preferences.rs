@@ -242,6 +242,8 @@ pub struct Preferences {
   pub branch_after_turn: bool,
   /// Push that commit, open its pull request and merge it without asking. Needs `branch_after_turn`.
   pub merge_after_turn: bool,
+  /// Comment on a conversation's issue with the commit that closed it. The issue is closed either way.
+  pub comment_on_issues: bool,
   /// Ask GitHub for a newer release when the app starts.
   pub check_updates: bool,
   /// The welcome dialog was shown once; it is not offered again unprompted.
@@ -309,6 +311,7 @@ impl Default for Preferences {
       commit_instructions: None,
       branch_after_turn: false,
       merge_after_turn: false,
+      comment_on_issues: true,
       check_updates: true,
       welcome_shown: false,
       locale: String::new(),
@@ -387,6 +390,7 @@ impl Preferences {
       commit_instructions: root.get("commit_instructions").and_then(Value::as_str).map(str::to_owned),
       branch_after_turn: root.get("branch_after_turn").and_then(Value::as_bool).unwrap_or(false),
       merge_after_turn: root.get("merge_after_turn").and_then(Value::as_bool).unwrap_or(false),
+      comment_on_issues: root.get("comment_on_issues").and_then(Value::as_bool).unwrap_or(true),
       check_updates: root.get("check_updates").and_then(Value::as_bool).unwrap_or(true),
       welcome_shown: root.get("welcome_shown").and_then(Value::as_bool).unwrap_or(false),
       locale: root.get("locale").and_then(Value::as_str).unwrap_or_default().to_owned(),
@@ -439,6 +443,7 @@ impl Preferences {
       "commit_instructions": self.commit_instructions,
       "branch_after_turn": self.branch_after_turn,
       "merge_after_turn": self.merge_after_turn,
+      "comment_on_issues": self.comment_on_issues,
       "check_updates": self.check_updates,
       "welcome_shown": self.welcome_shown,
       "locale": self.locale,

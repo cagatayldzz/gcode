@@ -174,6 +174,22 @@ impl SettingsWindow {
         ),
       ],
     );
-    v_flex().gap_8().child(section(tr("generalMessages"), messages)).child(section(tr("generalAfterEachTurn"), turns))
+    let issues = card(
+      &palette,
+      vec![self.switch_row(
+        "icons/circle-dot.svg",
+        "comment-on-issues",
+        tr("generalCommentIssue"),
+        tr("generalWhenWork"),
+        preferences.comment_on_issues,
+        |preferences, value| preferences.comment_on_issues = value,
+        cx,
+      )],
+    );
+    v_flex()
+      .gap_8()
+      .child(section(tr("generalMessages"), messages))
+      .child(section(tr("generalAfterEachTurn"), turns))
+      .child(section(tr("commonIssues"), issues))
   }
 }

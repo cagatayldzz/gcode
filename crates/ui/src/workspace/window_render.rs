@@ -227,6 +227,8 @@ impl Render for Workspace {
               } else if self.composer.is_some() {
                 let composer = self.render_composer_with_panels(window, cx);
                 v_flex().flex_1().min_w_0().h_full().child(div().flex_1().min_h_0().w_full().child(composer)).into_any_element()
+              } else if let Some(page) = self.inbox_page.clone().filter(|_| self.inbox_open) {
+                div().flex_1().min_w_0().h_full().child(page).into_any_element()
               } else if let Some(page) = self.automations_page.clone().filter(|_| self.automations_open) {
                 div().flex_1().min_w_0().h_full().child(page).into_any_element()
               } else {
@@ -494,6 +496,7 @@ impl Render for Workspace {
       .on_action(cx.listener(Self::review_pull_request))
       .on_action(cx.listener(Self::show_files_pane))
       .on_action(cx.listener(Self::show_changes_pane))
+      .on_action(cx.listener(Self::show_inbox))
       .on_action(cx.listener(Self::show_terminal_pane))
       .on_action(cx.listener(Self::show_browser_pane))
       .on_action(cx.listener(Self::show_simulator_pane))

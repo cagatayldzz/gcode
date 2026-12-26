@@ -2,26 +2,14 @@
 //! through the account connected for it, when the menu opens; a project without such a remote or account shows none.
 
 use super::*;
+use crate::inbox::data::Signed;
 use crate::strings::tr;
 use std::time::{Duration, Instant};
-use ws_hosting::{repository_api_path, repository_request, Account, Provider};
-use ws_tracker::{Query, Requester, Service, Tracker, SCAN_LIMIT};
+use ws_hosting::Account;
+use ws_tracker::{Query, SCAN_LIMIT};
 
 /// How long a count is shown before it is asked again.
 const FRESH: Duration = Duration::from_secs(300);
-
-/// The requests of the tracker for one repository, signed in with one account.
-struct Signed {
-  connection: Connection,
-  repository: RepoRef,
-}
-
-impl Requester for Signed {
-  /// A request limited to the repository.
-  fn request(&self, method: &str, path: &str, body: Option<serde_json::Value>) -> Result<serde_json::Value, String> {
-    repository_request(&self.connection, &self.repository, method, path, body).map_err(String::from)
-  }
-}
 
 /// The open issues of the repository at `root` as the menu writes them; `None` when no connected account serves its remote.
 fn count(root: &Path, accounts: &[Account], token: impl Fn(&Account) -> Option<String>) -> Result<Option<String>, String> {
@@ -30,17 +18,11 @@ fn count(root: &Path, accounts: &[Account], token: impl Fn(&Account) -> Option<S
   else {
     return Ok(None);
   };
-  let provider = account.provider;
-  let Some(prefix) = repository_api_path(provider, &repository) else { return Ok(None) };
   let token = token(account).ok_or(tr("issueCountsAccountsToken"))?;
-  let service = match provider {
-    Provider::GitHub => Service::GitHub,
-    Provider::GitLab => Service::GitLab,
-    Provider::AzureDevOps => Service::AzureDevOps,
-  };
   let signed = Signed { connection: Connection { account: account.clone(), token }, repository };
+  let Some(tracker) = signed.tracker() else { return Ok(None) };
   // The list leaves out pull requests, which some services count among the issues.
-  let listing = Tracker::new(service, prefix, &signed).search(&Query { limit: SCAN_LIMIT, ..Query::default() })?;
+  let listing = tracker.search(&Query { limit: SCAN_LIMIT, ..Query::default() })?;
   let more = if listing.incomplete { "+" } else { "" };
   Ok(Some(format!("{}{more}", listing.issues.len())))
 }

@@ -21,6 +21,7 @@ mod session;
 mod setup;
 mod stall;
 mod turns;
+mod unsent;
 mod view;
 mod work_state;
 
@@ -235,6 +236,8 @@ pub(crate) struct Chat {
   _comment: Subscription,
   /// Keeps the marks of the box drawn as tokens.
   _tokens: Subscription,
+  /// Saves the box once typing pauses.
+  _unsent: Option<Task<()>>,
   /// The quotes that go with the next message.
   cites: Vec<cite::Cite>,
   /// The lines added and removed by the conversation's work, which the workspace counts while the conversation is shown.

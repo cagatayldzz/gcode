@@ -28,6 +28,25 @@ impl Chat {
     cx.notify();
   }
 
+  /// Copies the selected words of the box with what their marks name. Without such a mark the field copies as usual.
+  fn copy_from_box(&mut self, cx: &mut Context<Self>) -> bool {
+    let input = self.input.read(cx);
+    let value = input.value();
+    let Some(item) = value.get(input.selected_range()).and_then(|words| crate::carried::copied(words, &self.attachments, &self.pasted)) else {
+      return false;
+    };
+    cx.write_to_clipboard(item);
+    cx.stop_propagation();
+    true
+  }
+
+  /// The same, taking the words out of the box; an attachment goes with its mark.
+  fn cut_from_box(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    if self.copy_from_box(cx) {
+      self.input.update(cx, |input, cx| input.replace("", window, cx));
+    }
+  }
+
   /// Puts a message that was sent back into the box, in front of what was written since.
   pub(crate) fn restore_to_box(&mut self, message: &str, window: &mut Window, cx: &mut Context<Self>) {
     let (mut attachments, words) = split_attachments(message, &self.conversation.folder);
@@ -327,6 +346,12 @@ impl Chat {
     let pasting = cx.entity().downgrade();
     let on_paste = move |clipboard: &ClipboardItem, window: &mut Window, cx: &mut App| {
       let folded = pasting.update(cx, |chat, cx| {
+        // Copied from a message box, with its attachments.
+        if let Some(words) = crate::carried::received(clipboard, &mut chat.attachments, &mut chat.pasted) {
+          chat.input.update(cx, |input, cx| input.replace(words, window, cx));
+          cx.notify();
+          return true;
+        }
         if let Some(pictures) = crate::paste_image::pictures(clipboard) {
           chat.paste_pictures(pictures, window, cx);
           return true;
@@ -377,6 +402,10 @@ impl Chat {
       .relative()
       .w_full()
       // While the list is open, the keys move in it and a row is taken with Enter; otherwise they reach the field as always.
+      .capture_action(cx.listener(|this, _: &Copy, _, cx| {
+        this.copy_from_box(cx);
+      }))
+      .capture_action(cx.listener(|this, _: &Cut, window, cx| this.cut_from_box(window, cx)))
       .capture_action(cx.listener(|this, _: &MoveUp, _, cx| {
         if this.completion.is_some() {
           this.move_completion(-1, cx);
@@ -461,6 +490,18 @@ impl Chat {
       .text_color(muted)
       .children(folder.map(|folder| place("icons/folder.svg", folder)))
       .children(branch.map(|branch| place("icons/git-branch.svg", branch)))
+      // The issue the conversation was started from, which its first message names.
+      .children(
+        self
+          .conversation
+          .items
+          .iter()
+          .find_map(|item| match item {
+            ws_conversation::Item::User { text, .. } => Some(text),
+            _ => None,
+          })
+          .and_then(|text| crate::components::issue_place(text)),
+      )
       .child(div().flex_1())
       .children(context)
   }

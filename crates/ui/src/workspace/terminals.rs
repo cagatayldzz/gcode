@@ -264,6 +264,7 @@ impl Workspace {
   fn watches(&self, terminal: &Entity<Terminal>, window: &Window, cx: &App) -> bool {
     self.window_active
       && !self.automations_open
+      && !self.inbox_open
       && self.composer.is_none()
       && self.shown_chat.is_none()
       && terminal.read(cx).focus_handle(cx).contains_focused(window, cx)
@@ -388,7 +389,7 @@ impl Workspace {
 
   /// Whether another page lies over the full terminal, so that it is open but not on screen.
   pub(super) fn full_terminal_covered(&self) -> bool {
-    self.app_settings.is_some() || self.automations_open || self.composer.is_some() || self.shown_chat.is_some()
+    self.app_settings.is_some() || self.automations_open || self.inbox_open || self.composer.is_some() || self.shown_chat.is_some()
   }
 
   /// The rail's terminal: the computer's own, filling the window and starting in the home folder, whatever project is open. It leaves
@@ -424,7 +425,8 @@ impl Workspace {
       return;
     }
     // Settings can cover the terminal; reveal the requested placement in that case.
-    let settings_open = self.app_settings.is_some() || self.automations_open || self.composer.is_some() || self.shown_chat.is_some();
+    let settings_open =
+      self.app_settings.is_some() || self.automations_open || self.inbox_open || self.composer.is_some() || self.shown_chat.is_some();
     if self.terminal_open && self.terminal_place == place && !settings_open {
       self.toggle_terminal(&ToggleTerminal, window, cx);
     } else {
@@ -852,7 +854,7 @@ impl Workspace {
   /// A full-width view is showing: the maximized terminals or the project settings. The sidebar, the editor and the status bar
   /// are hidden then.
   pub(super) fn full_area_open(&self) -> bool {
-    let covering = self.automations_open || self.composer.is_some() || self.shown_chat.is_some();
+    let covering = self.automations_open || self.inbox_open || self.composer.is_some() || self.shown_chat.is_some();
     (self.terminal_visible() && self.shown_terminal_place() == TerminalPlace::Full) || covering
   }
 

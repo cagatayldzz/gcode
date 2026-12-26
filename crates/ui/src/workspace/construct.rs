@@ -174,6 +174,10 @@ impl Workspace {
       history_filter: history_filter.clone(),
       automations_open: false,
       automations_page: None,
+      inbox_open: false,
+      inbox_page: None,
+      _inbox: Vec::new(),
+      _inbox_watch: None,
       navigator_search: navigator_search.clone(),
       projects_menu_open: false,
       projects_menu_bounds: Rc::default(),
@@ -568,6 +572,7 @@ impl Workspace {
     this.load_chats(window, cx);
     this.load_thread_drafts(cx);
     this._automations = Some(Self::watch_automations(window, cx));
+    this._inbox_watch = Some(Self::watch_inbox(window, cx));
     this.refresh_after_change(cx);
     this.warm_index(cx);
     // A shell launch failure is shown in the notification layer, which the Kit attaches after construction.

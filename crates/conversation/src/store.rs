@@ -85,6 +85,7 @@ const CONVERSATION: Shape = Shape::Fields(&[
   ("branch_renamed", Shape::Value),
   ("allowed_tools", Shape::Value),
   ("carried", Shape::Value),
+  ("unsent", Shape::Value),
 ]);
 
 /// The format version a file claims.

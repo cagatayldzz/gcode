@@ -126,6 +126,7 @@ profiles do not.
 | `profiles.json` | `ProfileList` (id and name of each profile, the one used last) | when a profile is added, renamed or deleted, and when a window of another profile comes to the front |
 | `recent.json` | `RecentList` (the 20 files saved last and the 20 projects opened last, each with the id of its profile) | when a file is saved or a project is opened, only if the order changed; entries of a removed project or deleted profile are dropped |
 | `commit.json` | `ws_commitgen::Config` (API key reference, API URL, model, language, style, push after commit) | when the commit message settings are saved |
+| `inbox.json` | `InboxRead` (the repositories the Inbox listed once, and when each item was last changed as the user saw it) | when an item is opened or all are marked as read, and at a refresh that brings something new |
 | `trust.json` | `ws_storage::Trust`: `projects` (canonical folders the user trusts) and `grants` (`{secret, project?, process?}`); a missing or damaged file trusts nothing | when a project is trusted or revoked, or a grant is switched on or off in Settings → Secrets |
 | `secrets.json` | list of `{name, category, description?, file?, chunks?, generation?}`, plus `{staged: true, name, generation, chunks}` markers; a text value of up to 1500 bytes is a Keychain item (account `secret:<NAME>`), a file or a longer text is `chunks` items `secret:<NAME>#g<generation>#<n>` of base64 (`#<n>` for generation 0, written by earlier versions). A replacement stores and reads back a new generation, then switches the list and deletes the old items; a marker records items that are not yet in use so a crash or a failed delete can be cleaned up later | when a secret is saved, recategorized, described or deleted in Settings or with the command line tool |
 | `window.json` | `WindowPlacement` (position, size, maximized or full screen) | half a second after the window stops moving or resizing, and at once when the window closes or the app quits |
@@ -186,6 +187,7 @@ editor as an unsaved edit.
   "commit_instructions": null,
   "branch_after_turn": false,
   "merge_after_turn": false,
+  "comment_on_issues": true,
   "check_updates": true,
   "conventional_commits": false,
   "terminal_scrollback": 10000,
@@ -417,10 +419,16 @@ are rolled back; a file that cannot be is named in a notification that stays, wi
 recovery point and rolls back the same way. The references are removed with the conversation. A folder outside Git has no
 checkpoints.
 
+What stands in the message box of a conversation and was not sent is part of the conversation (`unsent`: text, attachments,
+long pastes, the reply and the quotes). It is saved 400 ms after typing pauses and when the app quits, so that a restart or another
+build shows it again.
+
 A conversation started from an issue (*Send to agent* in Code Review) names it in its first message, and the pull request
 opened from it ends with `Closes #N`. On GitHub the issue follows the work (`workspace/issue_stages.rs`): *In progress* when the
-first turn starts and again when new code waits, *In review* once the pull request is open, *Done* when it is merged. The stage last
-sent is kept in the conversation (`issue_stage`). Before the branch is first pushed it is created as a branch linked to the issue. Once a branch the app made is merged it is deleted locally; a branch the user named is kept.
+first turn starts and again when new code waits, *In review* once the pull request is open, *Done* once a commit brought the work to
+the base, through a merged pull request or a direct push (`delivered` keeps that commit). The issue is then closed, on GitHub and
+GitLab, and with `comment_on_issues` a comment names the commit; no tokens are spent. The row under the message box shows the issue
+(`#N`). The stage last sent is kept in the conversation (`issue_stage`). Before the branch is first pushed it is created as a branch linked to the issue. Once a branch the app made is merged it is deleted locally; a branch the user named is kept.
 
 Tool servers come from a project's `.mcp.json` and from the profile's `tool_servers.json`. All are off until allowed in Project
 settings; `trust.json` keeps each approval as project, name and exact definition. A start of a conversation rejects the project's

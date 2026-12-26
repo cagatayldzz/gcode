@@ -863,3 +863,29 @@ pub(crate) fn with_line(text: &str, line: &str) -> String {
     format!("{text}\n{line}")
   }
 }
+
+/// The issue `message` names, for the row under a message box: its number, with the title as tooltip and a click that opens it.
+pub(crate) fn issue_place(message: &str) -> Option<impl IntoElement> {
+  let issue = ws_conversation::named_issues(message).next()?;
+  // The text is the user's to edit, so only a web address is opened.
+  let address = SharedString::from(issue.address.to_owned());
+  let title = SharedString::from(if issue.title.is_empty() { issue.address } else { issue.title }.to_owned());
+  let number = SharedString::from(format!("#{}", issue.number));
+  Some(
+    h_flex()
+      .id(SharedString::from(format!("issue-place-{}", issue.number)))
+      .test_support()
+      .gap_1p5()
+      .flex_none()
+      .items_center()
+      .cursor_pointer()
+      .child(Icon::empty().path("icons/circle-dot.svg").size_3p5())
+      .child(Label::new(number))
+      .tooltip(move |window, cx| Tooltip::new(title.clone()).build(window, cx))
+      .on_click(move |_, _, cx| {
+        if address.starts_with("https://") || address.starts_with("http://") {
+          cx.open_url(&address);
+        }
+      }),
+  )
+}

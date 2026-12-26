@@ -70,7 +70,10 @@ impl Chat {
       .icon(Icon::empty().path(if copied { "icons/check.svg" } else { "icons/copy.svg" }))
       .tooltip(if copied { tr("turnsCopied") } else { tr("commonCopy") })
       .on_click(cx.listener(move |this, _, _, cx| {
-        cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+        // The attachments of a sent message come along when it is pasted into a message box.
+        let (attached, words) = split_attachments(&text, &this.conversation.folder);
+        let carried = crate::carried::copied(&words, &attached, &[]);
+        cx.write_to_clipboard(carried.unwrap_or_else(|| ClipboardItem::new_string(text.clone())));
         this.copied = Some(pressed.clone());
         // The copy icon comes back after a moment; the task is the chat's own, so a newer press replaces it.
         this.copied_reset = Some(cx.spawn(async move |this, cx| {

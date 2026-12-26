@@ -1,0 +1,217 @@
+//! The Inbox page of the rail: the issues and pull requests of every project whose repository a connected account serves, in one
+//! list at the left, and the chosen one at the right.
+
+pub(crate) mod data;
+mod detail;
+mod list;
+
+use crate::{inbox_filter::Filter, settings::SettingsModel, strings::tr};
+use data::{Entry, Listing};
+use gpui_kit::{
+  component::{
+    h_flex,
+    input::{InputEvent, InputState, TextareaState},
+    v_flex, Icon,
+  },
+  *,
+};
+use std::{
+  collections::HashMap,
+  path::PathBuf,
+  sync::Arc,
+  time::{Duration, Instant},
+};
+use ws_hosting::Provider;
+use ws_storage::{InboxRead, Project};
+
+/// How long a list is shown again, when the page is opened, before the services are asked once more.
+const FRESH: Duration = Duration::from_secs(60);
+
+/// What the page asks of the window.
+pub(crate) enum InboxEvent {
+  /// Start a conversation about an item, in its project.
+  Compose { project: PathBuf, text: String },
+  /// Show the page on which accounts are connected.
+  Accounts,
+  /// List the projects again, which only the window knows.
+  Refresh,
+}
+
+/// The page and what it has read.
+pub(crate) struct InboxPage {
+  settings: Entity<SettingsModel>,
+  entries: Vec<Arc<Entry>>,
+  failures: Vec<String>,
+  read: InboxRead,
+  read_file: PathBuf,
+  filter: Filter,
+  /// Only the items of this service, when one is chosen.
+  provider: Option<Provider>,
+  search: Entity<InputState>,
+  selected: Option<Arc<Entry>>,
+  detail: detail::Detail,
+  comment: Entity<TextareaState>,
+  /// What was written under other items and not sent.
+  drafts: HashMap<String, String>,
+  loaded_at: Option<Instant>,
+  scroll: UniformListScrollHandle,
+  _load: Option<Task<()>>,
+  _subscriptions: Vec<Subscription>,
+}
+
+impl EventEmitter<InboxEvent> for InboxPage {}
+
+// Reading the list, and what counts as listed and as unread.
+impl InboxPage {
+  /// An empty page that keeps its read marks in `read_file`.
+  pub(crate) fn new(settings: Entity<SettingsModel>, read_file: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    let search = cx.new(|cx| InputState::new(window, cx).placeholder(tr("inboxFilter")));
+    let comment = cx.new(|cx| TextareaState::new(window, cx).rows(3).placeholder(tr("inboxLeaveComment")));
+    let subscriptions = vec![
+      cx.subscribe(&search, |_, _, _: &InputEvent, cx| cx.notify()),
+      cx.subscribe_in(&comment, window, |this, _, event: &InputEvent, window, cx| match event {
+        // ⌘↩ sends; a plain return starts a new line.
+        InputEvent::PressEnter { secondary: true, .. } => this.send_comment(window, cx),
+        _ => cx.notify(),
+      }),
+    ];
+    Self {
+      settings,
+      entries: Vec::new(),
+      failures: Vec::new(),
+      read: InboxRead::load(&read_file),
+      read_file,
+      filter: Filter::default(),
+      provider: None,
+      search,
+      selected: None,
+      detail: Default::default(),
+      comment,
+      drafts: HashMap::new(),
+      loaded_at: None,
+      scroll: UniformListScrollHandle::new(),
+      _load: None,
+      _subscriptions: subscriptions,
+    }
+  }
+
+  /// Whether an open item changed since the user saw it.
+  pub(crate) fn unread(&self) -> bool {
+    self.entries.iter().any(|entry| entry.issue.open && self.read.unread(&entry.key, &entry.issue.updated))
+  }
+
+  /// Asks the services again unless the list was read a moment ago.
+  pub(crate) fn refresh_if_stale(&mut self, projects: Vec<Project>, cx: &mut Context<Self>) {
+    if self._load.is_none() && self.loaded_at.is_none_or(|at| at.elapsed() >= FRESH) {
+      self.refresh(projects, cx);
+    }
+  }
+
+  /// Lists the repositories of `projects` again.
+  pub(crate) fn refresh(&mut self, projects: Vec<Project>, cx: &mut Context<Self>) {
+    let accounts = self.settings.read(cx).accounts.clone();
+    let closed = self.filter.wants_closed();
+    let work = cx.background_executor().spawn(async move { data::list(&projects, &accounts, closed) });
+    // A newer request replaces the one that is still on its way.
+    self._load = Some(cx.spawn(async move |this, cx| {
+      let listing = work.await;
+      let _ = this.update(cx, |this, cx| this.listed(listing, cx));
+    }));
+    cx.notify();
+  }
+
+  /// Takes in what a refresh brought.
+  fn listed(&mut self, listing: Listing, cx: &mut Context<Self>) {
+    self._load = None;
+    self.loaded_at = Some(Instant::now());
+    // Another window of the profile may have marked items meanwhile.
+    self.read = InboxRead::load(&self.read_file);
+    let mut changed = false;
+    for repository in &listing.repositories {
+      let items = listing.entries.iter().filter(|entry| entry.source.id() == *repository);
+      changed |= self.read.meet(repository, items.map(|entry| (entry.key.as_str(), entry.issue.updated.as_str())));
+    }
+    // Closed items are history: they do not ask to be read.
+    for entry in listing.entries.iter().filter(|entry| !entry.issue.open) {
+      changed |= self.read.mark(&entry.key, &entry.issue.updated);
+    }
+    self.entries = listing.entries;
+    self.failures = listing.failures;
+    // The chosen item is shown as the service has it now; one that left the list stays until another is chosen.
+    if let Some(chosen) = &self.selected {
+      if let Some(entry) = self.entries.iter().find(|entry| entry.key == chosen.key) {
+        self.selected = Some(entry.clone());
+      }
+    }
+    if changed {
+      self.save_read(cx);
+    }
+    cx.notify();
+  }
+
+  /// Writes the read marks.
+  fn save_read(&mut self, cx: &mut Context<Self>) {
+    if let Err(error) = self.read.save(&self.read_file) {
+      crate::failures::report(crate::strings::trf("inboxMarksNotSaved", &[&error]), cx);
+    }
+  }
+
+  /// The listed items: those the menu, the search field and the chosen service let through.
+  fn visible(&self, cx: &App) -> Vec<Arc<Entry>> {
+    let search = self.search.read(cx).value();
+    let now = jiff::Timestamp::now().as_second();
+    let entries = self.entries.iter().filter(|entry| {
+      let subject = crate::inbox_filter::Subject {
+        issue: &entry.issue,
+        project: &entry.source.project.name(),
+        me: &entry.source.signed.connection.account.username,
+        age: list::age_of(&entry.issue.updated, now),
+      };
+      self.provider.is_none_or(|provider| entry.source.provider() == provider) && self.filter.matches(&subject, search.trim())
+    });
+    entries.cloned().collect()
+  }
+
+  /// Marks every listed item as read.
+  fn mark_all(&mut self, cx: &mut Context<Self>) {
+    let mut changed = false;
+    for entry in self.visible(cx) {
+      changed |= self.read.mark(&entry.key, &entry.issue.updated);
+    }
+    if changed {
+      self.save_read(cx);
+      cx.notify();
+    }
+  }
+}
+
+impl Render for InboxPage {
+  /// The title row over the list and the chosen item.
+  fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    let palette = crate::theme::colors(cx);
+    let width = crate::settings::sidebar_width(&self.settings, cx);
+    v_flex()
+      .size_full()
+      .text_size(crate::theme::FONT_SIZE)
+      .child(
+        h_flex()
+          .flex_none()
+          .h_10()
+          .px_4()
+          .gap_2()
+          .items_center()
+          .border_b_1()
+          .border_color(palette.border)
+          .child(Icon::empty().path("icons/inbox.svg").size_4())
+          .child(div().font_weight(FontWeight::SEMIBOLD).child(tr("inboxTitle"))),
+      )
+      .child(
+        h_flex()
+          .flex_1()
+          .min_h_0()
+          .items_start()
+          .child(div().w(width).h_full().flex_none().child(self.render_list(cx)))
+          .child(div().flex_1().min_w_0().h_full().child(self.render_detail(cx))),
+      )
+  }
+}

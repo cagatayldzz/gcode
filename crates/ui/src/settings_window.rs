@@ -972,6 +972,7 @@ impl SettingsWindow {
         preferences.conventional_commits = defaults.conventional_commits;
         preferences.branch_after_turn = defaults.branch_after_turn;
         preferences.merge_after_turn = defaults.merge_after_turn;
+        preferences.comment_on_issues = defaults.comment_on_issues;
       },
       _ => return None,
     };

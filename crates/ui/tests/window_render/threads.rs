@@ -188,6 +188,7 @@ fn a_saved_conversation_opens_from_the_thread_list(cx: &mut TestAppContext) {
   let saved = serde_json::json!({
     "id": "7", "project": project, "folder": project, "title": "Say hello", "assistant": "claude",
     "items": [{ "kind": "user", "text": "Say hello", "at": 1 }, { "kind": "reply", "text": "Hello", "at": 2 }],
+    "unsent": { "text": "kept words" },
   });
   fs::write(data.path().join("conversations/7.json"), saved.to_string()).unwrap();
   allow_shell_threads(cx);
@@ -255,6 +256,12 @@ fn a_saved_conversation_opens_from_the_thread_list(cx: &mut TestAppContext) {
   assert!(line > 10., "a fourth line makes the box taller: {three} and {four}");
   assert!((eight - three - 5. * line).abs() < 2., "eight lines show: {three}, {eight}, a line is {line}");
   assert_eq!(eight, twelve, "more text scrolls");
+
+  // What was left in the box came back with the cursor at its end, and what is typed after it is saved with the conversation.
+  cx.executor().advance_clock(std::time::Duration::from_millis(500));
+  cx.run_until_parked();
+  let unsent = ws_conversation::load_all(&data.path().join("conversations")).remove(0).unsent.expect("the unsent message");
+  assert!(unsent.text.starts_with("kept wordsx\nx\n"), "{:?}", unsent.text);
 }
 
 // The column beside the rail has a search field, the project filter and a button that starts a conversation in the open project; with
@@ -1509,4 +1516,22 @@ fn the_filter_takes_an_assistant_out_of_the_thread_list(cx: &mut TestAppContext)
     draw_every_window(cx);
     assert_eq!(listed(cx), shown);
   }
+}
+
+// The rail opens the Inbox under Git, which offers to connect a service while there is nothing to list.
+#[gpui_kit::test]
+fn the_rail_opens_the_inbox(cx: &mut TestAppContext) {
+  let (_data, handle) = open_window_with_project_trust(cx, true);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("inbox-view", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("inbox-add-connection").is_some());
+    assert!(window.try_find("inbox-refresh").is_some() || window.try_find("inbox-mark-read").is_some());
+  })
+  .unwrap();
 }

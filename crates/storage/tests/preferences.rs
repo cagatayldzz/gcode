@@ -35,6 +35,7 @@ fn preferences_survive_a_save_and_load() {
     commit_instructions: Some("Be brief.".into()),
     branch_after_turn: true,
     merge_after_turn: true,
+    comment_on_issues: false,
     check_updates: false,
     welcome_shown: true,
     locale: "tr".into(),

@@ -38,12 +38,17 @@ impl Workspace {
       id,
       move || {
         let credentials = credentials_for_repository(&accounts, &place);
-        ws_git::push_work(&place, &name, &base, &to, credentials.as_ref())
+        ws_git::push_work(&place, &name, &base, &to, credentials.as_ref())?;
+        // What the remote's branch is at now holds the work.
+        Ok(ws_git::remote_branch_tip(&place, &to))
       },
-      move |this, (), window, cx| {
+      move |this, commit: Option<String>, window, cx| {
         window.push_notification(Notification::success(trf("pushWorkPushed", &[&target])), cx);
         if target == branch.base {
-          chat.update(cx, |chat, cx| chat.settle(cx));
+          chat.update(cx, |chat, cx| {
+            chat.note_delivered(commit);
+            chat.settle(cx);
+          });
           this.catch_up(folder, target, true, window, cx);
         }
         this.refresh_job_status(&project, cx);
@@ -73,11 +78,15 @@ impl Workspace {
           return Err(trf("pushWorkNotCheckedOut", &[&name]));
         }
         // A plain push: a remote that moved on refuses it, and nothing there is ever replaced.
-        ws_git::push(&folder, credentials_for_repository(&accounts, &folder).as_ref(), |_| {}).map(drop)
+        ws_git::push(&folder, credentials_for_repository(&accounts, &folder).as_ref(), |_| {})?;
+        Ok(ws_git::branch_tip(&folder, &name))
       },
-      move |this, (), window, cx| {
+      move |this, commit: Option<String>, window, cx| {
         window.push_notification(Notification::success(trf("pushWorkPushed", &[&branch])), cx);
-        chat.update(cx, |chat, cx| chat.settle(cx));
+        chat.update(cx, |chat, cx| {
+          chat.note_delivered(commit);
+          chat.settle(cx);
+        });
         this.refresh_job_status(&project, cx);
         this.reload_side_diff(cx);
       },

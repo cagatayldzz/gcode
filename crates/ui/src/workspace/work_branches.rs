@@ -23,8 +23,8 @@ const AUTOMATIC_FIXES: u8 = 3;
 
 /// How asking for the merge of a pull request ended, when nothing went wrong on the way.
 enum MergeOutcome {
-  /// The pull request is in its base.
-  Merged,
+  /// The pull request is in its base; with the commit of the work that went in.
+  Merged(String),
   /// The branch conflicts with its base.
   Conflicts,
   /// The merge was not asked for, since these checks failed.
@@ -960,7 +960,7 @@ impl Workspace {
           Some(_) => Ok(MergeOutcome::Conflicts),
           None => {
             clean_up(&folder, &merged_branch, named);
-            Ok(MergeOutcome::Merged)
+            Ok(MergeOutcome::Merged(head))
           }
         }
       },
@@ -983,6 +983,9 @@ impl Workspace {
         }
         chat.update(cx, |chat, cx| {
           chat.fixes = 0;
+          if let MergeOutcome::Merged(commit) = outcome {
+            chat.note_delivered(Some(commit));
+          }
           chat.settle(cx);
         });
         // The approval of the merge covers bringing the folder up to it, whatever merges by itself.
@@ -1031,8 +1034,10 @@ impl Workspace {
         }
         // A branch removed on the remote and pruned here has nothing left to merge either.
         if ws_git::merged_on_remote(&folder, &branch.name, &branch.base) || (branch.pushed && ws_git::branch_is_gone(&folder, &branch.name)) {
+          // Read before the clean-up removes the branch.
+          let commit = ws_git::branch_tip(&folder, &branch.name);
           clean_up(&folder, &branch, named);
-          merged.push((chat, branch));
+          merged.push((chat, branch, commit));
         }
       }
       merged
@@ -1041,10 +1046,11 @@ impl Workspace {
       let merged = work.await;
       let _ = this.update(cx, |this, cx| {
         this.merge_check = None;
-        for (chat, branch) in merged {
+        for (chat, branch, commit) in merged {
           let _ = chat.update(cx, |chat, cx| {
             // Further work may have been committed while the remote was asked.
             if chat.conversation.open_branch() == Some(&branch) && chat.conversation.board_status() == Status::PullRequest {
+              chat.note_delivered(commit);
               chat.settle(cx);
             }
           });

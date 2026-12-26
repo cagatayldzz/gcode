@@ -2,7 +2,9 @@
 
 use futures::{executor::block_on, StreamExt as _};
 use std::{io::Write as _, path::PathBuf, sync::mpsc, time::Duration};
-use ws_conversation::{allow_line, load_all, remove, save, user_line, Conversation, Event, Item, Process, Reach, Request, Start, Status, WorkBranch};
+use ws_conversation::{
+  allow_line, load_all, remove, save, user_line, Conversation, Event, Item, Process, Reach, Request, Start, Status, Unsent, WorkBranch,
+};
 
 /// Fails the test run when the returned guard is still held after half a minute. A turn whose request is never answered waits
 /// forever, and whoever runs the tests would wait with it.
@@ -499,4 +501,18 @@ fn only_a_tool_that_may_change_files_counts_as_changing_them() {
   assert!(!conversation.changing_files());
   conversation.items.push(tool("Bash", None));
   assert!(conversation.changing_files());
+}
+
+/// What was written and not sent is read again with its conversation, and does not come back after the box was emptied.
+#[test]
+fn an_unsent_message_is_kept_until_the_box_is_emptied() {
+  let folder = tempfile::tempdir().unwrap();
+  let mut conversation = Conversation::new("/p".into(), "/p".into(), "helper");
+  conversation.said("hello");
+  conversation.unsent = Some(Unsent { text: "not yet".into(), attachments: vec!["/p/shot.png".into()], ..Unsent::default() });
+  save(folder.path(), &conversation).unwrap();
+  assert_eq!(load_all(folder.path())[0].unsent, conversation.unsent);
+  conversation.unsent = None;
+  save(folder.path(), &conversation).unwrap();
+  assert_eq!(load_all(folder.path())[0].unsent, None);
 }

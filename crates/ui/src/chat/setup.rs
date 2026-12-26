@@ -34,6 +34,7 @@ impl Chat {
         cx.notify();
       }
       crate::attachment_view::sync_tokens(&input, &this.attachments, cx);
+      this.keep_unsent(cx);
     });
     let model_search = cx.new(|cx| InputState::new(window, cx).placeholder(tr("commonSearchModels")));
     let search_subscription = cx.subscribe(&model_search, |_, _, event: &InputEvent, cx| {
@@ -61,10 +62,19 @@ impl Chat {
         cx.notify();
       });
     });
+    // Replies, quotes and attachments change with the view and not with the text.
+    cx.observe_self(|this, cx| this.keep_unsent(cx)).detach();
+    // What was typed just before the view or the app goes is saved too.
+    cx.on_release(|this, _| this.flush_unsent()).detach();
+    cx.on_app_quit(|this, _| {
+      this.flush_unsent();
+      async {}
+    })
+    .detach();
     let unclear = conversation.loose_files();
     // Beside the folder of the conversations, so that every window and app of this data takes turns in one line.
     let edits = EditLocks::new(store.with_file_name("edits"), conversation.id.clone());
-    Self {
+    let mut chat = Self {
       edits,
       blocked: Vec::new(),
       conversation,
@@ -137,6 +147,9 @@ impl Chat {
       _reading: None,
       _input: subscription,
       _model_search: search_subscription,
-    }
+      _unsent: None,
+    };
+    chat.restore_unsent(window, cx);
+    chat
   }
 }

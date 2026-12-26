@@ -115,6 +115,7 @@ mod git_maintenance;
 mod git_panel;
 mod graph_section;
 mod image_preview;
+mod inbox;
 mod issue_counts;
 mod issue_stages;
 mod patches;
@@ -558,6 +559,14 @@ pub struct Workspace {
   automations_open: bool,
   /// That page, made when it is first shown: its search field needs a window.
   automations_page: Option<Entity<crate::automations_page::AutomationsPage>>,
+  /// The Inbox takes the main area.
+  inbox_open: bool,
+  /// Made at the first look for new items, so that the rail can mark them before the page was opened.
+  inbox_page: Option<Entity<crate::inbox::InboxPage>>,
+  /// Redraws the rail's mark with the page, and does what the page asks for.
+  _inbox: Vec<Subscription>,
+  /// Looks for new items now and then.
+  _inbox_watch: Option<Task<()>>,
   /// The search field over the column of projects and threads.
   navigator_search: Entity<InputState>,
   /// The project menu under the folders button of the title band is open.

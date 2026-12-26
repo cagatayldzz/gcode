@@ -14,7 +14,7 @@ use crate::{
   assistants::{command_line, default_mode, enabled, named, quoted, Assistant, Choice},
   project_setup::SetupMode,
 };
-use gpui_kit::component::input::InlineTokenHoverEvent;
+use gpui_kit::component::input::{Copy, Cut, InlineTokenHoverEvent};
 use gpui_kit::component::{
   menu::PopupMenuItem,
   resizable::{h_resizable, resizable_panel},
@@ -228,6 +228,20 @@ impl Workspace {
       });
     })
     .detach();
+  }
+
+  /// Copies the selected words of the box with what their marks name; says whether it did. Without such a mark the field copies
+  /// as usual.
+  fn copy_from_composer(&mut self, cx: &mut Context<Self>) -> bool {
+    let input = self.composer_input.read(cx);
+    let value = input.value();
+    let words = value.get(input.selected_range());
+    let Some(item) = words.and_then(|words| crate::carried::copied(words, &self.composer_attachments, &self.composer_pasted)) else {
+      return false;
+    };
+    cx.write_to_clipboard(item);
+    cx.stop_propagation();
+    true
   }
 
   /// Attaches the pictures of a paste to the message of a new conversation once their copies are written.
@@ -553,6 +567,12 @@ impl Workspace {
     let pasting = cx.entity().downgrade();
     let on_paste = move |clipboard: &ClipboardItem, window: &mut Window, cx: &mut App| {
       let folded = pasting.update(cx, |this, cx| {
+        // Copied from a message box, with its attachments.
+        if let Some(words) = crate::carried::received(clipboard, &mut this.composer_attachments, &mut this.composer_pasted) {
+          this.composer_input.update(cx, |input, cx| input.replace(words, window, cx));
+          cx.notify();
+          return true;
+        }
         if let Some(pictures) = crate::paste_image::pictures(clipboard) {
           this.paste_composer_pictures(pictures, window, cx);
           return true;
@@ -561,8 +581,18 @@ impl Workspace {
       });
       folded.unwrap_or(false)
     };
-    let message =
-      div().w_full().max_w(rems(46.)).child(message_card_with(attached, &self.composer_input, left, send, on_paste, on_mark_hover, window, cx));
+    let message = div()
+      .w_full()
+      .max_w(rems(46.))
+      .capture_action(cx.listener(|this, _: &Copy, _, cx| {
+        this.copy_from_composer(cx);
+      }))
+      .capture_action(cx.listener(|this, _: &Cut, window, cx| {
+        if this.copy_from_composer(cx) {
+          this.composer_input.update(cx, |input, cx| input.replace("", window, cx));
+        }
+      }))
+      .child(message_card_with(attached, &self.composer_input, left, send, on_paste, on_mark_hover, window, cx));
     // Said before the first message, which would start the work from old files.
     let behind = self.base_checks.behind.get(&composer.project).map(|behind| {
       let (folder, base) = (composer.project.clone(), behind.base.clone());
