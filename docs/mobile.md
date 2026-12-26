@@ -57,3 +57,20 @@ apps/gcode-ios/generate.sh            # writes Mobile.xcodeproj from project.yml
 open apps/gcode-ios/Mobile.xcodeproj  # choose your team under Signing, then run on a device or simulator
 swift test --package-path apps/gcode-ios/Core
 ```
+
+## TestFlight
+
+The app is distributed through TestFlight only; it is not submitted to the App Store. Its version is the one of the desktop
+release, and `scripts/release/testflight.sh` archives, signs and uploads it. The release workflow runs that after publishing, with
+the run number as the build number. It needs the secrets `APPLE_TEAM_ID`, `APP_STORE_CONNECT_KEY_BASE64` (the `.p8` file of an
+App Store Connect API key with the Admin role, which lets Xcode create the signing files), `APP_STORE_CONNECT_KEY_ID` and
+`APP_STORE_CONNECT_ISSUER_ID`.
+
+By hand, the account signed in to Xcode is used instead of a key, and the version is the latest release tag:
+
+```bash
+APPLE_TEAM_ID=<team> scripts/release/testflight.sh
+```
+
+The app record in App Store Connect, with the bundle identifier of `product.toml` followed by `.ios`, has to exist before the first
+upload.

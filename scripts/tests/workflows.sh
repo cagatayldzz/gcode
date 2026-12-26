@@ -82,6 +82,11 @@ for variable in APPLE_CERTIFICATE_BASE64 APPLE_CERTIFICATE_PASSWORD APPLE_ID APP
   assert_contains "secrets.$variable" "$release" "release reads $variable"
 done
 
+testflight_job="$(sed -n '/^  testflight:$/,/^  report:$/p' <<<"$release")"
+assert_contains "needs: [prepare, publish]" "$testflight_job" "only a published version goes to TestFlight"
+assert_contains "RELEASE_TAG: \${{ needs.prepare.outputs.tag }}" "$testflight_job" "the iOS app carries the version of the release"
+assert_contains "bash scripts/release/testflight.sh" "$testflight_job" "the upload goes through its script"
+
 # Succeeds when the text (read from stdin) invokes a runtime other than shell and Rust. Whole-line and trailing shell or YAML
 # comments are removed first, so documentation that merely mentions a runtime is not mistaken for an invocation.
 uses_foreign_runtime() {

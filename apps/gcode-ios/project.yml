@@ -20,9 +20,20 @@ targets:
       path: Generated/Info.plist
       properties:
         CFBundleDisplayName: ${PRODUCT_DISPLAY_NAME}
+        # The release version of the desktop app and its build number, filled in by generate.sh.
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        # Only the system's TLS and hashing are used, which the export rules exempt: TestFlight does not ask about each build.
+        ITSAppUsesNonExemptEncryption: false
         UILaunchScreen: {}
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        # An iPad app that can share the screen has to turn every way, or the upload is refused.
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
         NSCameraUsageDescription: The camera scans the pairing code shown on your computer.
@@ -34,6 +45,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: ${MOBILE_BUNDLE_ID}
+        MARKETING_VERSION: ${APP_VERSION}
+        CURRENT_PROJECT_VERSION: ${APP_BUILD}
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         SWIFT_VERSION: "6.0"
         TARGETED_DEVICE_FAMILY: "1,2"
