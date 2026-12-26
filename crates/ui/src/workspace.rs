@@ -81,8 +81,9 @@ mod branches;
 // What assistants do with the browser. Only macOS has the web view they drive, so elsewhere nothing would call it.
 #[cfg(target_os = "macos")]
 mod browser_agent;
-pub(crate) use browser_agent::run_browser_call;
 #[cfg(target_os = "macos")]
+pub(crate) use browser_agent::run_browser_call;
+// What the paired phone is shown. Mobile access runs on every system, so this is never limited to one.
 pub(crate) use remote::{detail as remote_detail, summary as remote_summary};
 mod browser_pane;
 mod browser_window;

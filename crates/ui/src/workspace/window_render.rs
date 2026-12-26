@@ -582,7 +582,7 @@ impl Render for Workspace {
                   None if self.app_settings.is_some() => None,
                   None if self.composer.is_some() => self.composer_layout_buttons(cx),
                   None => (!self.full_area_open() && self.sidebar_visible && self.sidebar_tab == SidebarTab::Explorer)
-                    .then(|| self.editor_panel.read(cx).layout_buttons().into_any_element()),
+                    .then(|| self.editor_panel.read(cx).layout_buttons(self.focus_handle.clone()).into_any_element()),
                 };
                 // A press on a control stays with it: two quick clicks there must not zoom the window, as they do on the empty band.
                 let keep = |control: Div| control.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());

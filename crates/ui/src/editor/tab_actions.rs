@@ -112,9 +112,10 @@ impl EditorPanel {
   }
 
   /// The layout buttons at the right of the window's title band: the bottom terminal and the split editor.
-  // The commands are sent from the window, not from this group's own focus: while the terminals or the devices take the second group's
-  // place the group is not drawn, and a focus that is not on screen reaches nothing.
-  pub(crate) fn layout_buttons(&self) -> impl IntoElement {
+  // The commands are sent through the workspace's handle, which is always on screen. Neither this group's focus nor the window's will do:
+  // the group is not drawn while the terminals or the devices take its place, and with no file open the keyboard focus may be nowhere.
+  pub(crate) fn layout_buttons(&self, workspace: FocusHandle) -> impl IntoElement {
+    let terminal = workspace.clone();
     h_flex()
       .flex_none()
       .gap_0p5()
@@ -132,7 +133,7 @@ impl EditorPanel {
           .icon(Icon::empty().path("icons/panel-bottom.svg"))
           .selected(self.bottom_terminal)
           .tooltip(tr("commonToggleBottom"))
-          .on_click(move |_, window, cx| window.dispatch_action(Box::new(crate::ToggleBottomTerminal), cx)),
+          .on_click(move |_, window, cx| terminal.dispatch_action(&crate::ToggleBottomTerminal, window, cx)),
       )
       .child(
         Button::new("split-editor-from-tabs")
@@ -142,7 +143,7 @@ impl EditorPanel {
           .rounded_md()
           .icon(Icon::empty().path("icons/columns-2.svg"))
           .tooltip(tr("commonToggleSplit"))
-          .on_click(move |_, window, cx| window.dispatch_action(Box::new(crate::ToggleEditorSplit), cx)),
+          .on_click(move |_, window, cx| workspace.dispatch_action(&crate::ToggleEditorSplit, window, cx)),
       )
   }
 
