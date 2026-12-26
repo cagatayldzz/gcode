@@ -314,7 +314,7 @@ pub struct Conversation {
   /// It moved to another assistant or account, whose session has not heard what was said before: messages carry it along until a
   /// turn completes.
   pub carried: bool,
-  /// The user marked its talk as done. A new message opens it again.
+  /// The user marked it as done, whether it was talk or work not merged. A new message opens it again.
   pub marked_done: bool,
   /// Set aside by the user: hidden from the active list and the board, and listed under Archived.
   pub archived: bool,
@@ -561,25 +561,31 @@ impl Conversation {
       Status::Working
     } else if self.pushing {
       Status::PullRequest
+    } else if self.marked_done && !self.items.is_empty() {
+      // The user's word counts over work that waits for approval, which stays where it is and can be opened again. It is only read
+      // after what still runs or asks, so that it never hides any of that.
+      Status::Done
     } else if self.changed || self.open_branch().is_some_and(|branch| !branch.pushed) {
       Status::Changed
     } else if self.open_branch().is_some() {
       Status::PullRequest
     } else if self.items.is_empty() {
       Status::Draft
-    } else if self.marked_done || self.worked_on_code() {
-      // The user's mark is only read here, after everything that still runs or waits, so that it never hides any of that.
+    } else if self.worked_on_code() {
       Status::Done
     } else {
       Status::Chat
     }
   }
 
-  /// Whether the user decides between open and done: talk with nothing running or waiting, and no code work to tell it by.
+  /// Whether the user decides about done: nothing runs or asks, and it is talk, or work that was not merged.
   pub fn closable(&self) -> bool {
     match self.board_status() {
-      Status::Chat => true,
-      Status::Done => self.marked_done && !self.worked_on_code(),
+      Status::Chat | Status::Changed => true,
+      // While pushing, the work is on its way and nothing is to be decided.
+      Status::PullRequest => !self.pushing,
+      // Merged work is done by itself; only the user's own mark can be taken back.
+      Status::Done => self.marked_done && (self.unmerged() || !self.worked_on_code()),
       _ => false,
     }
   }

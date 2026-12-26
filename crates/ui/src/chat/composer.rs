@@ -439,24 +439,16 @@ impl Chat {
       .children(later)
       .children(reply)
       .child(
-        message_card_with(
-          self.render_attachments(cx),
-          &self.input,
-          left,
-          h_flex().gap_1().items_center().children(self.continues_on(cx)).child(send),
-          on_paste,
-          on_mark_hover,
-          window,
-          cx,
-        )
-        // The theme's own background is see-through, so the box is filled with the same color made solid: the messages must not show
-        // through it.
-        .bg(Hsla { a: 1., ..cx.theme().background }),
+        message_card_with(self.render_attachments(cx), &self.input, left, send, on_paste, on_mark_hover, window, cx)
+          // The theme's own background is see-through, so the box is filled with the same color made solid: the messages must not show
+          // through it.
+          .bg(Hsla { a: 1., ..cx.theme().background }),
       )
       .child(self.render_box_places(cx))
   }
 
-  /// The row under the box: a folder other than the project's, the branch, and how much of the model's context is taken.
+  /// The row under the box: a folder other than the project's, the branch, where the next message goes when that changes, and how
+  /// much of the model's context is taken.
   fn render_box_places(&self, cx: &mut Context<Self>) -> Div {
     let muted = cx.theme().muted_foreground;
     let place = |icon: &'static str, words: SharedString| {
@@ -503,6 +495,8 @@ impl Chat {
           .and_then(|text| crate::components::issue_place(text)),
       )
       .child(div().flex_1())
+      // At the right end, under the send button, so that the words take no room inside the box.
+      .children(self.continues_on(cx))
       .children(context)
   }
 }

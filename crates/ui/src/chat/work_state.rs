@@ -146,7 +146,7 @@ impl Chat {
     self.changed(cx);
   }
 
-  /// Marks the talk of the conversation as done, or opens it again, as the user chose.
+  /// Marks the conversation as done, or takes the mark back, as the user chose. No file or branch is touched.
   pub fn set_marked_done(&mut self, done: bool, cx: &mut Context<Self>) {
     self.conversation.marked_done = done;
     self.changed(cx);

@@ -840,6 +840,8 @@ pub struct Workspace {
   /// The ports whose servers are being stopped.
   stopping_servers: HashSet<u16>,
   _servers: Task<()>,
+  /// Counts the changed lines shown on the rows of the sessions list.
+  _list_changes: Task<()>,
   /// The commands of each project's `tasks.json`, as last read for its card.
   shared_actions: HashMap<PathBuf, Vec<ws_storage::ProjectAction>>,
   /// Counts the changed lines for the card on screen; replaced when another card opens.

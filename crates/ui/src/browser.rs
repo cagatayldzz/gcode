@@ -52,6 +52,7 @@ actions!(
     ReloadPage,
     OpenDevTools,
     OpenInNewWindow,
+    MoveIntoApp,
     OpenInSystemBrowser,
     ZoomIn,
     ZoomOut,
@@ -69,6 +70,8 @@ pub(crate) enum BrowserEvent {
   Attach(PathBuf, Option<String>),
   /// The page is to move into a window of its own.
   PopOut,
+  /// The page is to move from its own window back into the app.
+  PopIn,
 }
 
 /// What the page tells about itself.
@@ -435,9 +438,12 @@ impl Browser {
       .menu(tr("browserFindOnPage2"), Box::new(FindOnPage))
       .menu(tr("browserReload"), Box::new(ReloadPage))
       .menu(tr("browserOpenDevtools"), Box::new(OpenDevTools));
-    if !self.own_window {
-      menu = menu.menu(tr("browserOpenWindow"), Box::new(OpenInNewWindow));
-    }
+    // The same place in the menu moves the page out, or back from the window it has of its own.
+    menu = if self.own_window {
+      menu.menu(tr("browserMoveIntoApp"), Box::new(MoveIntoApp))
+    } else {
+      menu.menu(tr("browserOpenWindow"), Box::new(OpenInNewWindow))
+    };
     menu = menu
       .menu(tr("browserOpenSystem"), Box::new(OpenInSystemBrowser))
       .separator()
@@ -552,6 +558,7 @@ impl Render for Browser {
         }
       }))
       .on_action(cx.listener(|_, _: &OpenInNewWindow, _, cx| cx.emit(BrowserEvent::PopOut)))
+      .on_action(cx.listener(|_, _: &MoveIntoApp, _, cx| cx.emit(BrowserEvent::PopIn)))
       .on_action(cx.listener(|this, _: &OpenInSystemBrowser, _, cx| cx.open_url(&this.url)))
       .on_action(cx.listener(|this, _: &ZoomIn, window, cx| this.zoom_to(this.zoom + 0.1, window, cx)))
       .on_action(cx.listener(|this, _: &ZoomOut, window, cx| this.zoom_to(this.zoom - 0.1, window, cx)))

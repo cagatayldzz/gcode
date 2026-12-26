@@ -2,6 +2,7 @@
 //! native view cannot change windows, so the page is loaded again there, signed in as before.
 
 use super::browser_pane::BrowserPlace;
+use super::side_panel::SideOwner;
 use super::*;
 use crate::browser::Browser;
 
@@ -44,7 +45,7 @@ impl Workspace {
     if matches!(tab.place, BrowserPlace::Window(_)) {
       return Task::ready(());
     }
-    let (url, owner) = (tab.view.read(cx).url().to_string(), tab.owner.clone());
+    let (url, owner, home) = (tab.view.read(cx).url().to_string(), tab.owner.clone(), tab.place);
     let options = WindowOptions {
       window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(1100.), px(800.)), cx))),
       window_min_size: Some(size(px(480.), px(360.))),
@@ -74,6 +75,10 @@ impl Workspace {
       let moved = page.entity_id();
       let added = this.update_in(cx, |this, window, cx| {
         this.add_browser(page, BrowserPlace::Window(handle), owner, window, cx);
+        // Remembered for the way back.
+        if let Some(tab) = this.browsers.iter_mut().find(|tab| tab.view.entity_id() == moved) {
+          tab.home = home;
+        }
         // The assistant goes on with the page where it is now.
         for current in this.agent_tabs.values_mut().filter(|current| **current == id) {
           *current = moved;
@@ -90,5 +95,68 @@ impl Workspace {
         });
       });
     })
+  }
+
+  /// Moves a page from its own window back into the app, which comes forward, and closes that window.
+  pub(super) fn pop_in(&mut self, id: EntityId, window: &mut Window, cx: &mut Context<Self>) {
+    let Some(tab) = self.browsers.iter().find(|tab| tab.view.entity_id() == id) else { return };
+    if !matches!(tab.place, BrowserPlace::Window(_)) {
+      return;
+    }
+    let (url, owner, home) = (tab.view.read(cx).url().to_string(), tab.owner.clone(), tab.home);
+    let (place, owner) = self.return_place(home, owner, window, cx);
+    // A native view cannot change windows, so the page is loaded again here.
+    let page = cx.new(|cx| Browser::new(url, window, cx));
+    let moved = self.add_browser(page, place, owner, window, cx);
+    // The assistant goes on with the page where it is now.
+    for current in self.agent_tabs.values_mut().filter(|current| **current == id) {
+      *current = moved;
+    }
+    self.close_browser(id, cx);
+    self.select_browser(moved, place, cx);
+    window.activate_window();
+  }
+
+  /// Puts on screen the place a page goes back to, and says which it is and whose. Where that place is gone, the page goes to the
+  /// panel of what is on screen, or to the second editor group when there is no conversation.
+  fn return_place(
+    &mut self,
+    home: BrowserPlace,
+    owner: Option<SideOwner>,
+    window: &mut Window,
+    cx: &mut Context<Self>,
+  ) -> (BrowserPlace, Option<SideOwner>) {
+    match home {
+      // A panel belongs to a conversation or draft, which comes on screen so that the page is seen arriving.
+      BrowserPlace::Side => match owner {
+        Some(SideOwner::Chat(id)) => {
+          if let Some(chat) = self.chats.iter().find(|chat| chat.read(cx).conversation.id == id).cloned() {
+            self.show_chat(&chat, window, cx);
+          }
+        }
+        Some(SideOwner::Draft(Some(id))) if self.side_owner(cx) != Some(SideOwner::Draft(Some(id.clone()))) => {
+          self.open_draft(&id, window, cx);
+        }
+        _ => {}
+      },
+      BrowserPlace::Drawer if self.shown_chat.is_some() || self.composer.is_some() => {
+        self.drawer_open = true;
+        return (BrowserPlace::Drawer, None);
+      }
+      BrowserPlace::Split if self.split_open && self.split_editor.is_some() => {
+        // A maximized first group would keep the second one, and the page with it, off screen.
+        self.first_maximized = false;
+        return (BrowserPlace::Split, None);
+      }
+      _ => {}
+    }
+    if let Some(owner) = self.side_owner(cx) {
+      return (BrowserPlace::Side, Some(owner));
+    }
+    if !(self.split_open && self.split_editor.is_some()) {
+      self.toggle_editor_split(&crate::ToggleEditorSplit, window, cx);
+    }
+    self.first_maximized = false;
+    (BrowserPlace::Split, None)
   }
 }

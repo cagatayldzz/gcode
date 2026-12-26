@@ -56,7 +56,7 @@ impl Chat {
       .children(self.header_actions.clone())
   }
 
-  /// The mark of the status. Where the user decides between open and done, it is a button with a menu of the two.
+  /// The mark of the status. Where the user decides about done, it is a button with a menu of done and what it is otherwise.
   fn status_control(&self, cx: &mut Context<Self>) -> AnyElement {
     let status = self.conversation.board_status();
     // Work that runs, waits or was merged says itself where it stands, so there is nothing to choose.
@@ -64,6 +64,8 @@ impl Chat {
       return status_mark(status, self.conflicted, cx).test_support().into_any_element();
     }
     let chat = cx.entity().downgrade();
+    // Without the mark, work that was not merged waits for approval and talk is open.
+    let otherwise = if self.conversation.unmerged() { Status::Changed } else { Status::Chat };
     Button::new("chat-status")
       .ghost()
       .xsmall()
@@ -74,9 +76,9 @@ impl Chat {
       .accessibility_label(status.title())
       .native_dropdown_menu_with_anchor(Anchor::TopLeft, move |menu, _, _| {
         // The menu is built when it opens, so its tick is that of the moment.
-        [Status::Chat, Status::Done].into_iter().fold(menu.check_side(Side::Right), |menu, choice| {
+        [otherwise, Status::Done].into_iter().fold(menu.check_side(Side::Right), |menu, choice| {
           let chat = chat.clone();
-          menu.item(PopupMenuItem::new(choice.title()).checked(choice == status).on_click(move |_, _, cx| {
+          menu.item(PopupMenuItem::new(choice.title()).checked(choice.shown() == status.shown()).on_click(move |_, _, cx| {
             let _ = chat.update(cx, |chat, cx| chat.set_marked_done(choice == Status::Done, cx));
           }))
         })

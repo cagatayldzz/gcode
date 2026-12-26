@@ -257,6 +257,7 @@
   "browserReload": "Yeniden Yükle",
   "browserOpenDevtools": "DevTools'u Aç",
   "browserOpenWindow": "Yeni Pencerede Aç",
+  "browserMoveIntoApp": "Uygulamaya Geri Al",
   "browserNothingListening": "{} adresinde dinleyen bir şey yok. Geliştirme sunucusunu başlatıp yeniden deneyin.",
   "browserTryAgain": "Yeniden Dene",
   "browserOpenSystem": "Sistem Tarayıcısında Aç",

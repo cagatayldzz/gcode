@@ -13,26 +13,67 @@ fn branch_lines(folder: &Path, branch: &str, base: &str) -> Option<(usize, usize
   changes.iter().map(|file| (file.added, file.removed)).reduce(|(added, removed), (more, less)| (added + more, removed + less))
 }
 
-/// The lines added and removed in the uncommitted ones of a conversation's own files. `None` when there are none, when the state
-/// cannot be read, and when so many files changed that counting them again and again would be slow.
-fn changed_lines(folder: &Path, own: &[PathBuf]) -> Option<(usize, usize)> {
-  // A conversation that changed nothing has nothing to count, whatever others left in the folder.
-  if own.is_empty() {
-    return None;
-  }
+/// The uncommitted lines of a folder's repository: its top, and what each file below it gained and lost.
+type FolderLines = (PathBuf, HashMap<PathBuf, (usize, usize)>);
+
+/// Reads the uncommitted lines of `folder`. `None` when there are none, when the state cannot be read, and when so many files
+/// changed that counting them again and again would be slow.
+fn folder_lines(folder: &Path) -> Option<FolderLines> {
   let (files, _) = ws_git::quick_status(folder)?;
   if files == 0 || files > LINE_COUNTS_LIMIT {
     return None;
   }
   // The counts are read from the top of the repository, which a project may be a folder of.
   let root = ws_git::repository_root(folder).ok()?;
+  let counts = ws_git::line_counts(&root).into_iter().collect();
+  Some((root, counts))
+}
+
+/// What of a folder's uncommitted lines is in a conversation's own files; `None` when nothing is.
+fn own_lines((root, counts): &FolderLines, own: &[PathBuf]) -> Option<(usize, usize)> {
   let own: HashSet<PathBuf> = own.iter().map(|file| resolved(file)).collect();
-  let counts = ws_git::line_counts(&root);
   counts
     .iter()
     .filter(|(file, _)| own.contains(&resolved(&root.join(file))))
     .map(|(_, lines)| *lines)
     .reduce(|(added, removed), (more, less)| (added + more, removed + less))
+}
+
+/// The lines added and removed in the uncommitted ones of a conversation's own files.
+fn changed_lines(folder: &Path, own: &[PathBuf]) -> Option<(usize, usize)> {
+  // A conversation that changed nothing has nothing to count, whatever others left in the folder.
+  if own.is_empty() {
+    return None;
+  }
+  own_lines(&folder_lines(folder)?, own)
+}
+
+/// What the lines of one conversation are counted from.
+struct Counting {
+  chat: WeakEntity<Chat>,
+  folder: PathBuf,
+  own: Vec<PathBuf>,
+  /// Its branch and base, while its work is out of the folder.
+  aside: Option<(String, String)>,
+}
+
+/// A conversation and the lines added and removed by its work; `None` when there are none to show.
+type Counted = (WeakEntity<Chat>, Option<(usize, usize)>);
+
+/// Counts the lines of several conversations, reading each folder once however many of them work in it.
+fn count_lines(waiting: Vec<Counting>) -> Vec<Counted> {
+  let mut folders: HashMap<PathBuf, Option<FolderLines>> = HashMap::new();
+  waiting
+    .into_iter()
+    .map(|Counting { chat, folder, own, aside }| {
+      let totals = match aside {
+        Some((branch, base)) => branch_lines(&folder, &branch, &base),
+        None if own.is_empty() => None,
+        None => folders.entry(folder).or_insert_with_key(|folder| folder_lines(folder)).as_ref().and_then(|lines| own_lines(lines, &own)),
+      };
+      (chat, totals)
+    })
+    .collect()
 }
 
 impl Workspace {
@@ -167,6 +208,49 @@ impl Workspace {
         cx.background_executor().timer(LINE_COUNTS_INTERVAL).await;
       }
     }));
+  }
+
+  /// Keeps the lines added and removed on the rows of the sessions list up to date, for the conversations that have work which
+  /// was not merged. The one on screen is left to [`Workspace::watch_card_changes`]. The folders are read off the interface thread.
+  pub(super) fn watch_list_changes(cx: &mut Context<Self>) -> Task<()> {
+    cx.spawn(async move |this, cx| loop {
+      cx.background_executor().timer(LINE_COUNTS_INTERVAL).await;
+      let waiting = this.read_with(cx, |this, cx| {
+        let listed = this.chats.iter().filter(|chat| this.shown_chat.as_ref() != Some(*chat));
+        listed
+          .filter_map(|entity| {
+            let chat = entity.read(cx);
+            let conversation = &chat.conversation;
+            // One that still shows numbers is counted once more, so that they go when its work is gone.
+            if conversation.archived || !(conversation.unmerged() || chat.changed_lines.is_some()) {
+              return None;
+            }
+            let aside = conversation.open_branch().filter(|branch| branch.aside).map(|branch| (branch.name.clone(), branch.base.clone()));
+            Some(Counting { chat: entity.downgrade(), folder: conversation.folder.clone(), own: conversation.own_files(), aside })
+          })
+          .collect::<Vec<_>>()
+      });
+      let Ok(waiting) = waiting else { return };
+      if waiting.is_empty() {
+        continue;
+      }
+      let counted = cx.background_executor().spawn(async move { count_lines(waiting) }).await;
+      let told = this.update(cx, |_, cx| {
+        for (chat, totals) in counted {
+          let _ = chat.update(cx, |chat, cx| {
+            if chat.changed_lines != totals {
+              chat.changed_lines = totals;
+              cx.notify();
+              // The list is drawn by the window, which a conversation off screen does not draw again by itself.
+              cx.emit(crate::chat::ChatEvent::Changed);
+            }
+          });
+        }
+      });
+      if told.is_err() {
+        return;
+      }
+    })
   }
 
   /// Does what a row of the card asked, for the project of that card.

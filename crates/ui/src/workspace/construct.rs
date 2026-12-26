@@ -444,6 +444,7 @@ impl Workspace {
       servers: Vec::new(),
       stopping_servers: HashSet::new(),
       _servers: Self::watch_servers(cx),
+      _list_changes: Self::watch_list_changes(cx),
       shared_actions: HashMap::new(),
       card_changes: None,
       footer_usage: None,

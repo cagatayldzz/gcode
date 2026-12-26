@@ -132,7 +132,7 @@ impl Chat {
     self.changed(cx);
   }
 
-  /// The words beside the model button that say where the next message goes, shown only when that changes.
+  /// The words under the message box that say where the next message goes, shown only when that changes.
   pub(super) fn continues_on(&self, cx: &App) -> Option<AnyElement> {
     let (assistant, account) = self.next_selection(cx)?;
     let text =

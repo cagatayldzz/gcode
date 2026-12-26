@@ -276,6 +276,24 @@ fn talk_is_told_apart_from_finished_work() {
   assert!(!work.closable(), "merged work is done by itself");
 }
 
+/// The user can call work done that waits for approval. The work stays, and taking the mark back or writing again shows it.
+#[test]
+fn work_that_waits_for_approval_can_be_marked_done() {
+  let mut work = Conversation::new("/project".into(), "/project".into(), "helper");
+  turn(&mut work, Some("a.rs"));
+  assert_eq!(work.board_status(), Status::Changed);
+  assert!(work.closable());
+  work.marked_done = true;
+  assert_eq!(work.board_status(), Status::Done);
+  assert!(!work.awaits_user() && !work.approvable());
+  assert!(work.unmerged() && work.closable(), "the work is kept and the mark can be taken back");
+  work.marked_done = false;
+  assert_eq!(work.board_status(), Status::Changed);
+  work.marked_done = true;
+  turn(&mut work, None);
+  assert_eq!(work.board_status(), Status::Changed);
+}
+
 /// Only a turn that wrote inside the working folder counts as changed code; talking and notes elsewhere do not.
 #[test]
 fn a_conversation_that_changed_code_says_so() {

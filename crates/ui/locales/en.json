@@ -257,6 +257,7 @@
   "browserReload": "Reload",
   "browserOpenDevtools": "Open DevTools",
   "browserOpenWindow": "Open in New Window",
+  "browserMoveIntoApp": "Move Back into App",
   "browserNothingListening": "Nothing is listening at {}. Start the development server, then try again.",
   "browserTryAgain": "Try Again",
   "browserOpenSystem": "Open in System Browser",

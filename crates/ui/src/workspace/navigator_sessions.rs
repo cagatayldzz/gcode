@@ -322,6 +322,11 @@ impl Workspace {
       Target::Chat(chat) => chat.read(cx).conversation.branch.as_ref().and_then(|branch| Some((branch.pull_request?, branch.merged))),
       Target::Terminal { .. } | Target::Draft(_) => None,
     };
+    // The lines its work added and removed and that wait in the folder, as its header counts them.
+    let changed_lines = match &session.target {
+      Target::Chat(chat) => chat.read(cx).changed_lines,
+      Target::Terminal { .. } | Target::Draft(_) => None,
+    };
     // Named apart from the rows of the activity list, which the same sessions fill.
     let id = SharedString::from(match &session.target {
       Target::Chat(chat) => format!("nav-session-chat-{}", chat.entity_id()),
@@ -548,7 +553,7 @@ impl Workspace {
               .when(unread, |line| line.child(div().id("session-unread").test_support().flex_none().size_2().rounded_full().bg(unread_tint)))
               .children(corner.map(|corner| div().flex_none().text_xs().text_color(corner_tint).child(corner))),
           )
-          // Under it the project and the pull request at the left, and the branch at the right edge.
+          // Under it the project and the pull request at the left, and the branch and the changed lines at the right edge.
           .child(
             h_flex()
               .gap_3()
@@ -573,7 +578,17 @@ impl Workspace {
                   .items_center()
                   .child(small_icon("icons/git-branch.svg", muted))
                   .child(div().min_w_0().truncate().child(branch))
-              }))),
+              })))
+              // In the colors of the diff, as on the header's button.
+              .children(changed_lines.map(|(added, removed)| {
+                h_flex()
+                  .id("session-changed-lines")
+                  .test_support()
+                  .flex_none()
+                  .gap_1()
+                  .child(div().text_color(palette.new).child(format!("+{added}")))
+                  .child(div().text_color(palette.deleted).child(format!("-{removed}")))
+              })),
           ),
       )
       .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| match &open_target {

@@ -1516,3 +1516,40 @@ fn card_of_an_untouched_conversation_counts_no_lines_of_others(cx: &mut TestAppC
   })
   .unwrap();
 }
+
+/// A row of the sessions list says how many lines its conversation left uncommitted, without the conversation being opened.
+#[gpui_kit::test]
+fn a_session_row_shows_the_changed_lines(cx: &mut TestAppContext) {
+  use gpui_kit::test::TestQueryExt as _;
+
+  let data = scratch_data_dir();
+  let project = data.path().join("project");
+  fs::create_dir_all(data.path().join("conversations")).unwrap();
+  fs::create_dir_all(&project).unwrap();
+  git2::Repository::init(&project).unwrap();
+  fs::write(project.join("a.txt"), "one\ntwo\n").unwrap();
+  fs::write(data.path().join("projects.json"), serde_json::json!({ "projects": [{ "path": project }], "active": project }).to_string()).unwrap();
+  let saved = serde_json::json!({
+    "version": 1, "id": "8", "project": project, "folder": project, "title": "Write two", "assistant": "claude",
+    "changed": true, "touched": [project.join("a.txt")], "loose": [project.join("a.txt")],
+    "items": [{ "kind": "user", "text": "Write two", "at": 1 }, { "kind": "reply", "text": "Done", "at": 2 }],
+  });
+  fs::write(data.path().join("conversations/8.json"), saved.to_string()).unwrap();
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  draw_every_window(cx);
+  let handle = cx.windows()[0];
+  cx.update_window(handle, |_, window, cx| window.click("activity-toggle", cx)).unwrap();
+  draw_every_window(cx);
+  cx.executor().advance_clock(std::time::Duration::from_secs(4));
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.elements().iter().any(|element| format!("{:?}", element.path()).contains("session-changed-lines")));
+  })
+  .unwrap();
+}

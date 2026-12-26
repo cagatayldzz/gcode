@@ -28,6 +28,8 @@ pub(super) struct BrowserTab {
   pub view: Entity<Browser>,
   /// The place it is a tab of.
   pub place: BrowserPlace,
+  /// Where the tab was before it got a window of its own, which is where it goes back to; otherwise the same as `place`.
+  pub home: BrowserPlace,
   /// The conversation or draft whose panel it is in; `None` in the drawer and the second group, which are the window's.
   pub owner: Option<SideOwner>,
   /// Hears what the page asks of the window.
@@ -117,9 +119,10 @@ impl Workspace {
     let heard = cx.subscribe_in(&browser, window, |this, browser, event: &BrowserEvent, window, cx| match event {
       BrowserEvent::Attach(path, note) => this.attach_to_message(path.clone(), note.clone(), window, cx),
       BrowserEvent::PopOut => this.pop_out(browser.entity_id(), window, cx).detach(),
+      BrowserEvent::PopIn => this.pop_in(browser.entity_id(), window, cx),
     });
     let id = browser.entity_id();
-    self.browsers.push(BrowserTab { view: browser, place, owner, _heard: heard, before: self.open_shells() });
+    self.browsers.push(BrowserTab { view: browser, place, home: place, owner, _heard: heard, before: self.open_shells() });
     id
   }
 
