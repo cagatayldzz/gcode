@@ -16,7 +16,7 @@ allow** for the rest of the conversation, or deny), and you can stop it. Claude 
 assistants run in a terminal. A conversation with Codex does not load the project's own `.codex` configuration, does not wait for
 other conversations before changing a file, and shows no cost, because Codex reports none.
 
-A conversation can also start from an issue: **Send to agent** in [Code Review](./code-review.md). On GitHub the issue then moves to *In progress*, *In review* and *Done* with the work, and the branch is linked to it. The pull request opened from
+A conversation can also start from an issue: **Open in new session** in the [Inbox](./inbox.md). On GitHub the issue then moves to *In progress*, *In review* and *Done* with the work, and the branch is linked to it. The pull request opened from
 it closes that issue.
 
 The short lines on the left of a thread stand for your messages. Point at one to read what you asked and how it was answered,

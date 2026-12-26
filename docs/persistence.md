@@ -423,7 +423,7 @@ What stands in the message box of a conversation and was not sent is part of the
 long pastes, the reply and the quotes). It is saved 400 ms after typing pauses and when the app quits, so that a restart or another
 build shows it again.
 
-A conversation started from an issue (*Send to agent* in Code Review) names it in its first message, and the pull request
+A conversation started from an issue (*Open in new session* in the Inbox) names it in its first message, and the pull request
 opened from it ends with `Closes #N`. On GitHub the issue follows the work (`workspace/issue_stages.rs`): *In progress* when the
 first turn starts and again when new code waits, *In review* once the pull request is open, *Done* once a commit brought the work to
 the base, through a merged pull request or a direct push (`delivered` keeps that commit). The issue is then closed, on GitHub and

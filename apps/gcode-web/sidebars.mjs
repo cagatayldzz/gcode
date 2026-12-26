@@ -23,7 +23,7 @@ export default {
     {
       type: 'category',
       label: 'Git',
-      items: ['guide/git-changes', 'guide/git-history', 'guide/git-branches']
+      items: ['guide/git-changes', 'guide/git-history', 'guide/git-branches', 'guide/inbox']
     },
     {
       type: 'category',

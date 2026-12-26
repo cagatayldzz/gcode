@@ -86,10 +86,8 @@ fn every_service_tells_where_to_create_the_token_and_what_it_needs() {
   assert!(azure.note.contains("All accessible organizations") && azure.note.contains("December 1, 2026"));
   assert!(Provider::GitHub.token_guide().permissions.iter().any(|(name, _)| name.starts_with("Pull requests")));
   assert!(Provider::GitLab.token_guide().permissions.iter().any(|(name, _)| *name == "api"));
-  // The permissions of the workflow runs and the project boards are named, so a token can be made that will not be refused.
-  for permission in ["Actions:", "Projects:"] {
-    assert!(Provider::GitHub.token_guide().permissions.iter().any(|(name, _)| name.starts_with(permission)), "{permission}");
-  }
+  // The permission of the workflow runs is named, so a token can be made that will not be refused.
+  assert!(Provider::GitHub.token_guide().permissions.iter().any(|(name, _)| name.starts_with("Actions:")));
 }
 
 #[test]

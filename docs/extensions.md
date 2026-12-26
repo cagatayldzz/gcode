@@ -13,7 +13,7 @@ does not download or interpret anything: extensions are compiled in, and the use
  crates/extensions     the contract: Extension, Panel, Host, Event, Effect, View, Node, Task, Enablement, Registry
    ▲
    │ depends on the contract only
- extensions/<id>       one crate per extension: automations, notes, code-review, simulator
+ extensions/<id>       one crate per extension: automations, notes, simulator
 ```
 
 ## Contract version
@@ -71,7 +71,7 @@ when the change applies, and what the extension contributes.
   (`Enablement::is_active` follows what was running at startup, `restart_due` tells the view that the choice differs).
 - **Restart** quits and starts the app again (`profiles::restart`); unsaved text is kept like on quit.
 
-`extensions.json` is `{"enabled": ["notes", "code-review"]}`. A renamed extension names its former id with `Info::formerly`, so the choice made under it
+`extensions.json` is `{"enabled": ["notes", "simulator"]}`. A renamed extension names its former id with `Info::formerly`, so the choice made under it
 still counts. A folder `extensions/<id>/manifest.json` left by an earlier version is migrated
 once (an installed extension that was not disabled becomes enabled) and then removed.
 
@@ -81,7 +81,6 @@ once (an installed extension that was not disabled becomes enabled) and then rem
 | --- | --- | --- |
 | `ws-automations` | ready-made and scheduled agent tasks; only the switch lives in the crate: the page and the schedule need conversations, accounts and trust, which the contract does not offer, so they are in `ws-ui` and check the id `automations` | no |
 | `ws-notes` | notes about the open project: a list in the sidebar, an editor in the main area with a Markdown preview and pasted or picked images, saved per project | no |
-| `ws-code-review` | pull requests and issues of the open project's repository on GitHub and GitLab, work items on Azure DevOps, in one list with sorting, filters, pins and a page per item (summary, timeline, comments, hand-over to an agent); issues can also be created, edited, locked and deleted; the work is done by `ws-tracker` | no |
 | `ws-simulator` | iOS simulators and Android virtual devices: list, start, create, rename, wipe, delete, runtimes and system images; the Android SDK setup is a `Task` written in Rust | no |
 
 Spotify, YouTube Music, Actions and Scanning are announced as `planned` entries and do nothing yet.
@@ -96,9 +95,8 @@ Spotify, YouTube Music, Actions and Scanning are announced as `planned` entries 
 
 Everything else (the view, the page, the data, the notifications) comes from the contract.
 
-An extension may also use a **logic crate** that knows nothing of the interface when the same work is needed outside the window. `ws-code-review` uses `ws-tracker`, which the
-command line tool uses too, so the panel and `ws-cli issues` behave the same; the crate reaches a service only through a `Requester`, which the extension implements with
-`Host::request`.
+An extension may also use a **logic crate** that knows nothing of the interface when the same work is needed outside the window. The crate
+reaches what it needs only through a trait the extension implements with `Host`.
 
 ## Trust and capabilities
 
@@ -113,5 +111,5 @@ An extension asks the app for what reaches outside its own data through `Host`, 
 
 In a project that is not trusted (`Trust Project`, see persistence) the app denies the first three: `Host::request` fails with `NOT_TRUSTED` and the
 panel shows why, with a button that sends `Effect::AskTrust`, which opens the same trust dialog as scripts and terminals. Trusting or revoking changes the place of the view, so panels read
-again at once. Code Review is the panel that uses `Network`; Notes only uses `OwnData`; the Simulator starts the user's own emulators and no project code. Account tokens
+again at once. Notes only uses `OwnData`; the Simulator starts the user's own emulators and no project code. Account tokens
 are not entries of the secrets list, so they are covered by trust itself and not by grants; secrets reach processes only through grants (`ProcessKind`).

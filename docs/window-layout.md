@@ -28,7 +28,7 @@ This page covers the sidebar, the title band, the sessions list and the project 
 
 **Left sidebar.** One column from the top of the window to the bottom (`TITLE_BAR_INSET`, `sidebar_edge`): the window buttons and the
 project filter at its top, the rail's buttons down its left edge (`render_project_rail`) and the view of the selected button beside them.
-The buttons are Activity, Code (the Explorer and the editor), Git, Inbox, Terminal, then Extensions with the enabled extension shortcuts (Automations, Code Review, Notes);
+The buttons are Activity, Code (the Explorer and the editor), Git, Inbox, Terminal, then Extensions with the enabled extension shortcuts (Automations, Notes);
 at the bottom the update badges (the assistant programs', then the app's own), the profile's mark (a menu of profiles, *Manage Profiles…*, Settings and *Log out*), with a
 warning badge while an account needs attention. All six views have the same width (`sidebar_width` in `preferences.json`, saved when a drag
 ends), so widening the column in one widens it in the others.

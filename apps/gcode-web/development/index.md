@@ -73,7 +73,7 @@ changes. The Docusaurus dependency is managed separately through Bun.
 | `ws-storage` | lib | data directory, projects, preferences, profiles |
 | `ws-commitgen` | lib | commit message generation, `commit.json` settings |
 | `ws-extensions` | lib | the extension contract: panels, views, tasks, enablement |
-| `ws-code-review`, `ws-notes`, `ws-simulator` | lib | the extensions, one crate each under `extensions/` |
+| `ws-notes`, `ws-simulator` | lib | the extensions, one crate each under `extensions/` |
 | `ws-language` | lib | language server client (JavaScript and TypeScript problems) |
 | `ws-activity` | lib | the activity log (kept in memory; shown by the debug button in a bottom panel) |
 | `ws-hosting` | lib | GitHub, GitLab and Azure DevOps accounts, repositories and pull requests |

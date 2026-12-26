@@ -183,12 +183,11 @@ fn every_key_the_screens_ask_for_is_in_every_language() {
 #[test]
 fn every_english_text_has_one_key_and_is_shown_somewhere() {
   // What can be asked for: the literals of the interface and of the extensions, and the texts kept in data files.
-  let mut known: BTreeSet<String> =
-    rust_literals(&["src", "../../extensions/code-review/src", "../../extensions/notes/src", "../../extensions/simulator/src"])
-      .into_iter()
-      .chain(rust_literals(&["../../extensions/automations/src", "../storage/src", "../git/src"]))
-      .map(|literal| literal.value)
-      .collect();
+  let mut known: BTreeSet<String> = rust_literals(&["src", "../../extensions/notes/src", "../../extensions/simulator/src"])
+    .into_iter()
+    .chain(rust_literals(&["../../extensions/automations/src", "../storage/src", "../git/src"]))
+    .map(|literal| literal.value)
+    .collect();
   let mut data = Vec::new();
   files(&Path::new(env!("CARGO_MANIFEST_DIR")).join("assets"), "json", &mut data);
   for path in data {

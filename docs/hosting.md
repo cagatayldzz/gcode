@@ -143,7 +143,7 @@ Requests fail with `HostingError`: a `kind` (`Auth`, `Permission`, `NotFound`, `
 that is complete on its own. Code decides by the kind, never by the text; `advice()` names what the user can do, `user_message()` is the
 message with that advice (once: not when the message already points to Settings), and `is_credential_problem()` marks an account. Every
 place that shows a hosting failure uses `user_message()`. It converts into a `String` for the boundaries that only show errors (the
-command line). The extension host passes the text on and answers `Host::credential_refused()`, so the Code Review panel offers the account
+command line). The extension host passes the text on and answers `Host::credential_refused()`, so a panel can offer the account
 settings by the kind of the failure, not by its wording.
 
 The same statuses give the same kinds on every service (`tests/provider_contract.rs` runs 401, 403, 404, 422, 429, 500 and an unreachable
@@ -165,14 +165,13 @@ name and before any request ("Using reviews with GitLab is not available yet.").
 
 Settings → Git accounts lists, under each account, what works with its service and what does not. The pull request dialog asks the
 service beforehand whether the token may open one and says which permission is missing, and the review dialog does the same before a
-verdict can be sent. The Code Review panel does the same for issues and pull requests
+verdict can be sent. The extension host does the same for issues and pull requests
 (`write_access`: an issue without a title and an empty pull request, which the service refuses either way; on Azure DevOps with
-`validateOnly`). A refused action is explained on the page and not sent. The answer is kept for 10 minutes when everything is allowed,
+`validateOnly`). A panel can explain a refused action and not send it. The answer is kept for 10 minutes when everything is allowed,
 otherwise for 1 minute, and **Check again** drops it. Whether a token may rerun or cancel a workflow run cannot be asked without doing it, so the confirmation names the
 permission it needs. `repository_boards` reads GitHub Projects with
-the two queries in `crates/hosting/src/queries/`; a token without the `read:project` permission is answered with that sentence. The
-Code Review panel reaches it through `Host::boards`: **Show projects** on an issue lists the boards it is on with its status, the button in
-the sidebar the boards of the repository. Boards are read only.
+the two queries in `crates/hosting/src/queries/`; a token without the `read:project` permission is answered with that sentence. A
+panel reaches it through `Host::boards`, for one issue with its status or for the whole repository. Boards are read only.
 
 ## GitHub Actions
 
@@ -223,11 +222,11 @@ and the request goes through the same cache, rate-limit handling and activity lo
 
 ## Issues for GitHub, GitLab and Azure Boards (`ws-tracker`)
 
-The Code Review extension (`extensions/code-review`) and the command line both use the tracker.
+The Inbox and the command line both use the tracker.
 
 `ws-tracker` also lists and reads pull requests (GitHub and GitLab; comments and state changes through `on_pulls()`). It does with issues what `gh issue` does, for the three services, and knows nothing of the interface or the Keychain. A `Tracker` is made from a
-`Service`, the repository's API path and a `Requester` (one method: a request below that path, signed in by the caller). The Code Review panel implements the
-`Requester` with `Host::request`; the command line tool with `repository_request`. Both therefore reach only the repository that is open.
+`Service`, the repository's API path and a `Requester` (one method: a request below that path, signed in by the caller). The Inbox and the command line tool implement the
+`Requester` with `repository_request`, so both reach only the repository they were given.
 
 | Operation | GitHub | GitLab | Azure Boards |
 | --- | --- | --- | --- |

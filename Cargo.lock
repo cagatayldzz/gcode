@@ -11408,7 +11408,6 @@ dependencies = [
  "tempfile",
  "ws-activity",
  "ws-automations",
- "ws-code-review",
  "ws-conversation",
  "ws-extensions",
  "ws-notes",
@@ -11445,15 +11444,6 @@ dependencies = [
  "ws-hosting",
  "ws-product",
  "ws-storage",
- "ws-tracker",
-]
-
-[[package]]
-name = "ws-code-review"
-version = "0.1.0"
-dependencies = [
- "serde_json",
- "ws-extensions",
  "ws-tracker",
 ]
 
