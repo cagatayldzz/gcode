@@ -1174,6 +1174,60 @@ fn a_pasted_image_becomes_an_attachment(cx: &mut TestAppContext) {
   .unwrap();
 }
 
+/// A picture dragged in from another app lands in the message box even while a menu is open over it: the menu closes as the drag
+/// enters, since its layer covers the whole window.
+#[gpui_kit::test]
+fn a_picture_can_be_dropped_while_the_projects_menu_is_open(cx: &mut TestAppContext) {
+  use gpui_kit::{point, px, ExternalPaths, FileDropEvent, InputEvent as _};
+  let (data, handle) = open_window_with_project(cx);
+  cx.update_window(handle, |_, window, cx| window.click("activity-toggle", cx)).unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("threads-add", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("navigator-projects-filter", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  let target = cx
+    .update_window(handle, |_, window, cx| {
+      window.render_frame(cx);
+      assert!(window.try_find("project-menu-all").is_some(), "the menu is open");
+      let bounds = window.find("composer-view").bounds();
+      point(bounds.right() - px(40.), bounds.bottom() - px(40.))
+    })
+    .unwrap();
+
+  let picture = data.path().join("dropped.png");
+  image::RgbaImage::from_pixel(2, 2, image::Rgba([1, 2, 3, 255])).save(&picture).unwrap();
+  // The system reports the drag as it enters, then as it moves, then the release; a frame is drawn between them.
+  let events = [
+    FileDropEvent::Entered { position: target, paths: ExternalPaths(vec![picture].into()) },
+    FileDropEvent::Pending { position: target },
+    FileDropEvent::Submit { position: target },
+  ];
+  for event in events {
+    cx.update_window(handle, |_, window, cx| {
+      window.dispatch_event(event.to_platform_input(), cx);
+    })
+    .unwrap();
+    draw_every_window(cx);
+  }
+
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("project-menu-all").is_none(), "the menu closed");
+  })
+  .unwrap();
+  let attached = std::fs::read_dir(data.path().join("attachments")).map_or(0, |entries| entries.count());
+  assert_eq!(attached, 1, "the dropped picture waits with the message");
+}
+
 /// In a narrow window the heading and the message box of a new thread stay inside the page.
 #[gpui_kit::test]
 fn a_narrow_new_thread_page_keeps_its_parts_inside(cx: &mut TestAppContext) {
