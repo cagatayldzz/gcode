@@ -282,6 +282,8 @@ impl Terminal {
   }
 
   /// Ask for the shell's folder now, for a reattached shell that moved since it was opened.
+  /// Only Unix reattaches shells, so nothing else asks.
+  #[cfg(unix)]
   pub(crate) fn refresh_directory(&self) {
     self.session.refresh_directory();
   }

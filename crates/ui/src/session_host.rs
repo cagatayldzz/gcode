@@ -79,6 +79,8 @@ pub(crate) fn host() -> Option<SessionHost> {
 }
 
 /// The host to bring kept terminals back from; `None` after a safe start.
+/// Only Unix has a host that keeps terminals, so only there is anything to bring back.
+#[cfg(unix)]
 pub(crate) fn host_to_adopt_from() -> Option<SessionHost> {
   host().filter(|_| !SAFE_START.load(std::sync::atomic::Ordering::Acquire))
 }

@@ -178,6 +178,8 @@ impl<T: PartialEq + Clone> Arrangement<T> {
 
   /// Opens a tab with one pane behind the shown one, for a pane that arrives by itself and must not take the user's place. In an
   /// empty arrangement it is the shown one.
+  // Only Unix brings kept terminals back. It stays built elsewhere, unused, so that the layout tests run on every system.
+  #[cfg_attr(not(unix), allow(dead_code))]
   pub fn add_tab_behind(&mut self, pane: T) {
     self.tabs.push(Node::Pane(pane));
   }
