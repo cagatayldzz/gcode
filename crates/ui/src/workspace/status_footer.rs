@@ -1,5 +1,5 @@
-//! What the window shows about the work at hand: how much of the account's limits is taken, with its accounts, in the column of
-//! threads, and the Git and project actions in the header of a conversation or of one being written.
+//! What the window shows about the work at hand: how much of the account's limits is taken, with its accounts, in the row under
+//! the message box, and the Git and project actions in the header of a conversation or of one being written.
 
 use super::*;
 use crate::components::quiet;
@@ -36,6 +36,17 @@ impl Render for HeaderActions {
   /// The window's actions for the conversation shown; nothing once the window is gone.
   fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     self.0.update(cx, |workspace, cx| workspace.render_actions(Anchor::TopRight, cx)).unwrap_or_else(|_| div())
+  }
+}
+
+/// The meter of the account's limits under a conversation's message box. A view of its own for the same reason as the header's
+/// actions: the window knows the account and its limits, and the conversation only places it.
+pub(super) struct UsageMeter(pub(super) WeakEntity<Workspace>);
+
+impl Render for UsageMeter {
+  /// The window's meter; nothing without an account to tell about, or once the window is gone.
+  fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    self.0.update(cx, |workspace, cx| workspace.render_footer_usage(cx)).ok().flatten().unwrap_or_else(div)
   }
 }
 
@@ -166,7 +177,7 @@ impl Workspace {
     let [five_hours, week] = windows(&self.known_usage(&(assistant.id.clone(), account), cx));
     let line = |window: &LimitWindow| [Some(window.percent()), window.again.map(time_left)].into_iter().flatten().collect::<Vec<_>>().join(" ");
     let said = SharedString::from(format!("{} · {}", line(&five_hours), line(&week)));
-    // The column is narrow: only the shares are written, and the popover tells when each window starts over.
+    // The row is shared with the branch: only the shares are written, and the popover tells when each window starts over.
     let shares = format!("{} · {}", five_hours.percent(), week.percent());
     // Under the pointer each share is named, with when its window starts over.
     let explained =
@@ -189,7 +200,8 @@ impl Workspace {
       );
     let workspace = cx.entity();
     let popover = Popover::new("footer-usage-popover")
-      .anchor(Anchor::TopLeft)
+      // The meter sits under the message box, so the popover opens upwards.
+      .anchor(Anchor::BottomLeft)
       .p_0()
       .rounded_md()
       .open(self.footer_usage.is_some())
@@ -384,8 +396,14 @@ impl Workspace {
   fn render_footer_actions(&self, anchor: Anchor, cx: &mut Context<Self>) -> Option<DropdownButton> {
     let project = self.card_project(cx)?;
     let (actions, saved) = self.actions_of(&project);
-    let button =
-      quiet(Button::new("footer-action"), cx).small().cursor_pointer().label(tr("footerAction")).dropdown_caret(true).tooltip(tr("commonActions"));
+    // Marked like the Git and servers buttons beside it.
+    let button = quiet(Button::new("footer-action"), cx)
+      .small()
+      .cursor_pointer()
+      .icon(Icon::empty().path("icons/zap.svg"))
+      .label(tr("footerAction"))
+      .dropdown_caret(true)
+      .tooltip(tr("commonActions"));
     let workspace = cx.entity().downgrade();
     let menu = button.native_dropdown_menu_with_anchor(anchor, move |menu, window, cx| {
       let item = |action: &ProjectAction, request: fn(usize) -> CardRequest, at: usize| {

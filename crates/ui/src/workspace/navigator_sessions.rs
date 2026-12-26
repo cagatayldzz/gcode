@@ -80,7 +80,7 @@ impl Workspace {
       .into_any_element()
   }
 
-  /// The row under the search field: the account's limits at the left, the project filter and the new-thread button at the right.
+  /// The row under the search field: the project filter and the new-thread button at the right.
   fn render_threads_toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let muted = cx.theme().muted_foreground;
     let new_thread = Button::new("threads-add")
@@ -90,10 +90,7 @@ impl Workspace {
       .tooltip(tr("navNewThreadO"))
       .accessibility_label(tr("commonNewThread"))
       .on_click(cx.listener(|this, _, window, cx| this.new_thread(&crate::NewThread, window, cx)));
-    let actions = h_flex().flex_none().gap_1().child(self.render_project_filter(true, cx)).child(new_thread);
-    // Without an account whose limits can be asked for the room at the left stays empty.
-    let usage = self.render_footer_usage(cx);
-    h_flex().flex_none().gap_2().px_2().items_center().child(h_flex().flex_1().min_w_0().overflow_hidden().children(usage)).child(actions)
+    h_flex().flex_none().gap_1().px_2().items_center().justify_end().child(self.render_project_filter(true, cx)).child(new_thread)
   }
 
   /// The search field: a row of its own with a line under it, with the filter at its end.

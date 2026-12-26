@@ -447,7 +447,7 @@ impl Chat {
       .child(self.render_box_places(cx))
   }
 
-  /// The row under the box: a folder other than the project's, the branch, where the next message goes when that changes, and how
+  /// The row under the box: a folder other than the project's, the branch, the account's limits, where the next message goes when that changes, and how
   /// much of the model's context is taken.
   fn render_box_places(&self, cx: &mut Context<Self>) -> Div {
     let muted = cx.theme().muted_foreground;
@@ -482,6 +482,8 @@ impl Chat {
       .text_color(muted)
       .children(folder.map(|folder| place("icons/folder.svg", folder)))
       .children(branch.map(|branch| place("icons/git-branch.svg", branch)))
+      // Placed by the window, which knows the account and its limits.
+      .children(self.usage_meter.clone())
       // The issue the conversation was started from, which its first message names.
       .children(
         self

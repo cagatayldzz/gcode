@@ -109,8 +109,12 @@ impl Workspace {
     let settings = self.settings.clone();
     let chat = cx.new(|cx| Chat::new(conversation, conversations_dir(), settings, window, cx));
     let workspace = cx.weak_entity();
-    let actions = cx.new(|_| super::status_footer::HeaderActions(workspace));
-    chat.update(cx, |chat, _| chat.header_actions = Some(actions.into()));
+    let actions = cx.new(|_| super::status_footer::HeaderActions(workspace.clone()));
+    let usage = cx.new(|_| super::status_footer::UsageMeter(workspace));
+    chat.update(cx, |chat, _| {
+      chat.header_actions = Some(actions.into());
+      chat.usage_meter = Some(usage.into());
+    });
     let subscription = cx.subscribe_in(&chat, window, |this, chat, event: &ChatEvent, window, cx| match event {
       ChatEvent::Connect => this.connect_chat(chat.clone(), window, cx),
       ChatEvent::Held(message, permission) => this.hold_message(chat.clone(), message, permission.clone(), window, cx),
