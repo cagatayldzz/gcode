@@ -371,6 +371,8 @@ impl Chat {
     // each after the turn before it, so none can cut in ahead. While no turn runs, the queue did not go on by itself, and the top
     // message can be sent from here to set it going again.
     let held = !self.conversation.working;
+    // What still runs beside the conversation stands above everything else on the box.
+    let background = self.render_background(cx);
     let later = self.later.iter().enumerate().map(|(at, message)| {
       let cancel = Button::new(("chat-unqueue", at)).tooltip(tr("composerRemoveQueue")).on_click(cx.listener(move |this, _, _, cx| {
         if at < this.later.len() {
@@ -386,7 +388,15 @@ impl Chat {
           .on_click(cx.listener(move |this, _, _, cx| this.send_held(at, cx)))
       });
       // Only the uppermost strip is rounded, so that the stack reads as one piece with the box.
-      box_strip("icons/clock.svg", if held { tr("composerHeld") } else { tr("commonQueued") }, message, send, cancel, at == 0, cx)
+      box_strip(
+        "icons/clock.svg",
+        if held { tr("composerHeld") } else { tr("commonQueued") },
+        message,
+        send,
+        cancel,
+        at == 0 && background.is_empty(),
+        cx,
+      )
     });
     let later: Vec<_> = later.collect();
     // The answer the next message replies to, in a strip that sits on the top edge of the box.
@@ -395,7 +405,7 @@ impl Chat {
         this.replying = None;
         cx.notify();
       }));
-      box_strip("icons/reply.svg", tr("composerReplyingTo"), text, None, cancel, later.is_empty(), cx)
+      box_strip("icons/reply.svg", tr("composerReplyingTo"), text, None, cancel, later.is_empty() && background.is_empty(), cx)
     });
     // See-through, so that the messages show under it.
     v_flex()
@@ -436,6 +446,7 @@ impl Chat {
       }))
       .children(crate::attachment_view::hover_card(&self.hovered_mark, &self.input, cx))
       .children(self.render_completion(cx))
+      .children(background)
       .children(later)
       .children(reply)
       .child(
@@ -507,6 +518,13 @@ impl Chat {
 /// button that takes it away. `top` rounds the corners of the strip that has no other strip above it.
 pub(crate) fn box_strip(icon: &'static str, title: &'static str, text: &str, action: Option<Button>, cancel: Button, top: bool, cx: &App) -> Div {
   let muted = cx.theme().muted_foreground;
+  let mark = Icon::empty().path(icon).size_3p5().flex_none();
+  strip_frame(mark, title, text, top, cx).children(action).child(cancel.ghost().xsmall().icon(Icon::new(IconName::Close).text_color(muted)))
+}
+
+/// The frame of such a strip, with any mark in front and nothing after the text.
+pub(super) fn strip_frame(mark: impl IntoElement, title: &'static str, text: &str, top: bool, cx: &App) -> Div {
+  let muted = cx.theme().muted_foreground;
   let preview = text.split_whitespace().collect::<Vec<_>>().join(" ");
   h_flex()
     .mx_3()
@@ -522,9 +540,7 @@ pub(crate) fn box_strip(icon: &'static str, title: &'static str, text: &str, act
     .bg(Hsla { a: 1., ..cx.theme().background })
     .text_xs()
     .text_color(muted)
-    .child(Icon::empty().path(icon).size_3p5().flex_none())
+    .child(mark)
     .child(Label::new(title).font_weight(FontWeight::SEMIBOLD).text_color(cx.theme().foreground))
     .child(div().flex_1().min_w_0().truncate().child(preview))
-    .children(action)
-    .child(cancel.ghost().xsmall().icon(Icon::new(IconName::Close).text_color(muted)))
 }

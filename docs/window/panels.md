@@ -67,17 +67,14 @@ project's window state (`Workspace.terminal_place`).
 
 ```text
  sidebar_tab: Explorer | Search | Git
- terminal_open && terminal_place == Full  ┐
-                                          ├─ full_area_open  →  side panel + dock are NOT drawn (the rail stays)
- app settings open                        ┘
+ terminal_open && terminal_place == Full  →  full_area_open  →  side panel + dock are NOT drawn (the rail stays)
 ```
 
 - `ToggleTerminal` (`⌘J`) sets `terminal_open`; `render_terminal_area` draws a tab strip when there are several tabs and the shown tab as a
   tree of panes, in the place `terminal_place` names. The **Keyboard Shortcuts** command (`ShowShortcuts`) opens the shortcuts in a dialog.
 - The left rail's Terminal button (`ShowFullTerminal`) shows the computer's terminal, and a second click keeps it and gives it the keyboard; its tools float over each pane like the project terminals', and a conversation or a new conversation cover it while they are open (the shells go on running).
 - `ToggleBottomTerminal` opens or hides the terminal in the bottom dock.
-- The app settings view also takes the place of the left rail, and its title band holds nothing but the window buttons.
-  Its menu has a fixed width and its page is a centered column under a title bar.
+- Settings are a modal over the window (see [settings](./settings.md)); what is under it stays as it was.
 - Showing the editor again keeps every shell running: the entities stay alive in the workspace.
 
 ### Terminal panes as data

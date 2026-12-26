@@ -16,7 +16,7 @@ Sizing, themes, keyboard use and layouts. Part of the [window layout](../window-
 
 `theme.rs` holds three palettes, GitHub (default), Carbon and the product's own (`PaletteChoice::Own`, labelled with the product's name),
 each with a light and a dark appearance (`theme` and `palette` in the preferences, both on the **Appearance** page of Settings, which
-shows the appearance as three small pictures of the window and the palettes as cards with a light and a dark ball; `settings_window/appearance.rs`). Settings hide the activity bar; their menu has a **Back** button. Views read them through `colors(cx)` or `cx.theme()`, and status lines
+shows the appearance as three small pictures of the window and the palettes as cards with a light and a dark ball; `settings_window/appearance.rs`). Views read them through `colors(cx)` or `cx.theme()`, and status lines
 use `components::feedback`. **Theme: Edit Custom Colors…** changes twelve of them per appearance (`theme_colors` in the preferences,
 `#rrggbb`), warns where text or the focus outline loses contrast, and imports or exports the changes as `theme.json`. A malformed file is refused with the
 reason; malformed saved entries are ignored.
