@@ -60,6 +60,10 @@ pub fn run() {
   if ws_ui::run_relay(std::env::args_os()) {
     return;
   }
+  // So is the tool server an assistant drives the browser through, whose standard output carries only its messages.
+  if ws_ui::run_browser_tools(std::env::args_os()) {
+    return;
+  }
   // After an update on Linux or Windows the replaced executable is started only to watch the new one.
   if ws_updater::run_watcher(std::env::args_os()) {
     return;
@@ -144,6 +148,7 @@ pub fn run() {
     ws_ui::enable_model_discovery(cx);
     ws_ui::enable_tool_updates(cx);
     ws_ui::enable_background_chats(cx);
+    ws_ui::enable_browser_tools(cx);
     ws_ui::enable_native_menus(cx);
     cx.on_action(|_: &Quit, cx| cx.defer(ws_ui::quit));
     // Feedback needs no window: it only opens the browser on a filled-in issue of the repository.

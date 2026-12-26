@@ -327,7 +327,12 @@ impl Workspace {
     }
     if let Some(provider) = ws_conversation::provider(&assistant.id) {
       let tools = self.tool_choice(&conversation.project, &conversation.folder, provider.reads_project_servers(), cx);
-      arguments.extend(provider.tool_server_arguments(&tools.blocked, &tools.added));
+      let mut added = tools.added;
+      // The browser beside the conversation; a server the user named the same way keeps the name.
+      if let Some(browser) = cx.try_global::<crate::browser_tools::BrowserTools>() {
+        added.entry(ws_browser_tools::SERVER_NAME).or_insert_with(|| browser.server(&conversation.id));
+      }
+      arguments.extend(provider.tool_server_arguments(&tools.blocked, &added));
     }
     let protocol = ws_conversation::provider(&assistant.id).and_then(|provider| provider.protocol()).ok_or(tr("chatsAssistantShownFailed"))?;
     let protocol_resumes = protocol.waits_for_session();

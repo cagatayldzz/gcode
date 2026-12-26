@@ -63,6 +63,7 @@ serde_json = "1.0.157"
 git2 = { version = "0.22.0", default-features = false }
 ws-git = { path = "crates/git" }
 ws-disk = { path = "crates/disk" }
+ws-browser-tools = { path = "crates/browser-tools" }
 ws-commitgen = { path = "crates/commitgen" }
 ws-conversation = { path = "crates/conversation" }
 ws-automations = { path = "extensions/automations" }

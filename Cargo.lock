@@ -11426,6 +11426,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "ws-browser-tools"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "ws-capture"
 version = "0.1.0"
 dependencies = [
@@ -11708,6 +11716,7 @@ dependencies = [
  "unicode-width 0.2.3",
  "wry",
  "ws-activity",
+ "ws-browser-tools",
  "ws-commitgen",
  "ws-conversation",
  "ws-debugger",

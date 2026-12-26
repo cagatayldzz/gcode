@@ -21,6 +21,7 @@ repository/
 │   ├── process/           ws-process: how every external program is run and stopped (one invocation, one stop request, bounded output)
 │   ├── devices/           ws-devices: the screen of an iOS simulator or Android emulator as pictures, touches, look, text size and power (the window draws it), how an Android virtual device is started and stopped, and how devices are created and configured and runtimes and system images are managed (`manage.rs`)
 │   ├── terminal/          PTY + emulator
+│   ├── browser-tools/     ws-browser-tools: the tool server an assistant drives the built-in browser through, and its socket to the app
 │   ├── runtime/           ws-runtime: terminals held by a process of their own, with its protocol, client and the ws-session-host executable shipped in the macOS app bundle (see session-host.md)
 │   ├── git/               libgit2 reads, git-program network & merge operations
 │   ├── storage/           files gCode owns
@@ -93,6 +94,8 @@ compiles every package of the workspace with its tests and benchmarks on each pl
 | `workspace/editor_commands.rs` | the editing commands, passed on to the focused editor |
 | `model_card.rs`, `model_catalog.rs`, `model_discovery.rs` | the model picker, the model lists that were read, the background run that asks the assistants |
 | `workspace/drawer.rs`, `browser_pane.rs` | the drawer under a conversation and the panel at its right: their tabs, shells and pages |
+| `browser.rs`, `browser/` | one page: the system's web view, its toolbar and the scripts run in it |
+| `browser_tools.rs`, `workspace/browser_agent.rs`, `workspace/browser_window.rs` | listening for an assistant's browser calls, running them on its conversation's tabs, and a tab moved into its own window |
 | `workspace/side_panel.rs` | what each conversation's and draft's right panel holds, handed on or released with it |
 | `workspace/projects.rs` | the project list, background refresh |
 | `workspace/lifecycle.rs`, `project_state.rs` | switching projects: what is kept on leaving and restored on entering |
@@ -214,6 +217,7 @@ compiles every package of the workspace with its tests and benchmarks on each pl
 | **`ws-updater`** | `check`, `prepare`, `install`, `SWAP_SCRIPT` (the file `src/swap.sh`, built in; macOS), `run_watcher` (Linux and Windows), `verify_signature`, `Release` |
 | **`ws-extensions`** | See [Extensions](./extensions.md): `fetch_index`, `install`, `uninstall`, `installed`, `Available`, `Manifest`, and the sandboxed script runtime (`Script`, `Host`, `View`) |
 | **`ws-version`** | `is_newer` |
+| **`ws-browser-tools`** | `run` (the executable as a tool server: the Model Context Protocol on stdio), `definitions`, `serve` and `call` (one line of JSON each way over `<data dir>/browser.sock`); see [window layout](./window-layout.md#the-browser) |
 | **`ws-capture`** | `cargo run -p ws-capture -- window\|screen [--out FILE] [--delay SECONDS]`: saves a PNG (default `<data dir>/captures/`) with macOS `screencapture`; needs Accessibility and Screen Recording access for the terminal |
 | **`ws-visual-check`** | `cargo run -p ws-visual-check -- <png> <x> <y> <w> <h>` samples a pixel; `… compare BASELINE ACTUAL` and `… baseline DIR NAME ACTUAL [--update]` compare a screenshot with the baseline of the platform it runs on (see [Testing](../apps/gcode-web/development/testing.md)) |
 

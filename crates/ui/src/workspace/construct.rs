@@ -450,6 +450,7 @@ impl Workspace {
       composer_checked_out: None,
       recent_authors: Vec::new(),
       browsers: Vec::new(),
+      agent_tabs: Default::default(),
       drawer_browser: None,
       split_browser: None,
       side_shells: Vec::new(),

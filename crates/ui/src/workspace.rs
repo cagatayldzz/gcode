@@ -79,7 +79,11 @@ mod automations;
 mod base_state;
 mod branches;
 // Counts what a window owns, for the retention test.
+mod browser_agent;
+#[cfg(target_os = "macos")]
+pub(crate) use browser_agent::run_browser_call;
 mod browser_pane;
+mod browser_window;
 mod census;
 mod changes;
 mod chat_sync;
@@ -848,6 +852,8 @@ pub struct Workspace {
   recent_authors: Vec<(String, String)>,
   /// The pages of the panels, the drawer and the second editor group.
   browsers: Vec<browser_pane::BrowserTab>,
+  /// The tab each conversation's assistant used last, by conversation id.
+  agent_tabs: std::collections::HashMap<String, EntityId>,
   /// The page on screen in the drawer.
   drawer_browser: Option<EntityId>,
   /// The page chosen in the second editor group; `None` while its terminal or devices are chosen.

@@ -32,6 +32,12 @@ const FIND: &str = include_str!("browser/find.js");
 /// Lays the drawing surface for marks over the page, or takes it away.
 const ANNOTATE: &str = include_str!("browser/annotate.js");
 
+/// A function that does what an assistant asks of the page: reading it and acting on its elements.
+const AGENT: &str = include_str!("browser/agent.js");
+
+/// How long a script of an assistant may take to answer.
+const SCRIPT_LIMIT: std::time::Duration = std::time::Duration::from_secs(10);
+
 /// Takes the toolbar of the marks out of the picture.
 const HIDE_MARKS_BAR: &str = include_str!("browser/hide-marks-bar.js");
 
@@ -41,13 +47,28 @@ const TABLET_WIDTH: f32 = 820.;
 
 actions!(
   browser,
-  [FindOnPage, ReloadPage, OpenDevTools, OpenInSystemBrowser, ZoomIn, ZoomOut, ActualSize, PhoneWidth, TabletWidth, FullWidth, ClearBrowsingData]
+  [
+    FindOnPage,
+    ReloadPage,
+    OpenDevTools,
+    OpenInNewWindow,
+    OpenInSystemBrowser,
+    ZoomIn,
+    ZoomOut,
+    ActualSize,
+    PhoneWidth,
+    TabletWidth,
+    FullWidth,
+    ClearBrowsingData
+  ]
 );
 
 /// What the window does for the browser.
 pub(crate) enum BrowserEvent {
   /// A picture of the page is to go with the next message, with the words written about it.
   Attach(PathBuf, Option<String>),
+  /// The page is to move into a window of its own.
+  PopOut,
 }
 
 /// What the page tells about itself.
@@ -56,6 +77,10 @@ pub(crate) enum BrowserEvent {
 enum PageEvent {
   Address(String),
   Title(String),
+  /// A page started to load.
+  Loading,
+  /// The page asked for a window of its own, for this address.
+  NewWindow(String),
   /// The page was pressed.
   Pressed,
 }
@@ -77,6 +102,13 @@ pub(crate) struct Browser {
   shot: Option<PathBuf>,
   focus: FocusHandle,
   view: Option<Rc<View>>,
+  /// A page is on its way, so a script would still see the one before.
+  loading: bool,
+  /// Nothing listens at the address on this computer; said in place of the blank page the view would show.
+  unreachable: bool,
+  /// The tab fills a window of its own, which its menu no longer offers.
+  pub(crate) own_window: bool,
+  _probe: Task<()>,
   _page: Task<()>,
   _typed: [Subscription; 3],
 }
@@ -121,7 +153,12 @@ impl Browser {
       while let Some(event) = receiver.next().await {
         let alive = this.update_in(cx, |this, window, cx| {
           match event {
+            PageEvent::Loading => this.loading = true,
+            // One view is one page here, so a link for another window is followed in place.
+            PageEvent::NewWindow(url) => this.open(url, window, cx),
             PageEvent::Address(url) => {
+              this.loading = false;
+              this.unreachable = false;
               // A new page has no marks on it.
               this.annotating = false;
               this.url.clone_from(&url);
@@ -139,7 +176,7 @@ impl Browser {
         }
       }
     });
-    Self {
+    let mut this = Self {
       address,
       finder,
       url,
@@ -152,9 +189,36 @@ impl Browser {
       shot: None,
       focus: cx.focus_handle(),
       view,
+      loading: true,
+      unreachable: false,
+      own_window: false,
+      _probe: Task::ready(()),
       _page: page,
       _typed: [entered, found, noted],
-    }
+    };
+    this.probe(window, cx);
+    this
+  }
+
+  /// Looks whether anything listens at an address of this computer. The view shows a failed load as an empty page, which says
+  /// nothing about a development server that is not running.
+  fn probe(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    self.unreachable = false;
+    let Some(host) = local_address(&self.url) else {
+      self._probe = Task::ready(());
+      return;
+    };
+    self._probe = cx.spawn_in(window, async move |this, cx| {
+      let listening = cx.background_executor().spawn(async move { listens(&host) }).await;
+      let _ = this.update(cx, |this, cx| {
+        this.unreachable = !listening;
+        if this.unreachable {
+          this.loading = false;
+          this.set_visible(false);
+        }
+        cx.notify();
+      });
+    });
   }
 
   /// What the tab is called: the page's title, else its address.
@@ -176,16 +240,80 @@ impl Browser {
     if let Some(Err(error)) = self.view.as_ref().map(|view| view.load(&url)) {
       window.push_notification(crate::failure(error), cx);
     }
+    self.loading = true;
     self.url.clone_from(&url);
     self.address.update(cx, |input, cx| input.set_value(url, window, cx));
+    self.probe(window, cx);
     cx.notify();
   }
 
   /// Shows or hides the native view. The window says when it is covered or off screen.
   pub fn set_visible(&self, visible: bool) {
     if let Some(view) = &self.view {
-      view.set_visible(visible);
+      view.set_visible(visible && !self.unreachable);
     }
+  }
+
+  /// Whether a page is still on its way.
+  pub(crate) fn loading(&self) -> bool {
+    self.loading
+  }
+
+  /// Whether nothing listens at the address.
+  pub(crate) fn unreachable(&self) -> bool {
+    self.unreachable
+  }
+
+  /// Runs a script in the page and gives its value as JSON; empty when the script failed.
+  fn evaluate(&self, script: &str, cx: &App) -> Task<Result<String, String>> {
+    let Some(view) = &self.view else { return Task::ready(Err(tr("browserPageShownFailed").to_string())) };
+    let answer = view.evaluate(script);
+    let timer = cx.background_executor().timer(SCRIPT_LIMIT);
+    cx.foreground_executor().spawn(async move {
+      let answer = answer?;
+      match futures::future::select(answer, timer).await {
+        futures::future::Either::Left((Ok(value), _)) => Ok(value),
+        _ => Err("The page did not answer; it may still be loading.".to_string()),
+      }
+    })
+  }
+
+  /// Does one thing an assistant asked of the page (see `browser/agent.js`) and gives its answer.
+  pub(crate) fn act(&self, request: &serde_json::Value, cx: &App) -> Task<Result<String, String>> {
+    let answer = self.evaluate(&format!("{}({request})", AGENT.trim_end()), cx);
+    cx.foreground_executor().spawn(async move {
+      let value: serde_json::Value = serde_json::from_str(&answer.await?).map_err(|_| "The page could not be read.".to_string())?;
+      match value.get("error").and_then(serde_json::Value::as_str) {
+        Some(error) => Err(error.to_string()),
+        None => Ok(value.get("ok").and_then(serde_json::Value::as_str).unwrap_or_default().to_string()),
+      }
+    })
+  }
+
+  /// Goes back, forward or loads the page again.
+  pub(crate) fn travel(&mut self, action: &str, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
+    let script = match action {
+      "back" => BACK,
+      "forward" => FORWARD,
+      "reload" => RELOAD,
+      _ => return Err(format!("Unknown action: {action}")),
+    };
+    self.run(script, window, cx);
+    Ok(())
+  }
+
+  /// Saves a picture of the page for an assistant and gives its path. Only what is on screen can be pictured, and only with the
+  /// window in front: otherwise the picture would be of whatever covers it.
+  pub(crate) fn picture(&self, window: &Window, cx: &App) -> Task<Result<String, String>> {
+    let view = self.view.as_ref().filter(|view| view.shown() && window.is_window_active());
+    let Some(page) = view.and_then(|view| view.on_screen(window, cx)) else {
+      return Task::ready(Err("The tab is not on screen in front. Use `snapshot` or `read`, or ask the user to show it.".into()));
+    };
+    let (folder, file) = picture_file();
+    cx.background_executor().spawn(async move {
+      capture_region(page, &folder, &file)?;
+      Ok(file.display().to_string())
+    })
   }
 
   /// Takes the keyboard back from the page. A click the application receives is outside the page, so typing belongs to it again.
@@ -218,9 +346,7 @@ impl Browser {
     then: impl FnOnce(&mut Self, PathBuf, &mut Window, &mut Context<Self>) + 'static,
   ) {
     let Some(view) = self.view.clone() else { return };
-    let folder = ws_storage::data_dir().join("attachments");
-    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |time| time.as_nanos());
-    let file = folder.join(format!("{stamp}-page.png"));
+    let (folder, file) = picture_file();
     cx.spawn_in(window, async move |this, cx| {
       // The page draws the change to its marks before its picture is taken.
       cx.background_executor().timer(std::time::Duration::from_millis(120)).await;
@@ -305,10 +431,14 @@ impl Browser {
     // Its commands are heard where the keyboard is.
     self.focus.focus(window, cx);
     let zoom = trf("browserActualSize", &[&((self.zoom * 100.).round())]);
-    let menu = NativeMenu::new()
+    let mut menu = NativeMenu::new()
       .menu(tr("browserFindOnPage2"), Box::new(FindOnPage))
       .menu(tr("browserReload"), Box::new(ReloadPage))
-      .menu(tr("browserOpenDevtools"), Box::new(OpenDevTools))
+      .menu(tr("browserOpenDevtools"), Box::new(OpenDevTools));
+    if !self.own_window {
+      menu = menu.menu(tr("browserOpenWindow"), Box::new(OpenInNewWindow));
+    }
+    menu = menu
       .menu(tr("browserOpenSystem"), Box::new(OpenInSystemBrowser))
       .separator()
       .menu_with_check(tr("browserPhoneWidth"), self.width == Some(PHONE_WIDTH), Box::new(PhoneWidth))
@@ -389,6 +519,16 @@ impl Render for Browser {
         )))
     });
     let page = match &self.view {
+      Some(_) if self.unreachable => v_flex()
+        .p_4()
+        .gap_2()
+        .items_start()
+        .text_size(FONT_SIZE_SM)
+        .child(div().text_color(muted).child(trf("browserNothingListening", &[&self.url])))
+        .child(Button::new("browser-retry").small().outline().label(tr("browserTryAgain")).on_click(cx.listener(|this, _, window, cx| {
+          this.open(this.url.clone(), window, cx);
+        })))
+        .into_any_element(),
       Some(view) => {
         let view = view.clone();
         // The room the page takes is measured each frame, and the native view follows it.
@@ -411,6 +551,7 @@ impl Render for Browser {
           view.open_devtools();
         }
       }))
+      .on_action(cx.listener(|_, _: &OpenInNewWindow, _, cx| cx.emit(BrowserEvent::PopOut)))
       .on_action(cx.listener(|this, _: &OpenInSystemBrowser, _, cx| cx.open_url(&this.url)))
       .on_action(cx.listener(|this, _: &ZoomIn, window, cx| this.zoom_to(this.zoom + 0.1, window, cx)))
       .on_action(cx.listener(|this, _: &ZoomOut, window, cx| this.zoom_to(this.zoom - 0.1, window, cx)))
@@ -480,6 +621,32 @@ pub(crate) fn address_of(typed: &str) -> String {
   }
 }
 
+/// The folder pictures of pages are kept in and a new file there.
+fn picture_file() -> (PathBuf, PathBuf) {
+  let folder = ws_storage::data_dir().join("attachments");
+  let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |time| time.as_nanos());
+  let file = folder.join(format!("{stamp}-page.png"));
+  (folder, file)
+}
+
+/// The host and port of an address that points at this computer.
+pub fn local_address(url: &str) -> Option<String> {
+  let rest = url.strip_prefix("http://").or_else(|| url.strip_prefix("https://"))?;
+  let host = rest.split(['/', '?', '#']).next()?;
+  let (name, port) = match host.rsplit_once(':') {
+    Some((name, port)) if port.parse::<u16>().is_ok() => (name, port),
+    _ => (host, if url.starts_with("https://") { "443" } else { "80" }),
+  };
+  matches!(name, "localhost" | "127.0.0.1" | "0.0.0.0" | "[::1]").then(|| format!("{name}:{port}"))
+}
+
+/// Whether a connection to any address of `host` is taken.
+fn listens(host: &str) -> bool {
+  use std::net::ToSocketAddrs as _;
+  let Ok(mut addresses) = host.to_socket_addrs() else { return false };
+  addresses.any(|address| std::net::TcpStream::connect_timeout(&address, std::time::Duration::from_secs(1)).is_ok())
+}
+
 /// Saves a picture of the given part of the screen with the system's own program.
 fn capture_region(region: Bounds<Pixels>, folder: &std::path::Path, file: &std::path::Path) -> Result<(), String> {
   std::fs::create_dir_all(folder).map_err(|error| trf("browserKeepScreenshotFailed", &[&error]))?;
@@ -504,10 +671,11 @@ use native::View;
 mod native {
   use super::{PageEvent, UnboundedSender};
   use crate::strings::trf;
+  use futures::channel::oneshot;
   use gpui_kit::{App, Bounds, Hsla, Pixels, Window};
   use wry::{
     dpi::{LogicalPosition, LogicalSize},
-    PageLoadEvent, Rect, WebView, WebViewBuilder,
+    NewWindowResponse, PageLoadEvent, Rect, WebView, WebViewBuilder,
   };
 
   /// The white background a page without one of its own expects.
@@ -534,10 +702,19 @@ mod native {
     pub fn build(url: &str, events: UnboundedSender<PageEvent>, background: Hsla, window: &mut Window) -> Result<Self, String> {
       let titled = events.clone();
       let pressed = events.clone();
+      let opened = events.clone();
       let color = gpui_kit::Rgba::from(background);
       let byte = |value: f32| (value * 255.).round() as u8;
       let web = WebViewBuilder::new()
         .with_url(url)
+        // A tab an assistant opens off screen is laid out like a desktop window until it is given its place.
+        .with_bounds(Rect { position: LogicalPosition::new(0., 0.).into(), size: LogicalSize::new(1280., 800.).into() })
+        .with_new_window_req_handler(move |url, _| {
+          if url.starts_with("http://") || url.starts_with("https://") {
+            let _ = opened.unbounded_send(PageEvent::NewWindow(url));
+          }
+          NewWindowResponse::Deny
+        })
         .with_initialization_script(SCROLLBAR)
         .with_initialization_script(CANVAS)
         // In frames too: sign-in forms are often embedded in one.
@@ -557,9 +734,10 @@ mod native {
         // Pages only: a link must not hand a file or another program's address to the system.
         .with_navigation_handler(|url| url.starts_with("http://") || url.starts_with("https://") || url == "about:blank")
         .with_on_page_load_handler(move |event, url| {
-          if matches!(event, PageLoadEvent::Finished) {
-            let _ = events.unbounded_send(PageEvent::Address(url));
-          }
+          let _ = events.unbounded_send(match event {
+            PageLoadEvent::Started => PageEvent::Loading,
+            PageLoadEvent::Finished => PageEvent::Address(url),
+          });
         })
         .with_document_title_changed_handler(move |title| {
           let _ = titled.unbounded_send(PageEvent::Title(title));
@@ -578,6 +756,27 @@ mod native {
     /// Runs a script in the page.
     pub fn run(&self, script: &str) -> Result<(), String> {
       self.web.evaluate_script(script).map_err(|error| error.to_string())
+    }
+
+    /// Runs a script in the page; its value arrives as JSON.
+    pub fn evaluate(&self, script: &str) -> Result<oneshot::Receiver<String>, String> {
+      let (sender, answer) = oneshot::channel();
+      // The system calls back once, but the signature allows more.
+      let sender = std::sync::Mutex::new(Some(sender));
+      self
+        .web
+        .evaluate_script_with_callback(script, move |value| {
+          if let Some(sender) = sender.lock().ok().and_then(|mut sender| sender.take()) {
+            let _ = sender.send(value);
+          }
+        })
+        .map_err(|error| error.to_string())?;
+      Ok(answer)
+    }
+
+    /// Whether the view is on screen.
+    pub fn shown(&self) -> bool {
+      self.shown.get()
     }
 
     /// Scales the page.
@@ -658,6 +857,16 @@ impl View {
   /// Nothing to run.
   fn run(&self, _: &str) -> Result<(), String> {
     Ok(())
+  }
+
+  /// Nothing to ask.
+  fn evaluate(&self, _: &str) -> Result<futures::channel::oneshot::Receiver<String>, String> {
+    Err(tr("browserBuiltBrowser").to_string())
+  }
+
+  /// Never on screen.
+  fn shown(&self) -> bool {
+    false
   }
 
   /// Nothing to scale.

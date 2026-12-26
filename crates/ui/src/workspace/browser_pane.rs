@@ -18,6 +18,8 @@ pub(super) enum BrowserPlace {
   Drawer,
   /// The second editor group.
   Split,
+  /// A window of its own.
+  Window(AnyWindowHandle),
 }
 
 /// One open page and where it is shown: a native view can only be in one place.
@@ -89,21 +91,36 @@ impl Workspace {
       BrowserPlace::Side => self.open_side(cx),
       BrowserPlace::Drawer => self.drawer_shown(),
       BrowserPlace::Split => self.split_open && self.split_editor.is_some(),
+      // A tab only moves to a window of its own; none is opened there.
+      BrowserPlace::Window(_) => false,
     };
     // Without a place for it, or without a web view, the address still opens, outside.
     if !placed || !cfg!(target_os = "macos") {
       cx.open_url(&url);
       return;
     }
+    let owner = self.side_owner(cx).filter(|_| place == BrowserPlace::Side);
     let browser = cx.new(|cx| Browser::new(url, window, cx));
-    let heard = cx.subscribe_in(&browser, window, |this, _, event: &BrowserEvent, window, cx| {
-      let BrowserEvent::Attach(path, note) = event;
-      this.attach_to_message(path.clone(), note.clone(), window, cx);
+    let id = self.add_browser(browser, place, owner, window, cx);
+    self.select_browser(id, place, cx);
+  }
+
+  /// Makes a page a tab of `place`, without putting it on screen.
+  pub(super) fn add_browser(
+    &mut self,
+    browser: Entity<Browser>,
+    place: BrowserPlace,
+    owner: Option<SideOwner>,
+    window: &mut Window,
+    cx: &mut Context<Self>,
+  ) -> EntityId {
+    let heard = cx.subscribe_in(&browser, window, |this, browser, event: &BrowserEvent, window, cx| match event {
+      BrowserEvent::Attach(path, note) => this.attach_to_message(path.clone(), note.clone(), window, cx),
+      BrowserEvent::PopOut => this.pop_out(browser.entity_id(), window, cx).detach(),
     });
     let id = browser.entity_id();
-    let owner = self.side_owner(cx).filter(|_| place == BrowserPlace::Side);
     self.browsers.push(BrowserTab { view: browser, place, owner, _heard: heard, before: self.open_shells() });
-    self.select_browser(id, place, cx);
+    id
   }
 
   /// Every shell that has a tab, in the panel or the drawer.
@@ -157,6 +174,12 @@ impl Workspace {
       }
       BrowserPlace::Drawer => self.drawer_browser = Some(id),
       BrowserPlace::Split => self.split_browser = Some(id),
+      BrowserPlace::Window(handle) => {
+        // Deferred: the window may be the one whose event is being handled.
+        cx.defer(move |cx| {
+          let _ = handle.update(cx, |_, window, _| window.activate_window());
+        });
+      }
     }
     cx.notify();
   }
@@ -172,6 +195,13 @@ impl Workspace {
       BrowserPlace::Side => closed.owner.as_ref().and_then(|owner| self.side_panels.get_mut(owner)).map(|side| &mut side.browser),
       BrowserPlace::Drawer => Some(&mut self.drawer_browser),
       BrowserPlace::Split => Some(&mut self.split_browser),
+      BrowserPlace::Window(handle) => {
+        // The window holds nothing but this page. Closing it from its own button has removed it already, which fails here.
+        cx.defer(move |cx| {
+          let _ = handle.update(cx, |_, window, _| window.remove_window());
+        });
+        None
+      }
     };
     if let Some(shown) = shown.filter(|shown| **shown == Some(which)) {
       *shown = neighbor;
@@ -364,6 +394,8 @@ impl Workspace {
         BrowserPlace::Side => side_shown && tab.owner == owner && id == side_page,
         BrowserPlace::Drawer => id == drawer_page,
         BrowserPlace::Split => id == split_page,
+        // Its own window decides.
+        BrowserPlace::Window(_) => continue,
       };
       tab.view.read(cx).set_visible(visible);
     }

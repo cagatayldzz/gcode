@@ -92,7 +92,7 @@ impl Workspace {
   }
 
   /// Releases the panel of a conversation or draft that is gone, with everything in it.
-  pub(super) fn drop_side(&mut self, owner: &SideOwner, cx: &App) {
+  pub(super) fn drop_side(&mut self, owner: &SideOwner, cx: &mut App) {
     self.side_panels.remove(owner);
     self.side_shells.retain(|shell| shell.owner != *owner);
     self.browsers.retain(|tab| {
@@ -100,6 +100,11 @@ impl Workspace {
       // The native view goes off screen at once, not when the entity is dropped.
       if !kept {
         tab.view.read(cx).set_visible(false);
+        if let super::browser_pane::BrowserPlace::Window(handle) = tab.place {
+          cx.defer(move |cx| {
+            let _ = handle.update(cx, |_, window, _| window.remove_window());
+          });
+        }
       }
       kept
     });
@@ -108,7 +113,7 @@ impl Workspace {
 
   /// Gives a new thread a panel of its own, closed: the one of an earlier message that was never written goes. A shell with a
   /// command still running is not ended behind the user's back; then the panel is only closed.
-  pub(super) fn reset_unwritten_side(&mut self, cx: &App) {
+  pub(super) fn reset_unwritten_side(&mut self, cx: &mut App) {
     let owner = SideOwner::Draft(None);
     if self.side_shells.iter().any(|shell| shell.owner == owner && shell.terminal.read(cx).has_foreground_job()) {
       if let Some(panel) = self.side_panels.get_mut(&owner) {
