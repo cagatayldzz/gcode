@@ -49,7 +49,8 @@ impl Chat {
               .when_some(look.fill, |avatar, fill| avatar.bg(fill))
               .child(look.letter)
           }))
-          .children(self.project.as_ref().map(|project| div().flex_none().text_color(muted).child(project.name())))
+          // Named for tests, which check that the conversation was handed its project.
+          .children(self.project.as_ref().map(|project| div().id("chat-project").test_support().flex_none().text_color(muted).child(project.name())))
           .children(self.project.is_some().then(|| div().flex_none().text_color(muted).child("/")))
           .child(div().min_w_0().truncate().font_weight(FontWeight::SEMIBOLD).child(title)),
       )

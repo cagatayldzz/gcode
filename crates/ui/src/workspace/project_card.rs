@@ -92,11 +92,22 @@ impl Workspace {
     .filter(|project| self.projects.projects.iter().any(|entry| entry.path == *project))
   }
 
-  /// Reads the actions of the project the footer is about, and draws the footer again.
+  /// Reads the actions of the project the footer is about, hands the open conversation its project, and draws the footer again.
   pub(super) fn sync_card(&mut self, cx: &mut Context<Self>) {
     // The file may have changed since the actions were last read.
     if let Some(project) = self.card_project(cx) {
       self.read_shared_actions(project, cx);
+    }
+    // The header leads its title with the project, which the conversation only knows as a folder; the list has its name and mark.
+    // Nothing else sets it, so without this the header shows the title alone.
+    if let Some(chat) = self.card_chat() {
+      let entry = self.card_project(cx).and_then(|path| self.projects.projects.iter().find(|entry| entry.path == path)).cloned();
+      chat.update(cx, |chat, cx| {
+        if chat.project != entry {
+          chat.project = entry;
+          cx.notify();
+        }
+      });
     }
     cx.notify();
   }

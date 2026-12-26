@@ -678,6 +678,7 @@ fn a_thread_of_another_project_leaves_the_open_project_alone(cx: &mut TestAppCon
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
     assert!(window.try_find("chat-status").is_some(), "the conversation is shown");
+    assert!(window.try_find("chat-project").is_some(), "the header names the project before the title");
   })
   .unwrap();
   cx.run_until_parked();
