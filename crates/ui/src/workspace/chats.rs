@@ -124,6 +124,7 @@ impl Workspace {
       ChatEvent::Stalled(step) => this.tell_stalled(chat, step, window, cx),
       ChatEvent::Approve => this.approve(chat.clone(), window, cx),
       ChatEvent::Git(GitAction::Commit) => this.commit_conversation(chat.clone(), window, cx),
+      ChatEvent::Git(GitAction::CommitPush) => this.commit_and_push(chat.clone(), window, cx),
       ChatEvent::Git(GitAction::PushTo) => this.ask_push_target(chat.clone(), window, cx),
       // The branch of this conversation; the folder stays on the branch it shows.
       ChatEvent::Git(GitAction::NewBranch) => this.ask_branch_name(chat.clone(), window, cx),

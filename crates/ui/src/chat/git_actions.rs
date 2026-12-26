@@ -17,6 +17,8 @@ use ws_conversation::Status;
 pub(crate) enum GitAction {
   /// Commit the conversation's changes to its branch without sending them.
   Commit,
+  /// Commit and push. Without a branch of its own the work goes to the one that is checked out.
+  CommitPush,
   /// Send the work of the conversation's branch to a branch the user names.
   PushTo,
   /// Bring the checked-out branch up to its remote.
@@ -110,7 +112,7 @@ impl Chat {
           .label(tr("summaryGitActions"))
           .item(item(tr("summaryCommit"), "icons/git-commit-horizontal.svg", can_commit, || ChatEvent::Git(GitAction::Commit)))
           .item(item(tr("summaryPull"), "icons/cloud-download.svg", true, || ChatEvent::Git(GitAction::Pull)))
-          .item(item(tr("commonCommitPush"), "icons/cloud-upload.svg", can_push, || ChatEvent::Approve))
+          .item(item(tr("commonCommitPush"), "icons/cloud-upload.svg", can_push, || ChatEvent::Git(GitAction::CommitPush)))
           .item(item(tr("summaryPushTo"), "icons/cloud-upload.svg", can_push_to, || ChatEvent::Git(GitAction::PushTo)))
           .item(item(tr("commonCreatePull"), "icons/git-pull-request-create.svg", can_request, || ChatEvent::Approve))
           .item(item(tr("commonCreateBranch"), "icons/git-branch.svg", true, || ChatEvent::Git(GitAction::NewBranch)));

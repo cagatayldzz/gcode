@@ -1,4 +1,5 @@
-//! Sending the work of a conversation to a branch the user names, the base included, without a pull request.
+//! Sending the work of a conversation without a pull request: to a branch the user names, the base included, or to the
+//! checked-out branch it was committed to.
 
 use super::*;
 use crate::strings::{tr, trf};
@@ -52,5 +53,36 @@ impl Workspace {
       cx,
     );
     Ok(())
+  }
+
+  /// Pushes the checked-out branch after the work was committed to it directly. Nothing waits for a pull request then.
+  pub(super) fn push_checked_out(&mut self, chat: Entity<Chat>, branch: String, window: &mut Window, cx: &mut Context<Self>) {
+    if !self.can_change_branch(&chat, window, cx) {
+      return;
+    }
+    chat.update(cx, |chat, cx| chat.set_pushing(true, cx));
+    let conversation = &chat.read(cx).conversation;
+    let (id, folder, project) = (conversation.id.clone(), conversation.folder.clone(), conversation.project.clone());
+    let accounts = self.settings.read(cx).accounts.clone();
+    let name = branch.clone();
+    self.run_branch_job(
+      id,
+      move || {
+        // The folder may show another branch by now, and that one was not asked for.
+        if ws_git::checked_out_branch(&folder).as_deref() != Some(name.as_str()) {
+          return Err(trf("pushWorkNotCheckedOut", &[&name]));
+        }
+        // A plain push: a remote that moved on refuses it, and nothing there is ever replaced.
+        ws_git::push(&folder, credentials_for_repository(&accounts, &folder).as_ref(), |_| {}).map(drop)
+      },
+      move |this, (), window, cx| {
+        window.push_notification(Notification::success(trf("pushWorkPushed", &[&branch])), cx);
+        chat.update(cx, |chat, cx| chat.settle(cx));
+        this.refresh_job_status(&project, cx);
+        this.reload_side_diff(cx);
+      },
+      window,
+      cx,
+    );
   }
 }

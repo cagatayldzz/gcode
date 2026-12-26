@@ -106,6 +106,8 @@ struct BranchNames {
   kept: Option<String>,
   /// The user chose that name, so the branch may be there already, still without a commit.
   named: bool,
+  /// Without a branch of its own the work may go to the one that is checked out: the user asked to push it there.
+  or_current: bool,
 }
 
 /// What follows once the work is committed to its branch.
@@ -119,6 +121,8 @@ enum After {
   Stay,
   /// The branch is pushed and its pull request merged at once: the user switched that on for every turn.
   Merge,
+  /// The checked-out branch took the commit and is pushed as it is: no branch of the conversation and no pull request.
+  Direct,
 }
 
 /// The list of changed files in the dialog, with a box to tick for each.
@@ -200,7 +204,7 @@ fn plan_branch(
   unclear: &[PathBuf],
   others: &[PathBuf],
 ) -> Result<BranchPlan, String> {
-  let BranchNames { open, kept, named } = names;
+  let BranchNames { open, kept, named, or_current } = names;
   let current = ws_git::checked_out_branch(folder).ok_or(tr("commonOpenGit"))?;
   // Further work goes on top of the branch that still waits, unless somebody removed it.
   let open = open.filter(|open| ws_git::has_branch(folder, &open.name));
@@ -264,7 +268,7 @@ fn plan_branch(
     Offer { notes: [shared, secret(&change.path)].into_iter().flatten().collect(), path: change.path, from: change.from, whole: true, chosen: true }
   }));
   // No branch is made up for work that waits: the user creates it first.
-  if missing_branch && !offers.is_empty() {
+  if missing_branch && !or_current && !offers.is_empty() {
     return Err(tr("branchesCreateFirst").into());
   }
   Ok(BranchPlan { branch, base, offers, commits, files, parts, root })
@@ -481,6 +485,7 @@ impl Workspace {
     }
     self.plan_work(
       chat,
+      false,
       |this, chat, plan, window, cx| {
         if plan.offers.is_empty() {
           window.push_notification(Notification::info(trf("branchesAllWorkAlready", &[&plan.branch])), cx);
@@ -524,6 +529,7 @@ impl Workspace {
     }
     self.plan_work(
       chat,
+      false,
       |this, chat, plan, window, cx| {
         // A message sent meanwhile started another turn, whose end commits these changes too.
         if chat.read(cx).conversation.working {
@@ -590,6 +596,7 @@ impl Workspace {
   fn plan_work(
     &mut self,
     chat: Entity<Chat>,
+    or_current: bool,
     done: impl FnOnce(&mut Self, Entity<Chat>, BranchPlan, &mut Window, &mut Context<Self>) + 'static,
     window: &mut Window,
     cx: &mut Context<Self>,
@@ -603,6 +610,7 @@ impl Workspace {
       // A name whose branch was merged is not used again: the remote may still have that branch.
       kept: conversation.branch_for_work().map(str::to_owned),
       named: conversation.branch_named,
+      or_current,
     };
     // The user is told when a file that is committed whole also holds the work of another conversation.
     let others: Vec<PathBuf> = self
@@ -641,6 +649,12 @@ impl Workspace {
         };
         (trf("branchesCommitPushWork", &[&branch]), description, tr("commonCommitPush"))
       }
+      After::Direct => {
+        // With no file left the commit is there already, such as after a push that failed.
+        let description =
+          if offers.is_empty() { trf("branchesPushCheckedOut", &[&branch]) } else { trf("branchesTickedFilesPushed", &[&branch, &sent, &branch]) };
+        (trf("branchesCommitPushWork", &[&branch]), description, tr("commonCommitPush"))
+      }
     };
     let (title, description) = (SharedString::from(title), SharedString::from(description));
     // Without files the dialog only confirms the push, so it draws no empty list.
@@ -667,6 +681,10 @@ impl Workspace {
             workspace.update(cx, |this, cx| this.push_conversation(chat.clone(), target, false, window, cx));
             return true;
           }
+          if nothing && after == After::Direct && !listed {
+            workspace.update(cx, |this, cx| this.push_checked_out(chat.clone(), branch.clone(), window, cx));
+            return true;
+          }
           // The dialog stays open until there is something to commit.
           if nothing {
             window.push_notification(crate::failure(tr("commonChooseLeastOne")), cx);
@@ -683,7 +701,7 @@ impl Workspace {
     if !self.can_change_branch(&chat, window, cx) {
       return;
     }
-    if after == After::Push {
+    if matches!(after, After::Push | After::Direct) {
       chat.update(cx, |chat, cx| chat.set_pushing(true, cx));
     }
     let conversation = &chat.read(cx).conversation;
@@ -720,7 +738,10 @@ impl Workspace {
         }
         chat.update(cx, |chat, cx| {
           chat.place(&settled, &committed, cx);
-          chat.set_branch(target.clone(), cx);
+          // The checked-out branch never becomes the conversation's own: discarding its work must not delete or rewind that branch.
+          if after != After::Direct {
+            chat.set_branch(target.clone(), cx);
+          }
         });
         this.refresh_job_status(&project, cx);
         match after {
@@ -729,6 +750,7 @@ impl Workspace {
           // A turn that ended while the message was written found the branch busy.
           After::Stay => this.branch_turn(chat, window, cx),
           After::Wait => this.set_aside(chat, None, window, cx),
+          After::Direct => this.push_checked_out(chat, target.name, window, cx),
         }
       },
       window,
@@ -743,6 +765,7 @@ impl Workspace {
     }
     self.plan_work(
       chat,
+      false,
       |this, chat, plan, window, cx| {
         if plan.offers.is_empty() {
           window.push_notification(Notification::info(trf("branchesAllWorkAlready", &[&plan.branch])), cx);
@@ -755,6 +778,21 @@ impl Workspace {
       window,
       cx,
     );
+  }
+
+  /// Commit and push as picked in the Git menu. A conversation with a branch goes the way of an approval. One without sends its
+  /// work to the checked-out branch, after the same dialog, and opens no pull request.
+  pub(super) fn commit_and_push(&mut self, chat: Entity<Chat>, window: &mut Window, cx: &mut Context<Self>) {
+    let conversation = &chat.read(cx).conversation;
+    // The approval also says why nothing can be pushed, and settles work outside a repository.
+    if conversation.branch_for_work().is_some() || !conversation.approvable() || ws_git::repository_root(&conversation.folder).is_err() {
+      return self.approve(chat, window, cx);
+    }
+    if !self.can_change_branch(&chat, window, cx) {
+      return;
+    }
+    chat.update(cx, |chat, cx| chat.set_pushing(true, cx));
+    self.plan_work(chat, true, |this, chat, plan, window, cx| this.confirm_branch(chat, plan, After::Direct, window, cx), window, cx);
   }
 
   /// The user approves the next step of a conversation's work: its changed code, or its pull request. Commit and push is confirmed in a
@@ -790,6 +828,7 @@ impl Workspace {
     chat.update(cx, |chat, cx| chat.set_pushing(true, cx));
     self.plan_work(
       chat,
+      false,
       |this, chat, plan, window, cx| {
         let known = chat.read(cx).conversation.open_branch().is_some_and(|open| open.name == plan.branch);
         // Anything that would reach the remote is shown and confirmed first.
