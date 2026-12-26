@@ -161,6 +161,14 @@ Recovery snapshots contain the draft text. They are written atomically with file
 Saving or explicitly discarding a draft queues its removal. Restarting a profile restores its drafts in the editor, without writing to
 their original files. Force quit or a crash restores only changes that reached a checkpoint.
 
+## Sign-ins of the built-in browser
+
+WebKit keeps the website data of the built-in browser, outside the data directory: one store for all profiles, and separate ones for
+the release and the development build. It holds a session cookie (one without an expiry date) in memory only, so `browser/sign_ins.rs`
+gives each one a date seven days ahead, after a page load and every few seconds while a page is on screen; WebKit then stores it with
+the other cookies. The app writes no file of its own for this, and **Clear Cookies** removes these cookies like any other. A sign-in
+made without a page load in the last seconds before the app quits, or in a tab closed that quickly, is not kept.
+
 ## Notification history
 
 Every failure notification (`crate::failure`) is also written to `notifications.json`: the newest 100, each cut at 2000 characters. **Show

@@ -96,6 +96,9 @@ What the app protects, from whom, and what it assumes. It is deliberately short;
 | A malicious or tampered update | replace the app | updates are checked before they are installed ([updates](./updates.md)) |
 | A dependency with a vulnerability | whatever the vulnerability allows | the checks above; `unsafe` is denied in the workspace; sources are limited to crates.io |
 
+**Browser sign-ins.** So that they survive a restart, the built-in browser stores session cookies on disk for up to seven days, in
+WebKit's cookie store beside the lasting ones, protected by the user's account only ([persistence](./persistence.md#sign-ins-of-the-built-in-browser)).
+
 **Mobile access.** Whoever holds the pairing code can do with conversations what the user can, including allowing a command. A lost phone
 is cut off with Settings → Mobile → Unpair all phones.
 

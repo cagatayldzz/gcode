@@ -21,6 +21,10 @@ use gpui_kit::{
 };
 use std::{path::PathBuf, rc::Rc};
 
+/// Keeping the sign-ins of pages across restarts.
+#[cfg(target_os = "macos")]
+pub mod sign_ins;
+
 /// Run in the page to go back, forward and load again.
 const BACK: &str = include_str!("browser/back.js");
 const FORWARD: &str = include_str!("browser/forward.js");
@@ -42,6 +46,9 @@ const SCRIPT_LIMIT: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// Takes the toolbar of the marks out of the picture.
 const HIDE_MARKS_BAR: &str = include_str!("browser/hide-marks-bar.js");
+
+/// How often the sign-ins of the page on screen are kept, for a site that signs in without loading a page.
+const KEEP_EVERY: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// The widths of the device toolbar: a phone and a tablet held upright.
 const PHONE_WIDTH: f32 = 390.;
@@ -115,6 +122,7 @@ pub(crate) struct Browser {
   pub(crate) own_window: bool,
   _probe: Task<()>,
   _page: Task<()>,
+  _keeper: Task<()>,
   _typed: [Subscription; 3],
 }
 
@@ -154,8 +162,10 @@ impl Browser {
         None
       }
     };
+    let loaded_view = view.clone();
     let page = cx.spawn_in(window, async move |this, cx| {
       while let Some(event) = receiver.next().await {
+        let loaded = matches!(event, PageEvent::Address(_));
         let alive = this.update_in(cx, |this, window, cx| {
           match event {
             PageEvent::Loading => this.loading = true,
@@ -179,6 +189,22 @@ impl Browser {
         if alive.is_err() {
           break;
         }
+        // A sign-in usually ends in a page load. Outside the update above, as keeping it runs the main run loop.
+        if let Some(view) = loaded_view.as_ref().filter(|_| loaded) {
+          view.keep_sign_ins();
+        }
+      }
+    });
+    // Some sites sign in without loading a page, so the page on screen is also looked after from time to time. It ends at the first
+    // failure: a call that WebKit does not answer holds up the interface for a second.
+    let kept_view = view.clone();
+    let keeper = cx.spawn(async move |_, cx| {
+      let Some(view) = kept_view else { return };
+      loop {
+        cx.background_executor().timer(KEEP_EVERY).await;
+        if view.shown() && !view.keep_sign_ins() {
+          break;
+        }
       }
     });
     let mut this = Self {
@@ -199,6 +225,7 @@ impl Browser {
       own_window: false,
       _probe: Task::ready(()),
       _page: page,
+      _keeper: keeper,
       _typed: [entered, found, noted],
     };
     this.probe(window, cx);
@@ -799,6 +826,12 @@ mod native {
       self.web.zoom(factor).map_err(|error| error.to_string())
     }
 
+    /// Makes the sign-ins of pages last beyond this run of the app (see `sign_ins`); `false` when that failed. Call it from a task,
+    /// outside any update.
+    pub fn keep_sign_ins(&self) -> bool {
+      super::sign_ins::keep(&self.web).inspect_err(|error| ws_activity::error("browser", || format!("could not keep sign-ins: {error}"))).is_ok()
+    }
+
     /// Forgets cookies, caches and stored data.
     pub fn clear(&self) -> Result<(), String> {
       self.web.clear_all_browsing_data().map_err(|error| error.to_string())
@@ -877,6 +910,11 @@ impl View {
   /// Nothing to scale.
   fn zoom(&self, _: f64) -> Result<(), String> {
     Ok(())
+  }
+
+  /// Nothing to keep.
+  fn keep_sign_ins(&self) -> bool {
+    true
   }
 
   /// Nothing to forget.

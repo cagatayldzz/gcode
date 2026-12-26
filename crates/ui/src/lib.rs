@@ -15,6 +15,8 @@ mod backup_service;
 mod browser;
 mod browser_tools;
 pub use browser::local_address;
+#[cfg(target_os = "macos")]
+pub use browser::sign_ins::{kept_cookie, KEPT_FOR};
 pub use browser_tools::{enable_browser_tools, run_browser_tools};
 pub mod carried;
 mod change_view;
