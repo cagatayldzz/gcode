@@ -143,18 +143,18 @@ public struct ChangedFile: Decodable, Equatable, Sendable, Identifiable {
 
 /// Everything shown of one conversation.
 public struct ThreadDetail: Decodable, Equatable, Sendable {
-  public let summary: ThreadSummary
-  public let items: [Item]
+  public internal(set) var summary: ThreadSummary
+  public internal(set) var items: [Item]
   /// How many entries before these stayed on the computer.
-  public let earlier: Int
+  public internal(set) var earlier: Int
   /// The reply as far as it has arrived.
-  public let writing: String
+  public internal(set) var writing: String
   /// Messages that wait for the running turn to end.
-  public let queued: [String]
-  public let requests: [PendingRequest]
-  public let working: Bool
-  public let branch: String?
-  public let changes: [ChangedFile]
+  public internal(set) var queued: [String]
+  public internal(set) var requests: [PendingRequest]
+  public internal(set) var working: Bool
+  public internal(set) var branch: String?
+  public internal(set) var changes: [ChangedFile]
 }
 
 /// What the user decided about a permission or a plan.

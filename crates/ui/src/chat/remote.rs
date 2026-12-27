@@ -16,6 +16,13 @@ fn refused(refusal: Refusal) -> String {
   .to_string()
 }
 
+/// Text was added to the reply being written. A watching phone is told this way, since a conversation that is out of sight here
+/// is not drawn again for it, and so does not notify its observers.
+pub(crate) struct TextStreamed;
+
+// Emitted as the reply streams in.
+impl EventEmitter<TextStreamed> for Chat {}
+
 // The actions of the phone.
 impl Chat {
   /// Sends a message written on the phone, queues it while the assistant works, or takes it as the answer to a waiting question.
