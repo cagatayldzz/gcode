@@ -624,21 +624,37 @@ fn typing_before_the_background_reads_finish_is_kept_beside_the_restored_drafts(
   saved.text = "written in the last run".to_string();
   ws_conversation::save_draft(&drafts, &saved).unwrap();
   allow_shell_threads(cx);
+  // The window is made here and not through `open_window`, which makes it in a later task: by then the reads could be done.
   cx.update(|cx| {
     gpui_kit::init(cx);
     ws_ui::init(cx);
-    ws_ui::open_window(Profile::default_profile(), cx);
-    // Nothing has run in the background yet: the keys below come before the saved drafts are read.
   });
-  let handle = cx.windows()[0];
-  cx.dispatch_action(handle, ws_ui::NewThread);
-  cx.update_window(handle, |_, window, cx| drop(window.draw(cx))).unwrap();
-  cx.simulate_input(handle, "typed at once");
+  let handle: gpui_kit::AnyWindowHandle = cx
+    .add_window(|window, cx| {
+      let workspace = cx.new(|cx| ws_ui::Workspace::new(Profile::default_profile(), window, cx));
+      gpui_kit::base::Root::new(workspace, window, cx)
+    })
+    .into();
+  // Updating a window runs no background task, so none of the saved drafts has been read while these keys arrive.
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("activity-toggle", cx);
+    window.render_frame(cx);
+    window.click("threads-add", cx);
+  })
+  .unwrap();
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    for character in "typed".chars() {
+      window.dispatch_keystroke(gpui_kit::Keystroke { key: character.into(), key_char: Some(character.into()), ..Default::default() }, cx);
+    }
+  })
+  .unwrap();
   draw_every_window(cx);
   // Past the pause after which a draft is written.
   cx.executor().advance_clock(std::time::Duration::from_secs(1));
   draw_every_window(cx);
   let mut texts: Vec<String> = ws_conversation::load_drafts(&drafts).into_iter().map(|draft| draft.text).collect();
   texts.sort();
-  assert_eq!(texts, ["typed at once", "written in the last run"]);
+  assert_eq!(texts, ["typed", "written in the last run"]);
 }
