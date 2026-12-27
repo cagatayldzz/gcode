@@ -392,7 +392,7 @@ impl Workspace {
       .filter_map(|chat| {
         let conversation = &chat.read(cx).conversation;
         let on_branch = conversation.project == root && conversation.open_branch().is_some_and(|branch| branch.name == git.branch);
-        on_branch.then(|| conversation.items.clone())
+        on_branch.then(|| conversation.items.to_vec())
       })
       .collect();
     let target = PullRequestTarget {

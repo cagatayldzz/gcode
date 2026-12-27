@@ -92,11 +92,11 @@ impl Chat {
     let bottom = self.list.viewport_bounds().bottom();
     let mut turns: Vec<usize> = Vec::new();
     // Rows above the top one have no bounds, and the first one below the view ends the search.
-    for ix in self.list.logical_scroll_top().item_ix..self.rows.len() {
+    for ix in self.list.logical_scroll_top().item_ix..self.rows.rows().len() {
       if !self.list.bounds_for_item(ix).is_some_and(|bounds| bounds.top() < bottom) {
         break;
       }
-      let row = self.rows[ix];
+      let row = self.rows.rows()[ix];
       if row.part != rows::Part::Waiting && turns.last() != Some(&row.start) {
         turns.push(row.start);
       }
@@ -106,7 +106,7 @@ impl Chat {
 
   /// Scrolls to the message at `at` over a few frames, slowing as it arrives.
   fn show_turn(&mut self, at: usize, cx: &mut Context<Self>) {
-    let Some(target) = self.rows.iter().position(|row| row.start == at) else { return };
+    let Some(target) = self.rows.rows().iter().position(|row| row.start == at) else { return };
     let from = self.list.logical_scroll_top().item_ix;
     // Gliding through a long conversation would only be a blur, so most of a long way is left out.
     if from.abs_diff(target) > GLIDE_ROWS {
@@ -172,7 +172,7 @@ impl Chat {
   /// Moves the lines on by one message. `false` once they are at that end of the conversation.
   fn creep_outline(&mut self, up: bool, cx: &mut Context<Self>) -> bool {
     let Some(first) = self.outline.first else { return false };
-    let last = self.conversation.items.iter().filter(|item| matches!(item, Item::User { .. })).count().saturating_sub(MAX_MARKS);
+    let last = self.rows.asked().len().saturating_sub(MAX_MARKS);
     let next = if up { first.saturating_sub(1) } else { (first + 1).min(last) };
     if next == first {
       return false;
@@ -255,8 +255,8 @@ impl Chat {
 
   /// The lines, halfway down the left side of the messages; none for a conversation of a single message.
   pub(super) fn render_outline(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-    let asked: Vec<usize> =
-      self.conversation.items.iter().enumerate().filter(|(_, item)| matches!(item, Item::User { .. })).map(|(at, _)| at).collect();
+    // Kept with the items of the list, so that drawing the lines does not read the transcript.
+    let asked = self.rows.asked();
     let roomy = self.outline.roomy == Some(true);
     if asked.len() < 2 || (!roomy && self.outline.leaving.is_none()) {
       return None;
