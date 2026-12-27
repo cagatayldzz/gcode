@@ -267,11 +267,20 @@ fn watch(id: &str, changes: Signal, cx: &mut App) {
   remote.watches.push((watching, subscriptions));
 }
 
+/// Puts the status the window tells into a summary for the phone, which the saved conversation alone does not know while work
+/// runs in the background.
+fn told_status(chat: &Chat, summary: &mut Value) {
+  if chat.shown_status() == Status::Working {
+    summary["status"] = json!(ws_remote::status_name(Status::Working));
+  }
+}
+
 /// The listed projects and conversations.
 fn overview(cx: &App) -> Value {
   let mut threads: BTreeMap<String, (u64, bool, Value)> = BTreeMap::new();
   for (chat, project) in host::conversations(cx) {
-    let conversation = &chat.read(cx).conversation;
+    let shown = chat.read(cx);
+    let conversation = &shown.conversation;
     // Set aside or never begun: neither is something to follow.
     if conversation.archived || conversation.items.is_empty() {
       continue;
@@ -279,7 +288,9 @@ fn overview(cx: &App) -> Value {
     let rank = (conversation.updated, !conversation.waiting.is_empty() || conversation.working);
     let known = threads.get(&conversation.id).is_some_and(|(updated, busy, _)| (*updated, *busy) >= rank);
     if !known {
-      threads.insert(conversation.id.clone(), (rank.0, rank.1, ws_remote::summary(conversation, &readable_title(&conversation.title), &project)));
+      let mut summary = ws_remote::summary(conversation, &readable_title(&conversation.title), &project);
+      told_status(shown, &mut summary);
+      threads.insert(conversation.id.clone(), (rank.0, rank.1, summary));
     }
   }
   let mut threads: Vec<(u64, bool, Value)> = threads.into_values().collect();
@@ -302,7 +313,9 @@ fn run(method: Method, cx: &mut App) -> Result<Value, String> {
       chat.update(cx, |chat, cx| chat.remote_seen(cx));
       let chat = chat.read(cx);
       let title = readable_title(&chat.conversation.title);
-      Ok(ws_remote::detail(&chat.conversation, &title, &chat.later, &project))
+      let mut detail = ws_remote::detail(&chat.conversation, &title, &chat.later, &project);
+      told_status(chat, &mut detail["summary"]);
+      Ok(detail)
     }
     Method::Send { thread, text } => {
       let text = written(text)?;

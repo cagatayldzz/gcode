@@ -4,7 +4,7 @@
 use super::{composer::strip_frame, *};
 use crate::components::thinking_dots;
 use crate::strings::{tr, trf};
-use ws_conversation::BackgroundTask;
+use ws_conversation::{BackgroundTask, Status};
 
 /// How many tasks have a strip of their own; the rest are counted in one line, so that the box is never pushed off the view.
 const SHOWN_TASKS: usize = 3;
@@ -25,6 +25,18 @@ impl Chat {
     match self.process {
       Some(_) => &self.background,
       None => &[],
+    }
+  }
+
+  /// Where the user is told the conversation stands. Between turns, work left in the background still counts as working: nothing is
+  /// to be approved until it ended and the assistant reported on it. A question that waits comes first. What can be done with the
+  /// work is decided by [`Conversation::board_status`](ws_conversation::Conversation::board_status), so that a server left running
+  /// does not hold back a push or a merge.
+  pub(crate) fn shown_status(&self) -> Status {
+    if self.conversation.waiting.is_empty() && !self.background_tasks().is_empty() {
+      Status::Working
+    } else {
+      self.conversation.board_status()
     }
   }
 

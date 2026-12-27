@@ -42,4 +42,4 @@ pub use protocol::{
 pub use review::{Refusal, Review, PREVIEW_LIMIT, REVIEW_LIMIT};
 pub use server::Server;
 pub use signal::Signal;
-pub use wire::{automation, automations, detail, overview, review_of, summary};
+pub use wire::{automation, automations, detail, overview, review_of, status_name, summary};

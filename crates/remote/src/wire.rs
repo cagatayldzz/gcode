@@ -21,7 +21,7 @@ fn shortened(text: &str, limit: usize) -> String {
 }
 
 /// The name of a status on the wire.
-fn status_name(status: Status) -> &'static str {
+pub fn status_name(status: Status) -> &'static str {
   match status {
     Status::Draft => "draft",
     Status::Working => "working",

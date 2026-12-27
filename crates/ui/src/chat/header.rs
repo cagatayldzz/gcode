@@ -59,9 +59,9 @@ impl Chat {
 
   /// The mark of the status. Where the user decides about done, it is a button with a menu of done and what it is otherwise.
   fn status_control(&self, cx: &mut Context<Self>) -> AnyElement {
-    let status = self.conversation.board_status();
+    let status = self.shown_status();
     // Work that runs, waits or was merged says itself where it stands, so there is nothing to choose.
-    if !self.conversation.closable() {
+    if status == Status::Working || !self.conversation.closable() {
       return status_mark(status, self.conflicted, cx).test_support().into_any_element();
     }
     let chat = cx.entity().downgrade();

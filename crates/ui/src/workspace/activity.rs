@@ -93,17 +93,20 @@ impl Workspace {
       // Looked up once, since this runs for every conversation each time the list is built.
       let assistant = shown.assistant(cx);
       let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |time| time.as_secs());
+      // Work left in the background keeps a conversation among the working ones, with nothing to review yet.
+      let status = shown.shown_status();
+      let working = status == Status::Working;
       sessions.push(Session {
         root: conversation.project.clone(),
         target: Target::Chat(chat.clone()),
         project: project.map(Project::name).unwrap_or_default().into(),
         title: conversation.title.clone().into(),
         program: assistant.as_ref().map_or_else(|| conversation.assistant.clone(), |assistant| assistant.program.clone()).into(),
-        state: SessionState::of(!conversation.waiting.is_empty(), conversation.working, conversation.unseen),
-        status: conversation.board_status(),
+        state: SessionState::of(!conversation.waiting.is_empty(), working, conversation.unseen),
+        status,
         assistant: conversation.assistant.clone(),
-        conflicted: shown.conflicted && conversation.board_status() == ws_conversation::Status::PullRequest,
-        awaits: conversation.awaits_user(),
+        conflicted: shown.conflicted && status == Status::PullRequest,
+        awaits: !working && conversation.awaits_user(),
         archived: conversation.archived,
         pinned: conversation.pinned,
         age: age(std::time::Duration::from_secs(since.saturating_sub(conversation.updated))),

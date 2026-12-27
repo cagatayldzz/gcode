@@ -525,11 +525,14 @@ fn background_work_shows_until_it_ends(cx: &mut TestAppContext) {
   wait(cx, "the end of the turn", |_| desk.transcript_has("Worked"));
   assert!(has(&desk, "chat-background-b1", cx));
   assert!(!has(&desk, "chat-stop", cx));
+  // The turn is over, but the list still counts the conversation as working.
+  assert!(has(&desk, "session-working", cx));
   fs::write(desk.project.join("go"), "").unwrap();
   wait(cx, "the turn the assistant begins", |cx| has(&desk, "chat-stop", cx));
   assert!(!has(&desk, "chat-background-b1", cx));
   fs::write(desk.project.join("done"), "").unwrap();
   wait(cx, "the end of that turn", |cx| !has(&desk, "chat-stop", cx));
+  assert!(!has(&desk, "session-working", cx));
   assert!(desk.transcript_has("the build is uploaded"));
 }
 
