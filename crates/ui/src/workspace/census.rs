@@ -1,4 +1,4 @@
-//! Counts what a window still owns, so that a test can tell whether closing a project released it.
+//! Counts what a window still owns, so that a test can tell whether closing a project or a conversation released it.
 
 use super::*;
 use gpui_kit::base::Root;
@@ -16,6 +16,18 @@ pub struct ResourceCensus {
   pub editor_projects: usize,
   /// Projects that are not shown whose view the window remembers.
   pub retained_views: usize,
+  /// Listed conversations.
+  pub conversations: usize,
+  /// What listens to single conversations.
+  pub conversation_listeners: usize,
+  /// Conversations whose turn runs.
+  pub working: usize,
+  /// Conversations that hold an assistant process.
+  pub assistants: usize,
+  /// Tasks of the listed conversations that have not ended.
+  pub conversation_tasks: usize,
+  /// Bytes of messages and assistant events that wait to be taken in.
+  pub queued_bytes: usize,
 }
 
 /// The census of the window behind `handle`; `None` when it is not a workspace window.
@@ -32,8 +44,18 @@ impl Workspace {
       terminals: self.terminal_tabs.values().map(|tabs| tabs.panes().len()).sum::<usize>() + self.side_shells.len(),
       terminal_subscriptions: self.terminal_subscriptions.values().map(Vec::len).sum(),
       retained_views: self.retained.len(),
+      conversations: self.chats.len(),
+      conversation_listeners: self.chat_listeners.values().map(|listeners| listeners.len()).sum(),
       ..ResourceCensus::default()
     };
+    // Only what a listed conversation holds is counted here; one that outlives the list shows as a leaked entity.
+    for chat in &self.chats {
+      let chat = chat.read(cx);
+      census.working += usize::from(chat.conversation.working);
+      census.assistants += usize::from(chat.process_id().is_some());
+      census.conversation_tasks += chat.pending_tasks();
+      census.queued_bytes += chat.queued_bytes();
+    }
     for panel in self.editor_panels() {
       let (buffers, projects) = panel.read(cx).held();
       census.editor_buffers += buffers;

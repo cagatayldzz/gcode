@@ -236,6 +236,11 @@ impl Process {
     }
   }
 
+  /// The bytes of events that wait to be taken in.
+  pub fn queued_bytes(&self) -> usize {
+    self.queue.queued_bytes()
+  }
+
   /// Writes one line to the assistant, without waiting for it to read. A direct process that cannot be written to is also reported
   /// later, as [`Event::Unwritable`].
   pub fn send(&mut self, line: &str) -> Result<(), String> {

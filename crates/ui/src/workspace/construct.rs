@@ -174,6 +174,7 @@ impl Workspace {
       picked: thread_selection::Picked::new(cx),
       // Every change of the conversation on screen notifies the window, so this follows it wherever it is changed.
       _chat_subscriptions: vec![cx.observe_self(Self::mark_shown_chat)],
+      chat_listeners: HashMap::new(),
       _chat_sync: None,
       _automations: None,
       history_filter: history_filter.clone(),
@@ -209,6 +210,7 @@ impl Workspace {
       refresh_started: 0,
       refresh_gate: crate::refresh_gate::RefreshGate::new(),
       refresh_shown: 0,
+      returned: None,
       settling: None,
       discarding: false,
       branch_tab: BranchTab::Branches,
@@ -432,6 +434,9 @@ impl Workspace {
       editor_panel: editor_panel.clone(),
       split_editor: None,
       split_focused: false,
+      // A view that is replaced can take the focused field with it. The window holds the keyboard then, so clicks and shortcuts
+      // go on working.
+      _focus_lost: cx.on_focus_lost(window, |this, window, cx| this.focus_handle.focus(window, cx)),
       _primary_editor_focus: cx.on_focus_in(&editor_panel.read(cx).focus_handle(cx), window, |this, _, cx| {
         this.split_focused = false;
         cx.notify();
@@ -516,6 +521,8 @@ impl Workspace {
           this.see_shown_chat(window, cx);
           this.sync_menus(true, cx);
           this.announce_update(window, cx);
+          // Timed from before the read is asked for, so that the wait behind a read in flight counts.
+          this.returned = crate::return_trace::Return::begin(this.refresh_started);
           this.refresh_in_background(cx);
           this.sync_projects(window, cx);
           // A pushed branch may have been merged in the browser meanwhile.

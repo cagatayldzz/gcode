@@ -79,6 +79,8 @@ Rendering is a pure function of state: **no state changes and no focus requests 
 - [Localization](./localization.md) — the language layer and how to add a language
 - [Release profile](./release-profile.md) — measured size and build time of the release settings
 - [Native frame delivery](./frame-delivery.md) — frame and input timings of a real window under load
+- [Memory and retention](./memory-retention.md) — the checks that closed projects and conversations give back what they owned
+- [Performance baseline](./performance-baseline.md) — idle cost, memory and streaming of whole workloads, with thresholds
 - [Distribution and launch](./distribution.md) — package managers, feedback, metrics decision, launch checklist
 - [Mobile access](./mobile.md) — the iPhone app and the door it comes through
 - [Backup and restore](./backup.md) — back up, restore, move to a new machine, recover from a lost password

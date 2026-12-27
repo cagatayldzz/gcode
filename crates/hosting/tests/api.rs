@@ -634,12 +634,14 @@ fn review_status_keeps_the_latest_verdict_and_reads_the_checks() {
 #[test]
 fn a_review_is_sent_against_a_commit_and_asking_for_changes_needs_words() {
   let (base, requests) = serve(|method, target| match (method, target) {
+    ("GET", "/api/v3/repos/octo/app/pulls/7") => (200, r#"{"head":{"sha":"abc123"}}"#.into()),
     ("POST", "/api/v3/repos/octo/app/pulls/7/reviews") => (200, "{}".into()),
     _ => (404, "{}".into()),
   });
   let github = connection(Provider::GitHub, &base, None);
   let line = ws_hosting::LineComment { path: "src/a.rs".into(), line: 12, old_side: false, body: "Why?".into() };
   ws_hosting::submit_review(&github, &github_repo(), 7, "abc123", ws_hosting::Verdict::RequestChanges, "Please fix", &[line]).unwrap();
+  assert_eq!(requests.recv().unwrap().method, "GET");
   let sent = requests.recv().unwrap();
   let body: serde_json::Value = serde_json::from_str(&sent.body).unwrap();
   assert_eq!(
@@ -662,7 +664,10 @@ fn line_comments_are_read_from_text_and_unsafe_places_are_refused() {
 
 #[test]
 fn a_review_of_an_outdated_diff_says_to_refresh() {
-  let (base, _) = serve(|_, _| (422, r#"{"message":"Line could not be resolved"}"#.into()));
+  let (base, _) = serve(|method, _| match method {
+    "GET" => (200, r#"{"head":{"sha":"old"}}"#.into()),
+    _ => (422, r#"{"message":"Line could not be resolved"}"#.into()),
+  });
   let line = ws_hosting::LineComment { path: "a".into(), line: 1, old_side: false, body: "x".into() };
   let error =
     ws_hosting::submit_review(&connection(Provider::GitHub, &base, None), &github_repo(), 7, "old", ws_hosting::Verdict::Comment, "", &[line])
@@ -757,12 +762,16 @@ fn a_pull_request_diff_keeps_renames_omits_binaries_and_marks_outdated_comments(
 
 #[test]
 fn a_review_the_token_may_not_send_says_so_and_a_removed_line_is_on_the_left() {
-  let (base, requests) = serve(|_, _| (403, r#"{"message":"Resource not accessible by personal access token"}"#.into()));
+  let (base, requests) = serve(|method, _| match method {
+    "GET" => (200, r#"{"head":{"sha":"abc"}}"#.into()),
+    _ => (403, r#"{"message":"Resource not accessible by personal access token"}"#.into()),
+  });
   let line = ws_hosting::LineComment { path: "a".into(), line: 2, old_side: true, body: "why removed?".into() };
   let error =
     ws_hosting::submit_review(&connection(Provider::GitHub, &base, None), &github_repo(), 7, "abc", ws_hosting::Verdict::Comment, "", &[line])
       .unwrap_err();
   assert_eq!(error.kind, ws_hosting::ErrorKind::Permission);
+  assert_eq!(requests.recv().unwrap().method, "GET");
   let body: serde_json::Value = serde_json::from_str(&requests.recv().unwrap().body).unwrap();
   assert_eq!(body["comments"][0]["side"], "LEFT");
   let azure = connection(Provider::AzureDevOps, "http://127.0.0.1:9", Some("octo"));

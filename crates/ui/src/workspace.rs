@@ -86,7 +86,7 @@ pub(crate) use browser_agent::run_browser_call;
 pub(crate) use system_alert::init as init_system_alerts;
 mod browser_pane;
 mod browser_window;
-// Counts what a window owns, for the retention test.
+// Counts what a window owns, for the retention and soak tests.
 mod census;
 mod changes;
 mod chat_sync;
@@ -164,6 +164,7 @@ mod pull_request_work;
 mod push_work;
 mod quick_open;
 mod remote;
+pub(crate) use remote::RemoteUsage;
 // The terminals a paired phone looks at.
 mod remote_terminals;
 mod render_git;
@@ -567,7 +568,10 @@ pub struct Workspace {
   shown_chat: Option<Entity<crate::chat::Chat>>,
   /// The threads picked together in the sessions list, and where a range starts.
   picked: thread_selection::Picked,
+  /// What lasts as long as the window: following the shown conversation and ending assistants on quit.
   _chat_subscriptions: Vec<Subscription>,
+  /// What listens to each listed conversation, dropped with it so that deleted ones leave nothing behind.
+  chat_listeners: HashMap<EntityId, [Subscription; 2]>,
   /// Takes in what other running apps save about conversations.
   _chat_sync: Option<Task<()>>,
   /// Looks at the schedule of the automations once a minute.
@@ -632,6 +636,8 @@ pub struct Workspace {
   /// Keeps one repository read in flight; later requests wait as one follow-up.
   refresh_gate: crate::refresh_gate::RefreshGate<(PathBuf, ScrollStrategy)>,
   refresh_shown: u64,
+  /// A return to this window that is being timed, only during a measurement.
+  returned: Option<crate::return_trace::Return>,
   /// The refresh epoch that ends the changes-list loader after operations such as switching branches.
   settling: Option<u64>,
   discarding: bool,
@@ -831,6 +837,9 @@ pub struct Workspace {
   editor_panel: Entity<EditorPanel>,
   split_editor: Option<Entity<EditorPanel>>,
   split_focused: bool,
+  /// Takes the keyboard back when the focused element leaves the screen: without a focused element, commands and shortcuts
+  /// start above the window's view and never reach it.
+  _focus_lost: Subscription,
   _primary_editor_focus: Subscription,
   split_subscriptions: Vec<Subscription>,
   editor_saves: HashMap<PathBuf, Task<()>>,

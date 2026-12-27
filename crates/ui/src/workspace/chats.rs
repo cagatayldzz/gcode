@@ -60,6 +60,8 @@ impl Workspace {
         }
         this.watch_chats(window, cx);
         this.check_bases(cx);
+        // The saved conversations are listed: one of the reads the startup benchmark waits for.
+        crate::startup::mark("chats");
         cx.notify();
       });
     })
@@ -219,9 +221,9 @@ impl Workspace {
         this.open_file(path, window, cx);
       }
     });
-    self._chat_subscriptions.push(subscription);
     // The issue a conversation was started from follows every change of its work.
-    self._chat_subscriptions.push(cx.observe_in(&chat, window, |this, chat, window, cx| this.report_issue_stage(chat, window, cx)));
+    let stage = cx.observe_in(&chat, window, |this, chat, window, cx| this.report_issue_stage(chat, window, cx));
+    self.chat_listeners.insert(chat.entity_id(), [subscription, stage]);
     self.chats.push(chat.clone());
     // A turn an update left running goes on here.
     chat.update(cx, |chat, cx| chat.resume(cx));
@@ -509,6 +511,7 @@ impl Workspace {
     }
     self.drop_side(&super::side_panel::SideOwner::Chat(id), cx);
     self.chats.retain(|other| other != chat);
+    self.chat_listeners.remove(&chat.entity_id());
     self.picked.chats.retain(|other| other != chat);
     cx.notify();
   }

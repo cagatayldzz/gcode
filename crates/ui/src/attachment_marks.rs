@@ -62,12 +62,17 @@ impl Kind {
 
   /// Decides by the extension, and by `folder` for a path without a known one.
   fn told(path: &Path, folder: fn(&Path) -> bool) -> Self {
-    let extension = path.extension().and_then(|extension| extension.to_str()).map(str::to_ascii_lowercase);
-    match extension.as_deref() {
-      Some("png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp") => Kind::Image,
-      Some("mov" | "mp4" | "m4v" | "webm" | "mkv" | "avi") => Kind::Video,
-      _ if folder(path) => Kind::Folder,
-      _ => Kind::File,
+    let extension = path.extension().and_then(|extension| extension.to_str()).unwrap_or_default();
+    // Compared in place: this is asked for every mark on every frame and every keystroke.
+    let among = |known: &[&str]| known.iter().any(|one| extension.eq_ignore_ascii_case(one));
+    if among(&["png", "jpg", "jpeg", "gif", "webp", "bmp"]) {
+      Kind::Image
+    } else if among(&["mov", "mp4", "m4v", "webm", "mkv", "avi"]) {
+      Kind::Video
+    } else if folder(path) {
+      Kind::Folder
+    } else {
+      Kind::File
     }
   }
 
@@ -103,17 +108,19 @@ pub fn insertion(before: &str, kind: Kind, number: usize) -> String {
 
 /// The marks of a text in order. Words that only look like the start of a mark are not one.
 pub fn find(text: &str) -> Vec<Mark> {
-  text
-    .match_indices('[')
-    .filter_map(|(start, _)| {
-      let rest = &text[start + 1..];
-      let (kind, after) = Kind::ALL.iter().find_map(|kind| Some((*kind, rest.strip_prefix(kind.word())?.strip_prefix(" #")?)))?;
-      let (digits, _) = after.split_once(']')?;
-      let number = digits.parse::<usize>().ok().filter(|number| *number > 0)?;
-      let end = text.len() - after.len() + digits.len() + 1;
-      Some(Mark { range: start..end, kind, number })
-    })
-    .collect()
+  marks(text).collect()
+}
+
+/// [`find`] one mark at a time, for what only looks through them and keeps no list.
+pub(crate) fn marks(text: &str) -> impl Iterator<Item = Mark> + '_ {
+  text.match_indices('[').filter_map(|(start, _)| {
+    let rest = &text[start + 1..];
+    let (kind, after) = Kind::ALL.iter().find_map(|kind| Some((*kind, rest.strip_prefix(kind.word())?.strip_prefix(" #")?)))?;
+    let (digits, _) = after.split_once(']')?;
+    let number = digits.parse::<usize>().ok().filter(|number| *number > 0)?;
+    let end = text.len() - after.len() + digits.len() + 1;
+    Some(Mark { range: start..end, kind, number })
+  })
 }
 
 /// The text without the mark of an attachment that was taken away; the later ones move down by one.
@@ -138,15 +145,23 @@ pub fn drop_unmarked(text: &str, attachments: &mut Vec<PathBuf>, marked: &mut Ve
       rewritten = Some(removed(rewritten.as_deref().unwrap_or(text), index + 1));
     }
   }
-  *marked = marked_among(rewritten.as_deref().unwrap_or(text), attachments);
+  // The paths are copied only when which of them have a mark changed, not after every keystroke.
+  let current = rewritten.as_deref().unwrap_or(text);
+  if !with_marks(current, attachments).eq(marked.iter()) {
+    *marked = marked_among(current, attachments);
+  }
   rewritten
 }
 
 /// The attachments that have their mark in the text.
 pub fn marked_among(text: &str, attachments: &[PathBuf]) -> Vec<PathBuf> {
-  let marks = find(text);
-  let has_mark = |index: usize| marks.iter().any(|mark| mark.number == index + 1);
-  attachments.iter().enumerate().filter(|(index, _)| has_mark(*index)).map(|(_, path)| path.clone()).collect()
+  with_marks(text, attachments).cloned().collect()
+}
+
+/// [`marked_among`] without copying the paths.
+fn with_marks<'a>(text: &'a str, attachments: &'a [PathBuf]) -> impl Iterator<Item = &'a PathBuf> {
+  let has_mark = move |index: usize| marks(text).any(|mark| mark.number == index + 1);
+  attachments.iter().enumerate().filter(move |(index, _)| has_mark(*index)).map(|(_, path)| path)
 }
 
 /// The text with every mark moved up by `by`, for when other attachments are put in front of its own.

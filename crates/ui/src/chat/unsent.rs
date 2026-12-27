@@ -2,6 +2,7 @@
 //! another build of it, loses nothing that was written.
 
 use super::*;
+use gpui_kit::component::Rope;
 use std::time::Duration;
 use ws_conversation::Unsent;
 
@@ -12,13 +13,13 @@ const SAVE_AFTER: Duration = Duration::from_millis(400);
 impl Chat {
   /// Whether the conversation already says what the box holds. Compared in place, since this is asked after every change of the
   /// view, also while a reply streams.
-  fn unsent_is_current(&self, text: &str) -> bool {
-    let empty = text.trim().is_empty() && self.attachments.is_empty() && self.replying.is_none() && self.cites.is_empty();
+  fn unsent_is_current(&self, text: &Rope) -> bool {
+    let empty = text.chars().all(char::is_whitespace) && self.attachments.is_empty() && self.replying.is_none() && self.cites.is_empty();
     match &self.conversation.unsent {
       None => empty,
       Some(kept) => {
         !empty
-          && kept.text == text
+          && *text == kept.text.as_str()
           && kept.attachments == self.attachments
           && kept.reply == self.replying
           && kept.quotes.len() == self.cites.len()
@@ -30,10 +31,12 @@ impl Chat {
   /// Takes what the box holds into the conversation and saves it once typing pauses; an emptied box is saved at once, so that a
   /// sent message does not come back.
   pub(super) fn keep_unsent(&mut self, cx: &mut Context<Self>) {
-    let text = self.input.read(cx).value();
-    if self.unsent_is_current(&text) {
+    let input = self.input.read(cx);
+    // Compared where the box keeps it; a copy of the text is made only when there is something new to keep.
+    if self.unsent_is_current(input.text()) {
       return;
     }
+    let text = input.value();
     let written = Unsent {
       // The long pastes are only needed while a mark of the text names one.
       pasted: if crate::pasted::expanded(&text, &self.pasted) == *text { Vec::new() } else { self.pasted.clone() },

@@ -57,6 +57,11 @@ impl Chat {
     }));
   }
 
+  /// Whether a save in the background has yet to end.
+  pub(super) fn save_pending(&self) -> bool {
+    self.saves.task.as_ref().is_some_and(|task| !task.is_ready())
+  }
+
   /// Stops all saving before the file is deleted, or allows it again when deleting failed. Waits for a save that is being written.
   pub(crate) fn set_deleted(&mut self, deleted: bool) {
     self.saves.written.lock().unwrap_or_else(PoisonError::into_inner).gone = deleted;

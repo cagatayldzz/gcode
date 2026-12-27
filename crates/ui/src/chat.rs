@@ -376,6 +376,31 @@ fn model_name(reported: &str) -> String {
 }
 
 impl Chat {
+  /// The tasks of this conversation that have not ended, for the resource census.
+  pub(crate) fn pending_tasks(&self) -> usize {
+    // A finished task stays in its field until the next one replaces it, so being there does not mean that it runs.
+    let tasks = [
+      &self.checkpoint,
+      &self.glide,
+      &self._stopping,
+      &self._idle,
+      &self._ticking,
+      &self._frame,
+      &self._unsent,
+      &self.copied_reset,
+      &self._scan,
+      &self._skills_load,
+      &self._reading,
+    ];
+    tasks.into_iter().flatten().filter(|task| !task.is_ready()).count() + usize::from(self.save_pending())
+  }
+
+  /// The bytes of messages and assistant events that wait, for the resource census.
+  pub(crate) fn queued_bytes(&self) -> usize {
+    let messages: usize = self.queued.iter().chain(&self.later).map(String::len).sum();
+    messages + self.process.as_ref().map_or(0, Process::queued_bytes)
+  }
+
   /// What the message box holds, which the frame profile checks its keystrokes against.
   #[cfg(all(feature = "frame-profile", unix))]
   pub(crate) fn typed(&self, cx: &App) -> SharedString {

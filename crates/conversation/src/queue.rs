@@ -13,7 +13,10 @@ use std::{
   collections::VecDeque,
   mem::size_of,
   pin::Pin,
-  sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError},
+  sync::{
+    atomic::{AtomicUsize, Ordering},
+    Arc, Condvar, Mutex, MutexGuard, PoisonError,
+  },
   task::{Context, Poll, Waker},
 };
 
@@ -25,6 +28,17 @@ pub const COALESCE_LIMIT: usize = 64 * 1024;
 
 /// How many events are handed over in a row before the consumer's thread gets to do something else, such as to draw.
 const YIELD_AFTER: usize = 64;
+
+/// The most events that ever waited in one queue of this process, for measurements.
+static PEAK_EVENTS: AtomicUsize = AtomicUsize::new(0);
+
+/// The most bytes that ever waited in one queue of this process, for measurements.
+static PEAK_BYTES: AtomicUsize = AtomicUsize::new(0);
+
+/// The deepest any queue of this process has been, as events and as bytes. The two may come from different queues or moments.
+pub fn peak_queue_depth() -> (usize, usize) {
+  (PEAK_EVENTS.load(Ordering::Relaxed), PEAK_BYTES.load(Ordering::Relaxed))
+}
 
 /// What both ends share.
 struct Shared {
@@ -93,6 +107,9 @@ impl EventSender {
       state = self.0.room.wait(state).unwrap_or_else(PoisonError::into_inner);
     }
     state.peak = state.peak.max(state.bytes);
+    // Kept beside the queue's own figure, as a measurement cannot reach the queues the app holds.
+    PEAK_EVENTS.fetch_max(state.events.len(), Ordering::Relaxed);
+    PEAK_BYTES.fetch_max(state.bytes, Ordering::Relaxed);
     let waker = state.waker.take();
     // Woken without the lock, so that the consumer does not run straight into it.
     drop(state);
@@ -132,6 +149,11 @@ pub(crate) struct Handle(Arc<Shared>);
 
 // What can be done from there.
 impl Handle {
+  /// The bytes that wait now, for whoever holds no [`Events`].
+  pub(crate) fn queued_bytes(&self) -> usize {
+    self.0.state().bytes
+  }
+
   /// Adds a small event about the process itself. It never waits for room, as the one who reports it must not be held.
   pub(crate) fn report(&self, event: Event) {
     let mut state = self.0.state();

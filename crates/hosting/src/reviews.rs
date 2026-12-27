@@ -39,6 +39,85 @@ pub fn failed_checks(checks: &[Check]) -> Vec<&str> {
     .collect()
 }
 
+/// How a check, a run or a job stands. The desktop app and the phone both ask this, so that they say the same about it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Outcome {
+  /// It has not ended.
+  Pending,
+  /// It ended and stands in nothing's way; a skipped or neutral one counts here.
+  Passed,
+  /// It ran and failed.
+  Failed,
+  /// It ended without a result: cancelled, stale, waiting for someone to act, or without saying how.
+  Incomplete,
+}
+
+impl Outcome {
+  /// Reads the `status` and `conclusion` the service gives.
+  pub fn of(status: &str, conclusion: Option<&str>) -> Self {
+    match (status, conclusion) {
+      ("completed", Some("success" | "neutral" | "skipped")) => Self::Passed,
+      ("completed", Some("failure" | "timed_out" | "startup_failure")) => Self::Failed,
+      ("completed", _) => Self::Incomplete,
+      _ => Self::Pending,
+    }
+  }
+
+  /// The name sent to the phone.
+  pub fn name(self) -> &'static str {
+    match self {
+      Self::Pending => "pending",
+      Self::Passed => "passed",
+      Self::Failed => "failed",
+      Self::Incomplete => "incomplete",
+    }
+  }
+}
+
+/// Whether the service would merge the pull request at its current commit, and if not, what is in the way.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MergeCheck {
+  Ready,
+  Conflicts,
+  /// A rule of the repository is not met, such as a required review or check.
+  Blocked,
+  /// The target branch has moved and has to be merged in first.
+  Behind,
+  Draft,
+  /// It can be merged, although a check that is not required has not passed.
+  Unstable,
+  /// The service has not worked it out yet.
+  Unknown,
+}
+
+impl MergeCheck {
+  /// The name sent to the phone.
+  pub fn name(self) -> &'static str {
+    match self {
+      Self::Ready => "ready",
+      Self::Conflicts => "conflicts",
+      Self::Blocked => "blocked",
+      Self::Behind => "behind",
+      Self::Draft => "draft",
+      Self::Unstable => "unstable",
+      Self::Unknown => "unknown",
+    }
+  }
+
+  // From GitHub's `mergeable` and `mergeable_state`.
+  fn read(mergeable: Option<bool>, state: &str) -> Self {
+    match (mergeable, state) {
+      (Some(false), _) | (_, "dirty") => Self::Conflicts,
+      (_, "draft") => Self::Draft,
+      (_, "blocked") => Self::Blocked,
+      (_, "behind") => Self::Behind,
+      (Some(true), "unstable") => Self::Unstable,
+      (Some(true), "clean" | "has_hooks") => Self::Ready,
+      _ => Self::Unknown,
+    }
+  }
+}
+
 /// Where a pull request stands.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ReviewStatus {
@@ -46,6 +125,9 @@ pub struct ReviewStatus {
   pub head: String,
   pub reviews: Vec<Review>,
   pub checks: Vec<Check>,
+  /// Not every check could be read, so a list without failures does not mean that nothing failed.
+  pub checks_incomplete: bool,
+  pub merge: MergeCheck,
 }
 
 /// What a submitted review says.
@@ -75,12 +157,28 @@ pub struct PostedComment {
   pub path: String,
   /// The line it sits on now; `None` once the diff moved past it (the comment is outdated).
   pub line: Option<u32>,
+  /// The line it was written on.
+  pub original_line: Option<u32>,
   pub body: String,
+}
+
+/// The changes of one file of a pull request.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct FileDiff {
+  pub path: String,
+  /// What it was called before; the same as `path` unless it was renamed.
+  pub old_path: String,
+  /// `added`, `removed`, `modified` or `renamed`.
+  pub status: String,
+  /// The hunks; `None` for a binary file or one too large for the service to show.
+  pub patch: Option<String>,
 }
 
 /// The changes of a pull request and the comments on its lines.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct PullRequestDiff {
+  /// Every changed file.
+  pub files: Vec<FileDiff>,
   /// A unified patch of the files the service gave text for.
   pub patch: String,
   /// Files without text here: binary ones and those too large for the service to show.
@@ -136,12 +234,11 @@ pub fn review_status(connection: &Connection, repository: &RepoRef, number: u64)
     cursor = Some(next);
   }
 
-  let runs = connection.get(&format!("{base}/commits/{head}/check-runs?per_page={PAGE_SIZE}"))?;
-  let checks = runs["check_runs"]
-    .as_array()
-    .into_iter()
-    .flatten()
-    .filter_map(|run| {
+  let mut checks = Vec::new();
+  let mut cursor = None;
+  loop {
+    let first = format!("{base}/commits/{head}/check-runs?per_page={PAGE_SIZE}");
+    let page = listing_page(connection, first, cursor.as_ref(), false, Some("check_runs"), |run| {
       Some(Check {
         name: run["name"].as_str()?.to_owned(),
         status: run["status"].as_str()?.to_owned(),
@@ -149,9 +246,48 @@ pub fn review_status(connection: &Connection, repository: &RepoRef, number: u64)
         url: run["html_url"].as_str().map(str::to_owned),
         app: run["app"]["name"].as_str().unwrap_or_default().to_owned(),
       })
-    })
-    .collect();
-  Ok(ReviewStatus { head, reviews: latest, checks })
+    })?;
+    checks.extend(page.items);
+    let Some(next) = page.next else { break };
+    cursor = Some(next);
+  }
+  // Services outside GitHub's apps report to the commit's statuses. A token may be refused them alone, which leaves the list of
+  // checks short rather than the whole pull request unreadable.
+  let checks_incomplete;
+  match connection.get(&format!("{base}/commits/{head}/status?per_page={PAGE_SIZE}")) {
+    Ok(combined) => {
+      let statuses = combined["statuses"].as_array().map(Vec::as_slice).unwrap_or_default();
+      checks_incomplete = combined["total_count"].as_u64().is_some_and(|total| total > statuses.len() as u64);
+      checks.extend(statuses.iter().filter_map(status_check));
+    }
+    Err(_) => checks_incomplete = true,
+  }
+  let merge = MergeCheck::read(pull["mergeable"].as_bool(), pull["mergeable_state"].as_str().unwrap_or_default());
+  Ok(ReviewStatus { head, reviews: latest, checks, checks_incomplete, merge })
+}
+
+// A commit status in the shape of a check.
+fn status_check(status: &Value) -> Option<Check> {
+  let conclusion = match status["state"].as_str()? {
+    "success" => Some("success"),
+    "failure" | "error" => Some("failure"),
+    _ => None,
+  };
+  Some(Check {
+    name: status["context"].as_str()?.to_owned(),
+    status: if conclusion.is_some() { "completed" } else { "in_progress" }.to_owned(),
+    conclusion: conclusion.map(str::to_owned),
+    url: status["target_url"].as_str().map(str::to_owned),
+    app: String::new(),
+  })
+}
+
+/// The commit the pull request ends at now. The answer kept from an earlier read is asked again, so that it is current.
+pub fn pull_request_head(connection: &Connection, repository: &RepoRef, number: u64) -> Result<String, HostingError> {
+  require_github(connection)?;
+  connection.expire();
+  let pull = connection.get(&format!("{}/repos/{}/{}/pulls/{number}", connection.api(), repository.namespace, repository.name))?;
+  Ok(pull["head"]["sha"].as_str().ok_or("The hosting service did not say which commit the pull request ends at.")?.to_owned())
 }
 
 /// Reads the diff of a pull request and its inline comments.
@@ -166,6 +302,7 @@ pub fn pull_request_diff(connection: &Connection, repository: &RepoRef, number: 
     Some((old, name, status, item["patch"].as_str().map(str::to_owned)))
   })?;
   for (old, name, status, patch) in files {
+    diff.files.push(FileDiff { path: name.clone(), old_path: old.clone(), status: status.clone(), patch: patch.clone() });
     let Some(patch) = patch else {
       diff.omitted.push(name);
       continue;
@@ -188,6 +325,7 @@ pub fn pull_request_diff(connection: &Connection, repository: &RepoRef, number: 
       author: item["user"]["login"].as_str()?.to_owned(),
       path: item["path"].as_str()?.to_owned(),
       line: item["line"].as_u64().and_then(|line| u32::try_from(line).ok()),
+      original_line: item["original_line"].as_u64().and_then(|line| u32::try_from(line).ok()),
       body: item["body"].as_str().unwrap_or_default().to_owned(),
     })
   })?;
@@ -223,6 +361,13 @@ pub fn submit_review(
   }
   if verdict == Verdict::Comment && body.trim().is_empty() && comments.is_empty() {
     return Err(HostingError::new(ErrorKind::Invalid, "A comment review needs a message or at least one line comment."));
+  }
+  // The service accepts an approval of a commit the pull request has moved past, so the commit is compared here first.
+  if pull_request_head(connection, repository, number)? != head {
+    return Err(HostingError::new(
+      ErrorKind::Invalid,
+      "The pull request has new commits since it was read, so nothing was sent: refresh it and review again.",
+    ));
   }
   let event = match verdict {
     Verdict::Approve => "APPROVE",
