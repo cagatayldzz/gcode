@@ -361,9 +361,14 @@ impl Workspace {
     // status, so that they read as that status. Which assistant runs it is told by the card with the details.
     let mark = match state {
       // Held in the space of the icons it stands in for, so that the title does not move when the work ends.
-      SessionState::Working => {
-        h_flex().size_4().justify_center().child(crate::components::thinking_dots("session-working", cx.theme().warning)).into_any_element()
-      }
+      // The space has an id of its own, by which the tests tell that the card counts as working.
+      SessionState::Working => h_flex()
+        .id("session-working")
+        .size_4()
+        .justify_center()
+        .child(crate::components::thinking_dots("session-working-dots", cx.theme().warning))
+        .test_support()
+        .into_any_element(),
       SessionState::NeedsYou => Icon::empty().path("icons/circle-alert.svg").size_4().text_color(cx.theme().warning).into_any_element(),
       SessionState::Done | SessionState::Idle => crate::components::status_icon(status, conflicted, cx).size_4().into_any_element(),
     };
