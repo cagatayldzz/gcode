@@ -42,6 +42,8 @@ public struct ThreadSummary: Decodable, Hashable, Sendable, Identifiable {
 public struct Overview: Decodable, Equatable, Sendable {
   public let projects: [Project]
   public let threads: [ThreadSummary]
+  /// The ids of the extensions that run; missing from an older computer.
+  public let extensions: [String]?
 }
 
 /// One entry of a transcript.

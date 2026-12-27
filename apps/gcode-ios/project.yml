@@ -26,6 +26,9 @@ targets:
         # Only the system's TLS and hashing are used, which the export rules exempt: TestFlight does not ask about each build.
         ITSAppUsesNonExemptEncryption: false
         UILaunchScreen: {}
+        # A previewed development server is served to the web view on the phone itself, over plain HTTP.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
         # The looks for waiting requests and finished work while the app is not in front, only made with notifications on.
         UIBackgroundModes:
           - fetch
