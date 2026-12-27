@@ -7,6 +7,16 @@ struct SettingsView: View {
   @Environment(Session.self) private var session
   @Environment(\.dismiss) private var dismiss
   @State private var confirming = false
+  /// Whether iOS shows the app's notifications, and whether switching them on was just refused.
+  @State private var allowed = true
+  @State private var refused = false
+
+  /// The state of the connection in a few words. A refused pairing is told apart from a computer that does not answer.
+  private var status: String {
+    if session.problem == nil { return "Connected" }
+    if session.unpaired { return "Pair again" }
+    return session.outdated ? "Update needed" : "Not reachable"
+  }
 
   var body: some View {
     NavigationStack {
@@ -16,10 +26,11 @@ struct SettingsView: View {
           LabeledContent("Port", value: String(session.pairing.port))
         }
         Section {
-          LabeledContent("Status", value: session.problem == nil ? "Connected" : session.outdated ? "Update needed" : "Not reachable")
+          LabeledContent("Status", value: status)
         } footer: {
           Text("The app on the computer must be running and awake. Away from home, a private network such as Tailscale reaches it.")
         }
+        notifications
         Section {
           Button("Unpair", role: .destructive) { confirming = true }
         }
@@ -31,12 +42,34 @@ struct SettingsView: View {
           Button("Done") { dismiss() }
         }
       }
+      .task { allowed = await model.notificationsAllowed() }
       .confirmationDialog("Unpair this computer?", isPresented: $confirming, titleVisibility: .visible) {
         Button("Unpair", role: .destructive) {
           dismiss()
           model.unpair()
         }
       }
+    }
+  }
+
+  private var notifications: some View {
+    Section {
+      Toggle("Notifications", isOn: Binding(get: { model.notifies }, set: { toggle($0) }))
+      if refused || (model.notifies && !allowed), let settings = URL(string: UIApplication.openNotificationSettingsURLString) {
+        Text("Notifications are off for this app in iOS Settings.").font(.footnote).foregroundStyle(.orange)
+        Link("Open iOS Settings", destination: settings)
+      }
+    } footer: {
+      Text(
+        "Tells you about waiting requests and finished work. The phone asks your computer itself when iOS lets it, so a notification "
+          + "can be late or not come, and none comes while the app is swiped away. No server is involved and no conversation text is shown.")
+    }
+  }
+
+  private func toggle(_ on: Bool) {
+    Task {
+      refused = !(await model.setNotifications(on))
+      allowed = await model.notificationsAllowed()
     }
   }
 }

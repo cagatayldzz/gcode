@@ -5,15 +5,18 @@ import SwiftUI
 @main
 struct MobileApp: App {
   @State private var model = AppModel()
+  @Environment(\.scenePhase) private var phase
   /// A link that was opened and waits for the user's consent.
   @State private var offered: Pairing?
 
   var body: some Scene {
-    WindowGroup {
+    // Read here, since the background task runs apart from the interface.
+    let model = model
+    return WindowGroup {
       Group {
         if let session = model.session {
           // A new pairing rebuilds the screens, so that the path, sheets and loaded text of the old computer are gone.
-          ThreadListView()
+          RootView()
             .environment(session)
             .id(session.id)
         } else {
@@ -21,8 +24,18 @@ struct MobileApp: App {
         }
       }
       .environment(model)
-      // Any page or message can open such a link, so it never pairs by itself.
-      .onOpenURL { offered = Pairing(link: $0.absoluteString) }
+      .onChange(of: phase) {
+        if phase != .active { model.keepNavigation() }
+        if phase != .inactive { Task { await model.sceneChanged(toBackground: phase == .background) } }
+      }
+      // Any page or message can open such a link, so it never pairs by itself. One to a place only chooses what is shown.
+      .onOpenURL { url in
+        if let place = DeepLink(url) {
+          if model.session != nil { model.link = place }
+        } else {
+          offered = Pairing(link: url.absoluteString)
+        }
+      }
       .confirmationDialog(
         "Pair with this computer?", isPresented: Binding(get: { offered != nil }, set: { if !$0 { offered = nil } }),
         titleVisibility: .visible, presenting: offered
@@ -32,6 +45,23 @@ struct MobileApp: App {
         Text("\(pairing.hosts.first ?? "") will see what you write here. Only continue with a code from your own computer.")
       }
     }
+    .commands {
+      CommandMenu("Go") {
+        ForEach(Array(Destination.allCases.enumerated()), id: \.element) { index, destination in
+          Button(destination.title) { model.navigation.destination = destination }
+            .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: .command)
+            .disabled(model.session.map { !destination.needs.allSatisfy($0.supports) } ?? true)
+        }
+        Divider()
+        Button("New Conversation") { model.composing = true }
+          .keyboardShortcut("n", modifiers: .command)
+          .disabled(!(model.session?.supports(.start) ?? false))
+        Button("Refresh") { model.refresh() }
+          .keyboardShortcut("r", modifiers: .command)
+          .disabled(model.session == nil)
+      }
+    }
+    .backgroundTask(.appRefresh(BackgroundRefresh.identifier)) { await model.refreshInBackground() }
   }
 }
 

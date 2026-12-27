@@ -3,18 +3,17 @@ import SwiftUI
 
 /// The conversations, grouped by what they ask of the user.
 struct ThreadListView: View {
+  @Environment(AppModel.self) private var model
   @Environment(Session.self) private var session
-  @Environment(\.scenePhase) private var phase
-  @State private var path: [String] = []
   @State private var query = ""
-  @State private var composing = false
   @State private var settings = false
 
   var body: some View {
-    NavigationStack(path: $path) {
-      List {
+    @Bindable var model = model
+    Split(selection: $model.navigation.thread, empty: "Pick a conversation") {
+      List(selection: $model.navigation.thread) {
         if let problem = session.problem {
-          Label(problem, systemImage: "wifi.exclamationmark").foregroundStyle(.orange)
+          Label(problem, systemImage: session.unpaired ? "lock.slash" : "wifi.exclamationmark").foregroundStyle(.orange)
         }
         if !session.supports(.start) {
           UnsupportedNote("start conversations")
@@ -35,36 +34,25 @@ struct ThreadListView: View {
         }
       }
       .navigationTitle(appName)
-      .navigationDestination(for: String.self) { ThreadView(thread: $0) }
       .searchable(text: $query)
       .refreshable { await session.refresh() }
       .toolbar {
         ToolbarItem(placement: .topBarLeading) {
           Button("Settings", systemImage: "gearshape") { settings = true }
         }
-        ToolbarItem(placement: .topBarTrailing) {
-          Button("New conversation", systemImage: "square.and.pencil") { composing = true }
-            .disabled(!session.supports(.start) || session.overview?.projects.isEmpty ?? true)
+        if session.supports(.start) {
+          ToolbarItem(placement: .topBarTrailing) {
+            Button("New conversation", systemImage: "square.and.pencil") { model.composing = true }
+              .disabled(session.overview?.projects.isEmpty ?? true)
+          }
         }
       }
       .sheet(isPresented: $settings) { SettingsView() }
-      .sheet(isPresented: $composing) {
-        NewThreadView { path = [$0] }
-      }
-      .failureAlert()
+    } detail: { thread in
+      ThreadView(thread: thread)
     }
-    // Looks again every few seconds, only while the list is on screen and the app is in front.
-    .task(id: Watch(phase: phase, shown: path.isEmpty)) {
-      while phase == .active && path.isEmpty && !Task.isCancelled {
-        await session.refresh()
-        try? await Task.sleep(for: .seconds(3))
-      }
-    }
-  }
-
-  private struct Watch: Equatable {
-    let phase: ScenePhase
-    let shown: Bool
+    // A notification leads to its conversation, past the settings.
+    .onChange(of: model.route) { settings = false }
   }
 
   private var groups: [(title: String, threads: [ThreadSummary])] {
@@ -86,6 +74,7 @@ struct ThreadListView: View {
 /// One conversation in the list.
 struct ThreadRow: View {
   let thread: ThreadSummary
+  @ScaledMetric private var dot = 8.0
 
   var body: some View {
     HStack(spacing: 12) {
@@ -107,7 +96,7 @@ struct ThreadRow: View {
       }
       Spacer(minLength: 0)
       if thread.unseen {
-        Circle().fill(.tint).frame(width: 8, height: 8).accessibilityLabel("Unread")
+        Circle().fill(.tint).frame(width: dot, height: dot).accessibilityLabel("Unread")
       }
     }
   }
@@ -116,6 +105,8 @@ struct ThreadRow: View {
 /// The mark of a status.
 struct StatusIcon: View {
   let status: ThreadStatus
+  /// Grows with the text beside it.
+  @ScaledMetric private var width = 22.0
 
   var body: some View {
     switch status {
@@ -129,7 +120,7 @@ struct StatusIcon: View {
   }
 
   private func icon(_ name: String, _ color: Color, _ label: String) -> some View {
-    Image(systemName: name).foregroundStyle(color).frame(width: 22).accessibilityLabel(label)
+    Image(systemName: name).foregroundStyle(color).frame(width: width).accessibilityLabel(label)
   }
 }
 

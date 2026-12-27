@@ -22,13 +22,23 @@ enum Keychain {
 
   /// Replaces what is kept; nil removes it. Says whether it worked.
   @discardableResult
-  static func save(_ pairing: Pairing?) -> Bool {
+  static func save(_ pairing: Pairing?, inBackground: Bool = false) -> Bool {
     SecItemDelete(query as CFDictionary)
     guard let pairing else { return true }
     guard let data = try? JSONEncoder().encode(pairing) else { return false }
     var item = query
     item[kSecValueData as String] = data
-    item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+    item[kSecAttrAccessible as String] = accessibility(inBackground)
     return SecItemAdd(item as CFDictionary, nil) == errSecSuccess
+  }
+
+  /// Changes when what is kept can be read, without writing it again.
+  static func setBackgroundAccess(_ inBackground: Bool) {
+    SecItemUpdate(query as CFDictionary, [kSecAttrAccessible as String: accessibility(inBackground)] as CFDictionary)
+  }
+
+  /// Readable only while unlocked, unless looks in the background need it: then from the first unlock after a restart.
+  private static func accessibility(_ inBackground: Bool) -> CFString {
+    inBackground ? kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly : kSecAttrAccessibleWhenUnlockedThisDeviceOnly
   }
 }

@@ -32,6 +32,8 @@ public struct ThreadSummary: Decodable, Hashable, Sendable, Identifiable {
   /// Seconds since 1970.
   public let updated: UInt64
   public let waiting: Int
+  /// The ids of the waiting requests; missing from an older computer.
+  public let pending: [String]?
   public let unseen: Bool
   public let pinned: Bool
 }
