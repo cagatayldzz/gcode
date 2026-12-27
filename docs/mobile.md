@@ -123,13 +123,13 @@ swift test --package-path apps/gcode-ios/Core
 
 ## TestFlight
 
-The app is distributed through TestFlight only; it is not submitted to the App Store. Its version is the one of the desktop
-release, and `scripts/release/testflight.sh` archives, signs and uploads it. The release workflow runs that after publishing, with
-the run number as the build number. It needs the secrets `APPLE_TEAM_ID`, `APP_STORE_CONNECT_KEY_BASE64` (the `.p8` file of an
+The app is distributed through TestFlight only; it is not submitted to the App Store. It has its own versions
+(`ios-v*` tags), and `scripts/release/testflight.sh` archives, signs and uploads it. The **Release - iOS** workflow runs that, with
+the run number as the build number, and tags the version once the upload is accepted. It needs the secrets `APPLE_TEAM_ID`, `APP_STORE_CONNECT_KEY_BASE64` (the `.p8` file of an
 App Store Connect API key with the Admin role, which lets Xcode create the signing files), `APP_STORE_CONNECT_KEY_ID` and
 `APP_STORE_CONNECT_ISSUER_ID`.
 
-By hand, the account signed in to Xcode is used instead of a key, and the version is the latest release tag:
+By hand, the account signed in to Xcode is used instead of a key, and the version is the latest `ios-v*` tag:
 
 ```bash
 APPLE_TEAM_ID=<team> scripts/release/testflight.sh

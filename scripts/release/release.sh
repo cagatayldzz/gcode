@@ -1,6 +1,8 @@
 #!/bin/bash
 # Usage:
-#   scripts/release/release.sh            request a release: dispatches the Release workflow for the default branch
+#   scripts/release/release.sh [desktop|ios|chrome]
+#                                          request a release of one product (desktop when none is named): dispatches its
+#                                          Release workflow for the default branch
 #   scripts/release/release.sh prepare    (CI) choose the next version from commits and stamp the build inputs
 #   scripts/release/release.sh notes      (CI) write dist/RELEASE_NOTES.md from commit titles
 #   scripts/release/release.sh priority   (CI) cancel the runs of other commits, so the release does not wait for a runner behind them
@@ -14,16 +16,18 @@
 #   scripts/release/release.sh sign       (CI) sign dist/SHA256SUMS.txt for the updaters of Linux and Windows
 #   scripts/release/release.sh publish    (CI) publish the release; safe to run again after a failure
 #
-# The version follows Conventional Commits: a breaking change is major, `feat` is minor, anything else is patch.
+# The three products are released on their own, each with its own tags (`desktop-v*`, `ios-v*`, `chrome-v*`); in CI
+# RELEASE_PRODUCT names the one a workflow releases. The first version of each is 0.1.0; after that it follows Conventional
+# Commits: a breaking change is major, `feat` is minor, anything else is patch.
 # The script can be sourced (the tests do) without running anything.
 
 set -euo pipefail
 
-usage="Usage: scripts/release/release.sh [priority|gate|retry|watch|prepare|notes|package|finalize|sbom|sign|publish]"
+usage="Usage: scripts/release/release.sh [desktop|ios|chrome|priority|gate|retry|watch|prepare|notes|package|finalize|sbom|sign|publish]"
 # The workflows that must have succeeded on a commit before it can be released.
 required_workflows=("ci.yml" "security.yml")
 # The workflows that give up their runners to a release. The website and the security checks are short and stay.
-yielding_workflows=("ci.yml" "platforms.yml" "quality.yml")
+yielding_workflows=("ci.yml" "quality.yml")
 # How long a job may wait for a runner before it is queued again. GitHub hands out late runners about every five minutes (jobs start
 # 5:03 to 5:06 after they were queued), so a limit of exactly five minutes would give up seconds before one arrives.
 runner_wait_seconds=360
@@ -32,6 +36,11 @@ watch_poll_seconds=30
 watch_max_reruns=10
 # One archive per platform: <platform>.<extension>. Each is built by one entry of the release workflow's matrix.
 release_targets=("macos-arm64.zip" "linux-x86_64.tar.gz" "linux-aarch64.tar.gz" "windows-x86_64.zip")
+# The product being released, and the version its first release carries.
+release_product="${RELEASE_PRODUCT:-desktop}"
+first_version="0.1.0"
+# The product's short name, which the app folders carry.
+product_slug="$("$(dirname "${BASH_SOURCE[0]}")/../lib/product.sh" slug)"
 # The product's name, from product.toml.
 product_name="$("$(dirname "${BASH_SOURCE[0]}")/../lib/product.sh" name)"
 sections=("New Features" "Bug Fixes" "Documentation" "Chores")
@@ -75,7 +84,7 @@ next_version() {
 # artifact_names <tag>: one asset name per line.
 artifact_names() {
   local tag="${1:-}" suffix
-  [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "Invalid release tag."
+  [[ "$tag" =~ ^desktop-v[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "Invalid release tag."
   for suffix in "${release_targets[@]}"; do
     echo "$product_name-$tag-$suffix"
   done
@@ -84,7 +93,7 @@ artifact_names() {
 # asset_name <tag> <platform>: the archive name of one platform.
 asset_name() {
   local tag="$1" platform="$2" suffix
-  [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "Invalid release tag."
+  [[ "$tag" =~ ^desktop-v[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "Invalid release tag."
   for suffix in "${release_targets[@]}"; do
     if [[ "$suffix" == "$platform."* ]]; then
       echo "$product_name-$tag-$suffix"
@@ -189,6 +198,41 @@ stamp_version() {
     -e "s#(<key>CFBundleShortVersionString</key><string>)[^<]+#\1$version#" \
     -e "s#(<key>CFBundleVersion</key><string>)[^<]+#\1$build#" "$plist"
   rm -f "$root/package.json.bak" "$plist.bak"
+}
+
+# stamp_extension <root> <version>: write the version into the Chrome extension's manifest.
+stamp_extension() {
+  local manifest="$1/apps/$product_slug-chrome/manifest.json" version="$2"
+  [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "Invalid version: $version"
+  grep -q '^  "version": ' "$manifest" || fail "Could not stamp the extension's manifest."
+  sed -E -i.bak "s/^(  \"version\": \")[^\"]+/\1$version/" "$manifest"
+  rm -f "$manifest.bak"
+}
+
+# require_tag <tag>: the tag has to be a version of the product being released.
+require_tag() {
+  [[ "${1:-}" =~ ^(desktop|ios|chrome)-v[0-9]+\.[0-9]+\.[0-9]+$ && "${1%-v*}" == "$release_product" ]] || fail "Invalid release tag."
+}
+
+# The product's name as release titles write it.
+product_label() {
+  case "$release_product" in
+    desktop) echo Desktop ;;
+    ios) echo iOS ;;
+    chrome) echo Chrome ;;
+    *) fail "Unknown product: $release_product" ;;
+  esac
+}
+
+# The paths whose commits belong to the product being released, one git pathspec per line. The desktop app is everything but
+# the other two, which only ship what is in their own folders (the iOS project also reads the name and the icon).
+product_paths() {
+  case "$release_product" in
+    desktop) printf '%s\n' . ":(exclude)apps/$product_slug-ios" ":(exclude)apps/$product_slug-chrome" ;;
+    ios) printf '%s\n' "apps/$product_slug-ios" product.toml "apps/$product_slug-desktop/resources/icon.png" ;;
+    chrome) printf '%s\n' "apps/$product_slug-chrome" ;;
+    *) fail "Unknown product: $release_product" ;;
+  esac
 }
 
 # finalize_assets <directory> <tag>: check the archives, then write the shared checksum manifest.
@@ -330,7 +374,7 @@ waits_too_long() {
 write_sbom() {
   local tag="$1" output="$2"
   command -v jq >/dev/null 2>&1 || fail "jq is required to write the SBOM."
-  cargo metadata --locked --format-version 1 | jq --arg name "$product_name" --arg version "${tag#v}" '{
+  cargo metadata --locked --format-version 1 | jq --arg name "$product_name" --arg version "${tag##*-v}" '{
     bomFormat: "CycloneDX", specVersion: "1.5", version: 1,
     metadata: { component: { type: "application", name: $name, version: $version } },
     components: [ .packages[] | select(.source != null) | {
@@ -363,8 +407,17 @@ publish() {
   require_ci
   local tag="${RELEASE_TAG:-}" sha="${RELEASE_SHA:?RELEASE_SHA is required}" repository="${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is required}"
   local state remote pushed=""
-  artifact_names "$tag" >/dev/null
-  [[ -f dist/SHA256SUMS.txt ]] || fail "Run finalize before publish."
+  require_tag "$tag"
+  # Only the desktop app and the extension have files to download; the iOS app is delivered by TestFlight.
+  local files=() latest=false
+  case "$release_product" in
+    desktop)
+      [[ -f dist/SHA256SUMS.txt ]] || fail "Run finalize before publish."
+      # The updater and the download links read the latest release, so only a desktop release may be it.
+      latest=true
+      ;;
+    chrome) [[ -f "dist/$product_name-$tag.zip" ]] || fail "Run package before publish." ;;
+  esac
   state="$(gh release view "$tag" --repo "$repository" --json isDraft --jq .isDraft 2>/dev/null || true)"
   [[ "$state" != false ]] || fail "$tag is already published."
   remote="$(git ls-remote origin "refs/tags/$tag" | cut -f1)"
@@ -373,25 +426,41 @@ publish() {
   # A draft creates no tag, so a failed upload leaves nothing that the next version would be counted from.
   (
     cd dist
-    signature=()
-    [[ ! -f SHA256SUMS.txt.sig ]] || signature=(SHA256SUMS.txt.sig)
-    gh release create "$tag" ./*.zip ./*.tar.gz ./*.cdx.json SHA256SUMS.txt ${signature[@]+"${signature[@]}"} \
-      --repo "$repository" --target "$sha" --title "$product_name ${tag#v}" --notes-file RELEASE_NOTES.md --draft
+    case "$release_product" in
+      desktop)
+        files=(./*.zip ./*.tar.gz ./*.cdx.json SHA256SUMS.txt)
+        [[ ! -f SHA256SUMS.txt.sig ]] || files+=(SHA256SUMS.txt.sig)
+        ;;
+      chrome) files=("$product_name-$tag.zip") ;;
+    esac
+    gh release create "$tag" ${files[@]+"${files[@]}"} \
+      --repo "$repository" --target "$sha" --title "$product_name $(product_label) ${tag##*-v}" --notes-file RELEASE_NOTES.md --draft
   ) || fail "Could not upload $tag. Run the publish job again."
   # The tag is created with git: the release API was refused with a 403 when it had to create it.
   if [[ -z "$remote" ]]; then
     git tag -f "$tag" "$sha" && git push origin "refs/tags/$tag" || fail "Could not push the tag $tag. Run the publish job again."
     pushed=1
   fi
-  if ! gh release edit "$tag" --repo "$repository" --verify-tag --draft=false --latest; then
+  if ! gh release edit "$tag" --repo "$repository" --verify-tag --draft=false "--latest=$latest"; then
     [[ -z "$pushed" ]] || git push origin ":refs/tags/$tag"
     fail "Could not publish $tag. Run the publish job again."
   fi
 }
 
-# Order the stable release tags newest first while excluding prereleases.
+# Order the product's stable release tags newest first while excluding prereleases.
 stable_tags() {
-  git tag --list 'v*' --sort=-version:refname | grep -E '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' || true
+  git tag --list "$release_product-v*" --sort=-version:refname |
+    grep -E "^$release_product-v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$" || true
+}
+
+# notes_base <previous tag or empty>: the tag the release notes start after. Before its own first tag the desktop app
+# continues from the last `v*` release, which all products shared, so that its notes do not repeat the whole history.
+notes_base() {
+  if [[ -n "$1" || "$release_product" != desktop ]]; then
+    echo "$1"
+  else
+    git tag --list 'v[0-9]*' --sort=-version:refname | head -n 1
+  fi
 }
 
 # Keep artifact preparation tied to the release workflow environment.
@@ -410,30 +479,34 @@ request_release() {
   sha="$(git rev-parse HEAD)"
   remote_sha="$(gh api "repos/$repository/commits/$branch" --jq .sha)"
   [[ "$sha" == "$remote_sha" ]] || fail "Local HEAD must match the pushed default branch. Push or pull before releasing."
-  # The workflow derives the next version from the latest tag and the commits since, so no version is sent. Fetch tags only to
+  # The workflow derives the next version from the product's latest tag and the commits since, so no version is sent. Fetch tags only to
   # preview the version and to fail early when there is nothing to release.
   git fetch --tags
   previous="$(stable_tags | head -n 1)"
   tag="$(next_release_tag "$previous")"
-  gh workflow run release.yml --repo "$repository" --ref "$branch"
+  gh workflow run "release-$release_product.yml" --repo "$repository" --ref "$branch"
   echo "Release $tag requested from $branch."
-  echo "Follow progress: https://github.com/$repository/actions/workflows/release.yml"
+  echo "Follow progress: https://github.com/$repository/actions/workflows/release-$release_product.yml"
 }
 
 # Calculate the next release tag from the same commit history for the CLI and CI.
 next_release_tag() {
-  local previous="$1" range current bump version
+  local previous="$1" base range bump version path paths=()
+  base="$(notes_base "$previous")"
   range="HEAD"
-  if [[ -n "$previous" ]]; then
-    git merge-base --is-ancestor "$previous" HEAD || fail "The previous release tag is not an ancestor of HEAD."
-    range="$previous..HEAD"
+  if [[ -n "$base" ]]; then
+    git merge-base --is-ancestor "$base" HEAD || fail "The previous release tag is not an ancestor of HEAD."
+    range="$base..HEAD"
   fi
-  [[ "$(git rev-list --count "$range")" -gt 0 ]] || fail "There are no changes since the previous release."
-  current="${previous#v}"
-  [[ -n "$current" ]] || current="$(sed -n 's/^  "version": "\(.*\)",\{0,1\}$/\1/p' package.json | head -n 1)"
-  bump="$(git log --format=%B%x00 "$range" | release_bump)"
-  version="$(next_version "$current" "$bump")" || return
-  printf 'v%s\n' "$version"
+  while IFS= read -r path; do paths+=("$path"); done < <(product_paths)
+  [[ "$(git rev-list --count "$range" -- "${paths[@]}")" -gt 0 ]] || fail "There are no changes since the previous release."
+  if [[ -z "$previous" ]]; then
+    version="$first_version"
+  else
+    bump="$(git log --format=%B%x00 "$range" -- "${paths[@]}" | release_bump)"
+    version="$(next_version "${previous##*-v}" "$bump")" || return
+  fi
+  printf '%s-v%s\n' "$release_product" "$version"
 }
 
 # Choose the next tag from CI history, continuing from the latest release tag, before stamping any build inputs.
@@ -444,11 +517,15 @@ prepare() {
   [[ -z "${EXPECTED_SHA:-}" || "$EXPECTED_SHA" == "$sha" ]] || fail "The checkout does not match the workflow source commit. Run the release again."
   previous="$(stable_tags | head -n 1)"
   tag="$(next_release_tag "$previous")"
-  version="${tag#v}"
+  version="${tag##*-v}"
   mkdir -p dist
-  printf 'PREVIOUS_TAG=%s\nTAG=%s\n' "$previous" "$tag" >dist/release-context.env
+  printf 'PREVIOUS_TAG=%s\nTAG=%s\n' "$(notes_base "$previous")" "$tag" >dist/release-context.env
   # Stamp build inputs in the disposable CI checkout. Tags remain the version source of truth.
-  stamp_version "$PWD" "$version" "${GITHUB_RUN_NUMBER:?GITHUB_RUN_NUMBER is required to prepare a release.}"
+  case "$release_product" in
+    desktop) stamp_version "$PWD" "$version" "${GITHUB_RUN_NUMBER:?GITHUB_RUN_NUMBER is required to prepare a release.}" ;;
+    chrome) stamp_extension "$PWD" "$version" ;;
+    # The iOS project takes its version when testflight.sh generates it.
+  esac
   : "${GITHUB_OUTPUT:?GITHUB_OUTPUT is required to prepare a release.}"
   printf 'version=%s\ntag=%s\nsha=%s\n' "$version" "$tag" "$sha" >>"$GITHUB_OUTPUT"
   echo "Preparing $tag."
@@ -458,19 +535,29 @@ prepare() {
 notes() {
   require_ci
   [[ -f dist/release-context.env ]] || fail "Run prepare before notes."
-  local PREVIOUS_TAG TAG range
+  local PREVIOUS_TAG TAG range path paths=()
   # shellcheck disable=SC1091
   source dist/release-context.env
   range="HEAD"
   [[ -z "$PREVIOUS_TAG" ]] || range="$PREVIOUS_TAG..HEAD"
-  git log --reverse --format='%H%x09%s' "$range" | render_notes "${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is required}" "$TAG" "$PREVIOUS_TAG" >dist/RELEASE_NOTES.md
+  while IFS= read -r path; do paths+=("$path"); done < <(product_paths)
+  git log --reverse --format='%H%x09%s' "$range" -- "${paths[@]}" | render_notes "${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is required}" "$TAG" "$PREVIOUS_TAG" >dist/RELEASE_NOTES.md
 }
 
 # Archive the build of the host platform. The macOS bundle is notarized first and keeps its resource forks; the other platforms ship
 # the release executable inside a folder named after the product.
 package() {
   local tag="${RELEASE_TAG:-}" platform archive stage executable
-  artifact_names "$tag" >/dev/null
+  require_tag "$tag"
+  # The extension is its folder; it is the same on every system.
+  if [[ "$release_product" == chrome ]]; then
+    mkdir -p dist
+    archive="$PWD/dist/$product_name-$tag.zip"
+    rm -f "$archive"
+    (cd "apps/$product_slug-chrome" && zip -q -r -X "$archive" . -x README.md '.*') || fail "Could not archive the extension."
+    return
+  fi
+  [[ "$release_product" == desktop ]] || fail "The $release_product app is not packaged here."
   platform="$(host_platform)"
   archive="$(asset_name "$tag" "$platform")"
   case "$platform" in
@@ -517,6 +604,10 @@ main() {
   [[ $# -le 1 ]] || fail "$usage"
   case "${1:-}" in
     "") request_release ;;
+    desktop | ios | chrome)
+      release_product="$1"
+      request_release
+      ;;
     retry) retry ;;
     watch) watch ;;
     priority) priority ;;

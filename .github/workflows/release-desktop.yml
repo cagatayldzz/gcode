@@ -1,6 +1,7 @@
-# Run tests, prepare the version, then build each platform, verify the packages and publish one release.
+# Desktop app: run tests, prepare the version, then build each platform, verify the packages and publish one release. It is the
+# only release marked as latest, which the updater and the download links read.
 
-name: Release
+name: Release - Desktop
 
 on:
   workflow_dispatch:
@@ -9,8 +10,11 @@ permissions:
   contents: read
 
 concurrency:
-  group: release
+  group: release-desktop
   cancel-in-progress: false
+
+env:
+  RELEASE_PRODUCT: desktop
 
 jobs:
   # A release goes first: whatever else is queued or running for other commits is cancelled. It runs beside the other jobs, and
@@ -200,32 +204,6 @@ jobs:
             dist/SHA256SUMS.txt
       - name: Publish GitHub release
         run: bash scripts/release/release.sh publish
-
-  # The iOS app carries the version of the release and goes to TestFlight only. It runs after publication, so that a refused
-  # upload never holds the desktop release back; "Re-run failed jobs" repeats it alone.
-  testflight:
-    name: TestFlight
-    needs: [prepare, publish]
-    runs-on: macos-15
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v7
-      - name: Select Xcode 26
-        run: |
-          xcode="$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -n 1)"
-          if [[ -n "$xcode" ]]; then sudo xcode-select -s "$xcode"; fi
-          xcodebuild -version
-      - name: Install XcodeGen
-        run: brew install xcodegen
-      - name: Build and upload to TestFlight
-        env:
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          APP_STORE_CONNECT_KEY_BASE64: ${{ secrets.APP_STORE_CONNECT_KEY_BASE64 }}
-          APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
-          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
-          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
-          APP_BUILD: ${{ github.run_number }}
-        run: bash scripts/release/testflight.sh
 
   # Turn the warnings of a published release into issues. The release is out by then, so a failure here does not fail the run.
   report:

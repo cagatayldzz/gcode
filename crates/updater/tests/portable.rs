@@ -31,7 +31,7 @@ fn a_signature_covers_the_bytes_and_the_key() {
 /// A release whose archive holds the product's folder, written into `directory`; returns it with its checksum list.
 #[cfg(unix)]
 fn release_in(directory: &Path, source: &Path, member: &str) -> (Release, String) {
-  let name = format!("{}-v2.0.0-linux-x86_64.tar.gz", ws_product::NAME);
+  let name = format!("{}-desktop-v2.0.0-linux-x86_64.tar.gz", ws_product::NAME);
   let folder = source.join(member);
   fs::create_dir_all(&folder).unwrap();
   fs::write(folder.join(ws_product::NAME), "new executable").unwrap();
@@ -45,7 +45,7 @@ fn release_in(directory: &Path, source: &Path, member: &str) -> (Release, String
   let hash = String::from_utf8_lossy(&hashed.stdout).split_whitespace().next().unwrap().to_owned();
   let release = Release {
     version: "2.0.0".into(),
-    tag: "v2.0.0".into(),
+    tag: "desktop-v2.0.0".into(),
     notes: String::new(),
     page_url: String::new(),
     archive_url: String::new(),

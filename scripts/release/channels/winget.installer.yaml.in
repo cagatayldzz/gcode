@@ -8,7 +8,7 @@ NestedInstallerFiles:
     PortableCommandAlias: @SLUG@
 Installers:
   - Architecture: x64
-    InstallerUrl: @REPOSITORY@/releases/download/v@VERSION@/@NAME@-v@VERSION@-windows-x86_64.zip
+    InstallerUrl: @REPOSITORY@/releases/download/desktop-desktop-v@VERSION@/@NAME@-desktop-v@VERSION@-windows-x86_64.zip
     InstallerSha256: @SHA256_WINDOWS_X86_64@
 ManifestType: installer
 ManifestVersion: 1.6.0

@@ -7,14 +7,14 @@ set -euo pipefail
 tag="$1"
 checksums="$2"
 output="$3"
-[[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Invalid release tag: $tag" >&2; exit 1; }
+[[ "$tag" =~ ^desktop-v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Invalid release tag: $tag" >&2; exit 1; }
 [[ -f "$checksums" ]] || { echo "No checksum list at $checksums" >&2; exit 1; }
 
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 templates="$root/scripts/release/channels"
 name="$("$root/scripts/lib/product.sh" name)"
 slug="$("$root/scripts/lib/product.sh" slug)"
-version="${tag#v}"
+version="${tag#desktop-v}"
 # The repository and license come from the workspace manifest, which is also what the updater reads.
 repository="$(sed -n 's/^repository = "\(.*\)"/\1/p' "$root/Cargo.toml" | head -n 1)"
 license="$(sed -n 's/^license = "\(.*\)"/\1/p' "$root/Cargo.toml" | head -n 1)"

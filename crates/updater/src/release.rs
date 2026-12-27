@@ -145,6 +145,9 @@ fn ask(current: &str) -> Result<Option<Release>, UpdateError> {
   Ok(is_newer(&release.version, current).then_some(release))
 }
 
+/// What the tags of desktop releases start with; the other products of the repository have tags of their own.
+const TAG_PREFIX: &str = "desktop-v";
+
 /// Reads a `releases/latest` response. Asset URLs must be GitHub release
 /// downloads of this repository and tag, so a tampered response cannot point the
 /// updater elsewhere.
@@ -152,7 +155,7 @@ pub fn parse_release(json: &str, slug: &str, platform: &str) -> Result<Release, 
   let invalid = || UpdateError::new("The latest release is missing required information.");
   let value: serde_json::Value = serde_json::from_str(json).map_err(|_| UpdateError::new("Could not read the release information."))?;
   let tag = value["tag_name"].as_str().ok_or_else(invalid)?;
-  let version = tag.strip_prefix('v').filter(|v| is_plain_version(v)).ok_or_else(invalid)?;
+  let version = tag.strip_prefix(TAG_PREFIX).filter(|v| is_plain_version(v)).ok_or_else(invalid)?;
   let extension = if platform.starts_with("linux") { "tar.gz" } else { "zip" };
   let archive_name = format!("{}-{tag}-{platform}.{extension}", ws_product::NAME);
   let prefix = format!("https://github.com/{slug}/releases/download/{tag}/");

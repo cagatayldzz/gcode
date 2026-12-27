@@ -1,8 +1,8 @@
-# The tests of one system, shared by the test matrix of the release and by platforms.yml. The calling job checks out the repository,
+# The tests of one system, run by the test matrix of the desktop release. The calling job checks out the repository,
 # sets the time limit (a composite action cannot limit its steps) and the Cargo variables.
 
 name: Test one target
-description: Run the tests that the release or the platform workflow needs on one runner.
+description: Run the tests that the release needs on one runner.
 inputs:
   target:
     description: What to test (macos, linux, windows or core).
@@ -56,7 +56,8 @@ runs:
       shell: bash
       run: bash scripts/ci/test-workspace.sh core
 
-    # Linux and Windows: only the parts that differ between systems. No Rust cache on purpose, see platforms.yml.
+    # Linux and Windows: only the parts that differ between systems. No Rust cache on purpose: the repository has 10 GB of
+    # cache and drops the oldest entries beyond that, so the room goes to the release and CI builds.
     - name: Do not optimize the dependencies
       if: inputs.target == 'linux' || inputs.target == 'windows'
       shell: bash

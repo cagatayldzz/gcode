@@ -7,7 +7,7 @@ source scripts/release/release.sh
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
-export FAKE_STATE="$work/state" GITHUB_ACTIONS=true GITHUB_REPOSITORY=owner/project RELEASE_TAG=v1.2.3 RELEASE_SHA=abc123 EXPECTED_SHA=abc123
+export FAKE_STATE="$work/state" GITHUB_ACTIONS=true GITHUB_REPOSITORY=owner/project RELEASE_TAG=desktop-v1.2.3 RELEASE_SHA=abc123 EXPECTED_SHA=abc123
 fixtures="$PWD/scripts/tests/fixtures"
 export PATH="$fixtures:$PATH"
 
@@ -32,7 +32,7 @@ gate || { echo "FAIL: the gate accepts a commit whose workflows succeeded" >&2; 
 # Priority: the waiting runs of other commits are cancelled, those of the released commit stay.
 reset
 printf '11 other\n12 abc123\n' >"$FAKE_STATE/waiting-ci.yml-queued"
-echo "13 other" >"$FAKE_STATE/waiting-platforms.yml-in_progress"
+echo "13 other" >"$FAKE_STATE/waiting-quality.yml-in_progress"
 echo "14 other" >"$FAKE_STATE/waiting-security.yml-queued"
 priority >/dev/null
 assert_eq $'11\n13' "$(state cancelled)" "only other commits' runs of the yielding workflows are cancelled"
@@ -46,6 +46,18 @@ reset
 in_work publish >/dev/null
 assert_eq published "$(state release)" "a release is published"
 assert_eq abc123 "$(state tag)" "on the built commit"
+assert_eq true "$(state latest)" "a desktop release is the latest one"
+
+# The other products have releases of their own and never take the place of the desktop one.
+for product in ios chrome; do
+  reset
+  touch "$work/dist/$product_name-$product-v1.2.3.zip"
+  (release_product="$product" RELEASE_TAG="$product-v1.2.3" in_work publish >/dev/null)
+  assert_eq published "$(state release)" "a $product release is published"
+  assert_eq false "$(state latest)" "a $product release is not the latest one"
+done
+reset
+assert_fails "a tag of another product is refused" env RELEASE_PRODUCT=chrome bash -c "cd '$work' && source '$PWD/scripts/release/release.sh' && publish"
 
 reset
 touch "$FAKE_STATE/fail-create"

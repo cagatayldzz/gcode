@@ -2,10 +2,12 @@
 
 ## Releasing
 
-`bun run release` releases the **pushed default branch**. It fetches tags and supplies the next tag so Actions displays a run title such as
-`Release - v1.2.3`. When starting **Release** in GitHub Actions, enter the expected tag in the workflow form. CI verifies it before stamping the build.
+The desktop app, the iOS app and the Chrome extension are released on their own, with the **Release - Desktop**, **Release - iOS**
+and **Release - Chrome** workflows. `bun run release`, `bun run release ios` and `bun run release chrome` request them for the
+**pushed default branch**.
 
-The version comes from Conventional Commits since the latest `v*` tag:
+Each product has its own tags (`desktop-v*`, `ios-v*`, `chrome-v*`) and starts at 0.1.0. After that the version comes from the
+Conventional Commits that touched the product since its latest tag:
 
 | Commit | Bump |
 | --- | --- |
@@ -14,7 +16,7 @@ The version comes from Conventional Commits since the latest `v*` tag:
 | everything else | **patch** |
 
 ```text
- release workflow
+ desktop release workflow
    1 Tests      scripts, formatting, Clippy, and workspace tests
    2 Prepare    check signing secrets · choose and stamp the version in CI · write release notes
    3 Build      macOS arm64, Linux x86_64 and aarch64, and Windows x86_64
@@ -49,9 +51,9 @@ Only **stable** releases are made today. This is the design that beta and nightl
 
 | Channel | Tag | GitHub release | Made from | Offered to |
 | --- | --- | --- | --- | --- |
-| stable | `v1.4.0` | latest | a chosen commit, by hand | everyone (the default) |
-| beta | `v1.5.0-beta.2` | pre-release | the next stable version's commits, by hand | users who chose beta |
-| nightly | `v1.5.0-nightly.20270105` | pre-release | the default branch, daily, when it changed | users who chose nightly |
+| stable | `desktop-v1.4.0` | latest | a chosen commit, by hand | everyone (the default) |
+| beta | `desktop-v1.5.0-beta.2` | pre-release | the next stable version's commits, by hand | users who chose beta |
+| nightly | `desktop-v1.5.0-nightly.20270105` | pre-release | the default branch, daily, when it changed | users who chose nightly |
 
 Version policy:
 
@@ -78,7 +80,6 @@ Checks are grouped by workflow, so a check reads as `category / job`:
 | Workflow | Jobs | Runs |
 | --- | --- | --- |
 | **CI** (`ci.yml`) | *Lint*: release automation tests, formatting and Clippy. *Test*: core tests on Linux. *Interface*: the full workspace on macOS | every push to `main` and pull request |
-| **Platforms** (`platforms.yml`) | *Linux*, *Windows*: the parts that differ between systems, and whether the app starts | the same, weekly and by hand |
 | **Security** (`security.yml`) | *Dependencies*, *Secrets* | the same, weekly and by hand |
 | **Website** (`docs.yml`) | *Build*, *Publish* | a push to `main` that changes the site, and by hand |
 | **Quality** (`quality.yml`) | *Coverage*, *Fuzz* | weekly and by hand |

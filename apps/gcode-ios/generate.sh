@@ -13,7 +13,7 @@ PRODUCT_DISPLAY_NAME="$("$product" name)"
 MOBILE_BUNDLE_ID="$("$product" bundle_id).ios"
 # The scheme of the pairing link the desktop app writes.
 URL_SCHEME="$("$product" slug)"
-# The version of the desktop app. A release passes its own; otherwise it is what Cargo.toml says.
+# A release passes the version of the iOS app; a build by hand takes what Cargo.toml says.
 APP_VERSION="${APP_VERSION:-$(sed -n '/^\[workspace\.package\]/,/^version = /s/^version = "\(.*\)"/\1/p' "$root/Cargo.toml")}"
 APP_BUILD="${APP_BUILD:-1}"
 export PRODUCT_DISPLAY_NAME MOBILE_BUNDLE_ID URL_SCHEME APP_VERSION APP_BUILD

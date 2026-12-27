@@ -21,10 +21,10 @@ fn an_update_needs_the_expected_signing_team() {
 /// The release a test pretends to have downloaded.
 #[cfg(target_os = "macos")]
 fn release() -> Release {
-  let name = format!("{}-v2.0.0-macos-arm64.zip", ws_product::NAME);
+  let name = format!("{}-desktop-v2.0.0-macos-arm64.zip", ws_product::NAME);
   Release {
     version: "2.0.0".into(),
-    tag: "v2.0.0".into(),
+    tag: "desktop-v2.0.0".into(),
     notes: String::new(),
     page_url: String::new(),
     archive_url: String::new(),

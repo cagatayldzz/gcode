@@ -24,6 +24,9 @@ case "$1 ${2:-}" in
   "release edit")
     [[ ! -f "$FAKE_STATE/fail-edit" ]] || exit 1
     echo published >"$FAKE_STATE/release"
+    for argument in "$@"; do
+      [[ "$argument" != --latest=* ]] || echo "${argument#--latest=}" >"$FAKE_STATE/latest"
+    done
     ;;
   *) echo "unexpected gh $*" >&2; exit 2 ;;
 esac

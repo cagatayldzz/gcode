@@ -20,4 +20,33 @@ assert_fails "rejects prerelease versions" next_version 1.0.0-beta patch
 assert_fails "rejects leading zeros" next_version 01.0.0 patch
 assert_fails "rejects unknown bumps" next_version 1.0.0 huge
 
+# Each product counts from its own tags and commits, and starts at the same first version. A scratch repository holds the
+# history; the functions under test run inside it.
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+slug="$product_slug"
+commit() {
+  mkdir -p "$work/$(dirname "$1")"
+  echo "$2" >>"$work/$1"
+  git -C "$work" add -A
+  git -C "$work" -c user.name=test -c user.email=test@example.com commit -q -m "$2"
+}
+next() { (cd "$work" && release_product="$1" next_release_tag "$(release_product="$1" stable_tags | head -n 1)"); }
+git -C "$work" init -q
+commit app.txt "feat: app"
+git -C "$work" tag v0.9.0
+commit "apps/$slug-chrome/manifest.json" "feat: extension"
+assert_eq chrome-v0.1.0 "$(next chrome)" "the first extension release"
+assert_fails "nothing changed for the desktop app since the shared release" next desktop
+commit app.txt "fix: app"
+assert_eq desktop-v0.1.0 "$(next desktop)" "the first desktop release starts again"
+git -C "$work" tag desktop-v0.1.0
+git -C "$work" tag chrome-v0.1.0
+commit "apps/$slug-ios/App.swift" "feat: phone"
+assert_fails "an iOS change releases no desktop app" next desktop
+assert_fails "an iOS change releases no extension" next chrome
+assert_eq ios-v0.1.0 "$(next ios)" "the first iOS release"
+commit app.txt "feat: more"
+assert_eq desktop-v0.2.0 "$(next desktop)" "a feature of the desktop app is minor"
+
 finish

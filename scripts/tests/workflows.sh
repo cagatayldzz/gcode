@@ -5,7 +5,9 @@ cd "$(dirname "$0")/../.."
 source scripts/tests/lib.sh
 
 ci="$(cat .github/workflows/ci.yml)"
-release="$(cat .github/workflows/release.yml)"
+release="$(cat .github/workflows/release-desktop.yml)"
+ios="$(cat .github/workflows/release-ios.yml)"
+chrome="$(cat .github/workflows/release-chrome.yml)"
 action="$(cat .github/actions/build-release/action.yml)"
 tests="$(cat .github/actions/test/action.yml)"
 
@@ -20,7 +22,7 @@ assert_not_contains "runs-on: macos" "$ci" "no commit waits for a macOS runner"
 assert_contains "runs-on: ubuntu-24.04" "$ci" "CI runs on Linux, where runners start at once"
 assert_not_contains "macos-26" "$ci$release" "no workflow waits for the scarce macos-26 runners"
 assert_contains "bash scripts/tests/run.sh" "$ci" "CI runs the shell tests"
-assert_not_contains "rust-cache" "$(cat .github/workflows/platforms.yml .github/workflows/quality.yml)" \
+assert_not_contains "rust-cache" "$(cat .github/workflows/quality.yml)" \
   "workflows nothing waits for leave the 10 GB of cache to the release and CI builds"
 assert_contains "cancel-in-progress: \${{ github.event_name == 'pull_request' }}" "$ci" "CI cancels superseded runs of pull requests only, never a push to main"
 assert_contains "bash scripts/ci/test-workspace.sh core test \${{ matrix.shard }}" "$ci" "CI tests the core crates in shards"
@@ -44,7 +46,7 @@ for target in linux windows core; do
   assert_contains "target: $target," "$test_job" "the release tests $target"
 done
 assert_contains "uses: ./.github/actions/test" "$test_job" "the release runs the shared test steps"
-assert_contains "workflows: [CI, Release]" "$(cat .github/workflows/retry.yml)" "jobs that got no runner are run again"
+assert_contains "workflows: [CI, Release - Desktop, Release - iOS, Release - Chrome]" "$(cat .github/workflows/retry.yml)" "jobs that got no runner are run again"
 assert_contains "types: [requested, completed]" "$(cat .github/workflows/retry.yml)" "a run is watched from its start"
 assert_contains "bash scripts/release/release.sh watch" "$(cat .github/workflows/retry.yml)" "jobs that wait too long for a runner are queued again"
 assert_contains "scripts/ci/test-workspace.sh core" "$tests" "release and CI share Rust test selection"
@@ -58,7 +60,7 @@ while IFS= read -r platform; do
   assert_contains "$platform." "$support_matrix" "the support matrix documents the archive suffix for $platform"
 done < <(sed -nE 's/.*platform: ([a-z0-9_-]+),.*/\1/p' <<<"$release")
 publisher="$(cat scripts/release/release.sh)"
-assert_contains 'gh release create "$tag" ./*.zip ./*.tar.gz ./*.cdx.json SHA256SUMS.txt' "$publisher" "publishing uploads the archives, the SBOM and the checksum manifest"
+assert_contains 'files=(./*.zip ./*.tar.gz ./*.cdx.json SHA256SUMS.txt)' "$publisher" "publishing uploads the archives, the SBOM and the checksum manifest"
 assert_not_contains "install.sh" "$release" "publishing omits the standalone installer"
 assert_contains "--draft" "$publisher" "the release is created as a draft first"
 assert_contains "bash scripts/release/release.sh publish" "$release" "publishing goes through the retryable script"
@@ -82,10 +84,21 @@ for variable in APPLE_CERTIFICATE_BASE64 APPLE_CERTIFICATE_PASSWORD APPLE_ID APP
   assert_contains "secrets.$variable" "$release" "release reads $variable"
 done
 
-testflight_job="$(sed -n '/^  testflight:$/,/^  report:$/p' <<<"$release")"
-assert_contains "needs: [prepare, publish]" "$testflight_job" "only a published version goes to TestFlight"
-assert_contains "RELEASE_TAG: \${{ needs.prepare.outputs.tag }}" "$testflight_job" "the iOS app carries the version of the release"
+# The three products are released on their own.
+assert_not_contains "testflight" "$release" "a desktop release uploads no iOS app"
+for product in desktop ios chrome; do
+  workflow="$(cat ".github/workflows/release-$product.yml")"
+  assert_contains "RELEASE_PRODUCT: $product" "$workflow" "the $product workflow releases $product"
+  assert_contains "group: release-$product" "$workflow" "the $product release waits for none of the others"
+  assert_contains "workflow_dispatch:" "$workflow" "the $product release is started by hand"
+  assert_contains "bash scripts/release/release.sh gate" "$workflow" "the $product release requires a checked commit"
+  assert_contains "bash scripts/release/release.sh publish" "$workflow" "the $product release is tagged and published"
+done
+testflight_job="$(sed -n '/^  testflight:$/,/^  publish:$/p' <<<"$ios")"
+assert_contains "RELEASE_TAG: \${{ needs.prepare.outputs.tag }}" "$testflight_job" "the iOS app carries the version of its release"
 assert_contains "bash scripts/release/testflight.sh" "$testflight_job" "the upload goes through its script"
+assert_contains "needs: [prepare, testflight]" "$ios" "only an accepted upload is tagged"
+assert_contains "bash scripts/release/release.sh package" "$chrome" "the extension is archived by the release script"
 
 # Succeeds when the text (read from stdin) invokes a runtime other than shell and Rust. Whole-line and trailing shell or YAML
 # comments are removed first, so documentation that merely mentions a runtime is not mistaken for an invocation.
@@ -116,11 +129,8 @@ assert_contains "schedule:" "$quality" "coverage and fuzzing run on a schedule"
 assert_not_contains "pull_request:" "$quality" "coverage and fuzzing do not run per pull request"
 assert_not_contains "push:" "$quality" "coverage and fuzzing do not run per push"
 
-platforms="$(cat .github/workflows/platforms.yml)"
-assert_contains "uses: ./.github/actions/test" "$platforms" "the weekly platform run and the release share the test steps"
-assert_contains "runner: windows-2025" "$platforms" "the Windows behaviour is tested on Windows"
+assert_contains "runner: windows-2025" "$test_job" "the Windows behaviour is tested on Windows"
 assert_contains "platform_smoke" "$tests" "the terminal is exercised on ConPTY"
 assert_contains "test-linux-desktop.sh" "$tests" "Linux is started under X11 and Wayland"
-assert_contains "cancel-in-progress: true" "$platforms" "a hung platform run does not keep the next commit waiting"
 
 finish

@@ -11,6 +11,11 @@ assistant cannot click, type or navigate.
 4. Click the extension's button and give the profile a name.
 5. Start a new conversation (or restart its assistant) so that it is given the `app_chrome` tools.
 
+## Release
+
+The **Release - Chrome** workflow (`bun run release chrome`) stamps the version into `manifest.json` and attaches a zip of this
+folder to a `chrome-v*` GitHub release. Nothing is sent to the Chrome Web Store.
+
 ## Use
 
 Open a page, click the extension's button and choose **Share this tab**. Chrome ends the access when the tab closes or moves to

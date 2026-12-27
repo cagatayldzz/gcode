@@ -6,7 +6,7 @@ name: Retry
 
 on:
   workflow_run:
-    workflows: [CI, Release]
+    workflows: [CI, Release - Desktop, Release - iOS, Release - Chrome]
     types: [requested, completed]
 
 permissions:

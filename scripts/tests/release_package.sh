@@ -25,41 +25,52 @@ assert_eq "0" "$(diff Cargo.lock "$work/Cargo.lock" | grep '^[<>]' | grep -vc '^
 assert_fails "rejects a bad version" stamp_version "$work" 1.0 1
 assert_fails "rejects a bad build number" stamp_version "$work" 1.0.0 x
 
-assert_eq "$product_name-v1.2.3-macos-arm64.zip
-$product_name-v1.2.3-linux-x86_64.tar.gz
-$product_name-v1.2.3-linux-aarch64.tar.gz
-$product_name-v1.2.3-windows-x86_64.zip" "$(artifact_names v1.2.3)" "asset names"
-assert_eq "$product_name-v1.2.3-linux-aarch64.tar.gz" "$(asset_name v1.2.3 linux-aarch64)" "one platform's asset name"
-assert_fails "rejects an unknown platform" asset_name v1.2.3 freebsd-x86_64
-assert_fails "rejects tags without v" artifact_names 1.2.3
+assert_eq "$product_name-desktop-v1.2.3-macos-arm64.zip
+$product_name-desktop-v1.2.3-linux-x86_64.tar.gz
+$product_name-desktop-v1.2.3-linux-aarch64.tar.gz
+$product_name-desktop-v1.2.3-windows-x86_64.zip" "$(artifact_names desktop-v1.2.3)" "asset names"
+assert_eq "$product_name-desktop-v1.2.3-linux-aarch64.tar.gz" "$(asset_name desktop-v1.2.3 linux-aarch64)" "one platform's asset name"
+assert_fails "rejects an unknown platform" asset_name desktop-v1.2.3 freebsd-x86_64
+assert_fails "rejects tags without the product" artifact_names v1.2.3
+assert_fails "rejects the tag of another product" artifact_names chrome-v1.2.3
 assert_fails "rejects an empty tag" artifact_names ""
 
 dist="$work/dist"
 mkdir "$dist"
-assert_fails "missing assets" finalize_assets "$dist" v1.2.3
+assert_fails "missing assets" finalize_assets "$dist" desktop-v1.2.3
 # An archive and the checksum its build recorded.
 built() { echo payload >"$dist/$1"; sha256_of "$dist/$1" >"$dist/$1.sha256"; }
-for name in $(artifact_names v1.2.3); do built "$name"; done
-rm "$dist/$product_name-v1.2.3-windows-x86_64.zip"
-assert_fails "a missing platform" finalize_assets "$dist" v1.2.3
-built "$product_name-v1.2.3-windows-x86_64.zip"
-finalize_assets "$dist" v1.2.3
+for name in $(artifact_names desktop-v1.2.3); do built "$name"; done
+rm "$dist/$product_name-desktop-v1.2.3-windows-x86_64.zip"
+assert_fails "a missing platform" finalize_assets "$dist" desktop-v1.2.3
+built "$product_name-desktop-v1.2.3-windows-x86_64.zip"
+finalize_assets "$dist" desktop-v1.2.3
 assert_eq "4" "$(wc -l <"$dist/SHA256SUMS.txt" | tr -d ' ')" "one checksum per platform"
-assert_contains "$(sha256_of "$dist/$product_name-v1.2.3-linux-x86_64.tar.gz")  $product_name-v1.2.3-linux-x86_64.tar.gz" "$(cat "$dist/SHA256SUMS.txt")" "checksum file"
-echo tampered >"$dist/$product_name-v1.2.3-macos-arm64.zip"
-assert_fails "an archive that differs from what was built" finalize_assets "$dist" v1.2.3
-rm "$dist/$product_name-v1.2.3-macos-arm64.zip.sha256"
-assert_fails "an archive without a build checksum" finalize_assets "$dist" v1.2.3
-built "$product_name-v1.2.3-macos-arm64.zip"
-echo extra >"$dist/$product_name-v1.2.3-freebsd.tar.gz"
-assert_fails "unexpected assets" finalize_assets "$dist" v1.2.3
-rm "$dist/$product_name-v1.2.3-freebsd.tar.gz"
-: >"$dist/$product_name-v1.2.3-macos-arm64.zip"
-assert_fails "empty assets" finalize_assets "$dist" v1.2.3
+assert_contains "$(sha256_of "$dist/$product_name-desktop-v1.2.3-linux-x86_64.tar.gz")  $product_name-desktop-v1.2.3-linux-x86_64.tar.gz" "$(cat "$dist/SHA256SUMS.txt")" "checksum file"
+echo tampered >"$dist/$product_name-desktop-v1.2.3-macos-arm64.zip"
+assert_fails "an archive that differs from what was built" finalize_assets "$dist" desktop-v1.2.3
+rm "$dist/$product_name-desktop-v1.2.3-macos-arm64.zip.sha256"
+assert_fails "an archive without a build checksum" finalize_assets "$dist" desktop-v1.2.3
+built "$product_name-desktop-v1.2.3-macos-arm64.zip"
+echo extra >"$dist/$product_name-desktop-v1.2.3-freebsd.tar.gz"
+assert_fails "unexpected assets" finalize_assets "$dist" desktop-v1.2.3
+rm "$dist/$product_name-desktop-v1.2.3-freebsd.tar.gz"
+: >"$dist/$product_name-desktop-v1.2.3-macos-arm64.zip"
+assert_fails "empty assets" finalize_assets "$dist" desktop-v1.2.3
+
+# The extension's version is stamped into its manifest, and nothing else in it changes.
+extension="apps/$product_slug-chrome"
+mkdir -p "$work/$extension"
+cp "$extension/manifest.json" "$work/$extension/"
+stamp_extension "$work" 7.8.9
+assert_contains '"version": "7.8.9"' "$(cat "$work/$extension/manifest.json")" "extension version"
+assert_eq "1" "$(diff "$extension/manifest.json" "$work/$extension/manifest.json" | grep -c '^>')" "only the version line changed"
+# Chrome shows the manifest as it is, so the name is written there and has to follow product.toml.
+assert_contains "\"name\": \"$product_name " "$(cat "$extension/manifest.json")" "the extension carries the product's name"
 
 # The SBOM names the release and lists the crates the lockfile resolves, with their versions and licenses.
 sbom="$work/sbom.cdx.json"
-write_sbom v1.2.3 "$sbom"
+write_sbom desktop-v1.2.3 "$sbom"
 assert_eq "CycloneDX" "$(jq -r .bomFormat "$sbom")" "the SBOM is a CycloneDX document"
 assert_eq "1.2.3" "$(jq -r .metadata.component.version "$sbom")" "the SBOM names the release"
 assert_eq "true" "$(jq 'any(.components[]; .name == "git2" and (.purl | startswith("pkg:cargo/git2@")) and (.licenses | length) > 0)' "$sbom")" "the SBOM lists a dependency with its license"

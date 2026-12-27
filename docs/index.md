@@ -80,7 +80,6 @@ Rendering is a pure function of state: **no state changes and no focus requests 
 - [Release profile](./release-profile.md) — measured size and build time of the release settings
 - [Native frame delivery](./frame-delivery.md) — frame and input timings of a real window under load
 - [Distribution and launch](./distribution.md) — package managers, feedback, metrics decision, launch checklist
-- [Forge compiler evaluation](./forge.md) — an experimental release compiler, not used by releases
 - [Mobile access](./mobile.md) — the iPhone app and the door it comes through
 - [Backup and restore](./backup.md) — back up, restore, move to a new machine, recover from a lost password
 - [Remote backup destinations](./backup-destinations.md) — why backups go to a folder, and what a remote would need

@@ -118,14 +118,27 @@ The simulated update uses an in-memory timer and never fetches or installs an ar
 
 ## Release workflow
 
-A release goes first: its **Free runners** job (`release.sh priority`) cancels the queued and running **CI**, **Platforms** and
+A release goes first: its **Free runners** job (`release.sh priority`) cancels the queued and running **CI** and
 **Quality** runs of other commits, pull requests included. A cancelled run can be started again by hand.
 
-`release.yml` is started by hand from the default branch. **Prepare** first requires that the **CI** and **Security** workflows succeeded
+The repository releases three products on their own, each with its own workflow, tags and versions, which start at 0.1.0:
+
+| Product | Workflow | Tag | Delivered as |
+| --- | --- | --- | --- |
+| Desktop app | **Release - Desktop** (`release-desktop.yml`) | `desktop-v0.1.0` | the release marked *latest* |
+| iOS app | **Release - iOS** (`release-ios.yml`) | `ios-v0.1.0` | TestFlight; the GitHub release holds the notes |
+| Chrome extension | **Release - Chrome** (`release-chrome.yml`) | `chrome-v0.1.0` | a zip of the extension |
+
+`bash scripts/release/release.sh [desktop|ios|chrome]` requests one (desktop when none is named). A product's version and notes come
+from the commits that touched it since its last tag: the iOS app and the extension their own folders (the iOS app also
+`product.toml` and the icon), the desktop app everything else. Only a desktop release may be *latest*, which is what the updater
+reads. The updater accepts `desktop-v` tags only, so a copy from the older shared `v*` releases has to be replaced by hand once.
+
+The rest of this section describes the desktop workflow. It is started by hand from the default branch. **Prepare** first requires that the **CI** and **Security** workflows succeeded
 for the very commit that is released (`release.sh gate`), then chooses the version and writes the notes. The **Tests** matrix (*macOS*: the full workspace,
-interface included; *Linux* and *Windows*: the same steps as `platforms.yml`; *core*) and the **Build** matrix run beside and
+interface included; *Linux* and *Windows*: the parts that differ between systems; *core*) and the **Build** matrix run beside and
 after it; publication waits for all of them. **CI** runs on Linux only and compiles the interface without running its tests. **Verify and publish** compares every archive with the checksum its build recorded, writes `SHA256SUMS.txt` and a
-CycloneDX SBOM, signs build provenance for all of them and publishes. The assets are `<name>-<tag>-macos-arm64.zip` (signed and notarized),
+CycloneDX SBOM, signs build provenance for all of them and publishes. The assets are `<name>-desktop-v<version>-macos-arm64.zip` (signed and notarized),
 `-linux-x86_64.tar.gz`, `-linux-aarch64.tar.gz` and `-windows-x86_64.zip` (unsigned), `-sbom.cdx.json` and `SHA256SUMS.txt`.
 
 Check where a download came from with `gh attestation verify <file> --repo <owner>/<repository>`.
@@ -140,7 +153,7 @@ lists succeeded there. A run opens at most 20 issues, and a failure of this job 
 
 ### Jobs that get no runner
 
-Hosted macOS runners are short at times. `retry.yml` handles this for **CI** and **Release** in two ways:
+Hosted macOS runners are short at times. `retry.yml` handles this for **CI** and the three release workflows in two ways:
 
 - **Watch** (`release.sh watch`) follows each run from its start. When a job has waited more than six minutes for a runner, it cancels the
   run and starts the unfinished jobs again, at most ten times; jobs that passed are kept. The limit is six minutes, not five, because
@@ -149,13 +162,13 @@ Hosted macOS runners are short at times. `retry.yml` handles this for **CI** and
 - **Run again what got no runner** (`release.sh retry`) covers the rest: after about a quarter of an hour GitHub itself cancels the job
   and says *not acquired by Runner*. Such jobs are run again, at most three times; anything that really failed is left alone.
 
-A run cancelled by hand stays cancelled. Only the release asks for macOS runners: one for its tests and one for the build.
+A run cancelled by hand stays cancelled. Only the releases ask for macOS runners: the desktop one for its tests and its build, the iOS one for TestFlight.
 
 ### Build caches
 
 A release build takes a few minutes with its Rust cache and about a quarter of an hour without. GitHub keeps 10 GB of cache per
 repository and drops the least recently used entries beyond that, and entries unused for seven days. So only **CI** and the release
-builds keep a cache; **Platforms** and **Quality** compile from scratch, so they do not run per change: **Platforms** runs weekly and by hand (Actions → Platforms → Run workflow) (each release runs the same tests), **Quality** weekly and by hand.
+builds keep a cache; **Quality** compiles from scratch, so it does not run per change, only weekly and by hand.
 
 ### Failures and retries
 

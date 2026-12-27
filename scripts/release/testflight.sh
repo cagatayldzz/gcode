@@ -1,7 +1,7 @@
 #!/bin/bash
-# Archive the iOS app and upload it to TestFlight, with the version of a desktop release.
+# Archive the iOS app and upload it to TestFlight, with its own version.
 #   APPLE_TEAM_ID   the signing team (required)
-#   RELEASE_TAG     the release whose version the app carries; the latest tag when not set
+#   RELEASE_TAG     the iOS release whose version the app carries; the latest `ios-v*` tag when not set
 #   APP_BUILD       the build number, unique within a version; 1 when not set
 #   APP_STORE_CONNECT_KEY_BASE64, APP_STORE_CONNECT_KEY_ID, APP_STORE_CONNECT_ISSUER_ID
 #                   an App Store Connect API key; without it the account signed in to Xcode is used (required in CI)
@@ -11,8 +11,8 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$root"
 
 team="${APPLE_TEAM_ID:?APPLE_TEAM_ID is required}"
-tag="${RELEASE_TAG:-$(git tag --list 'v*' --sort=-version:refname | head -n 1)}"
-[[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Invalid release tag: $tag" >&2; exit 1; }
+tag="${RELEASE_TAG:-$(git tag --list 'ios-v*' --sort=-version:refname | head -n 1)}"
+[[ "$tag" =~ ^ios-v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Invalid release tag: $tag" >&2; exit 1; }
 
 work="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/testflight.XXXXXX")"
 # The key is on disk only while the script runs.
@@ -31,7 +31,7 @@ elif [[ "${GITHUB_ACTIONS:-}" == true ]]; then
   exit 1
 fi
 
-APP_VERSION="${tag#v}" APP_BUILD="${APP_BUILD:-1}" apps/gcode-ios/generate.sh
+APP_VERSION="${tag#ios-v}" APP_BUILD="${APP_BUILD:-1}" apps/gcode-ios/generate.sh
 
 # The archive is not signed: signing it would make a new development certificate on every clean runner, until the account's limit.
 xcodebuild archive \
