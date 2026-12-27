@@ -17,7 +17,7 @@ pub const OLDEST_PHONE_VERSION: u32 = 1;
 
 /// The methods this computer answers, told to the phone so that it offers only those. A computer that lists none answers the ones
 /// of version 1, so a new method has to be added here to be offered.
-pub const CAPABILITIES: &[&str] = &["overview", "thread", "send", "start", "input", "answer", "reply", "stop"];
+pub const CAPABILITIES: &[&str] = &["overview", "thread", "watch", "send", "start", "input", "answer", "reply", "stop"];
 
 /// What the user decided about a permission or a plan.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]

@@ -16,7 +16,7 @@ struct SettingsView: View {
           LabeledContent("Port", value: String(session.pairing.port))
         }
         Section {
-          LabeledContent("Status", value: session.problem == nil ? "Connected" : "Not reachable")
+          LabeledContent("Status", value: session.problem == nil ? "Connected" : session.outdated ? "Update needed" : "Not reachable")
         } footer: {
           Text("The app on the computer must be running and awake. Away from home, a private network such as Tailscale reaches it.")
         }

@@ -2,7 +2,7 @@
 //! writes it, so there is never more than one request per connection in flight. A connection that watches a conversation is
 //! written to from then on: its thread sleeps until the application signals a change, so a quiet conversation costs a ping.
 
-use crate::{review::fingerprint, Call, Identity, Method, CAPABILITIES, OLDEST_PHONE_VERSION, PROTOCOL_VERSION};
+use crate::{change, review::fingerprint, Call, Identity, Method, Signal, CAPABILITIES, OLDEST_PHONE_VERSION, PROTOCOL_VERSION};
 use ring::digest;
 use rustls::{
   pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer},
@@ -10,19 +10,30 @@ use rustls::{
 };
 use serde_json::{json, Map, Value};
 use std::{
-  collections::HashMap,
+  collections::{HashMap, VecDeque},
   io::{self, BufRead as _, BufReader, Read as _, Write as _},
   net::{Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream},
   sync::{
     atomic::{AtomicBool, Ordering},
-    mpsc, Arc, Mutex, PoisonError,
+    mpsc::{self, RecvTimeoutError},
+    Arc, Mutex, PoisonError,
   },
   thread,
   time::Duration,
 };
 
-/// The most connections served at once; a phone needs one.
+/// The most connections served at once; a phone needs one, and a second while it watches a conversation.
 const CONNECTIONS: usize = 8;
+
+/// The most watching connections. A phone that lost the network leaves one behind that is not yet known to be dead, so the oldest
+/// gives way to a new one, which keeps room for requests.
+const WATCHERS: usize = 4;
+
+/// How long a watching connection stays silent before it says that it is still there. The phone gives up after a few of these.
+const PING_PAUSE: Duration = Duration::from_secs(15);
+
+/// The shortest time between two changes, so that a reply arriving word by word is sent in small batches.
+const CHANGE_PAUSE: Duration = Duration::from_millis(100);
 
 /// The longest request line, which bounds what a message can hold.
 const LINE_LIMIT: u64 = 256 * 1024;
@@ -45,6 +56,9 @@ type Handler = Arc<dyn Fn(Call) + Send + Sync>;
 /// The sockets being served, so that stopping can close them.
 type Open = Arc<Mutex<HashMap<u64, TcpStream>>>;
 
+/// The numbers of the watching connections, oldest first.
+type Watching = Arc<Mutex<VecDeque<u64>>>;
+
 /// A running server. Dropping it stops listening and closes every connection.
 pub struct Server {
   address: SocketAddr,
@@ -63,7 +77,8 @@ impl Server {
     let address = listener.local_addr()?;
     let stopped = Arc::new(AtomicBool::new(false));
     let open = Open::default();
-    let shared = Shared { config, token: identity.token.clone(), name, handler: Arc::new(handler), open: open.clone() };
+    let shared =
+      Shared { config, token: identity.token.clone(), name, handler: Arc::new(handler), open: open.clone(), watching: Watching::default() };
     let stopping = stopped.clone();
     let accepting = thread::Builder::new().name("remote-accept".into()).spawn(move || shared.accept(listener, &stopping))?;
     Ok(Self { address, stopped, open, accepting: Some(accepting) })
@@ -110,6 +125,7 @@ struct Shared {
   name: String,
   handler: Handler,
   open: Open,
+  watching: Watching,
 }
 
 // Serving.
@@ -133,7 +149,8 @@ impl Shared {
       let shared = self.clone();
       let spawned = thread::Builder::new().name("remote-connection".into()).spawn(move || {
         // A connection that breaks is the phone leaving, which needs no report.
-        let _ = shared.serve(stream);
+        let _ = shared.serve(number, stream);
+        shared.watching.lock().unwrap_or_else(PoisonError::into_inner).retain(|watching| *watching != number);
         shared.open.lock().unwrap_or_else(PoisonError::into_inner).remove(&number);
       });
       if spawned.is_err() {
@@ -143,7 +160,7 @@ impl Shared {
   }
 
   /// Answers one connection until it closes, goes quiet or misbehaves.
-  fn serve(&self, stream: TcpStream) -> io::Result<()> {
+  fn serve(&self, number: u64, stream: TcpStream) -> io::Result<()> {
     stream.set_read_timeout(Some(HELLO_PATIENCE))?;
     stream.set_write_timeout(Some(HELLO_PATIENCE))?;
     stream.set_nodelay(true)?;
@@ -157,7 +174,10 @@ impl Shared {
       }
       let Ok(request) = serde_json::from_str::<Map<String, Value>>(&line) else { return Ok(()) };
       let id = request.get("id").cloned().unwrap_or(Value::Null);
-      let answer = if paired {
+      let answer = if paired && request.get("method").and_then(Value::as_str) == Some("watch") {
+        // The rest of the connection belongs to the watch.
+        return self.watch(number, lines.get_mut(), id, request);
+      } else if paired {
         self.answer(id, request)
       } else if !self.is_paired(&request) {
         thread::sleep(REFUSAL_PAUSE);
@@ -187,28 +207,115 @@ impl Shared {
     hello && hash(offered).as_ref() == hash(&self.token).as_ref()
   }
 
-  /// Asks the application. An answer equal to the one the phone already has (`known`) is told in a few bytes.
+  /// Answers one request. An answer equal to the one the phone already has (`known`) is told in a few bytes.
   fn answer(&self, id: Value, mut request: Map<String, Value>) -> Value {
     let known = request.remove("known");
     request.remove("id");
-    let Ok(method) = serde_json::from_value::<Method>(Value::Object(request)) else {
-      return json!({ "id": id, "error": "The request is not understood. Update the apps." });
-    };
-    let (reply, answered) = mpsc::channel();
-    (self.handler)(Call { method, reply });
-    match answered.recv_timeout(ANSWER_PATIENCE) {
-      Ok(Ok(value)) => {
-        let revision = fingerprint(&value.to_string());
-        if known.as_ref().and_then(Value::as_str) == Some(revision.as_str()) {
-          json!({ "id": id, "unchanged": true })
-        } else {
-          json!({ "id": id, "ok": value, "revision": revision })
-        }
+    let Ok(method) = serde_json::from_value::<Method>(Value::Object(request)) else { return not_understood(id) };
+    match self.ask(method, None) {
+      Ok(value) => {
+        let revision = revision(&value);
+        current(id, value, &revision, known.as_ref())
       }
-      Ok(Err(error)) => json!({ "id": id, "error": error }),
-      Err(_) => json!({ "id": id, "error": "The computer did not answer in time." }),
+      Err(error) => json!({ "id": id, "error": error }),
     }
   }
+
+  /// Asks the application and waits for it.
+  fn ask(&self, method: Method, changes: Option<Signal>) -> Result<Value, String> {
+    let (reply, answered) = mpsc::channel();
+    (self.handler)(Call { method, reply, changes });
+    answered.recv_timeout(ANSWER_PATIENCE).unwrap_or_else(|_| Err("The computer did not answer in time.".to_string()))
+  }
+
+  /// Sends a conversation and then what changes in it, until the phone leaves or the conversation cannot be followed.
+  ///
+  /// Each change names the revision it starts `from` and the `cursor` it leads to. A phone that reconnects names its cursor as
+  /// `known` and is sent the whole conversation only when it has changed since. Nothing is kept for a phone that is away, and
+  /// nothing queues up for a slow one: a change is worked out when it can be written.
+  fn watch(&self, number: u64, stream: &mut StreamOwned<ServerConnection, TcpStream>, id: Value, mut request: Map<String, Value>) -> io::Result<()> {
+    let known = request.remove("known");
+    request.remove("id");
+    let Ok(Method::Watch { thread }) = serde_json::from_value::<Method>(Value::Object(request)) else {
+      return send(stream, &not_understood(id));
+    };
+    self.make_room(number);
+    // The signal is in place before the conversation is read, so no change falls between the two.
+    let (signal, changes, _watching) = Signal::channel();
+    let mut seen = match self.ask(Method::Watch { thread: thread.clone() }, Some(signal)) {
+      Ok(value) => value,
+      Err(error) => return send(stream, &json!({ "id": id, "error": error })),
+    };
+    let mut cursor = revision(&seen);
+    send(stream, &current(id.clone(), seen.clone(), &cursor, known.as_ref()))?;
+    loop {
+      let raised = match changes.recv_timeout(PING_PAUSE) {
+        Ok(()) => true,
+        Err(RecvTimeoutError::Timeout) => false,
+        // The application stopped observing, so the phone has to subscribe again.
+        Err(RecvTimeoutError::Disconnected) => return Ok(()),
+      };
+      if left(&stream.sock)? {
+        return Ok(());
+      }
+      if !raised {
+        send(stream, &json!({ "id": id, "ping": true }))?;
+        continue;
+      }
+      let next = match self.ask(Method::Thread { thread: thread.clone() }, None) {
+        Ok(value) => value,
+        Err(error) => return send(stream, &json!({ "id": id, "error": error })),
+      };
+      // A signal for something the phone is not shown sends nothing.
+      if let Some(mut change) = change::between(&seen, &next) {
+        let new = revision(&next);
+        change.insert("from".into(), cursor.into());
+        change.insert("cursor".into(), new.clone().into());
+        send(stream, &json!({ "id": id, "change": change }))?;
+        (seen, cursor) = (next, new);
+      }
+      thread::sleep(CHANGE_PAUSE);
+    }
+  }
+
+  /// Takes a place among the watching connections, closing the oldest when all are taken.
+  fn make_room(&self, number: u64) {
+    let mut watching = self.watching.lock().unwrap_or_else(PoisonError::into_inner);
+    watching.push_back(number);
+    while watching.len() > WATCHERS {
+      let Some(oldest) = watching.pop_front() else { break };
+      if let Some(stream) = self.open.lock().unwrap_or_else(PoisonError::into_inner).get(&oldest) {
+        let _ = stream.shutdown(Shutdown::Both);
+      }
+    }
+  }
+}
+
+/// The name of a state of an answer, equal for equal content.
+fn revision(value: &Value) -> String {
+  fingerprint(&value.to_string())
+}
+
+/// The answer that carries a value of this revision, or says that the phone has it.
+fn current(id: Value, value: Value, revision: &str, known: Option<&Value>) -> Value {
+  if known.and_then(Value::as_str) == Some(revision) {
+    json!({ "id": id, "unchanged": true })
+  } else {
+    json!({ "id": id, "ok": value, "revision": revision })
+  }
+}
+
+/// The answer to a request this version does not have.
+fn not_understood(id: Value) -> Value {
+  json!({ "id": id, "error": "The request is not understood. Update the apps." })
+}
+
+/// Whether a watching phone closed its end. It sends nothing while it watches, so anything to read, the end included, means so.
+fn left(socket: &TcpStream) -> io::Result<bool> {
+  socket.set_nonblocking(true)?;
+  let looked = socket.peek(&mut [0]);
+  socket.set_nonblocking(false)?;
+  Ok(!matches!(looked, Err(error) if error.kind() == io::ErrorKind::WouldBlock))
 }
 
 /// Whether the phone of this `hello` can still be served. A newer phone is let in and decides for itself from the answer.

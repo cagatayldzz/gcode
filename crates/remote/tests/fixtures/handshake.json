@@ -10,9 +10,9 @@
   "hosts": [
     {
       "case": "a current host",
-      "answer": { "id": 1, "ok": { "version": 1, "name": "Test", "capabilities": ["overview", "thread", "send", "start", "input", "answer", "reply", "stop"] } },
+      "answer": { "id": 1, "ok": { "version": 1, "name": "Test", "capabilities": ["overview", "thread", "watch", "send", "start", "input", "answer", "reply", "stop"] } },
       "outcome": "connected",
-      "capabilities": ["overview", "thread", "send", "start", "input", "answer", "reply", "stop"]
+      "capabilities": ["overview", "thread", "watch", "send", "start", "input", "answer", "reply", "stop"]
     },
     {
       "case": "a host from before capabilities were listed",

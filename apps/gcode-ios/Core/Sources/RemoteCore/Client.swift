@@ -9,14 +9,33 @@ public protocol RemoteCalling: Sendable {
   func call<Value: Decodable & Sendable>(_ request: Request, as type: Value.Type, known: String?) async throws -> Answer<Value>
   /// Ends the connection for good: what waits fails and nothing is sent afterwards.
   func close() async
+  /// What the computer said of itself; nil before it was greeted.
+  var host: HostInfo? { get async }
+  /// Subscribes to a conversation. `known` is the cursor to resume from. Throws `unsupported` for a computer that cannot.
+  func watch(thread: String, known: String?) async throws -> any ThreadStream
+}
+
+extension RemoteCalling {
+  /// A stand-in that greets nobody has nothing to say.
+  public var host: HostInfo? {
+    get async { nil }
+  }
+
+  /// A connection that cannot subscribe, which leaves asking again and again.
+  public func watch(thread: String, known: String?) async throws -> any ThreadStream { throw RemoteError.unsupported }
 }
 
 /// The connection to the paired computer. Requests go one at a time; a broken connection is opened again by the next request.
-public actor Client: RemoteCalling {
+public actor Client: RemoteCalling, ThreadStream {
   /// The longest a host is tried before the next one.
   private static let connectPatience: Duration = .seconds(5)
   /// The longest an answer is waited for, a little more than the computer takes to give up.
   private static let answerPatience: Duration = .seconds(25)
+  /// The longest a subscription may stay silent. The computer says something every 15 seconds.
+  private static let silencePatience: Duration = .seconds(40)
+  /// The longest a connection is reused after its last answer. The computer closes one that was quiet for two minutes, and a
+  /// request written into it then would be lost.
+  private static let reusePatience: Duration = .seconds(60)
   /// The longest answer that is read.
   private static let answerLimit = 16 * 1024 * 1024
 
@@ -33,6 +52,10 @@ public actor Client: RemoteCalling {
   public private(set) var host: HostInfo?
   /// Set once the pairing is given up, so that a waiting request cannot open the connection again.
   private var closed = false
+  /// When the connection was last answered.
+  private var answered = ContinuousClock.now
+  /// The connections of the subscriptions, which end with this one.
+  private var streams: [Client] = []
 
   public init(pairing: Pairing) {
     self.pairing = pairing
@@ -49,10 +72,62 @@ public actor Client: RemoteCalling {
     return try await task.value
   }
 
-  /// Closes the connection and refuses every later request.
-  public func close() {
+  /// Closes the connection and refuses every later request, subscriptions included.
+  public func close() async {
     closed = true
     disconnect()
+    let open = streams
+    streams = []
+    for stream in open { await stream.close() }
+  }
+
+  /// Opens a connection of its own for the subscription, so that requests are not held up behind it.
+  public func watch(thread: String, known: String?) async throws -> any ThreadStream {
+    let stream = Client(pairing: pairing)
+    await stream.prefer(preferred)
+    // Those that ended are forgotten here, which is the only time their number can grow.
+    var open: [Client] = []
+    for other in streams where await !other.closed { open.append(other) }
+    // Listed before it connects, so that closing reaches it at every step.
+    guard !closed else { throw RemoteError.unreachable }
+    streams = open + [stream]
+    do {
+      try await stream.subscribe(to: thread, known: known)
+    } catch {
+      await stream.close()
+      throw error
+    }
+    return stream
+  }
+
+  /// The next line of the subscription this connection carries.
+  public func next() async throws -> WatchLine {
+    guard !closed, let connection else { throw RemoteError.unreachable }
+    do {
+      return try decodeWatchLine(await readLine(from: connection, patience: Self.silencePatience))
+    } catch let error as RemoteError {
+      await close()
+      throw error
+    } catch {
+      await close()
+      throw RemoteError.unreachable
+    }
+  }
+
+  /// Tries this host first.
+  private func prefer(_ address: String?) {
+    preferred = address
+  }
+
+  /// Asks for the conversation and its changes.
+  private func subscribe(to thread: String, known: String?) async throws {
+    let connection = try await open()
+    guard host?.capabilities.contains(.watch) == true else { throw RemoteError.unsupported }
+    do {
+      try await write(.watch(thread), over: connection, known: known)
+    } catch {
+      throw RemoteError.unreachable
+    }
   }
 
   /// Drops the connection; the next request opens a new one.
@@ -82,17 +157,17 @@ public actor Client: RemoteCalling {
 
   /// The open connection, or a new one to the first host that answers and accepts the secret.
   private func open() async throws -> NWConnection {
-    if let connection, connection.state == .ready { return connection }
+    if let connection, connection.state == .ready, answered.duration(to: .now) < Self.reusePatience { return connection }
     disconnect()
     var hosts = pairing.hosts
     if let preferred, let at = hosts.firstIndex(of: preferred) {
       hosts.remove(at: at)
       hosts.insert(preferred, at: 0)
     }
-    for host in hosts {
+    for address in hosts {
       // Closing may happen while an earlier host is tried.
       guard !closed else { break }
-      guard let connection = try? await connect(to: host) else { continue }
+      guard let connection = try? await connect(to: address) else { continue }
       // Or while this one was connecting, when there was nothing to cancel yet.
       guard !closed else {
         connection.cancel()
@@ -101,7 +176,8 @@ public actor Client: RemoteCalling {
       self.connection = connection
       do {
         let line = try await exchange(.hello(token: pairing.token), over: connection, known: nil)
-        _ = try decodeAnswer(line, as: Nothing.self)
+        // An incompatible computer is given up here, before the request that asked for the connection is written.
+        host = try decodeHello(line)
       } catch let error as RemoteError {
         disconnect()
         throw error
@@ -109,7 +185,7 @@ public actor Client: RemoteCalling {
         disconnect()
         continue
       }
-      preferred = host
+      preferred = address
       return connection
     }
     throw RemoteError.unreachable
@@ -154,14 +230,20 @@ public actor Client: RemoteCalling {
 
   /// Writes one request line and reads one answer line.
   private func exchange(_ request: Request, over connection: NWConnection, known: String?) async throws -> Data {
-    number += 1
-    let line = try request.line(id: number, known: known)
-    // Cancelling the connection ends a send or receive that would otherwise wait for ever.
+    // Cancelling the connection ends a send that would otherwise wait for ever.
     let timeout = Task {
       try await Task.sleep(for: Self.answerPatience)
       connection.cancel()
     }
     defer { timeout.cancel() }
+    try await write(request, over: connection, known: known)
+    return try await readLine(from: connection, patience: Self.answerPatience)
+  }
+
+  /// Writes one request line.
+  private func write(_ request: Request, over connection: NWConnection, known: String?) async throws {
+    number += 1
+    let line = try request.line(id: number, known: known)
     try await withCheckedThrowingContinuation { (done: CheckedContinuation<Void, Error>) in
       connection.send(
         content: line,
@@ -169,14 +251,28 @@ public actor Client: RemoteCalling {
           if let error { done.resume(throwing: error) } else { done.resume() }
         })
     }
-    while true {
-      if let end = buffer.firstIndex(of: 0x0A) {
-        let answer = Data(buffer[buffer.startIndex..<end])
-        buffer = Data(buffer[buffer.index(after: end)...])
-        return answer
+  }
+
+  /// Reads one line, giving the connection up when it takes too long or the task is cancelled.
+  private func readLine(from connection: NWConnection, patience: Duration) async throws -> Data {
+    let timeout = Task {
+      try await Task.sleep(for: patience)
+      connection.cancel()
+    }
+    defer { timeout.cancel() }
+    return try await withTaskCancellationHandler {
+      while true {
+        if let end = buffer.firstIndex(of: 0x0A) {
+          let line = Data(buffer[buffer.startIndex..<end])
+          buffer = Data(buffer[buffer.index(after: end)...])
+          answered = .now
+          return line
+        }
+        guard buffer.count < Self.answerLimit else { throw RemoteError.garbled }
+        buffer.append(try await receive(from: connection))
       }
-      guard buffer.count < Self.answerLimit else { throw RemoteError.garbled }
-      buffer.append(try await receive(from: connection))
+    } onCancel: {
+      connection.cancel()
     }
   }
 

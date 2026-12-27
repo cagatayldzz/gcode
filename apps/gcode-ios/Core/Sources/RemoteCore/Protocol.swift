@@ -2,7 +2,7 @@ import Foundation
 
 /// What the computer can be asked to do, named as in the request. A name this app does not know is ignored.
 public enum Capability: String, CaseIterable, Sendable {
-  case overview, thread, send, start, input, answer, reply, stop
+  case overview, thread, watch, send, start, input, answer, reply, stop
 
   /// What a computer of protocol 1 does without listing it.
   public static let version1: Set<Capability> = [.overview, .thread, .send, .start, .answer, .reply, .stop]
@@ -50,6 +50,8 @@ public enum Request: Sendable {
   case hello(token: String)
   case overview
   case thread(String)
+  /// A conversation followed by its changes, on a connection that carries nothing else afterwards.
+  case watch(String)
   case send(thread: String, text: String)
   case start(project: String, text: String)
   /// The whole input of a waiting request.
@@ -66,6 +68,7 @@ public enum Request: Sendable {
     case .hello: nil
     case .overview: .overview
     case .thread: .thread
+    case .watch: .watch
     case .send: .send
     case .start: .start
     case .input: .input
@@ -87,6 +90,9 @@ public enum Request: Sendable {
       object["method"] = "overview"
     case .thread(let thread):
       object["method"] = "thread"
+      object["thread"] = thread
+    case .watch(let thread):
+      object["method"] = "watch"
       object["thread"] = thread
     case .send(let thread, let text):
       object["method"] = "send"

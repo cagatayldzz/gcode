@@ -10,6 +10,10 @@ public final class Session: Identifiable {
   public private(set) var overview: Overview?
   /// Why the last look failed; nil while the computer answers.
   public private(set) var problem: String?
+  /// Whether that was because the two apps do not fit, which is not a matter of the network.
+  public private(set) var outdated = false
+  /// What the computer said of itself; nil before it was reached.
+  public private(set) var host: HostInfo?
   /// Why the last thing the user did failed.
   public var failure: String?
 
@@ -30,6 +34,11 @@ public final class Session: Identifiable {
     Task { await client.close() }
   }
 
+  /// Whether a control can be offered. Everything is until the computer has said otherwise.
+  public func supports(_ capability: Capability) -> Bool {
+    host?.capabilities.contains(capability) ?? true
+  }
+
   /// Looks at the list of conversations.
   public func refresh() async {
     guard !closed else { return }
@@ -41,10 +50,11 @@ public final class Session: Identifiable {
         overview = value
         overviewRevision = revision
       }
-      problem = nil
+      (problem, outdated) = (nil, false)
     } catch {
       note(error)
     }
+    await greeted()
   }
 
   /// Looks at one conversation; nil while nothing changed or it failed.
@@ -53,12 +63,64 @@ public final class Session: Identifiable {
     do {
       let answer = try await client.call(.thread(thread), as: ThreadDetail.self, known: known)
       guard !closed else { return nil }
-      problem = nil
+      (problem, outdated) = (nil, false)
+      await greeted()
+      guard !closed else { return nil }
       if case .value(let value, let revision) = answer { return (value, revision) }
     } catch {
       note(error)
+      await greeted()
     }
     return nil
+  }
+
+  /// Keeps a conversation current until the task is cancelled, which the screen does when it is no longer visible. The computer
+  /// sends the changes; after a lost connection or a gap the subscription is opened again from the feed's cursor. A computer that
+  /// cannot subscribe is asked every second while a turn runs and every three otherwise.
+  public func follow(_ thread: String, into feed: ThreadFeed, retry: Duration = .seconds(2)) async {
+    var polls = false
+    while !closed && !Task.isCancelled {
+      if polls {
+        await look(at: thread, into: feed)
+        try? await Task.sleep(for: .seconds(feed.detail?.working == true ? 1 : 3))
+        continue
+      }
+      do {
+        try await receive(thread, into: feed)
+      } catch RemoteError.unsupported {
+        polls = true
+        continue
+      } catch {
+        note(error)
+      }
+      try? await Task.sleep(for: retry)
+    }
+  }
+
+  /// Takes the lines of one subscription until it fails.
+  private func receive(_ thread: String, into feed: ThreadFeed) async throws {
+    let stream = try await client.watch(thread: thread, known: feed.cursor)
+    feed.isStreaming = true
+    defer {
+      feed.isStreaming = false
+      Task { await stream.close() }
+    }
+    while !closed && !Task.isCancelled {
+      let line = try await stream.next()
+      // The screen or the pairing may have gone while waiting.
+      guard !closed, !Task.isCancelled else { return }
+      try feed.take(line)
+      (problem, outdated) = (nil, false)
+    }
+  }
+
+  /// Looks at a conversation once, unless a subscription keeps it current.
+  public func look(at thread: String, into feed: ThreadFeed) async {
+    guard !feed.isStreaming else { return }
+    // A subscription that started meanwhile is ahead of this answer.
+    if let (detail, revision) = await look(at: thread, known: feed.cursor), !feed.isStreaming {
+      feed.show(detail, revision: revision)
+    }
   }
 
   /// The whole input of a waiting request. A failure is thrown, so that the request's card can say it and offer another try.
@@ -97,11 +159,18 @@ public final class Session: Identifiable {
     }
   }
 
+  /// Takes over what the computer said of itself, which a new connection may have changed.
+  private func greeted() async {
+    let info = await client.host
+    if !closed, let info { host = info }
+  }
+
   /// Keeps why a look failed.
   private func note(_ error: Error) {
     // A look that was cut short by leaving the screen, or that belongs to a pairing given up, says nothing.
     guard !closed, !Task.isCancelled else { return }
     problem = error.localizedDescription
+    if case RemoteError.incompatible = error { outdated = true } else { outdated = false }
   }
 
   /// Keeps why something the user did failed.
