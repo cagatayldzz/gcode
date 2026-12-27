@@ -72,7 +72,7 @@ fn answers_old_and_new_phones() {
 /// Every listed capability is a method the computer reads, so that nothing is offered that would not be understood.
 #[test]
 fn lists_only_known_methods() {
-  let fields = json!({ "thread": "a", "text": "b", "project": "c", "request": "d", "decision": "allow", "answers": [], "path": "e", "terminal": "f", "port": 1, "image": "g", "number": 1, "title": "h", "source": "i", "target": "j", "head": "k", "verdict": "comment", "pages": 1, "run": 2, "job": 3,
+  let fields = json!({ "thread": "a", "text": "b", "project": "c", "request": "d", "decision": "allow", "answers": [], "path": "e", "terminal": "f", "days": 7, "port": 1, "image": "g", "number": 1, "title": "h", "source": "i", "target": "j", "head": "k", "verdict": "comment", "pages": 1, "run": 2, "job": 3,
     "attempt": 1, "device": "m", "action": "home", "max": 1, "quality": 1, "stroke": "up", "x": 1, "y": 1, "width": 1, "height": 1 });
   for capability in CAPABILITIES {
     let mut request = fields.clone();

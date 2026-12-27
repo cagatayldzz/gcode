@@ -221,7 +221,7 @@ fn a_period_starts_a_day_back_or_at_midnight() {
   let midnight = 1_699_920_000;
   assert_eq!(period_start(1, now, &zone), now - 86_400);
   assert_eq!(period_start(7, now, &zone), midnight - 6 * 86_400);
-  let entries: Vec<Entry> = [now, midnight - 6 * 86_400, midnight - 6 * 86_400 - 1].into_iter().map(reply_at).collect();
+  let entries: Vec<Entry> = [now - 60, midnight - 6 * 86_400, midnight - 6 * 86_400 - 1].into_iter().map(reply_at).collect();
   assert_eq!(period_report(&entries, 7, now, &zone).total.tokens.total(), 2);
   assert_eq!(period_report(&entries, 1, now, &zone).total.tokens.total(), 1);
   assert_eq!(period_report(&entries, 30, now, &zone).total.tokens.total(), 3);
