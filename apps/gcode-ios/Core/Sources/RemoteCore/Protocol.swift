@@ -2,7 +2,7 @@ import Foundation
 
 /// What the computer can be asked to do, named as in the request. A name this app does not know is ignored.
 public enum Capability: String, CaseIterable, Sendable {
-  case overview, thread, watch, send, start, input, answer, reply, stop
+  case overview, thread, watch, send, start, input, answer, reply, stop, folder, file, git, terminals, screen
 
   /// What a computer of protocol 1 does without listing it.
   public static let version1: Set<Capability> = [.overview, .thread, .send, .start, .answer, .reply, .stop]
@@ -61,6 +61,13 @@ public enum Request: Sendable {
   /// The answers to questions, each as the question and the answer.
   case reply(thread: String, request: String, answers: [(question: String, answer: String)])
   case stop(thread: String)
+  /// The entries of a folder; `path` is relative to the place, empty for the place itself.
+  case folder(Place, path: String)
+  case file(Place, path: String)
+  case git(Place)
+  /// The terminals of a project; an empty one means those of the home folder.
+  case terminals(project: String)
+  case screen(project: String, terminal: String)
 
   /// What the computer has to be able to do for this request; nil for the greeting, which every computer takes.
   public var capability: Capability? {
@@ -75,6 +82,11 @@ public enum Request: Sendable {
     case .answer: .answer
     case .reply: .reply
     case .stop: .stop
+    case .folder: .folder
+    case .file: .file
+    case .git: .git
+    case .terminals: .terminals
+    case .screen: .screen
     }
   }
 
@@ -120,6 +132,24 @@ public enum Request: Sendable {
     case .stop(let thread):
       object["method"] = "stop"
       object["thread"] = thread
+    case .folder(let place, let path):
+      object["method"] = "folder"
+      object[place.key] = place.value
+      object["path"] = path
+    case .file(let place, let path):
+      object["method"] = "file"
+      object[place.key] = place.value
+      object["path"] = path
+    case .git(let place):
+      object["method"] = "git"
+      object[place.key] = place.value
+    case .terminals(let project):
+      object["method"] = "terminals"
+      object["project"] = project
+    case .screen(let project, let terminal):
+      object["method"] = "screen"
+      object["project"] = project
+      object["terminal"] = terminal
     }
     object["known"] = known
     var data = try JSONSerialization.data(withJSONObject: object)
@@ -154,7 +184,8 @@ public enum RemoteError: LocalizedError, Equatable {
     case .unpaired: "This phone is no longer paired. Scan the code on your computer again."
     case .incompatible(let reason): reason
     case .unsupported: "The app on your computer cannot do this. Update it there."
-    case .unreachable: "The computer cannot be reached. Check that the app is open there and both are on the same network."
+    case .unreachable:
+      "The computer cannot be reached. It may be asleep or offline, or mobile access is off there. Your pairing is kept."
     case .garbled: "The answer of the computer is not understood. Update both apps."
     }
   }

@@ -1,0 +1,57 @@
+# The mobile app on macOS: its package tests and the paired workflow in a simulator (scripts/ci/test-mobile.sh). Apart from ci.yml,
+# whose jobs never wait for a macOS runner, and only for changes that can break the app or what it talks to. The computer's side
+# of the shared fixtures is tested by ci.yml on every change.
+
+name: Mobile
+
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - apps/gcode-ios/**
+      - apps/gcode-desktop/resources/icon.png
+      - crates/remote/**
+      - crates/conversation/**
+      - crates/storage/**
+      - crates/product/**
+      - Cargo.lock
+      - product.toml
+      - rust-toolchain.toml
+      - scripts/ci/test-mobile.sh
+      - scripts/lib/product.sh
+      - .github/workflows/mobile.yml
+  pull_request:
+    paths: *paths
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_PROFILE_DEV_DEBUG: "0"
+
+jobs:
+  workflow:
+    name: Simulator workflow
+    # The Xcode the app is released with (release.yml).
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - name: Show the Xcode version
+        run: xcodebuild -version
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - run: rustup toolchain install
+      - name: Test the package and the paired workflow
+        env:
+          MOBILE_RESULTS: ${{ runner.temp }}/mobile
+        run: bash scripts/ci/test-mobile.sh
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: simulator-results
+          path: ${{ runner.temp }}/mobile.xcresult

@@ -103,6 +103,12 @@ assert_contains "needs: [prepare, testflight]" "$(job publish-ios)" "only an acc
 assert_contains "inputs.product == 'chrome'" "$(job publish-chrome)" "only a Chrome release publishes the extension"
 assert_contains "bash scripts/release/release.sh package" "$(job publish-chrome)" "the extension is archived by the release script"
 
+# The mobile app is checked on macOS beside CI, without anything secret.
+mobile="$(cat .github/workflows/mobile.yml)"
+assert_contains "pull_request:" "$mobile" "the mobile app is checked on pull requests"
+assert_contains "bash scripts/ci/test-mobile.sh" "$mobile" "its package tests and simulator workflow run"
+assert_not_contains "secrets." "$mobile" "the simulator workflow needs no credential"
+
 # Succeeds when the text (read from stdin) invokes a runtime other than shell and Rust. Whole-line and trailing shell or YAML
 # comments are removed first, so documentation that merely mentions a runtime is not mistaken for an invocation.
 uses_foreign_runtime() {

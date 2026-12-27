@@ -139,7 +139,10 @@ public actor Client: RemoteCalling, ThreadStream {
 
   /// One exchange over the open connection, opening it first when needed.
   private func perform<Value: Decodable & Sendable>(_ request: Request, as type: Value.Type, known: String?) async throws -> Answer<Value> {
+    let before = self.connection
     let connection = try await open()
+    // A connection kept from an earlier request may have been lost unnoticed, which only using it shows.
+    let kept = connection === before
     // Checked after the greeting and before anything is written. The connection stays usable.
     if let needed = request.capability, host?.capabilities.contains(needed) != true { throw RemoteError.unsupported }
     do {
@@ -151,7 +154,17 @@ public actor Client: RemoteCalling, ThreadStream {
       throw error
     } catch {
       disconnect()
+      // Asked once more on a new connection, but only what changes nothing: a message or a decision may have arrived.
+      if kept, Self.onlyReads(request) { return try await perform(request, as: type, known: known) }
       throw RemoteError.unreachable
+    }
+  }
+
+  /// Whether sending the request twice does nothing more than sending it once.
+  private static func onlyReads(_ request: Request) -> Bool {
+    switch request {
+    case .overview, .thread, .input: true
+    default: false
     }
   }
 

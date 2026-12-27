@@ -54,13 +54,14 @@ impl Workspace {
       .native_dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, _, cx| profile_menu(menu, &current, &focus, true, cx))
   }
 
-  /// Leaves the current profile by closing its window after preserving unsaved edits.
+  /// Leaves the current profile by closing its window after preserving unsaved edits. See [`crate::host::close_window`] for the
+  /// window that stays while phones are served.
   pub(super) fn log_out_profile(&mut self, _: &LogOutProfile, window: &mut Window, cx: &mut Context<Self>) {
     if let Err(error) = self.flush_editor_recovery(cx) {
       window.push_notification(crate::failure(trf("profilesPreserveUnsavedEditsFailed", &[&error])), cx);
       return;
     }
-    window.remove_window();
+    crate::host::close_window(window, cx);
   }
 
   /// Profiles → Edit…: Settings on the Profiles page.

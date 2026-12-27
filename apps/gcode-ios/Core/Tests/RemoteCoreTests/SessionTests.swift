@@ -152,3 +152,22 @@ func aLateActionSaysNothing(success: Bool) async {
   #expect(await session.start(project: "/a", text: "go") == nil)
   #expect(await client.sent.isEmpty)
 }
+
+/// A refused pairing is not mistaken for a computer that is asleep or offline, and an answer clears both.
+@MainActor @Test func aRefusedPairingIsToldApartFromAnUnreachableComputer() async {
+  let (session, client) = paired("a")
+  let asleep = Task { await session.refresh() }
+  await client.fail()
+  await asleep.value
+  #expect(session.problem != nil && !session.unpaired)
+
+  let refused = Task { await session.refresh() }
+  await client.answer(#"{"id":1,"error":"x","code":"unpaired"}"#)
+  await refused.value
+  #expect(session.unpaired)
+
+  let accepted = Task { await session.refresh() }
+  await client.answer(overview("a"))
+  await accepted.value
+  #expect(session.problem == nil && !session.unpaired)
+}

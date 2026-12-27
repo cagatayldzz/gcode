@@ -1,0 +1,141 @@
+import Foundation
+
+/// A main area of the app, as the desktop's rail has them.
+public enum Destination: String, Codable, CaseIterable, Sendable {
+  case activity, code, git, terminal
+
+  /// What the computer has to be able to do for the area to be offered.
+  public var needs: [Capability] {
+    switch self {
+    case .activity: []
+    case .code: [.folder, .file]
+    case .git: [.git, .file]
+    case .terminal: [.terminals, .screen]
+    }
+  }
+}
+
+/// What is selected in one project.
+public struct Selections: Codable, Equatable, Sendable {
+  /// The folder the Code area lists, relative to the project; empty for the project itself.
+  public var folder = ""
+  /// The file open in the Code area. It may be one of a conversation's folder.
+  public var file: FileRef?
+  /// The changed file open in the Git area.
+  public var change: FileRef?
+  public var terminal: TerminalRef?
+}
+
+/// Where the user is, so that moving between the areas and projects, and starting the app again, leads back there. It belongs to
+/// one pairing.
+public struct Navigation: Codable, Equatable, Sendable {
+  public var destination = Destination.activity
+  /// The path of the project the Code, Git and Terminal areas show; nil until one is picked.
+  public var project: String?
+  /// The conversation that is open.
+  public var thread: String?
+  private var projects: [String: Selections] = [:]
+  /// Messages written and not sent, by conversation.
+  private var drafts: [String: String] = [:]
+  /// The line at the top of each file that was scrolled.
+  private var lines: [String: Int] = [:]
+
+  public init() {}
+
+  /// The selections of the current project.
+  public var selections: Selections {
+    get { projects[project ?? ""] ?? Selections() }
+    set { projects[project ?? ""] = newValue }
+  }
+
+  public func draft(of thread: String) -> String {
+    drafts[thread] ?? ""
+  }
+
+  public mutating func setDraft(_ text: String, of thread: String) {
+    drafts[thread] = text.isEmpty ? nil : text
+  }
+
+  public func line(of file: FileRef) -> Int? {
+    lines[key(of: file)]
+  }
+
+  public mutating func setLine(_ line: Int?, of file: FileRef) {
+    lines[key(of: file)] = line
+  }
+
+  private func key(of file: FileRef) -> String {
+    "\(file.place.key)\u{0}\(file.place.value)\u{0}\(file.path)"
+  }
+
+  /// Keeps a project selected that the computer lists: the selected one while it is there, else the first.
+  public mutating func settle(on listed: [Project]) {
+    if !listed.contains(where: { $0.path == project }) {
+      project = listed.first?.path ?? project
+    }
+  }
+
+  /// Leaves an area the computer cannot serve.
+  public mutating func hide(unless supports: (Capability) -> Bool) {
+    if !destination.needs.allSatisfy(supports) { destination = .activity }
+  }
+
+  /// Shows a changed file of a conversation in the Code area, under the conversation's project when the computer lists it.
+  public mutating func show(_ path: String, of thread: ThreadSummary, among listed: [Project]) {
+    // The list names a conversation's project only; two of the same name keep the current one if it is one of them.
+    let named = listed.filter { $0.name == thread.project }
+    if !named.contains(where: { $0.path == project }), let found = named.first {
+      project = found.path
+    }
+    selections.file = FileRef(place: .thread(thread.id), path: path)
+    destination = .code
+  }
+
+  /// Goes where a link leads. A link only chooses what is shown: nothing in it can send or answer.
+  public mutating func open(_ link: DeepLink) {
+    switch link {
+    case .activity:
+      destination = .activity
+    case .thread(let id):
+      (destination, thread) = (.activity, id)
+    case .code(let path, let file):
+      (destination, project) = (.code, path)
+      if let file { selections.file = FileRef(place: .project(path), path: file) }
+    case .git(let path):
+      (destination, project) = (.git, path)
+    case .terminal(let path, let id):
+      (destination, project) = (.terminal, path)
+      if let id { selections.terminal = TerminalRef(project: path, id: id) }
+    }
+  }
+}
+
+/// A `<scheme>://open/…` link to a place in the app.
+public enum DeepLink: Equatable, Sendable {
+  case activity
+  case thread(String)
+  case code(project: String, file: String?)
+  case git(project: String)
+  case terminal(project: String, id: String?)
+
+  public init?(_ url: URL) {
+    guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false), parts.host == "open" else { return nil }
+    let value = { (name: String) in parts.queryItems?.first { $0.name == name }?.value.flatMap { $0.isEmpty ? nil : $0 } }
+    switch (parts.path, value("id"), value("project")) {
+    case ("/activity", _, _): self = .activity
+    case ("/thread", let id?, _): self = .thread(id)
+    case ("/code", _, let project?): self = .code(project: project, file: value("file"))
+    case ("/git", _, let project?): self = .git(project: project)
+    case ("/terminal", let id, let project?): self = .terminal(project: project, id: id)
+    default: return nil
+    }
+  }
+
+  /// The project the link names, which has to be one the computer lists.
+  public var project: String? {
+    switch self {
+    case .activity, .thread: nil
+    case .code(let project, _), .git(let project), .terminal(let project, _): project
+    }
+  }
+}
