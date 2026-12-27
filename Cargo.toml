@@ -102,6 +102,14 @@ codegen-units = 16
 debug = false
 opt-level = 3
 
+# Argon2id stretches every export and backup password on purpose; unoptimized it takes seconds per call. CI turns the
+# optimization of `"*"` off to build faster, and these named entries stay in force there, so the encryption tests stay short.
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.blake2]
+opt-level = 3
+
 # The usage window reads hundreds of megabytes of session logs.
 [profile.dev.package.ws-conversation]
 opt-level = 3
