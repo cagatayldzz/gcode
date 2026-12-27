@@ -5,6 +5,8 @@ mod draft;
 mod edits;
 mod history;
 mod issue_check;
+mod items;
+mod log_file;
 mod process;
 mod protocol;
 mod provider;
@@ -15,14 +17,18 @@ mod store;
 mod transcript;
 mod turn_changes;
 mod usage;
+mod watch;
 
 // Only the tests of concurrent reads pause one.
 #[doc(hidden)]
 pub use database::between_reads;
 pub use draft::{load_drafts, save_draft, TaskContext, ThreadDraft};
 pub use edits::{EditLocks, Turn};
-pub use history::{claude_entries, codex_entries, cost, parse_time, report, scan, scan_sessions, Agent, Cache, Cost, Entry, Report, Sum, Tokens};
+pub use history::{
+  claude_entries, codex_entries, cost, parse_time, report, scan, scan_sessions, Agent, Cache, Cost, Entry, Line, Reading, Report, Sum, Tokens,
+};
 pub use issue_check::IssueCheck;
+pub use items::Items;
 pub use process::{Handoff, Process, Relayed, Start};
 pub use protocol::{
   allow_always_line, allow_line, answers_line, deny_line, initialize_line, interrupt_line, is_heartbeat, limit_reached, parse, proceed_line,
@@ -32,10 +38,10 @@ pub use provider::{provider, AppServerProtocol, Found, Logs, Opening, Protocol, 
 pub use queue::{event_queue, EventSender, Events, COALESCE_LIMIT, QUEUE_LIMIT};
 pub use reference::with_references;
 pub use relay::{busy_elsewhere, finished_runs, remove_finished_runs, run_relay, set_busy};
-pub use store::{revisions_of, saved_text, saved_texts, Unreadable, TRANSCRIPT_VERSION};
+pub use store::{revisions_of, saved_text, visit_saved_texts, Unreadable, TRANSCRIPT_VERSION};
 pub use transcript::{
   closing_description, linked_addresses, linked_issue, load, load_all, load_reporting, named_issues, remove, save, written_in, Conversation,
-  IssueStage, Item, NamedIssue, Reach, Status, Unsent, WorkBranch,
+  IssueStage, Item, NamedIssue, Reach, Status, Unsent, WorkBranch, ISSUE_ASK, PULL_REQUEST_ASK,
 };
 pub use turn_changes::{TurnChanges, TurnFile};
 pub use usage::{parse_claude, parse_codex, read_claude, read_codex, reset_time, LimitAlert, Usage, CLAUDE_ARGUMENTS};

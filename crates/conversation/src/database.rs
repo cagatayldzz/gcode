@@ -52,6 +52,13 @@ const SELECT_ITEMS: &str = include_str!("sql/select_items.sql");
 /// Reads which conversations there are and when each was saved.
 const SELECT_REVISIONS: &str = include_str!("sql/select_revisions.sql");
 
+/// Reads the fields of every conversation.
+const SELECT_HEADERS: &str = include_str!("sql/select_headers.sql");
+
+/// Reads the entries of every conversation. Their order does not matter to a search, and asking for none keeps the engine from
+/// sorting them.
+const SELECT_BODIES: &str = include_str!("sql/select_bodies.sql");
+
 /// Writes the fields of one conversation.
 const UPSERT_CONVERSATION: &str = include_str!("sql/upsert_conversation.sql");
 
@@ -79,6 +86,13 @@ thread_local! {
 /// for tests, which have no other way to write at exactly that moment.
 pub fn between_reads(pause: impl FnOnce() + 'static) {
   BETWEEN_READS.set(Some(Box::new(pause)));
+}
+
+/// Runs the pause a test has set, if any. It is taken out before it runs, so that the pause may set the next one.
+fn pause_between_reads() {
+  if let Some(pause) = BETWEEN_READS.take() {
+    pause();
+  }
 }
 
 /// One conversation as its rows hold it: the fields and the entries apart, each as JSON.
@@ -127,9 +141,16 @@ async fn create(path: &str) -> turso::Result<Database> {
 /// A connection to the database of `folder`, which is made when it is not there.
 pub(crate) async fn connect(folder: &Path) -> Result<Connection, String> {
   let path = folder.join(FILE);
-  let cached = OPEN.lock().unwrap_or_else(PoisonError::into_inner).get(&path).cloned();
-  // A database whose file was deleted under the app is opened anew.
-  let database = match cached.filter(|_| path.exists()) {
+  let cached = {
+    let mut open = OPEN.lock().unwrap_or_else(PoisonError::into_inner);
+    // A database whose file was deleted under the app is opened anew. The old handle is let go of first: the engine refuses a
+    // second one for a path while the first is alive.
+    if !path.exists() {
+      open.remove(&path);
+    }
+    open.get(&path).cloned()
+  };
+  let database = match cached {
     Some(database) => database,
     None => {
       std::fs::create_dir_all(folder).map_err(|error| error.to_string())?;
@@ -170,7 +191,10 @@ pub(crate) async fn read_snapshot(connection: &mut Connection, id: &str) -> Resu
 
 /// The rows of one conversation, if it is there. The caller holds the transaction that keeps them of one revision.
 async fn read(connection: &Connection, id: &str) -> Result<Option<Row>, String> {
-  let mut rows = connection.query(SELECT_CONVERSATION, (id,)).await.map_err(failed)?;
+  // Both statements are kept by the connection: reading a whole list runs them once for each conversation, and preparing them
+  // anew each time costs much more than taking them from the cache.
+  let mut statement = connection.prepare_cached(SELECT_CONVERSATION).await.map_err(failed)?;
+  let mut rows = statement.query((id,)).await.map_err(failed)?;
   let Some(row) = rows.next().await.map_err(failed)? else { return Ok(None) };
   let mut found = Row {
     version: row.get::<i64>(0).map_err(failed)?.unsigned_abs(),
@@ -180,15 +204,29 @@ async fn read(connection: &Connection, id: &str) -> Result<Option<Row>, String> 
   };
   // The first statement is finished before the next one starts.
   while rows.next().await.map_err(failed)?.is_some() {}
-  // Taken out before it runs, so that the pause may set the next one.
-  if let Some(pause) = BETWEEN_READS.take() {
-    pause();
-  }
-  let mut rows = connection.query(SELECT_ITEMS, (id,)).await.map_err(failed)?;
+  pause_between_reads();
+  let mut statement = connection.prepare_cached(SELECT_ITEMS).await.map_err(failed)?;
+  let mut rows = statement.query((id,)).await.map_err(failed)?;
   while let Some(row) = rows.next().await.map_err(failed)? {
     found.items.push(row.get(0).map_err(failed)?);
   }
   Ok(Some(found))
+}
+
+/// Hands the fields and then the entries of every conversation to `visit`, one row at a time, so that only one row is held. All of
+/// them are of one revision of the database: a text that moves from one conversation to another is not missed. A row that cannot
+/// be read is an error, after which the caller knows only a part.
+pub(crate) async fn visit_texts(connection: &mut Connection, visit: &mut dyn FnMut(&str)) -> Result<(), String> {
+  // A deferred transaction takes no write lock, so writers go on while the rows are read.
+  let transaction = connection.transaction_with_behavior(TransactionBehavior::Deferred).await.map_err(failed)?;
+  for statement in [SELECT_HEADERS, SELECT_BODIES] {
+    let mut rows = transaction.query(statement, ()).await.map_err(failed)?;
+    while let Some(row) = rows.next().await.map_err(failed)? {
+      visit(&row.get::<String>(0).map_err(failed)?);
+    }
+    pause_between_reads();
+  }
+  transaction.commit().await.map_err(failed)
 }
 
 /// A number for each conversation, as a statement that selects an id and a number answers.

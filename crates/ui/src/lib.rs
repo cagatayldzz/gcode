@@ -19,6 +19,8 @@ pub use browser::local_address;
 pub use browser::sign_ins::{kept_cookie, KEPT_FOR};
 pub use browser_tools::{enable_browser_tools, run_browser_tools};
 pub mod carried;
+// What the list of messages is made of, public for its tests.
+pub mod chat_rows;
 mod change_view;
 mod close_order;
 mod debug_marks;
@@ -135,6 +137,8 @@ mod session_host;
 mod settings;
 mod settings_window;
 mod side_diff;
+// The pace of redraws while an answer streams, public for its tests.
+pub mod stream_pace;
 mod syntax;
 mod task_dialog;
 mod terminal;
@@ -149,6 +153,7 @@ mod trust_list;
 mod turn_files;
 mod updates;
 mod usage_window;
+pub mod warm_sessions;
 mod word_select;
 mod workspace;
 // What a window still owns, read by the retention test.

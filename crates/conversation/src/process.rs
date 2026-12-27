@@ -3,7 +3,9 @@
 use crate::{
   event_queue,
   queue::{EventSender, Handle},
-  relay, BackgroundTask, Event, Events, Protocol, Request, QUEUE_LIMIT,
+  relay,
+  watch::Watch,
+  BackgroundTask, Event, Events, Protocol, Request, QUEUE_LIMIT,
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -15,7 +17,7 @@ use std::{
     atomic::{AtomicBool, Ordering},
     mpsc, Arc,
   },
-  time::Instant,
+  time::{Duration, Instant},
 };
 
 /// What the login shell runs.
@@ -225,6 +227,15 @@ impl Process {
     Ok(())
   }
 
+  /// The process the assistant runs under: the assistant itself, or its relay. `None` for a run taken over from an earlier version
+  /// of the app, whose relay is not a child of this one.
+  pub fn id(&self) -> Option<u32> {
+    match &self.link {
+      Link::Direct { child, .. } => Some(child.id()),
+      Link::Relayed { relay, .. } => relay.as_ref().map(Child::id),
+    }
+  }
+
   /// Writes one line to the assistant, without waiting for it to read. A direct process that cannot be written to is also reported
   /// later, as [`Event::Unwritable`].
   pub fn send(&mut self, line: &str) -> Result<(), String> {
@@ -254,7 +265,8 @@ fn tail(run: &Path, output: File, mut position: u64, sender: &EventSender, relea
   let mut line = Vec::new();
   let since = Instant::now();
   let mut ending = false;
-  let mut pace = relay::Pace::new();
+  // Made before the first read, so that nothing is written unnoticed between a read and the wait that follows it.
+  let mut watch = Watch::new(run, &[relay::OUTPUT], None);
   while !released.load(Ordering::SeqCst) && !sender.is_closed() {
     match reader.read_until(b'\n', &mut line) {
       Ok(0) | Err(_) => {
@@ -264,13 +276,13 @@ fn tail(run: &Path, output: File, mut position: u64, sender: &EventSender, relea
         }
         ending = relay::ended(run, since);
         if !ending {
-          pace.wait();
+          watch.wait(Duration::MAX);
         }
       }
       // A line that is still being written is kept until its end arrives.
-      Ok(_) if line.last() != Some(&b'\n') => pace.arrived(),
+      Ok(_) if line.last() != Some(&b'\n') => watch.arrived(),
       Ok(_) => {
-        pace.arrived();
+        watch.arrived();
         position += line.len() as u64;
         let text = String::from_utf8_lossy(&line);
         // A heartbeat is not passed on, or a stuck turn would look busy; the next line's position covers it.

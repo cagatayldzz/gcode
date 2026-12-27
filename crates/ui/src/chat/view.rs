@@ -57,10 +57,10 @@ impl Chat {
   }
 
   /// One item of the list: a block of a turn, or after the last one the requests and notes that wait on the user.
-  fn render_list_item(&mut self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
-    let Some(row) = self.rows.get(ix).copied() else { return Empty.into_any_element() };
+  fn render_list_item(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    let Some(row) = self.rows.get(ix) else { return Empty.into_any_element() };
     let column = || v_flex().flex_none().w_full().max_w(rems(48.)).px_6();
-    let previous = ix.checked_sub(1).and_then(|before| self.rows.get(before)).copied();
+    let previous = ix.checked_sub(1).and_then(|before| self.rows.get(before));
     let shown = if row.part == rows::Part::Waiting {
       let mut requests = self.render_requests(cx);
       requests.extend(self.render_edit_queue(cx));
@@ -71,13 +71,13 @@ impl Chat {
         false => column().pt_5().pb_2().gap_3().children(requests),
       }
     } else {
-      match self.render_row(row, cx) {
+      match self.render_row(row, window, cx) {
         // The first block of a turn stands apart from the turn before; lines of the work stand close to each other.
         Some(block) => column()
           .map(|column| match previous {
             None => column.pt_3(),
             Some(previous) if previous.start != row.start => column.pt_6(),
-            Some(previous) if (previous.is_line() || matches!(previous.part, super::rows::Part::Work { .. })) && row.is_line() => column.pt_1(),
+            Some(previous) if (previous.is_line() || matches!(previous.part, rows::Part::Work { .. })) && row.is_line() => column.pt_1(),
             Some(_) => column.pt_4(),
           })
           .child(block),
@@ -116,7 +116,7 @@ impl Render for Chat {
         div()
           .id("chat-messages")
           .size_full()
-          .child(list(self.list.clone(), cx.processor(|this, ix: usize, _, cx| this.render_list_item(ix, cx))).size_full().pt_2()),
+          .child(list(self.list.clone(), cx.processor(|this, ix: usize, window, cx| this.render_list_item(ix, window, cx))).size_full().pt_2()),
       )
       .child(self.measure_outline_room(cx))
       .children(self.render_outline(cx))

@@ -403,7 +403,11 @@ assistants' own folders only the sessions of conversations (`past_sessions` and 
 (not of a conversation that is attached, busy or handed over), unused attachments older than a day, the downloads of the emulator
 setup, thumbnails and crash reports. Agent accounts (the agents' own session logs) and worktrees are only measured.
 
-The attachment cleanup cannot search the database files, so it is handed the saved text (`saved_texts`).
+The attachment cleanup cannot search the database files, so the saved text is handed to it (`visit_saved_texts`) one row at a time,
+read over one connection in one transaction. A row that cannot be read fails the cleanup, which then removes nothing.
+
+An opened database is kept for the rest of the run, at three file descriptors for each folder. The app only has the one folder of the
+conversations, so nothing is evicted.
 
 ### Assistants that outlive the app
 
@@ -414,6 +418,11 @@ development build) for each running turn, with how much of the output is in the 
 (the reply being written, waiting permission requests, queued and held-back messages). The next version takes it over and reads on from there.
 `bun run dev` does the same for the development app it replaces: it leaves a `restarting` file beside the executable before asking
 it to quit, and stops only the app, not the relays.
+
+The relay waits for `input.jsonl`, `stop` and the end of the assistant, the app for `output.jsonl` and `done` (`watch.rs`).
+macOS reports these through kqueue (FSEvents says nothing about writes to a file that stays open) and Linux through inotify, so
+an idle side wakes about once a second. That timer bounds the delay of what is not reported, above all a relay that was killed.
+Windows, and a system that has no watch left, only looks on a timer, at most 200 ms apart.
 Any other quit, closing a window or deleting the conversation ends the assistant; a relay that no app is attached to for ten
 minutes ends it too. Only turns started by a version with relays survive an update.
 

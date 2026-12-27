@@ -22,6 +22,12 @@ fn main() {
   println!("test a_turn_is_taken_over_while_it_waits_for_permission ... ok");
   a_flood_is_taken_over_in_the_middle();
   println!("test a_flood_is_taken_over_in_the_middle ... ok");
+  an_idle_relay_passes_on_input_half_lines_and_the_last_output();
+  println!("test an_idle_relay_passes_on_input_half_lines_and_the_last_output ... ok");
+  a_killed_relay_is_noticed();
+  println!("test a_killed_relay_is_noticed ... ok");
+  a_stopped_relay_ends();
+  println!("test a_stopped_relay_ends ... ok");
 }
 
 /// Applies the events until `stop` holds, and returns how much of the output they took.
@@ -123,4 +129,67 @@ fn a_flood_is_taken_over_in_the_middle() {
   });
   assert!(seen.asked);
   assert!(events.peak_bytes() <= QUEUE_LIMIT);
+}
+
+/// Starts the assistant that writes in halves, and leaves it idle long enough for the waits to reach their longest.
+fn start_idle(folder: &tempfile::TempDir) -> (Process, Events) {
+  let script = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/halves_assistant.sh");
+  let start = Start {
+    program: ("/bin/sh".into(), vec![script.display().to_string()]),
+    folder: folder.path().into(),
+    environment: Vec::new(),
+    relay: Some(Relayed { executable: std::env::current_exe().unwrap(), folder: folder.path().join("relay") }),
+    protocol: &ws_conversation::StreamJsonProtocol,
+  };
+  let started = Process::start(&start).unwrap();
+  thread::sleep(Duration::from_millis(2500));
+  started
+}
+
+/// The position behind the next line.
+fn next_position(events: &mut Events) -> u64 {
+  match block_on(events.next()) {
+    Some(Event::Line(_, position)) => position,
+    _ => panic!("the run ended early"),
+  }
+}
+
+/// Input reaches an idle assistant, a line is passed on once it is whole, and what was written last comes before the end.
+fn an_idle_relay_passes_on_input_half_lines_and_the_last_output() {
+  let folder = tempfile::tempdir().unwrap();
+  let (mut process, mut events) = start_idle(&folder);
+  process.send("go").unwrap();
+  let first = "{\"type\":\"first\"}\n".len() as u64;
+  assert_eq!(next_position(&mut events), first);
+  thread::sleep(Duration::from_millis(2500));
+  process.send("end").unwrap();
+  assert_eq!(next_position(&mut events), first + "{\"type\":\"last\"}\n".len() as u64);
+  assert!(matches!(block_on(events.next()), Some(Event::Closed(said)) if said.is_empty()));
+}
+
+/// A relay that is killed leaves no word that it is done, so only the look behind the notifications finds out.
+fn a_killed_relay_is_noticed() {
+  let folder = tempfile::tempdir().unwrap();
+  let (mut process, mut events) = start_idle(&folder);
+  process.send("go").unwrap();
+  next_position(&mut events);
+  let killed = Instant::now();
+  process.send("kill").unwrap();
+  next_position(&mut events);
+  assert!(matches!(block_on(events.next()), Some(Event::Closed(_))));
+  assert!(killed.elapsed() < Duration::from_secs(10));
+}
+
+/// Dropping the process ends a relay that waits for something to happen.
+fn a_stopped_relay_ends() {
+  let folder = tempfile::tempdir().unwrap();
+  let (process, events) = start_idle(&folder);
+  let relay = folder.path().join("relay");
+  let run = std::fs::read_dir(&relay).unwrap().flatten().map(|entry| entry.path()).find(|path| path.is_dir()).unwrap();
+  drop((process, events));
+  let since = Instant::now();
+  while !run.join("done").exists() {
+    assert!(since.elapsed() < Duration::from_secs(10), "the relay goes on");
+    thread::sleep(Duration::from_millis(5));
+  }
 }

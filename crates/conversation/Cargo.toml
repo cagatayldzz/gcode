@@ -24,6 +24,13 @@ serde = { version = "1", features = ["derive"] }
 serde_json.workspace = true
 turso = { version = "=0.9.0-pre.10", default-features = false }
 
+# A relay and the app wait for each other's files. kqueue reports writes to a file that stays open, which FSEvents does not.
+[target.'cfg(target_os = "macos")'.dependencies]
+kqueue = "1"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+notify = "9.0"
+
 # The test binary is its own relay, so it needs a `main` of its own.
 [[test]]
 name = "relay"

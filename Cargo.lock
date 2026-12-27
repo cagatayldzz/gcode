@@ -8539,6 +8539,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
 
 [[package]]
+name = "stats_alloc"
+version = "0.1.10"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5c0e04424e733e69714ca1bbb9204c1a57f09f5493439520f9f68c132ad25eec"
+
+[[package]]
 name = "str_indices"
 version = "0.4.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -11590,6 +11596,8 @@ dependencies = [
  "futures",
  "getrandom 0.4.4",
  "jiff 1.1.1",
+ "kqueue",
+ "notify",
  "serde",
  "serde_json",
  "tempfile",
@@ -11771,6 +11779,7 @@ dependencies = [
  "base64 0.23.1",
  "fs4",
  "jiff 1.1.1",
+ "memchr",
  "serde",
  "serde_json",
  "sha2",
@@ -11831,6 +11840,7 @@ dependencies = [
  "serde",
  "serde_json",
  "similar 3.3.0",
+ "stats_alloc",
  "tempfile",
  "trash",
  "tree-sitter-agda",

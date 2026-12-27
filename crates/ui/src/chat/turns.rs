@@ -10,6 +10,7 @@ use crate::components::{icon_tile, working_text, KeyboardStop as _};
 use crate::menu::{MenuButton as _, MenuOnRightClick as _};
 use crate::strings::{tr, trf, trn};
 use crate::tool_steps::{self, ToolKind};
+use gpui_kit::base::TextViewState;
 use ws_conversation::TurnFile;
 
 /// Added to the position of a call, for the fold of its row in a list: a group is folded under the position of its first call, which
@@ -63,7 +64,8 @@ pub(super) fn said(id: String, at: u64, cx: &App) -> Stateful<Div> {
 
 impl Chat {
   /// A button that copies a message; a check stands in its place for a moment, as in the Git panel.
-  pub(super) fn copy_button(&self, id: String, text: String, cx: &mut Context<Self>) -> Button {
+  /// `text` is asked for the message only when the button is pressed, so that drawing the button never copies the message.
+  pub(super) fn copy_button(&self, id: String, text: impl Fn(&Self) -> String + 'static, cx: &mut Context<Self>) -> Button {
     let id = SharedString::from(id);
     let copied = self.copied.as_ref() == Some(&id);
     let pressed = id.clone();
@@ -73,10 +75,11 @@ impl Chat {
       .icon(Icon::empty().path(if copied { "icons/check.svg" } else { "icons/copy.svg" }))
       .tooltip(if copied { tr("turnsCopied") } else { tr("commonCopy") })
       .on_click(cx.listener(move |this, _, _, cx| {
+        let text = text(this);
         // The attachments of a sent message come along when it is pasted into a message box.
         let (attached, words) = split_attachments(&text, &this.conversation.folder);
         let carried = crate::carried::copied(&words, &attached, &[]);
-        cx.write_to_clipboard(carried.unwrap_or_else(|| ClipboardItem::new_string(text.clone())));
+        cx.write_to_clipboard(carried.unwrap_or_else(|| ClipboardItem::new_string(text)));
         this.copied = Some(pressed.clone());
         // The copy icon comes back after a moment; the task is the chat's own, so a newer press replaces it.
         this.copied_reset = Some(cx.spawn(async move |this, cx| {
@@ -92,10 +95,17 @@ impl Chat {
 
   /// Text of the assistant. Pictures are not fetched: a reply must not make the app contact an address. A finished selection is
   /// offered for quoting, and a right click has the menu of selected text.
-  pub(super) fn markdown(id: String, text: String, cx: &mut Context<Self>) -> impl IntoElement {
+  ///
+  /// `text` is borrowed, as a reply grows long and is drawn many times: only what was added to it since the last frame is copied.
+  pub(super) fn markdown(id: String, text: &str, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    // The parsed text is kept for as long as the message is drawn in consecutive frames, so messages out of sight hold nothing.
+    let state = window.use_keyed_state(SharedString::from(format!("{id}/text")), cx, |_, cx| TextViewState::markdown(text, cx));
+    // Text that goes on from what the state holds is appended, which parses only the last block again and keeps the selection;
+    // the same text changes nothing.
+    state.update(cx, |state, cx| state.set_text(text, cx));
     let chat = cx.entity().downgrade();
     // The Kit's base view: the component one does not report what is selected.
-    let view = gpui_kit::base::TextView::markdown(SharedString::from(id.clone()), text)
+    let view = gpui_kit::base::TextView::new(&state)
       .selectable(true)
       // Code is there to be taken along, so every block can be copied whole.
       .style(crate::components::transcript_text_style(cx))
@@ -122,7 +132,7 @@ impl Chat {
   }
 
   /// The block of a turn that one item of the list shows; `None` when there turns out to be nothing to show.
-  pub(super) fn render_row(&self, row: Row, cx: &mut Context<Self>) -> Option<AnyElement> {
+  pub(super) fn render_row(&self, row: Row, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
     let Row { start, end, part } = row;
     // The transcript may have lost entries since the list was last brought in step with it.
     let items = self.conversation.items.get(start..end)?;
@@ -161,12 +171,12 @@ impl Chat {
         self.render_steps(&steps, running, cx)
       }
       Part::Said(at) => match self.conversation.items.get(at)? {
-        Item::Reply { text, .. } => Some(Self::markdown(format!("chat-reply-{at}"), text.clone(), cx).into_any_element()),
+        Item::Reply { text, .. } => Some(Self::markdown(format!("chat-reply-{at}"), text, window, cx).into_any_element()),
         _ => None,
       },
-      Part::Writing => Some(Self::markdown(format!("chat-writing-{start}"), self.conversation.writing.clone(), cx).into_any_element()),
+      Part::Writing => Some(Self::markdown(format!("chat-writing-{start}"), &self.conversation.writing, window, cx).into_any_element()),
       Part::Thinking => Some(self.render_thinking(cx)),
-      Part::Answer => Some(self.render_answer(start, items, last, cx)),
+      Part::Answer => Some(self.render_answer(start, items, last, window, cx)),
       Part::Changes => self.render_changes(start, items, last, cx),
       // Built by the list itself, as it is no block of a turn.
       Part::Waiting => None,
@@ -174,26 +184,23 @@ impl Chat {
   }
 
   /// What the turn ended with: the last reply, what went wrong, the files it changed and the actions on the answer.
-  fn render_answer(&self, start: usize, items: &[Item], last: bool, cx: &mut Context<Self>) -> AnyElement {
+  fn render_answer(&self, start: usize, items: &[Item], last: bool, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
     let muted = cx.theme().muted_foreground;
     let working = last && self.conversation.working;
     let answer_at = (!working).then(|| items.iter().rposition(|item| matches!(item, Item::Reply { .. }))).flatten();
     let mut answer: Vec<AnyElement> = Vec::new();
-    // Every reply of the turn is what copying and quoting take.
-    let mut replies = String::new();
-    let (mut answered, mut replied) = (0, 0);
-    let mut asked: Option<String> = None;
+    let end = start + items.len();
+    let (mut answered, mut replied) = (None, 0);
+    let mut asked: Option<usize> = None;
     for (offset, item) in items.iter().enumerate() {
       let at = start + offset;
       match item {
-        Item::User { text, .. } => asked = Some(text.clone()),
+        Item::User { .. } => asked = Some(at),
         Item::Reply { text, at: when } => {
           replied = *when;
-          replies.push_str(text);
-          replies.push_str("\n\n");
-          answered = at;
+          answered = Some(at);
           if answer_at == Some(offset) {
-            answer.push(Self::markdown(format!("chat-reply-{at}"), text.clone(), cx).into_any_element());
+            answer.push(Self::markdown(format!("chat-reply-{at}"), text, window, cx).into_any_element());
           }
         }
         Item::Notice { text } => answer.push(div().text_color(cx.theme().danger).child(text.clone()).into_any_element()),
@@ -204,8 +211,10 @@ impl Chat {
     if !working {
       answer.extend(self.render_changes(start, items, last, cx));
     }
-    if !working && !replies.is_empty() {
-      let reply = self.reply_button(format!("chat-reply-to-{answered}"), replies.trim_end().to_string(), tr("turnsReplyResponse"), cx);
+    if let Some(answered) = answered.filter(|_| !working) {
+      // Every reply of the turn is what copying and quoting take.
+      let replies = move |chat: &Self| chat.replies(start, end);
+      let reply = self.reply_button(format!("chat-reply-to-{answered}"), replies, tr("turnsReplyResponse"), cx);
       // Every answer keeps its actions in sight, but faint; what is used less is behind the last button.
       answer.push(
         h_flex()
@@ -214,13 +223,26 @@ impl Chat {
           .text_color(muted)
           .opacity(0.6)
           .hover(|row| row.opacity(1.))
-          .child(self.copy_button(format!("chat-copy-{answered}"), replies.trim_end().to_string(), cx))
+          .child(self.copy_button(format!("chat-copy-{answered}"), replies, cx))
           .child(reply)
           .child(self.answer_menu(answered, replied, asked, last, cx))
           .into_any_element(),
       );
     }
     v_flex().id(SharedString::from(format!("chat-answer-{start}"))).gap_3().children(answer).into_any_element()
+  }
+
+  /// Every reply among the entries from `start` to `end`, as one text.
+  fn replies(&self, start: usize, end: usize) -> String {
+    let items = self.conversation.items.get(start..end).unwrap_or_default();
+    let replies: Vec<&str> = items
+      .iter()
+      .filter_map(|item| match item {
+        Item::Reply { text, .. } => Some(text.as_str()),
+        _ => None,
+      })
+      .collect();
+    replies.join("\n\n").trim_end().to_string()
   }
 
   /// The message of the user at `at`, or the box that changes it.
@@ -247,7 +269,7 @@ impl Chat {
       }
       false => words.clone(),
     };
-    let reply = self.reply_button(format!("chat-reply-own-{at}"), quoted, tr("turnsReplyMessage"), cx);
+    let reply = self.reply_button(format!("chat-reply-own-{at}"), move |_| quoted.clone(), tr("turnsReplyMessage"), cx);
     // Only the last message can be taken back, and only while nothing waits behind it.
     let undo = (self.later.is_empty() && self.conversation.withdrawable() == Some(at)).then(|| {
       Button::new(SharedString::from(format!("chat-undo-{at}")))
@@ -314,7 +336,10 @@ impl Chat {
           .opacity(0.)
           .group_hover(group, |row| row.opacity(1.))
           .child(div().pr_1().child(said(format!("chat-said-{at}"), when, cx)))
-          .child(self.copy_button(format!("chat-copy-{at}"), text.to_string(), cx))
+          .child({
+            let sent = text.to_string();
+            self.copy_button(format!("chat-copy-{at}"), move |_| sent.clone(), cx)
+          })
           .child(edit)
           .child(reply)
           .children(restore)
@@ -435,7 +460,7 @@ impl Chat {
   }
 
   /// The button after the actions of an answer: when it was given, asking again and, for the last one, going on in a new thread.
-  fn answer_menu(&self, answered: usize, replied: u64, asked: Option<String>, last: bool, cx: &mut Context<Self>) -> impl IntoElement {
+  fn answer_menu(&self, answered: usize, replied: u64, asked: Option<usize>, last: bool, cx: &mut Context<Self>) -> impl IntoElement {
     let chat = cx.entity().downgrade();
     let working = self.conversation.working;
     // The time starts the menu as its heading, so its first letter is a capital.
@@ -449,14 +474,16 @@ impl Chat {
       .icon(Icon::empty().path("icons/ellipsis.svg"))
       .tooltip(tr("commonMore"))
       .native_dropdown_menu(move |menu, _, _| {
-        let retry = asked.clone().map(|message| {
+        let retry = asked.map(|asked| {
           let chat = chat.clone();
           PopupMenuItem::new(tr("commonTryAgain")).icon(Icon::empty().path("icons/rotate-cw.svg")).disabled(working).on_click(move |_, _, cx| {
             let _ = chat.update(cx, |chat, cx| {
+              let Some(Item::User { text, .. }) = chat.conversation.items.get(asked) else { return };
+              let message = text.clone();
               // Asking again is sending, so the list goes to where the new turn is.
               chat.stick_to_end();
               chat.take_up_choices(cx);
-              chat.send(message.clone(), cx)
+              chat.send(message, cx)
             });
           })
         });
@@ -700,6 +727,7 @@ impl Chat {
     if !self.open_turns.insert(turn) {
       self.open_turns.remove(&turn);
     }
+    self.rows.refold(turn);
     cx.notify();
   }
 
@@ -751,10 +779,10 @@ impl Chat {
   }
 
   /// Replying puts the quoted words above the box; the next message quotes them.
-  fn reply_button(&self, id: String, quoted: String, tooltip: &'static str, cx: &mut Context<Self>) -> Button {
+  fn reply_button(&self, id: String, quoted: impl Fn(&Self) -> String + 'static, tooltip: &'static str, cx: &mut Context<Self>) -> Button {
     Button::new(SharedString::from(id)).ghost().xsmall().icon(Icon::empty().path("icons/reply.svg")).tooltip(tooltip).on_click(cx.listener(
       move |this, _, window, cx| {
-        this.replying = Some(quoted.clone());
+        this.replying = Some(quoted(this));
         this.focus(window, cx);
         cx.notify();
       },
