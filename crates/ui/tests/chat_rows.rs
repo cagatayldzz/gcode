@@ -23,7 +23,7 @@ struct Chat {
 }
 
 impl Chat {
-  /// A conversation of `turns` finished turns of five entries each, already in the list.
+  /// A conversation of `turns` finished turns of four entries each, already in the list.
   fn of(turns: usize) -> Self {
     let mut chat = Self::default();
     for turn in 0..turns {
@@ -143,7 +143,7 @@ fn folding_reads_the_folded_turn_alone() {
   for _ in 0..2 {
     chat.fold(turn);
     let visited = chat.sync();
-    assert_eq!(visited.items, 5, "{visited:?}");
+    assert_eq!(visited.items, 4, "{visited:?}");
     chat.assert_like_rebuilt();
   }
 }
@@ -229,8 +229,10 @@ fn measure_the_work_of_a_frame() {
         let region = Region::new(ALLOCATOR);
         let started = Instant::now();
         black_box(chat.model.sync(&mut chat.conversation.items, state, &chat.open));
-        times.push(started.elapsed());
-        allocations = allocations.max(region.change().allocations + region.change().reallocations);
+        let took = started.elapsed();
+        let counted = region.change();
+        allocations = allocations.max(counted.allocations + counted.reallocations);
+        times.push(took);
         let now = chat.model.visited();
         (visited.items, visited.rows) = (visited.items.max(now.items), visited.rows.max(now.rows));
       }

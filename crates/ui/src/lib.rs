@@ -19,9 +19,9 @@ pub use browser::local_address;
 pub use browser::sign_ins::{kept_cookie, KEPT_FOR};
 pub use browser_tools::{enable_browser_tools, run_browser_tools};
 pub mod carried;
+mod change_view;
 // What the list of messages is made of, public for its tests.
 pub mod chat_rows;
-mod change_view;
 mod close_order;
 mod debug_marks;
 pub use debug_marks::{DebugContinue, DebugPause, DebugStepInto, DebugStepOut, DebugStepOver, DebugStop, DebugTestAtCursor, ToggleBreakpoint};

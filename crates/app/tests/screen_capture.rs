@@ -118,7 +118,8 @@ fn seed(root: &Path, start: Start) {
       },
       ws_conversation::Item::Worked { milliseconds: 48_000 },
       ws_conversation::Item::Reply { text: reply.into(), at: conversation.updated },
-    ];
+    ]
+    .into();
     ws_conversation::save(&data.join("conversations"), &conversation).unwrap();
   }
 }
