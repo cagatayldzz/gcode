@@ -38,9 +38,13 @@ pub struct Review {
 impl Review {
   /// The review of a request. `sent_whole` says that the phone already gets all of what is agreed to.
   pub fn new(id: &str, tool: &str, input: &Value, suggestions: &Value, sent_whole: bool) -> Self {
+    // Keys are sorted here because `serde_json/preserve_order`, which another crate of the same build may turn on, would
+    // otherwise change the text and the revision of the same request.
+    let mut content = serde_json::json!([id, tool, input, suggestions]);
+    content.sort_all_objects();
     // Everything an approval acts on counts, so that a request replaced under the same id has another revision.
-    let revision = fingerprint(&serde_json::json!([id, tool, input, suggestions]).to_string());
-    Self { input: serde_json::to_string_pretty(input).unwrap_or_default(), revision, sent_whole }
+    let revision = fingerprint(&content.to_string());
+    Self { input: serde_json::to_string_pretty(&content[2]).unwrap_or_default(), revision, sent_whole }
   }
 
   /// The start of the input, marked when there is more.

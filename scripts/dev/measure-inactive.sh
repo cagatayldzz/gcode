@@ -35,6 +35,8 @@ done
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 prefix="$("$root/scripts/lib/product.sh" env_prefix)"
 export LC_ALL=C
+# Read once: the checkout can move while this runs. Name the built commit here when the executable is from another one.
+commit=${MEASURED_COMMIT:-$(git -C "$root" rev-parse --short HEAD)}
 # The time a window state is left alone before it is measured.
 settle=15
 # Saved conversations in the data folder, so that the looks at them cost what they do in real use.
@@ -103,6 +105,14 @@ prepare() {
   done
 }
 
+# Starts the app on this run's data.
+start_app() {
+  env "${prefix}_DATA_DIR=$data" "${prefix}_RETURN_TRACE=$data/return.txt" "$app_binary" >"$work/app.log" 2>&1 &
+  app=$!
+  sleep 8
+  kill -0 "$app" || { echo "The app did not stay up:" >&2; cat "$work/app.log" >&2; exit 1; }
+}
+
 # The app, then every process it started or that works on this run's data (the session host detaches itself).
 processes() {
   {
@@ -114,7 +124,7 @@ processes() {
 
 # One measurement of the state the windows are in now; appends one row.
 measure() {
-  local count=$1 repeat=$2 state=$3 ids top_power
+  local count=$1 repeat=$2 state=$3 ids top_power front disturbed=no
   sleep "$settle"
   ids=$(processes)
   # The list is meant to be split into arguments.
@@ -122,10 +132,23 @@ measure() {
   "$work/probe" usage $ids >"$work/before.csv"
   # The second sample of `top` covers the interval; its POWER column is the energy impact of Activity Monitor.
   top -l 2 -s "$seconds" -stats pid,power >"$work/top.txt"
+  # A process that ended has no counters, which would read as no work at all.
+  if ! kill -0 "$app" 2>/dev/null; then
+    cp "$work/app.log" "$out/app.log"
+    echo "The app ended while $state was measured; see $out/app.log." >&2
+    exit 1
+  fi
   # shellcheck disable=SC2086
   "$work/probe" usage $ids >"$work/after.csv"
+  # A row counts only when nobody touched the computer and the window that should be in front still was.
+  (($("$work/probe" idle) >= seconds)) || disturbed=input
+  front=$(osascript -e 'tell application "System Events" to get unix id of first process whose frontmost is true')
+  case "$state" in
+    visible) [[ "$front" == "$app" ]] || disturbed=front ;;
+    unfocused | occluded) [[ "$front" == "$helper" ]] || disturbed=front ;;
+  esac
   top_power=$(awk -v app="$app" '$1 == "PID" { sample++ } sample == 2 && $1 + 0 == app { print $2 }' "$work/top.txt")
-  awk -F, -v app="$app" -v prefix="$(git -C "$root" rev-parse --short HEAD),$count,$repeat,$state,$seconds" -v power="${top_power:-unavailable}" '
+  awk -F, -v app="$app" -v prefix="$commit,$count,$repeat,$state,$seconds,$disturbed" -v power="${top_power:-unavailable}" '
     NR == FNR { for (i = 2; i <= 7; i++) before[$1, i] = $i; seen[$1] = 1; next }
     seen[$1] {
       side = $1 == app ? "app" : "child"
@@ -156,7 +179,7 @@ time_return() {
   fi
 }
 
-[[ -f "$out/rows.csv" ]] || echo 'commit,windows,repeat,state,seconds,app_cpu_ms,app_collected_children_cpu_ms,app_idle_wakeups,app_interrupt_wakeups,app_energy_mj,app_footprint_kib,app_energy_impact,children_cpu_ms,children_idle_wakeups,children_interrupt_wakeups,children_energy_mj,children_footprint_kib' >"$out/rows.csv"
+[[ -f "$out/rows.csv" ]] || echo 'commit,windows,repeat,state,seconds,disturbed,app_cpu_ms,app_collected_children_cpu_ms,app_idle_wakeups,app_interrupt_wakeups,app_energy_mj,app_footprint_kib,app_energy_impact,children_cpu_ms,children_idle_wakeups,children_interrupt_wakeups,children_energy_mj,children_footprint_kib' >"$out/rows.csv"
 [[ -f "$out/returns.csv" ]] || echo 'windows,repeat,state,return_ms' >"$out/returns.csv"
 {
   printf 'chip: %s\n' "$(sysctl -n machdep.cpu.brand_string)"
@@ -173,11 +196,15 @@ caffeinate -d -w $$ &
 for repeat in $(seq 1 "$repeats"); do
   for count in $window_counts; do
     prepare "$count"
-    env "${prefix}_DATA_DIR=$data" "${prefix}_RETURN_TRACE=$data/return.txt" "$app_binary" >"$work/app.log" 2>&1 &
-    app=$!
-    sleep 8
-    kill -0 "$app" || { echo "The app did not stay up:" >&2; cat "$work/app.log" >&2; exit 1; }
-    for number in $(seq 2 "$count"); do
+    # A first launch takes the conversation files into the database. They are removed afterwards, as an installed app keeps
+    # none, and every look at them would otherwise be counted.
+    start_app
+    stop_all
+    sleep 2
+    rm "$data"/conversations/*.json
+    start_app
+    # `seq` counts downwards on macOS when the end is below the start, so the bounds are written out.
+    for ((number = 2; number <= count; number++)); do
       windows open "$app" "Window $number"
       sleep 3
     done
@@ -197,7 +224,7 @@ for repeat in $(seq 1 "$repeats"); do
       helper=$!
       measure "$count" "$repeat" "$state"
       ((repeat > 1)) || sample "$app" 10 -file "$out/sample-$count-$state.txt" >/dev/null 2>&1
-      kill "$helper"
+      kill "$helper" 2>/dev/null || echo "The $mode window ended early." >&2
       wait "$helper" 2>/dev/null || true
       helper=""
       time_return "$count" "$repeat" "$state"
