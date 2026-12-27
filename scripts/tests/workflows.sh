@@ -49,6 +49,9 @@ assert_contains "types: [requested, completed]" "$(cat .github/workflows/retry.y
 assert_contains "bash scripts/release/release.sh watch" "$(cat .github/workflows/retry.yml)" "jobs that wait too long for a runner are queued again"
 assert_contains "scripts/ci/test-workspace.sh core" "$tests" "release and CI share Rust test selection"
 assert_contains "bash scripts/tests/run.sh" "$tests" "the release tests run the release automation tests"
+# A cache name that CI never saves is not an error for the runner: every release would silently build from nothing.
+assert_contains "shared-key: core-linux-\${{ strategy.job-index }}" "$ci" "CI saves one cache per test shard"
+assert_contains "shared-key: core-linux-0" "$tests" "the release restores a cache that CI saves"
 for platform in macos-arm64 linux-x86_64 linux-aarch64 windows-x86_64; do
   assert_contains "platform: $platform" "$release" "the release matrix builds $platform"
 done

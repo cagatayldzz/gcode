@@ -32,12 +32,13 @@ runs:
       shell: bash
       run: bash scripts/ci/test-workspace.sh full
 
-    # Core packages. Restore the cache that CI saves from main, so the release compiles only what changed. The release never saves
-    # it: the CI run of the same commit keeps it fresh.
+    # Core packages. Restore the cache that CI saves from main, so the release compiles only what changed. CI saves one cache per
+    # test shard, under the name of the shard's job index; the first shard holds the packages with the heaviest dependencies. The
+    # release never saves it: the CI run of the same commit keeps it fresh.
     - uses: Swatinem/rust-cache@v2
       if: inputs.target == 'core'
       with:
-        shared-key: core-linux
+        shared-key: core-linux-0
         save-if: false
     - name: Test release automation
       if: inputs.target == 'core'
@@ -65,14 +66,7 @@ runs:
         mkdir -p ~/.cargo
         cat scripts/ci/quick-profile.toml >> ~/.cargo/config.toml
 
-    - name: Test the terminal
-      if: inputs.target == 'linux'
-      shell: bash
-      run: cargo test --locked -p ws-terminal
-    - name: Test backup and restore
-      if: inputs.target == 'linux'
-      shell: bash
-      run: cargo test --locked -p ws-storage --test backup --test restore && cargo test --locked -p ws-hosting --test secrets_backup && cargo test --locked -p ws-cli --test backup --test backup_end_to_end
+    # The terminal, backup and restore tests are not repeated for Linux: the core target runs them on the same system.
     - name: Build the app
       if: inputs.target == 'linux'
       shell: bash
@@ -106,7 +100,7 @@ runs:
       shell: bash
       env:
         REQUIRE_SYSTEM_CLIPBOARD: "1"
-      run: cargo test --locked -p ws-app --test clipboard --test shortcuts
+      run: cargo test --locked -p ws-desktop --test clipboard --test shortcuts
     - name: Build the app
       if: inputs.target == 'windows'
       shell: bash

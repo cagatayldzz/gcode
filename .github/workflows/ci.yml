@@ -31,14 +31,15 @@ jobs:
       - uses: actions/checkout@v7
       # With no name, rustup installs what rust-toolchain.toml says (version and components).
       - run: rustup toolchain install
-      - name: Test release automation
-        run: bash scripts/tests/run.sh
-      - name: Check formatting
-        run: cargo fmt --all -- --check
+      # Restored first: the release automation tests read the dependency list, which would otherwise download every crate.
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: ci-lint-linux
           save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Test release automation
+        run: bash scripts/tests/run.sh
+      - name: Check formatting
+        run: cargo fmt --all -- --check
       - name: Lint core packages
         run: bash scripts/ci/test-workspace.sh core lint
 
