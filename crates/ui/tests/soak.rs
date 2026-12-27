@@ -182,7 +182,9 @@ fn press_card(cx: &mut TestAppContext, handle: AnyWindowHandle, card: &str, butt
 fn close(cx: &mut TestAppContext, handle: AnyWindowHandle, card: &str) {
   let before = census(cx, handle).conversations;
   press_card(cx, handle, card, gpui_kit::MouseButton::Right);
+  dbg_names(cx, handle, "menu");
   for keys in ["up", "enter", "enter"] {
+    dbg_names(cx, handle, keys);
     cx.update_window(handle, |_, window, cx| {
       window.render_frame(cx);
       window.dispatch_keystroke(gpui_kit::Keystroke::parse(keys).unwrap(), cx);
@@ -431,4 +433,12 @@ fn conversations_give_back_what_they_own(cx: &mut TestAppContext) {
   let kept = census(cx, handle);
   assert!(kept.conversations == 1 && kept.conversation_listeners == 2 && kept.working == 1, "a kept conversation must show: {kept:?}");
   assert!(kept.conversation_tasks > 0 && children() > 0, "its tasks and its process must show: {kept:?}");
+}
+
+fn dbg_names(cx: &mut TestAppContext, handle: AnyWindowHandle, at: &str) {
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    let names: BTreeSet<String> = window.elements().into_iter().filter_map(|e| { let p = format!("{:?}", e.path()); (p.contains("menu") || p.contains("dialog") || p.contains("alert")).then(|| p.chars().rev().take(160).collect::<String>().chars().rev().collect()) }).collect();
+    eprintln!("AT {at}: {names:#?}");
+  }).unwrap();
 }
