@@ -17,7 +17,17 @@ pub const OLDEST_PHONE_VERSION: u32 = 1;
 
 /// The methods this computer answers, told to the phone so that it offers only those. A computer that lists none answers the ones
 /// of version 1, so a new method has to be added here to be offered.
-pub const CAPABILITIES: &[&str] = &["overview", "thread", "watch", "send", "start", "input", "answer", "reply", "stop"];
+pub const CAPABILITIES: &[&str] =
+  &["overview", "thread", "watch", "send", "start", "input", "answer", "reply", "stop", "folder", "file", "git", "terminals", "screen"];
+
+/// Whose folder a look at files or the repository means: a listed project's, or the one a conversation works in.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+pub struct Place {
+  #[serde(default)]
+  pub project: Option<String>,
+  #[serde(default)]
+  pub thread: Option<String>,
+}
 
 /// What the user decided about a permission or a plan.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
@@ -57,6 +67,27 @@ pub enum Method {
   Reply { thread: String, request: String, answers: Vec<(String, String)> },
   /// Ends the running turn.
   Stop { thread: String },
+  /// The entries of a folder; `path` is relative to the place, empty for the place itself.
+  Folder {
+    #[serde(flatten)]
+    place: Place,
+    path: String,
+  },
+  /// The text of a file, relative to the place.
+  File {
+    #[serde(flatten)]
+    place: Place,
+    path: String,
+  },
+  /// The branch and the changed files of the place's repository.
+  Git {
+    #[serde(flatten)]
+    place: Place,
+  },
+  /// The terminals of a listed project; an empty one means those of the home folder.
+  Terminals { project: String },
+  /// What one of those terminals shows.
+  Screen { project: String, terminal: String },
 }
 
 /// A request waiting for the application's answer.

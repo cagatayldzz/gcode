@@ -12,6 +12,8 @@ public final class Session: Identifiable {
   public private(set) var problem: String?
   /// Whether that was because the two apps do not fit, which is not a matter of the network.
   public private(set) var outdated = false
+  /// Whether it was because the computer no longer accepts the pairing, which only pairing again repairs.
+  public private(set) var unpaired = false
   /// What the computer said of itself; nil before it was reached.
   public private(set) var host: HostInfo?
   /// Why the last thing the user did failed.
@@ -50,7 +52,7 @@ public final class Session: Identifiable {
         overview = value
         overviewRevision = revision
       }
-      (problem, outdated) = (nil, false)
+      (problem, outdated, unpaired) = (nil, false, false)
     } catch {
       note(error)
     }
@@ -63,7 +65,7 @@ public final class Session: Identifiable {
     do {
       let answer = try await client.call(.thread(thread), as: ThreadDetail.self, known: known)
       guard !closed else { return nil }
-      (problem, outdated) = (nil, false)
+      (problem, outdated, unpaired) = (nil, false, false)
       await greeted()
       guard !closed else { return nil }
       if case .value(let value, let revision) = answer { return (value, revision) }
@@ -76,8 +78,13 @@ public final class Session: Identifiable {
 
   /// Keeps a conversation current until the task is cancelled, which the screen does when it is no longer visible. The computer
   /// sends the changes; after a lost connection or a gap the subscription is opened again from the feed's cursor. A computer that
-  /// cannot subscribe is asked every second while a turn runs and every three otherwise.
-  public func follow(_ thread: String, into feed: ThreadFeed, retry: Duration = .seconds(2)) async {
+  /// cannot subscribe is asked every second while a turn runs and every three otherwise. A subscription that had held for
+  /// `settled` is opened again after `soon`, since a cut network is usually back at once; one that had not waits for `retry`, so
+  /// that an absent computer does not keep the radio busy.
+  public func follow(
+    _ thread: String, into feed: ThreadFeed, retry: Duration = .seconds(2), soon: Duration = .milliseconds(200),
+    settled: Duration = .seconds(5)
+  ) async {
     var polls = false
     while !closed && !Task.isCancelled {
       if polls {
@@ -85,20 +92,23 @@ public final class Session: Identifiable {
         try? await Task.sleep(for: .seconds(feed.detail?.working == true ? 1 : 3))
         continue
       }
+      // When the subscription delivered its first line; nil while it has not.
+      var since: ContinuousClock.Instant?
       do {
-        try await receive(thread, into: feed)
+        try await receive(thread, into: feed) { since = since ?? .now }
       } catch RemoteError.unsupported {
         polls = true
         continue
       } catch {
         note(error)
       }
-      try? await Task.sleep(for: retry)
+      let held = since.map { $0.duration(to: .now) >= settled } ?? false
+      try? await Task.sleep(for: held ? soon : retry)
     }
   }
 
   /// Takes the lines of one subscription until it fails.
-  private func receive(_ thread: String, into feed: ThreadFeed) async throws {
+  private func receive(_ thread: String, into feed: ThreadFeed, received: () -> Void) async throws {
     let stream = try await client.watch(thread: thread, known: feed.cursor)
     feed.isStreaming = true
     defer {
@@ -110,7 +120,8 @@ public final class Session: Identifiable {
       // The screen or the pairing may have gone while waiting.
       guard !closed, !Task.isCancelled else { return }
       try feed.take(line)
-      (problem, outdated) = (nil, false)
+      received()
+      (problem, outdated, unpaired) = (nil, false, false)
     }
   }
 
@@ -130,6 +141,19 @@ public final class Session: Identifiable {
     // An answer that arrives after the pairing was given up is dropped like every other.
     guard !closed, case .value(let input, _) = answer else { throw RemoteError.unreachable }
     return input
+  }
+
+  /// Reads something the computer only shows, such as a folder or a terminal. Nil while it is the same as `known`; a failure
+  /// is thrown, so that the screen can say it in its place.
+  public func read<Value: Decodable & Sendable>(_ request: Request, as type: Value.Type, known: String? = nil) async throws
+    -> (value: Value, revision: String)?
+  {
+    guard !closed else { throw RemoteError.unreachable }
+    let answer = try await client.call(request, as: type, known: known)
+    guard !closed else { throw RemoteError.unreachable }
+    await greeted()
+    guard case .value(let value, let revision) = answer else { return nil }
+    return (value, revision)
   }
 
   /// Does what the user asked and says whether it worked.
@@ -171,6 +195,7 @@ public final class Session: Identifiable {
     guard !closed, !Task.isCancelled else { return }
     problem = error.localizedDescription
     if case RemoteError.incompatible = error { outdated = true } else { outdated = false }
+    unpaired = error as? RemoteError == .unpaired
   }
 
   /// Keeps why something the user did failed.

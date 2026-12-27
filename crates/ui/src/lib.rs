@@ -63,6 +63,8 @@ mod find_bar;
 // The native frame-delivery profile, built only on request.
 #[cfg(all(feature = "frame-profile", unix))]
 pub mod frame_profile;
+// What mobile access serves and who owns it.
+mod host;
 mod hosting_listing;
 mod image_menu;
 mod job_scope;
@@ -89,6 +91,8 @@ pub mod large_file;
 pub mod limit_quiet;
 mod pull_request_review;
 mod remote;
+// What a paired phone only looks at: files, repositories and terminals.
+mod remote_views;
 pub use remote::enable_remote_access;
 mod shortcut_editor;
 pub mod strings;

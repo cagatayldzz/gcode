@@ -11737,6 +11737,8 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "ws-conversation",
+ "ws-git",
  "ws-product",
  "ws-storage",
 ]

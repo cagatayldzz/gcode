@@ -4,6 +4,36 @@ The mobile app (`apps/gcode-ios`, iOS 17 or later) follows and continues the con
 they ask of the user, shows a transcript as it is written, sends messages, answers permission requests, questions and plans, stops a
 turn and starts a conversation in a listed project. The assistants, the files and the credentials stay on the computer.
 
+## Moving around
+
+The app has the desktop's areas as tabs: **Activity** (the conversations), **Code**, **Git** and **Terminal**. Code, Git and Terminal
+only read: files are not edited, nothing is staged and nothing is typed into a terminal. An area is left out when the computer does
+not list the methods it needs. Each tab is a split view, so a wide window shows the list beside what is picked. A changed file of a
+conversation opens in Code, read from the folder the conversation works in; going back to Activity leads to the same conversation,
+draft and place.
+
+The project is picked from the folder button. The app keeps, for one pairing and on the phone only, the open tab and conversation,
+drafts, the line each file was left at and, per project, the folder, file and terminal. Unpairing removes it. ⌘1 to ⌘4 change the
+tab, ⌘N starts a conversation, ⌘R reads again and ⌘↩ sends.
+
+A link leads to a place; it never sends or answers anything:
+
+| Link after `<name in lower case>://open/` | Shows |
+| --- | --- |
+| `activity`, `thread?id=…` | the list, one conversation |
+| `code?project=…&file=…` | a project's files; `file` is optional and relative to the project |
+| `git?project=…` | a project's branch and changes |
+| `terminal?project=…&id=…` | a project's terminals; `id` is optional and lasts as long as the computer's app runs |
+
+## Looking at files, Git and terminals
+
+`folder`, `file` and `git` name a listed `project` or a `thread`, whose working folder is then meant; the phone never names a folder of
+its own. Paths are relative and may not leave that folder, by `..` or through a link, and `.git` is neither listed nor read
+(`browse.rs`). A file is sent up to 200,000 bytes and only as text, a folder up to 2,000 entries, and both say when they are cut. These
+three run off the interface thread. `terminals` and `screen` show the open terminals of a listed project or of the home folder (an
+empty name): the last 500 lines, with what looks like a secret replaced, which cannot promise to find every one. Files are sent as
+they are, so a paired phone can read every file of a listed project.
+
 ## Pairing
 
 Settings → Mobile switches access on and shows a QR code. The phone's camera (or the app's scanner, or the pasted link) reads
@@ -16,7 +46,8 @@ Settings → Mobile switches access on and shows a QR code. The phone's camera (
 | `token` | the pairing secret, 256 random bits |
 | `pin` | SHA-256 of the computer's certificate |
 
-The phone keeps the pairing in its Keychain, for that device only. **Unpair all phones** makes a new secret and closes every
+The phone keeps the pairing in its Keychain, for that device only, readable while the phone is unlocked (from the first unlock on
+with notifications on, see below). **Unpair all phones** makes a new secret and closes every
 connection.
 
 In the app, everything known through a pairing belongs to its `Session` (`apps/gcode-ios/Core`). Pairing again or unpairing closes
@@ -34,8 +65,8 @@ line, one request at a time (a subscription, below, has a connection of its own)
 ← {"id":2,"unchanged":true}            or {"id":2,"ok":{…},"revision":"…"}   or {"id":2,"error":"…"}
 ```
 
-Methods: `overview`, `thread`, `watch`, `send`, `start`, `input`, `answer`, `reply`, `stop` (`crates/remote/src/protocol.rs`, and
-`apps/gcode-ios/Core` for the other end). The list of conversations is asked for again every three seconds while it is on screen; an
+Methods: `overview`, `thread`, `watch`, `send`, `start`, `input`, `answer`, `reply`, `stop`, `folder`, `file`, `git`, `terminals`, `screen` (`crates/remote/src/protocol.rs`, and
+`apps/gcode-ios/Core` for the other end). The list of conversations is asked for again every three seconds while the app is in front; an
 unchanged answer costs a few bytes. Connections, line length and waiting times are limited (`server.rs`).
 
 ## Following a conversation
@@ -53,7 +84,8 @@ While a conversation is on screen the phone opens a second connection and sends 
   different (`items`, with `earlier` and `total`, so that entries taken back go too) and each other field, `queued` and `requests`
   included, as a whole (`change.rs`).
 - The cursor is the conversation's revision. A phone that reconnects names it and is sent the conversation only when it changed
-  meanwhile, once and whole. A change whose `from` is not the phone's cursor, or whose entries do not add up, is a gap: the phone
+  meanwhile, once and whole. It reconnects 200 ms after losing a subscription that had held for five seconds, and after two
+  seconds otherwise. A change whose `from` is not the phone's cursor, or whose entries do not add up, is a gap: the phone
   drops its cursor and subscribes again. Nothing is kept on the computer for a phone that is away.
 - The application raises a `Signal` when the conversation changes, or reply text arrives for one that is not being drawn; the signal holds one mark, not events. The connection
   then asks for the conversation and sends the difference, at most every 100 ms. A slow phone therefore gets fewer, larger changes
@@ -74,6 +106,8 @@ being in the phone's model, without drawing it.
 | bytes in a quiet minute | under 200, four pings | about 260 for each request |
 | reads of the conversation: during the reply / quiet | about 10 a second / none | 1 a second / 1 for each request |
 
+What the app costs under load, and how that is measured again, is in [mobile-performance.md](mobile-performance.md).
+
 ## Approvals
 
 A request's input is sent with the conversation up to 1,500 characters and marked `complete: false` when it is longer; `input`
@@ -81,6 +115,52 @@ returns all of it. Allow and Always (`answer`) have to name the request's `revis
 request that was replaced is not agreed to (`review.rs`); the phone offers it only once the whole input is on screen. An input over
 100,000 characters is marked `desktop` and allowed at the computer only. Deny needs neither. A phone that does not name a revision
 can only deny.
+
+## Notifications
+
+Off until the user switches them on in the app's settings, which then asks iOS for permission. They are **local notifications**:
+the phone makes them from what it reads from the paired computer itself. No server, vendor relay or push token is involved, and
+everything else works the same with them off.
+
+iOS starts the app now and then (`BGAppRefreshTask`, asked for at most every 15 minutes). It asks for `overview` over the usual
+pinned connection and reports what is new (`Notifier` and `AlertLedger` in `apps/gcode-ios/Core`):
+
+| Event | Told once per |
+| --- | --- |
+| a request waits | request id (`pending` in the summary; a computer without it: per time the conversation starts waiting) |
+| work finished and not looked at | time the conversation goes from anything else to unread and idle |
+
+- The notification's name is made of the computer, conversation and request, so a second delivery replaces the first. An answered
+  request's notification is taken back at the next look.
+- What the app has just had on screen is recorded without notifying, when it comes to the front and when it leaves. So is the first
+  look of a pairing.
+- It shows a fixed sentence and the project's folder name: no title (it comes from the first message), request input or reply.
+- Only `overview` is asked for. `thread` would mark the conversation read on the computer.
+- A notification has no buttons. Tapping it opens the conversation of that computer, reads it again and says when the request was
+  already answered; approving works as always, on what is on screen.
+- A refused permission leaves the switch off. A refused secret (unpaired on the computer) takes back every notification and ends
+  the looks; unpairing on the phone does the same.
+
+Trade-offs:
+
+- **Late or never.** iOS decides when the app runs, by how it is used and by battery; often it is much later than 15 minutes, and
+  not at all for an app that was swiped away, or with Background App Refresh or Low Power Mode against it.
+- **Reach.** The computer has to be awake and reachable at that moment (local network, or a private network such as Tailscale).
+- **Secret while locked.** A look usually happens with the phone locked, so with notifications on the pairing is readable from the
+  first unlock after a restart. Switching them off restores the stricter setting.
+
+### Push, not built
+
+Timely delivery needs Apple's push service, which only takes messages from a sender holding the app team's key. That key cannot be
+shipped in the desktop app, so it would take a relay run by the project. Before that is built, it has to hold to:
+
+- its own opt-in, apart from local notifications, with direct-only use unchanged;
+- payloads of an opaque event id only, so that the phone reads everything else from the computer (no title, project, input or text);
+- the device token given over the paired connection, and dropped there and at the relay when unpairing or switching off;
+- the trade-off said to the user: the relay and Apple learn the device, the computer's address and when something happened.
+
+**Live Activities** were considered for ongoing work and left out: they are updated only while the app runs or by push, so without
+a relay one would mostly show a state that is no longer true. They belong to the push step above.
 
 ## Versions and capabilities
 
@@ -104,10 +184,22 @@ handshakes in `crates/remote/tests/fixtures/handshake.json`.
 `chat/remote.rs` acts on a conversation as its controls would, and `workspace/remote.rs` turns conversations into data. Nothing the
 phone does opens a dialog on the computer: what would need one (trusting a project, full access) is refused and said on the phone.
 
+## Availability
+
+The service starts and stops with the Mobile access switch. What it serves belongs to the profile windows (`host.rs`). While the
+server listens, closing the last of them (**Log Out**; the close button only minimizes) hides the app on macOS, and minimizes the
+window elsewhere, instead of destroying it. Assistants keep running, and the Dock icon brings back the same window, so no
+conversation gets a second process. Switching mobile access off closes every connection; from then on Log Out destroys the window.
+Quitting ends the service.
+
+The phone tells an unreachable computer (asleep, offline, app quit or access off; the pairing is kept) from a refused secret
+(`unpaired`), which only pairing again repairs.
+
 ## Limits
 
-- The desktop app has to run, with a window open, and the computer has to be awake.
-- There are no push notifications: the phone learns of a waiting request while the app is in front.
+- The desktop app has to run and the computer has to be awake.
+- There are no push notifications: away from the app, the phone learns of a waiting request only when iOS lets it look
+  ([Notifications](#notifications)).
 - Away from the local network a private network such as Tailscale is needed; nothing goes through a server of ours.
 - Committing, pushing and merging stay on the computer.
 - When the macOS firewall is on, it asks once whether the app may accept connections.

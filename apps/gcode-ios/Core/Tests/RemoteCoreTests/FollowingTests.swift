@@ -114,6 +114,18 @@ private actor ScriptedClient: RemoteCalling {
   #expect(await client.cursors == [nil, nil])
 }
 
+@MainActor @Test(.timeLimit(.minutes(1))) func aSubscriptionThatHadHeldIsOpenedAgainSoon() async {
+  let client = ScriptedClient([[snapshot("a", writing: "", items: [])]])
+  let session = Session(pairing: Pairing(hosts: ["a"], port: 1, token: "s", pin: ""), client: client)
+  let feed = ThreadFeed()
+  // The long pause would outlast the test, so only the short one can bring the second subscription.
+  let task = Task { await session.follow("t", into: feed, retry: .seconds(600), soon: .milliseconds(1), settled: .zero) }
+  while await client.cursors.count < 2 { await Task.yield() }
+  task.cancel()
+  await task.value
+  #expect(await client.cursors == [nil, "a"])
+}
+
 @MainActor @Test func aComputerThatCannotSubscribeIsAsked() async {
   let (_, client) = await follow([])
   #expect(await client.asked > 0)

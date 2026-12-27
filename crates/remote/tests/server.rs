@@ -20,6 +20,9 @@ use ws_remote::{pairing_link, Identity, Method, Server, Signal, CAPABILITIES};
 /// The handshakes of old and new peers, which the mobile app's tests read too.
 const HANDSHAKES: &str = include_str!("fixtures/handshake.json");
 
+/// Conversations and the change between them, which the mobile app's tests read too.
+const WIRE: &str = include_str!("fixtures/wire.json");
+
 /// Accepts the test server's self-signed certificate. The phone compares its fingerprint instead.
 #[derive(Debug)]
 struct AnyCertificate;
@@ -147,7 +150,8 @@ fn answers_old_and_new_phones() {
 /// Every listed capability is a method the computer reads, so that nothing is offered that would not be understood.
 #[test]
 fn lists_only_known_methods() {
-  let fields = json!({ "thread": "a", "text": "b", "project": "c", "request": "d", "decision": "allow", "answers": [] });
+  let fields =
+    json!({ "thread": "a", "text": "b", "project": "c", "request": "d", "decision": "allow", "answers": [], "path": "e", "terminal": "f" });
   for capability in CAPABILITIES {
     let mut request = fields.clone();
     request["method"] = json!(capability);
@@ -276,6 +280,22 @@ fn sends_changes_to_a_watching_phone() {
   let reads = conversation.reads.load(Ordering::SeqCst);
   std::thread::sleep(std::time::Duration::from_millis(500));
   assert_eq!(conversation.reads.load(Ordering::SeqCst), reads);
+}
+
+/// The change between the two conversations of the shared fixtures is the one the mobile app is tested to apply.
+#[test]
+fn sends_the_change_the_phone_reads() {
+  let identity = Identity::generate(0).unwrap();
+  let fixtures: Value = serde_json::from_str(WIRE).unwrap();
+  let conversation = Conversation::new();
+  *conversation.detail.lock().unwrap() = fixtures["thread"].clone();
+  let server = conversation.serve(&identity);
+  let (mut client, _) = watching(&server, &identity, Value::Null);
+  conversation.change(|detail| *detail = fixtures["later"].clone());
+  let mut change = client.read()["change"].clone();
+  let fields = change.as_object_mut().unwrap();
+  assert!(fields.remove("from").is_some() && fields.remove("cursor").is_some());
+  assert_eq!(change, fixtures["change"]);
 }
 
 /// A phone that comes back with its cursor is sent the conversation only when it changed while it was away.

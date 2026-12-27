@@ -622,6 +622,23 @@ impl Session {
     crate::redact(&format!("{}\n", text.trim_end()), &self.secrets)
   }
 
+  /// The last `lines` rows of the history and screen as text, with secrets removed. Only those rows are read, so that looking
+  /// again and again costs the same however long the history is.
+  pub fn redacted_tail(&self, lines: usize) -> String {
+    let text = {
+      let term = self.term.lock();
+      let bottom = term.screen_lines() as i32 - 1;
+      // Blank rows below the last output would otherwise push that output out of what is read.
+      let last = (-(term.grid().history_size() as i32)..=bottom)
+        .rev()
+        .find(|line| row_cells(&term, *line).iter().any(|cell| !cell.character.is_whitespace()))
+        .unwrap_or(bottom);
+      let first = (last - lines.saturating_sub(1) as i32).max(-(term.grid().history_size() as i32));
+      term.bounds_to_string(Point::new(Line(first), Column(0)), Point::new(Line(last), Column(term.columns() - 1)))
+    };
+    crate::redact(text.trim_end(), &self.secrets)
+  }
+
   /// Erases the scrollback history and returns to the live screen.
   pub fn clear_history(&self) {
     self.term.lock().grid_mut().clear_history();

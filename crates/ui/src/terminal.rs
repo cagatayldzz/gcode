@@ -535,6 +535,11 @@ impl Terminal {
     self.session.redacted_text()
   }
 
+  /// The end of what the terminal shows, with secrets removed.
+  pub(crate) fn redacted_tail(&self, lines: usize) -> String {
+    self.session.redacted_tail(lines)
+  }
+
   /// Type an earlier command at the prompt again. It holds no line breaks, so nothing runs until the user presses Return.
   pub(crate) fn insert_command(&mut self, command: &str, window: &mut Window, cx: &mut Context<Self>) {
     self.insert_text(command, cx);

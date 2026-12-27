@@ -3046,7 +3046,7 @@
   "settingsNameSecurity": "Security",
   "Mobile": "Mobile",
   "mobileAccess": "Mobile access",
-  "mobileAccessHint": "Let a paired phone on your network follow and continue conversations. {} must be running.",
+  "mobileAccessHint": "Let a paired phone on your network follow and continue conversations. {} must be running; while this is on, logging out of the last window hides it instead of closing it.",
   "mobilePair": "Pair a phone",
   "mobileScan": "Scan with the camera of your phone. The code gives full access to your conversations, so keep it to yourself.",
   "mobileRenew": "Unpair all phones",
@@ -3061,5 +3061,9 @@
   "remoteNoProject": "The project is not open on the computer.",
   "remoteStale": "The request changed. Review it again, or update the app on your phone.",
   "remoteTooLarge": "This input is too long to review on the phone. Allow it on the computer, or deny it.",
-  "remoteEmpty": "Write a message first."
+  "remoteEmpty": "Write a message first.",
+  "remoteNoFile": "The file or folder cannot be shown.",
+  "remoteNotText": "This file is not text.",
+  "remoteNoRepository": "This folder has no Git repository that can be read.",
+  "remoteNoTerminal": "The terminal is not open on the computer any more."
 }

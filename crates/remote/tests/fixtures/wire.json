@@ -1,0 +1,463 @@
+{
+  "overview": {
+    "projects": [
+      {
+        "path": "/sample",
+        "name": "Sample"
+      }
+    ],
+    "threads": [
+      {
+        "id": "thread-1",
+        "title": "Look around",
+        "project": "Sample",
+        "assistant": "assistant",
+        "status": "approval",
+        "updated": 1700000000,
+        "waiting": 3,
+        "unseen": false,
+        "pinned": false,
+        "pending": [
+          "permission-1",
+          "question-1",
+          "plan-1"
+        ]
+      }
+    ]
+  },
+  "thread": {
+    "summary": {
+      "id": "thread-1",
+      "title": "Look around",
+      "project": "Sample",
+      "assistant": "assistant",
+      "status": "approval",
+      "updated": 1700000000,
+      "waiting": 3,
+      "unseen": false,
+      "pinned": false,
+      "pending": [
+        "permission-1",
+        "question-1",
+        "plan-1"
+      ]
+    },
+    "items": [
+      {
+        "kind": "user",
+        "text": "Look around",
+        "at": 1700000000,
+        "position": 0
+      },
+      {
+        "kind": "thought",
+        "text": "Where to start",
+        "position": 1
+      },
+      {
+        "kind": "reply",
+        "text": "Listing the files.",
+        "at": 1700000001,
+        "position": 2
+      },
+      {
+        "kind": "tool",
+        "id": "tool-1",
+        "name": "Bash",
+        "summary": "ls",
+        "output": "README.md",
+        "failed": false,
+        "position": 3
+      },
+      {
+        "kind": "tool",
+        "id": "tool-2",
+        "name": "Read",
+        "summary": "README.md",
+        "output": null,
+        "failed": false,
+        "position": 4
+      },
+      {
+        "kind": "worked",
+        "milliseconds": 1200,
+        "position": 5
+      },
+      {
+        "kind": "notice",
+        "text": "A notice",
+        "position": 6
+      }
+    ],
+    "earlier": 0,
+    "writing": "Reading",
+    "queued": [
+      "Then stop"
+    ],
+    "requests": [
+      {
+        "complete": true,
+        "desktop": false,
+        "detail": "{\n  \"command\": \"rm notes.txt\"\n}",
+        "id": "permission-1",
+        "kind": "permission",
+        "plan": "",
+        "questions": [],
+        "revision": "ca1e320082deb10ed969099d",
+        "summary": "Use Bash",
+        "tool": "Bash"
+      },
+      {
+        "complete": true,
+        "desktop": false,
+        "detail": "{\n  \"questions\": [\n    {\n      \"multiSelect\": true,\n      \"options\": [\n        {\n          \"description\": \"The first\",\n          \"label\": \"A\"\n        }\n      ],\n      \"question\": \"Which?\"\n    }\n  ]\n}",
+        "id": "question-1",
+        "kind": "question",
+        "plan": "",
+        "questions": [
+          {
+            "options": [
+              {
+                "description": "The first",
+                "label": "A"
+              }
+            ],
+            "several": true,
+            "text": "Which?"
+          }
+        ],
+        "revision": "19a7cf8632789d0c7709527b",
+        "summary": "Use AskUserQuestion",
+        "tool": "AskUserQuestion"
+      },
+      {
+        "complete": true,
+        "desktop": false,
+        "detail": "{\n  \"plan\": \"1. Look\"\n}",
+        "id": "plan-1",
+        "kind": "plan",
+        "plan": "1. Look",
+        "questions": [],
+        "revision": "832778e4edc3c821b236261e",
+        "summary": "Use ExitPlanMode",
+        "tool": "ExitPlanMode"
+      }
+    ],
+    "working": true,
+    "branch": null,
+    "changes": [
+      {
+        "path": "README.md",
+        "added": 2,
+        "removed": 1
+      }
+    ]
+  },
+  "later": {
+    "summary": {
+      "id": "thread-1",
+      "title": "Look around",
+      "project": "Sample",
+      "assistant": "assistant",
+      "status": "approval",
+      "updated": 1700000000,
+      "waiting": 3,
+      "unseen": false,
+      "pinned": false,
+      "pending": [
+        "permission-1",
+        "question-1",
+        "plan-1"
+      ]
+    },
+    "items": [
+      {
+        "kind": "user",
+        "text": "Look around",
+        "at": 1700000000,
+        "position": 0
+      },
+      {
+        "kind": "thought",
+        "text": "Where to start",
+        "position": 1
+      },
+      {
+        "kind": "reply",
+        "text": "Listing the files.",
+        "at": 1700000001,
+        "position": 2
+      },
+      {
+        "kind": "tool",
+        "id": "tool-1",
+        "name": "Bash",
+        "summary": "ls",
+        "output": "README.md",
+        "failed": false,
+        "position": 3
+      },
+      {
+        "kind": "tool",
+        "id": "tool-2",
+        "name": "Read",
+        "summary": "README.md",
+        "output": null,
+        "failed": false,
+        "position": 4
+      },
+      {
+        "kind": "worked",
+        "milliseconds": 1200,
+        "position": 5
+      },
+      {
+        "kind": "notice",
+        "text": "A notice",
+        "position": 6
+      },
+      {
+        "kind": "notice",
+        "text": "Another",
+        "position": 7
+      }
+    ],
+    "earlier": 0,
+    "writing": "Reading the files",
+    "queued": [],
+    "requests": [
+      {
+        "complete": true,
+        "desktop": false,
+        "detail": "{\n  \"command\": \"rm notes.txt\"\n}",
+        "id": "permission-1",
+        "kind": "permission",
+        "plan": "",
+        "questions": [],
+        "revision": "ca1e320082deb10ed969099d",
+        "summary": "Use Bash",
+        "tool": "Bash"
+      },
+      {
+        "complete": true,
+        "desktop": false,
+        "detail": "{\n  \"questions\": [\n    {\n      \"multiSelect\": true,\n      \"options\": [\n        {\n          \"description\": \"The first\",\n          \"label\": \"A\"\n        }\n      ],\n      \"question\": \"Which?\"\n    }\n  ]\n}",
+        "id": "question-1",
+        "kind": "question",
+        "plan": "",
+        "questions": [
+          {
+            "options": [
+              {
+                "description": "The first",
+                "label": "A"
+              }
+            ],
+            "several": true,
+            "text": "Which?"
+          }
+        ],
+        "revision": "19a7cf8632789d0c7709527b",
+        "summary": "Use AskUserQuestion",
+        "tool": "AskUserQuestion"
+      },
+      {
+        "complete": true,
+        "desktop": false,
+        "detail": "{\n  \"plan\": \"1. Look\"\n}",
+        "id": "plan-1",
+        "kind": "plan",
+        "plan": "1. Look",
+        "questions": [],
+        "revision": "832778e4edc3c821b236261e",
+        "summary": "Use ExitPlanMode",
+        "tool": "ExitPlanMode"
+      }
+    ],
+    "working": false,
+    "branch": "work",
+    "changes": [
+      {
+        "path": "README.md",
+        "added": 2,
+        "removed": 1
+      }
+    ]
+  },
+  "requests": [
+    {
+      "id": 1,
+      "method": "overview"
+    },
+    {
+      "id": 1,
+      "method": "thread",
+      "thread": "thread-1"
+    },
+    {
+      "id": 1,
+      "method": "watch",
+      "thread": "thread-1"
+    },
+    {
+      "id": 1,
+      "method": "send",
+      "thread": "thread-1",
+      "text": "Go on"
+    },
+    {
+      "id": 1,
+      "method": "start",
+      "project": "/sample",
+      "text": "Look around"
+    },
+    {
+      "id": 1,
+      "method": "input",
+      "thread": "thread-1",
+      "request": "permission-1"
+    },
+    {
+      "id": 1,
+      "method": "answer",
+      "thread": "thread-1",
+      "request": "permission-1",
+      "decision": "allow",
+      "revision": "abc"
+    },
+    {
+      "id": 1,
+      "method": "reply",
+      "thread": "thread-1",
+      "request": "question-1",
+      "answers": [
+        [
+          "Which?",
+          "A"
+        ]
+      ]
+    },
+    {
+      "id": 1,
+      "method": "stop",
+      "thread": "thread-1"
+    },
+    {
+      "id": 1,
+      "method": "folder",
+      "project": "/sample",
+      "path": ""
+    },
+    {
+      "id": 1,
+      "method": "file",
+      "thread": "thread-1",
+      "path": "README.md"
+    },
+    {
+      "id": 1,
+      "method": "git",
+      "project": "/sample"
+    },
+    {
+      "id": 1,
+      "method": "terminals",
+      "project": "/sample"
+    },
+    {
+      "id": 1,
+      "method": "screen",
+      "project": "/sample",
+      "terminal": "1"
+    }
+  ],
+  "refused_requests": [
+    {
+      "method": "shell"
+    },
+    {
+      "method": "send",
+      "thread": "thread-1"
+    },
+    {
+      "method": "start",
+      "project": "/sample",
+      "text": 1
+    },
+    {
+      "method": "answer",
+      "thread": "t",
+      "request": "r",
+      "decision": "maybe"
+    },
+    {
+      "method": "reply",
+      "thread": "t",
+      "request": "r",
+      "answers": [
+        [
+          "only a question"
+        ]
+      ]
+    }
+  ],
+  "malformed": [
+    {
+      "case": "not JSON",
+      "reader": "thread",
+      "line": "nonsense"
+    },
+    {
+      "case": "a line that was cut off",
+      "reader": "thread",
+      "line": "{\"id\":1,\"ok\":{\"summary\":"
+    },
+    {
+      "case": "neither a value nor an error",
+      "reader": "thread",
+      "line": "{\"id\":1}"
+    },
+    {
+      "case": "a field that is missing",
+      "reader": "thread",
+      "line": "{\"id\":1,\"ok\":{\"summary\":{\"id\":\"thread-1\",\"title\":\"Look around\",\"project\":\"Sample\",\"assistant\":\"assistant\",\"status\":\"approval\",\"updated\":1700000000,\"waiting\":3,\"unseen\":false,\"pinned\":false,\"pending\":[\"permission-1\",\"question-1\",\"plan-1\"]},\"items\":[{\"kind\":\"user\",\"text\":\"Look around\",\"at\":1700000000,\"position\":0},{\"kind\":\"thought\",\"text\":\"Where to start\",\"position\":1},{\"kind\":\"reply\",\"text\":\"Listing the files.\",\"at\":1700000001,\"position\":2},{\"kind\":\"tool\",\"id\":\"tool-1\",\"name\":\"Bash\",\"summary\":\"ls\",\"output\":\"README.md\",\"failed\":false,\"position\":3},{\"kind\":\"tool\",\"id\":\"tool-2\",\"name\":\"Read\",\"summary\":\"README.md\",\"output\":null,\"failed\":false,\"position\":4},{\"kind\":\"worked\",\"milliseconds\":1200,\"position\":5},{\"kind\":\"notice\",\"text\":\"A notice\",\"position\":6}],\"earlier\":0,\"writing\":\"Reading\",\"queued\":[\"Then stop\"],\"requests\":[{\"complete\":true,\"desktop\":false,\"detail\":\"{\\n  \\\"command\\\": \\\"rm notes.txt\\\"\\n}\",\"id\":\"permission-1\",\"kind\":\"permission\",\"plan\":\"\",\"questions\":[],\"revision\":\"ca1e320082deb10ed969099d\",\"summary\":\"Use Bash\",\"tool\":\"Bash\"},{\"complete\":true,\"desktop\":false,\"detail\":\"{\\n  \\\"questions\\\": [\\n    {\\n      \\\"multiSelect\\\": true,\\n      \\\"options\\\": [\\n        {\\n          \\\"description\\\": \\\"The first\\\",\\n          \\\"label\\\": \\\"A\\\"\\n        }\\n      ],\\n      \\\"question\\\": \\\"Which?\\\"\\n    }\\n  ]\\n}\",\"id\":\"question-1\",\"kind\":\"question\",\"plan\":\"\",\"questions\":[{\"options\":[{\"description\":\"The first\",\"label\":\"A\"}],\"several\":true,\"text\":\"Which?\"}],\"revision\":\"19a7cf8632789d0c7709527b\",\"summary\":\"Use AskUserQuestion\",\"tool\":\"AskUserQuestion\"},{\"complete\":true,\"desktop\":false,\"detail\":\"{\\n  \\\"plan\\\": \\\"1. Look\\\"\\n}\",\"id\":\"plan-1\",\"kind\":\"plan\",\"plan\":\"1. Look\",\"questions\":[],\"revision\":\"832778e4edc3c821b236261e\",\"summary\":\"Use ExitPlanMode\",\"tool\":\"ExitPlanMode\"}],\"branch\":null,\"changes\":[{\"path\":\"README.md\",\"added\":2,\"removed\":1}]},\"revision\":\"r\"}"
+    },
+    {
+      "case": "a number sent as text",
+      "reader": "thread",
+      "line": "{\"id\":1,\"ok\":{\"summary\":{\"id\":\"thread-1\",\"title\":\"Look around\",\"project\":\"Sample\",\"assistant\":\"assistant\",\"status\":\"approval\",\"updated\":1700000000,\"waiting\":3,\"unseen\":false,\"pinned\":false,\"pending\":[\"permission-1\",\"question-1\",\"plan-1\"]},\"items\":[{\"kind\":\"user\",\"text\":\"Look around\",\"at\":1700000000,\"position\":0},{\"kind\":\"thought\",\"text\":\"Where to start\",\"position\":1},{\"kind\":\"reply\",\"text\":\"Listing the files.\",\"at\":1700000001,\"position\":2},{\"kind\":\"tool\",\"id\":\"tool-1\",\"name\":\"Bash\",\"summary\":\"ls\",\"output\":\"README.md\",\"failed\":false,\"position\":3},{\"kind\":\"tool\",\"id\":\"tool-2\",\"name\":\"Read\",\"summary\":\"README.md\",\"output\":null,\"failed\":false,\"position\":4},{\"kind\":\"worked\",\"milliseconds\":1200,\"position\":5},{\"kind\":\"notice\",\"text\":\"A notice\",\"position\":6}],\"earlier\":\"0\",\"writing\":\"Reading\",\"queued\":[\"Then stop\"],\"requests\":[{\"complete\":true,\"desktop\":false,\"detail\":\"{\\n  \\\"command\\\": \\\"rm notes.txt\\\"\\n}\",\"id\":\"permission-1\",\"kind\":\"permission\",\"plan\":\"\",\"questions\":[],\"revision\":\"ca1e320082deb10ed969099d\",\"summary\":\"Use Bash\",\"tool\":\"Bash\"},{\"complete\":true,\"desktop\":false,\"detail\":\"{\\n  \\\"questions\\\": [\\n    {\\n      \\\"multiSelect\\\": true,\\n      \\\"options\\\": [\\n        {\\n          \\\"description\\\": \\\"The first\\\",\\n          \\\"label\\\": \\\"A\\\"\\n        }\\n      ],\\n      \\\"question\\\": \\\"Which?\\\"\\n    }\\n  ]\\n}\",\"id\":\"question-1\",\"kind\":\"question\",\"plan\":\"\",\"questions\":[{\"options\":[{\"description\":\"The first\",\"label\":\"A\"}],\"several\":true,\"text\":\"Which?\"}],\"revision\":\"19a7cf8632789d0c7709527b\",\"summary\":\"Use AskUserQuestion\",\"tool\":\"AskUserQuestion\"},{\"complete\":true,\"desktop\":false,\"detail\":\"{\\n  \\\"plan\\\": \\\"1. Look\\\"\\n}\",\"id\":\"plan-1\",\"kind\":\"plan\",\"plan\":\"1. Look\",\"questions\":[],\"revision\":\"832778e4edc3c821b236261e\",\"summary\":\"Use ExitPlanMode\",\"tool\":\"ExitPlanMode\"}],\"working\":true,\"branch\":null,\"changes\":[{\"path\":\"README.md\",\"added\":2,\"removed\":1}]},\"revision\":\"r\"}"
+    },
+    {
+      "case": "an entry without its place",
+      "reader": "thread",
+      "line": "{\"id\":1,\"ok\":{\"summary\":{\"id\":\"thread-1\",\"title\":\"Look around\",\"project\":\"Sample\",\"assistant\":\"assistant\",\"status\":\"approval\",\"updated\":1700000000,\"waiting\":3,\"unseen\":false,\"pinned\":false,\"pending\":[\"permission-1\",\"question-1\",\"plan-1\"]},\"items\":[{\"kind\":\"user\",\"text\":\"Look around\",\"at\":1700000000},{\"kind\":\"thought\",\"text\":\"Where to start\",\"position\":1},{\"kind\":\"reply\",\"text\":\"Listing the files.\",\"at\":1700000001,\"position\":2},{\"kind\":\"tool\",\"id\":\"tool-1\",\"name\":\"Bash\",\"summary\":\"ls\",\"output\":\"README.md\",\"failed\":false,\"position\":3},{\"kind\":\"tool\",\"id\":\"tool-2\",\"name\":\"Read\",\"summary\":\"README.md\",\"output\":null,\"failed\":false,\"position\":4},{\"kind\":\"worked\",\"milliseconds\":1200,\"position\":5},{\"kind\":\"notice\",\"text\":\"A notice\",\"position\":6}],\"earlier\":0,\"writing\":\"Reading\",\"queued\":[\"Then stop\"],\"requests\":[{\"complete\":true,\"desktop\":false,\"detail\":\"{\\n  \\\"command\\\": \\\"rm notes.txt\\\"\\n}\",\"id\":\"permission-1\",\"kind\":\"permission\",\"plan\":\"\",\"questions\":[],\"revision\":\"ca1e320082deb10ed969099d\",\"summary\":\"Use Bash\",\"tool\":\"Bash\"},{\"complete\":true,\"desktop\":false,\"detail\":\"{\\n  \\\"questions\\\": [\\n    {\\n      \\\"multiSelect\\\": true,\\n      \\\"options\\\": [\\n        {\\n          \\\"description\\\": \\\"The first\\\",\\n          \\\"label\\\": \\\"A\\\"\\n        }\\n      ],\\n      \\\"question\\\": \\\"Which?\\\"\\n    }\\n  ]\\n}\",\"id\":\"question-1\",\"kind\":\"question\",\"plan\":\"\",\"questions\":[{\"options\":[{\"description\":\"The first\",\"label\":\"A\"}],\"several\":true,\"text\":\"Which?\"}],\"revision\":\"19a7cf8632789d0c7709527b\",\"summary\":\"Use AskUserQuestion\",\"tool\":\"AskUserQuestion\"},{\"complete\":true,\"desktop\":false,\"detail\":\"{\\n  \\\"plan\\\": \\\"1. Look\\\"\\n}\",\"id\":\"plan-1\",\"kind\":\"plan\",\"plan\":\"1. Look\",\"questions\":[],\"revision\":\"832778e4edc3c821b236261e\",\"summary\":\"Use ExitPlanMode\",\"tool\":\"ExitPlanMode\"}],\"working\":true,\"branch\":null,\"changes\":[{\"path\":\"README.md\",\"added\":2,\"removed\":1}]},\"revision\":\"r\"}"
+    },
+    {
+      "case": "a list that became an object",
+      "reader": "overview",
+      "line": "{\"id\":1,\"ok\":{\"projects\":{},\"threads\":[]},\"revision\":\"r\"}"
+    },
+    {
+      "case": "a change without the cursor it starts from",
+      "reader": "watch",
+      "line": "{\"id\":1,\"change\":{\"cursor\":\"b\"}}"
+    }
+  ],
+  "change": {
+    "writing": {
+      "append": " the files"
+    },
+    "items": [
+      {
+        "kind": "notice",
+        "text": "Another",
+        "position": 7
+      }
+    ],
+    "earlier": 0,
+    "total": 8,
+    "queued": [],
+    "working": false,
+    "branch": "work"
+  }
+}

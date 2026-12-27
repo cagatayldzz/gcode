@@ -26,6 +26,11 @@ targets:
         # Only the system's TLS and hashing are used, which the export rules exempt: TestFlight does not ask about each build.
         ITSAppUsesNonExemptEncryption: false
         UILaunchScreen: {}
+        # The looks for waiting requests and finished work while the app is not in front, only made with notifications on.
+        UIBackgroundModes:
+          - fetch
+        BGTaskSchedulerPermittedIdentifiers:
+          - ${MOBILE_BUNDLE_ID}.refresh
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
           - UIInterfaceOrientationLandscapeLeft
@@ -51,3 +56,24 @@ targets:
         SWIFT_VERSION: "6.0"
         TARGETED_DEVICE_FAMILY: "1,2"
         CODE_SIGN_STYLE: Automatic
+  # The paired workflow in a simulator, against the host of scripts/ci/test-mobile.sh.
+  MobileUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - UITests
+    dependencies:
+      - target: Mobile
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ${MOBILE_BUNDLE_ID}.uitests
+        GENERATE_INFOPLIST_FILE: true
+        SWIFT_VERSION: "6.0"
+schemes:
+  Mobile:
+    build:
+      targets:
+        Mobile: all
+    test:
+      targets:
+        - MobileUITests

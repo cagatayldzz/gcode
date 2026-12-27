@@ -1,5 +1,5 @@
 # The door the mobile app comes through: a TLS server with a pairing secret and a protocol of one JSON object per line. It knows
-# nothing about the interface; the application answers the calls.
+# nothing about the interface; the application answers the calls and has its conversations encoded here.
 
 [package]
 name = "ws-remote"
@@ -22,8 +22,15 @@ ring = "0.17.14"
 rustls = { version = "0.23.49", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 serde = { version = "1", features = ["derive"] }
 serde_json.workspace = true
+ws-conversation.workspace = true
+ws-git.workspace = true
 ws-product.workspace = true
 ws-storage.workspace = true
 
 [dev-dependencies]
 tempfile = "3.27.0"
+
+# The double of the desktop app that the mobile app's workflow test pairs with (scripts/ci/test-mobile.sh).
+[[example]]
+name = "paired-host"
+path = "tests/fixtures/paired_host.rs"

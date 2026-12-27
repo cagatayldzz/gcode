@@ -3046,7 +3046,7 @@
   "settingsNameSecurity": "Güvenlik",
   "Mobile": "Mobil",
   "mobileAccess": "Mobil erişim",
-  "mobileAccessHint": "Ağınızdaki eşleştirilmiş bir telefon konuşmaları izleyip sürdürebilsin. {} açık olmalı.",
+  "mobileAccessHint": "Ağınızdaki eşleştirilmiş bir telefon konuşmaları izleyip sürdürebilsin. {} açık olmalı; bu açıkken son pencereden çıkış yapmak onu kapatmak yerine gizler.",
   "mobilePair": "Telefon eşleştir",
   "mobileScan": "Telefonunuzun kamerasıyla okutun. Kod konuşmalarınıza tam erişim verir; kimseyle paylaşmayın.",
   "mobileRenew": "Tüm telefonların eşleşmesini kaldır",
@@ -3061,5 +3061,9 @@
   "remoteNoProject": "Proje bilgisayarda açık değil.",
   "remoteStale": "İstek değişti. Yeniden inceleyin ya da telefondaki uygulamayı güncelleyin.",
   "remoteTooLarge": "Bu girdi telefonda incelenemeyecek kadar uzun. Bilgisayarda izin verin ya da reddedin.",
-  "remoteEmpty": "Önce bir mesaj yazın."
+  "remoteEmpty": "Önce bir mesaj yazın.",
+  "remoteNoFile": "Dosya ya da klasör gösterilemiyor.",
+  "remoteNotText": "Bu dosya metin değil.",
+  "remoteNoRepository": "Bu klasörde okunabilen bir Git deposu yok.",
+  "remoteNoTerminal": "Terminal artık bilgisayarda açık değil."
 }
