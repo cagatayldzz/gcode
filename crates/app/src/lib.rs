@@ -128,6 +128,7 @@ pub fn run() {
       // Read-only extension details share the clipboard action with other selectable views.
       bind("cmd-c", CopySelection, Some("ExtensionPage")),
       bind("cmd-v", PasteClipboard, Some("Terminal")),
+      bind("cmd-a", gpui_kit::component::input::SelectAll, Some("Terminal")),
       bind("cmd-k", ClearBuffer, Some("Terminal")),
     ]);
     // The user's changes (`keybindings.json`) replace the keys of the commands they name.

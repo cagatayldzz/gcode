@@ -651,6 +651,15 @@ impl Terminal {
     cx.write_to_clipboard(ClipboardItem::new_string(self.session.selection_text(start, end)));
   }
 
+  /// Selects the history and the screen, so one copy takes all the output.
+  fn select_all(&mut self, cx: &mut Context<Self>) {
+    // A held drag would move the end of the new selection, so it stops here.
+    self.selection_dragging = false;
+    self.selection_scroll = None;
+    self.selection = Some(self.session.whole_selection());
+    cx.notify();
+  }
+
   /// Clears the history above the screen.
   fn clear(&mut self, cx: &mut Context<Self>) {
     self.session.clear_history();
@@ -675,10 +684,15 @@ impl Terminal {
   fn on_key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
     let keystroke = &event.keystroke;
     let held = keystroke.modifiers;
-    // Copy, paste and clear are ⌘ on macOS. Elsewhere Control alone is input for the shell, so they take Shift as well.
+    // Copy, paste, clear and select all are ⌘ on macOS. Elsewhere Control alone is input for the shell, so they take Shift as well.
     let command = if cfg!(target_os = "macos") { held.platform && !held.control } else { held.control && held.shift };
     if command && !held.alt {
       match keystroke.key.as_str() {
+        "a" => {
+          self.select_all(cx);
+          cx.stop_propagation();
+          return;
+        }
         "c" => {
           self.copy(cx);
           cx.stop_propagation();

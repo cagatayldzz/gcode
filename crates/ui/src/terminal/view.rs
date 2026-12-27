@@ -13,7 +13,7 @@ use crate::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-  component::{menu::PopupMenuItem, scroll::ScrollableElement as _, ActiveTheme as _},
+  component::{input::SelectAll, menu::PopupMenuItem, scroll::ScrollableElement as _, ActiveTheme as _},
   *,
 };
 use std::rc::Rc;
@@ -112,6 +112,8 @@ impl Render for Terminal {
         cx.notify();
       }))
       .on_action(cx.listener(|this, _: &CopySelection, _, cx| this.copy(cx)))
+      // The same action as in text fields, so the Edit menu's Select All reaches the shell too.
+      .on_action(cx.listener(|this, _: &SelectAll, _, cx| this.select_all(cx)))
       .on_action(cx.listener(|this, _: &PasteClipboard, _, cx| this.paste(cx)))
       .on_action(cx.listener(|this, _: &ClearBuffer, _, cx| this.clear(cx)))
       // A right click puts the keyboard in this shell, so the menu's Copy, Paste and Clear act on it.
@@ -358,6 +360,7 @@ impl Render for Terminal {
               .separator()
               .item(PopupMenuItem::new(tr("commonCopy")).action(Box::new(CopySelection)))
               .item(PopupMenuItem::new(tr("commonPaste")).action(Box::new(PasteClipboard)))
+              .item(PopupMenuItem::new(tr("commonSelectAll")).action(Box::new(SelectAll)))
               .item(PopupMenuItem::new(tr("viewClearBuffer")).action(Box::new(ClearBuffer)))
               .separator()
               .item(PopupMenuItem::new(tr("viewRestartSession")).action(Box::new(RestartPane)))

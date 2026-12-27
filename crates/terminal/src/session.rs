@@ -714,6 +714,13 @@ impl Session {
     (grid.history_size() - grid.display_offset(), term.columns(), term.screen_lines())
   }
 
+  /// The cells from the start of the history to the end of the screen, as a selection of everything.
+  pub fn whole_selection(&self) -> ((usize, usize), (usize, usize)) {
+    let term = self.term.lock();
+    let grid = term.grid();
+    ((0, 0), (grid.history_size() + term.screen_lines() - 1, term.columns()))
+  }
+
   /// Read selected cells from the full history, with an exclusive end column.
   pub fn selection_text(&self, (first, from): (usize, usize), (last, to): (usize, usize)) -> String {
     let term = self.term.lock();

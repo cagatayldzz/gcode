@@ -29,12 +29,13 @@ fn global_control_keys_stay_out_of_the_terminal() {
   assert_eq!(elsewhere("alt-up", Some("Input && mode == editor")), expected("alt-up", Some("Input && mode == editor")));
 }
 
-/// Inside a terminal, Control+C stays the interrupt: copy, paste, clear and split take other keys.
+/// Inside a terminal, Control+C stays the interrupt: copy, paste, clear, split and select all take other keys.
 #[test]
 fn terminal_commands_leave_control_letters_to_the_program() {
   assert_eq!(elsewhere("cmd-c", Some("Terminal")), expected("ctrl-shift-c", Some("Terminal")));
   assert_eq!(elsewhere("cmd-v", Some("Terminal")), expected("ctrl-shift-v", Some("Terminal")));
   assert_eq!(elsewhere("cmd-k", Some("Terminal")), expected("ctrl-shift-k", Some("Terminal")));
   assert_eq!(elsewhere("cmd-d", Some("Terminal")), expected("ctrl-shift-5", Some("Terminal")));
+  assert_eq!(elsewhere("cmd-a", Some("Terminal")), expected("ctrl-shift-a", Some("Terminal")));
   assert_eq!(elsewhere("cmd-c", Some("DiffTable")), expected("ctrl-c", Some("DiffTable")));
 }

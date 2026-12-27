@@ -74,6 +74,12 @@ fn a_selection_keeps_its_anchor_when_the_viewport_scrolls() {
   assert_eq!(copied.lines().next(), Some("ne18"));
   assert_eq!(copied.lines().last(), Some("line29"));
   assert!(copied.contains("\nline24\n"));
+
+  // Selecting everything reaches both ends, wherever the viewport is.
+  let (start, end) = session.whole_selection();
+  let everything = session.selection_text(start, end);
+  assert_eq!(everything.lines().next(), Some("line0"));
+  assert_eq!(everything.lines().last(), Some("line29"));
 }
 
 #[test]

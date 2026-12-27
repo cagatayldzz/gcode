@@ -2,7 +2,8 @@
 //! and keys that a shell reads itself are left to the terminal.
 
 /// Terminal commands whose Control key belongs to the running program there, with the keys they use instead on Windows and Linux.
-const TERMINAL: [(&str, &str); 4] = [("cmd-c", "ctrl-shift-c"), ("cmd-v", "ctrl-shift-v"), ("cmd-k", "ctrl-shift-k"), ("cmd-d", "ctrl-shift-5")];
+const TERMINAL: [(&str, &str); 5] =
+  [("cmd-c", "ctrl-shift-c"), ("cmd-v", "ctrl-shift-v"), ("cmd-k", "ctrl-shift-k"), ("cmd-d", "ctrl-shift-5"), ("cmd-a", "ctrl-shift-a")];
 
 /// The keystrokes and context to bind for a macOS binding, on macOS (`mac`) or elsewhere.
 pub fn platform_binding(mac: bool, keys: &str, context: Option<&str>) -> (String, Option<String>) {
