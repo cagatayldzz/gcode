@@ -312,23 +312,33 @@ fn logs(folder: &Path, since: u64, found: &mut Vec<(PathBuf, SystemTime, u64)>) 
 
 /// The replies since `since` in the logs of these sign-in folders (`~/.claude`, `~/.codex` and those of added accounts).
 pub fn scan(homes: &[(Agent, PathBuf)], since: u64, cache: &mut Cache) -> Vec<Entry> {
+  scan_homes(homes, since, cache).concat()
+}
+
+/// Like [`scan`], with the replies of each home apart and in the order of `homes`, so that they can be told by account. A reply
+/// that several logs hold counts for the first of them only, as it does in the whole.
+pub fn scan_homes(homes: &[(Agent, PathBuf)], since: u64, cache: &mut Cache) -> Vec<Vec<Entry>> {
   scan_logs(homes, since, cache, |_| true)
 }
 
 /// Like [`scan`] for the logs of these sessions only. A log names its session in its path, so the others are never opened.
 pub fn scan_sessions(homes: &[(Agent, PathBuf)], since: u64, cache: &mut Cache, sessions: &HashSet<String>) -> Vec<Entry> {
-  scan_logs(homes, since, cache, |path| {
+  let wanted = |path: &Path| {
     let path = path.to_string_lossy();
     sessions.iter().any(|session| !session.is_empty() && path.contains(session.as_str()))
-  })
+  };
+  scan_logs(homes, since, cache, wanted).concat()
 }
 
 /// The replies of the logs that `wanted` picks by their path.
-fn scan_logs(homes: &[(Agent, PathBuf)], since: u64, cache: &mut Cache, wanted: impl Fn(&Path) -> bool) -> Vec<Entry> {
-  let mut entries = Vec::new();
+fn scan_logs(homes: &[(Agent, PathBuf)], since: u64, cache: &mut Cache, wanted: impl Fn(&Path) -> bool) -> Vec<Vec<Entry>> {
+  let mut scanned = Vec::new();
   let mut counted = HashSet::new();
   let mut present = HashSet::new();
   for (agent, home) in homes {
+    // Each home has its own list, also an empty one, so that the lists stay in step with the homes.
+    scanned.push(Vec::new());
+    let Some(entries) = scanned.last_mut() else { continue };
     let Some(source) = provider(agent.0).and_then(|provider| provider.logs()) else { continue };
     let mut files = Vec::new();
     for folder in source.folders {
@@ -354,7 +364,7 @@ fn scan_logs(homes: &[(Agent, PathBuf)], since: u64, cache: &mut Cache, wanted: 
   }
   // A log that was deleted or moved away is forgotten. One this scan only left out, by its age or session, is kept.
   cache.files.retain(|path, _| present.contains(path) || path.exists());
-  entries
+  scanned
 }
 
 /// The sum of many replies.
@@ -413,4 +423,34 @@ pub fn report(entries: &[Entry], count: usize, bucket: impl Fn(u64) -> Option<us
     report.buckets[at].entry(entry.agent).or_default().add(entry);
   }
   report
+}
+
+/// When the period of the last `days` days that ends at `now` begins: a day back for one day, else midnight in `zone` of its
+/// first calendar day.
+pub fn period_start(days: usize, now: u64, zone: &jiff::tz::TimeZone) -> u64 {
+  if days <= 1 {
+    return now.saturating_sub(86_400);
+  }
+  let first = || {
+    let today = jiff::Timestamp::from_second(i64::try_from(now).ok()?).ok()?.to_zoned_datetime(zone.clone()).date();
+    let back = jiff::Span::new().try_days(i64::try_from(days - 1).ok()?).ok()?;
+    let midnight = today.checked_sub(back).ok()?.to_zoned_datetime(zone.clone()).ok()?;
+    u64::try_from(midnight.timestamp().as_second()).ok()
+  };
+  first().unwrap_or_else(|| now.saturating_sub(days as u64 * 86_400))
+}
+
+/// The replies of the last `days` days: by the hour for one day, else by the calendar day in `zone`. The desktop's page and the
+/// phone both add up with this, so that the same period shows the same totals on both.
+pub fn period_report(entries: &[Entry], days: usize, now: u64, zone: &jiff::tz::TimeZone) -> Report {
+  if days == 1 {
+    let since = now.saturating_sub(86_400);
+    return report(entries, 24, |at| at.checked_sub(since).map(|age| (age / 3_600) as usize));
+  }
+  let day = |at: u64| jiff::Timestamp::from_second(i64::try_from(at).ok()?).ok().map(|moment| moment.to_zoned_datetime(zone.clone()).date());
+  let today = day(now);
+  report(entries, days, |at| {
+    let ago = today?.since(day(at)?).ok()?.get_days();
+    usize::try_from(ago).ok().and_then(|ago| (days - 1).checked_sub(ago))
+  })
 }

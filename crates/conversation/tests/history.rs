@@ -1,6 +1,8 @@
 //! Reading the assistants' session logs: tokens are counted once, priced by model and added up by period.
 
-use ws_conversation::{claude_entries, codex_entries, cost, parse_time, report, scan, Agent, Cache, Tokens};
+use ws_conversation::{
+  claude_entries, codex_entries, cost, parse_time, period_report, period_start, report, scan, scan_homes, Agent, Cache, Entry, Tokens,
+};
 
 /// One line of a Claude Code log as a reply's block writes it.
 fn claude_line(id: &str, model: &str, output: u64) -> String {
@@ -202,4 +204,41 @@ fn a_reply_repeated_in_another_account_stays_counted_once_as_the_logs_grow() {
     }
   }
   assert_eq!(scan(&homes, 0, &mut cache).len(), 2);
+}
+
+/// A reply of one token at this time.
+fn reply_at(at: u64) -> Entry {
+  let tokens = Tokens { input: 1, ..Tokens::default() };
+  Entry { at, agent: Agent("claude"), model: "unknown".into(), session: "session".into(), tokens, key: None }
+}
+
+/// One day is the last 24 hours; a longer period starts at midnight of its first day, so that it holds whole calendar days.
+#[test]
+fn a_period_starts_a_day_back_or_at_midnight() {
+  let zone = jiff::tz::TimeZone::UTC;
+  // 2023-11-14 22:13:20 UTC.
+  let now = 1_700_000_000;
+  let midnight = 1_699_920_000;
+  assert_eq!(period_start(1, now, &zone), now - 86_400);
+  assert_eq!(period_start(7, now, &zone), midnight - 6 * 86_400);
+  let entries: Vec<Entry> = [now, midnight - 6 * 86_400, midnight - 6 * 86_400 - 1].into_iter().map(reply_at).collect();
+  assert_eq!(period_report(&entries, 7, now, &zone).total.tokens.total(), 2);
+  assert_eq!(period_report(&entries, 1, now, &zone).total.tokens.total(), 1);
+  assert_eq!(period_report(&entries, 30, now, &zone).total.tokens.total(), 3);
+}
+
+/// Each home keeps its own replies in the order of the homes, and one that two logs hold counts once, for the first.
+#[test]
+fn tells_the_replies_of_each_home_apart() {
+  let folder = tempfile::tempdir().unwrap();
+  let homes: Vec<_> = ["first", "second", "empty"].into_iter().map(|name| (Agent("claude"), folder.path().join(name))).collect();
+  for (home, ids) in [(0, vec!["a"]), (1, vec!["a", "b"])] {
+    let project = homes[home].1.join("projects/sample");
+    std::fs::create_dir_all(&project).unwrap();
+    let lines: Vec<String> = ids.into_iter().map(|id| claude_line(id, "claude-test", 1)).collect();
+    std::fs::write(project.join("session.jsonl"), lines.join("\n") + "\n").unwrap();
+  }
+  let scanned = scan_homes(&homes, 0, &mut Cache::default());
+  assert_eq!(scanned.iter().map(Vec::len).collect::<Vec<_>>(), [1, 1, 0]);
+  assert_eq!(scan(&homes, 0, &mut Cache::default()).len(), 2);
 }

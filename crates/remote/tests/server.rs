@@ -1,19 +1,14 @@
 //! A paired client is answered over TLS; one without the secret is not.
 
-use rustls::{
-  client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier},
-  crypto::{aws_lc_rs::default_provider, verify_tls13_signature},
-  pki_types::{CertificateDer, ServerName, UnixTime},
-  ClientConfig, ClientConnection, DigitallySignedStruct, SignatureScheme, StreamOwned,
-};
+// A client of the server, shared with the preview tests.
+#[path = "support/client.rs"]
+mod client;
+
+use client::Client;
 use serde_json::{json, Value};
-use std::{
-  io::{BufRead as _, BufReader, Write as _},
-  net::TcpStream,
-  sync::{
-    atomic::{AtomicUsize, Ordering},
-    Arc, Mutex,
-  },
+use std::sync::{
+  atomic::{AtomicUsize, Ordering},
+  Arc, Mutex,
 };
 use ws_remote::{pairing_link, Identity, Method, Server, Signal, CAPABILITIES};
 
@@ -22,78 +17,6 @@ const HANDSHAKES: &str = include_str!("fixtures/handshake.json");
 
 /// Conversations and the change between them, which the mobile app's tests read too.
 const WIRE: &str = include_str!("fixtures/wire.json");
-
-/// Accepts the test server's self-signed certificate. The phone compares its fingerprint instead.
-#[derive(Debug)]
-struct AnyCertificate;
-
-// The checks a TLS client asks for.
-impl ServerCertVerifier for AnyCertificate {
-  /// Accepts the certificate.
-  fn verify_server_cert(
-    &self,
-    _: &CertificateDer<'_>,
-    _: &[CertificateDer<'_>],
-    _: &ServerName<'_>,
-    _: &[u8],
-    _: UnixTime,
-  ) -> Result<ServerCertVerified, rustls::Error> {
-    Ok(ServerCertVerified::assertion())
-  }
-
-  /// TLS 1.2 is not used by the test.
-  fn verify_tls12_signature(&self, _: &[u8], _: &CertificateDer<'_>, _: &DigitallySignedStruct) -> Result<HandshakeSignatureValid, rustls::Error> {
-    Err(rustls::Error::General("TLS 1.3 expected".into()))
-  }
-
-  /// Checks that the server holds the certificate's key.
-  fn verify_tls13_signature(
-    &self,
-    message: &[u8],
-    certificate: &CertificateDer<'_>,
-    signature: &DigitallySignedStruct,
-  ) -> Result<HandshakeSignatureValid, rustls::Error> {
-    verify_tls13_signature(message, certificate, signature, &default_provider().signature_verification_algorithms)
-  }
-
-  /// The schemes the provider knows.
-  fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
-    default_provider().signature_verification_algorithms.supported_schemes()
-  }
-}
-
-/// A connected client.
-struct Client(BufReader<StreamOwned<ClientConnection, TcpStream>>);
-
-// Talking to the server.
-impl Client {
-  /// Connects to the server on this machine.
-  fn connect(port: u16) -> Self {
-    let config = ClientConfig::builder_with_provider(Arc::new(default_provider()))
-      .with_safe_default_protocol_versions()
-      .unwrap()
-      .dangerous()
-      .with_custom_certificate_verifier(Arc::new(AnyCertificate))
-      .with_no_client_auth();
-    let session = ClientConnection::new(Arc::new(config), ServerName::try_from("localhost").unwrap()).unwrap();
-    let stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
-    Self(BufReader::new(StreamOwned::new(session, stream)))
-  }
-
-  /// Sends one request and reads its answer.
-  fn ask(&mut self, request: Value) -> Value {
-    writeln!(self.0.get_mut(), "{request}").unwrap();
-    self.0.get_mut().flush().unwrap();
-    self.read()
-  }
-
-  /// Reads the next line, which is null once the server has closed.
-  fn read(&mut self) -> Value {
-    let mut line = String::new();
-    let _ = self.0.read_line(&mut line);
-    serde_json::from_str(&line).unwrap_or(Value::Null)
-  }
-}
 
 /// Starts a server on a free port that answers an overview with one value and refuses everything else.
 fn server(identity: &Identity) -> Server {
@@ -141,8 +64,7 @@ fn answers_old_and_new_phones() {
       assert_eq!(&answer, current, "{case}");
     } else {
       assert_eq!(answer["code"], "incompatible", "{case}");
-      let mut rest = String::new();
-      assert!(matches!(client.0.read_line(&mut rest), Ok(0) | Err(_)), "{case}");
+      assert!(client.line().is_empty(), "{case}");
     }
   }
 }
@@ -150,8 +72,8 @@ fn answers_old_and_new_phones() {
 /// Every listed capability is a method the computer reads, so that nothing is offered that would not be understood.
 #[test]
 fn lists_only_known_methods() {
-  let fields =
-    json!({ "thread": "a", "text": "b", "project": "c", "request": "d", "decision": "allow", "answers": [], "path": "e", "terminal": "f" });
+  let fields = json!({ "thread": "a", "text": "b", "project": "c", "request": "d", "decision": "allow", "answers": [], "path": "e", "terminal": "f", "port": 1, "image": "g", "number": 1, "title": "h", "source": "i", "target": "j", "head": "k", "verdict": "comment", "pages": 1, "run": 2, "job": 3,
+    "attempt": 1 });
   for capability in CAPABILITIES {
     let mut request = fields.clone();
     request["method"] = json!(capability);
@@ -166,8 +88,7 @@ fn refuses_a_wrong_secret() {
   let server = server(&identity);
   let mut client = Client::connect(server.port());
   assert_eq!(client.ask(json!({ "id": 1, "method": "hello", "token": "guess" }))["code"], "unpaired");
-  let mut rest = String::new();
-  assert!(matches!(client.0.read_line(&mut rest), Ok(0) | Err(_)));
+  assert!(client.line().is_empty());
 }
 
 /// The saved identity is read back, is private, and a new secret changes the link but not the pinned certificate.

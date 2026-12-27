@@ -1,7 +1,7 @@
 import RemoteCore
 import SwiftUI
 
-/// The paired computer and the way to leave it.
+/// What this device chooses for itself, the paired computer with what it can show about itself, and the way to leave it.
 struct SettingsView: View {
   @Environment(AppModel.self) private var model
   @Environment(Session.self) private var session
@@ -10,6 +10,9 @@ struct SettingsView: View {
   /// Whether iOS shows the app's notifications, and whether switching them on was just refused.
   @State private var allowed = true
   @State private var refused = false
+  /// The profile and period chosen for the computer's screens, shared by them while the settings are open.
+  @State private var host = HostSummary()
+  @AppStorage(Appearance.key) private var appearance = Appearance.system
 
   /// The state of the connection in a few words. A refused pairing is told apart from a computer that does not answer.
   private var status: String {
@@ -21,6 +24,25 @@ struct SettingsView: View {
   var body: some View {
     NavigationStack {
       Form {
+        Section("This device") {
+          Picker("Appearance", selection: $appearance) {
+            ForEach(Appearance.allCases, id: \.self) { Text($0.title).tag($0) }
+          }
+          NavigationLink("Keyboard shortcuts") { ShortcutsScreen() }
+        }
+        if session.supports(.usage) || session.supports(.settings) || session.supports(.extensions) {
+          Section("On your computer") {
+            if session.supports(.extensions) {
+              NavigationLink("Extensions") { ExtensionsScreen() }
+            }
+            if session.supports(.usage) {
+              NavigationLink("Usage and limits") { UsageScreen(host: host) }
+            }
+            if session.supports(.settings) {
+              NavigationLink("Settings") { HostSettingsScreen(host: host) }
+            }
+          }
+        }
         Section("Computer") {
           ForEach(session.pairing.hosts, id: \.self) { Text($0) }
           LabeledContent("Port", value: String(session.pairing.port))
@@ -42,6 +64,7 @@ struct SettingsView: View {
           Button("Done") { dismiss() }
         }
       }
+      .preferredColorScheme(appearance.scheme)
       .task { allowed = await model.notificationsAllowed() }
       .confirmationDialog("Unpair this computer?", isPresented: $confirming, titleVisibility: .visible) {
         Button("Unpair", role: .destructive) {

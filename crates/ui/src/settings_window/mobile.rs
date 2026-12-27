@@ -43,6 +43,30 @@ impl SettingsWindow {
       .child(img(code).size_64())
       .child(Label::new(tr("mobileScan")).text_size(FONT_SIZE_SM).text_color(palette.text_secondary))
       .child(h_flex().gap_2().child(copy).child(renew));
-    page.child(section(tr("mobilePair"), card(&palette, vec![scan])))
+    page.child(section(tr("mobilePair"), card(&palette, vec![scan]))).child(section(tr("mobilePreviews"), self.shared_servers(cx)))
+  }
+
+  /// The local servers with a switch each. Only those switched on can be opened on the phone.
+  fn shared_servers(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    let palette = colors(cx);
+    let rows: Vec<Div> = crate::remote_previews::listed(cx)
+      .into_iter()
+      .map(|server| {
+        let (port, name) = (server.port, server.name.clone());
+        let switch = Switch::new(("mobile-preview", u32::from(port)))
+          .accessibility_label(trf("mobilePreviewShare", &[&port]))
+          .checked(server.shared)
+          .on_click(move |value, _, cx| crate::remote_previews::share(port, &name, *value, cx));
+        row(None, tr("mobilePreviewServer"), format!("localhost:{port} · {}", server.name), switch, cx)
+      })
+      .collect();
+    let look =
+      Button::new("mobile-preview-look").small().ghost().label(tr("mobilePreviewLook")).on_click(|_, _, cx| crate::remote_previews::look(cx));
+    let empty = rows.is_empty();
+    v_flex()
+      .gap_2()
+      .child(Label::new(tr(if empty { "mobilePreviewNone" } else { "mobilePreviewHint" })).text_size(FONT_SIZE_SM).text_color(palette.text_secondary))
+      .children((!empty).then(|| card(&palette, rows)))
+      .child(h_flex().child(look))
   }
 }

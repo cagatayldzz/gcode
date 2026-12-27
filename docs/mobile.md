@@ -112,6 +112,8 @@ The rules are in `crates/notebook`. When windows of several profiles list one pr
 
 ## Previewing a development server
 
+The **Preview** tab shows a development server that runs on the computer, such as the one the desktop's browser pane opens.
+
 A server is reachable from the phone only while it is switched on under Settings → Mobile → **Shared development servers**, which
 lists the servers started from the app in the listed projects. Shares are kept in memory: they end when the switch is turned off,
 when mobile access is switched off or renewed, and when the app quits.

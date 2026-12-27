@@ -27,7 +27,7 @@ use std::{
 use ws_conversation::{Agent, Cache, Entry, Report, Sum, Usage, PROVIDERS};
 
 /// The longest period that can be chosen; the logs are read once for it, so that choosing another is instant.
-const DAYS: [usize; 4] = [1, 7, 30, 90];
+pub(crate) const DAYS: [usize; 4] = [1, 7, 30, 90];
 
 /// How long the two limit windows are, in seconds.
 pub(crate) const FIVE_HOURS: u64 = 18_000;
@@ -142,23 +142,7 @@ impl UsageView {
   /// Adds the replies up for the chosen period.
   fn add_up(&mut self) {
     let Some(entries) = &self.entries else { return };
-    self.report = Self::report_of(entries, DAYS[self.period]);
-  }
-
-  /// The replies of the last `days`: by the hour for one day, else by the day.
-  fn report_of(entries: &[Entry], days: usize) -> Report {
-    if days == 1 {
-      let since = now().saturating_sub(86_400);
-      ws_conversation::report(entries, 24, |at| at.checked_sub(since).map(|age| (age / 3_600) as usize))
-    } else {
-      let zone = jiff::tz::TimeZone::system();
-      let day = |at: u64| jiff::Timestamp::from_second(at as i64).ok().map(|moment| moment.to_zoned_datetime(zone.clone()).date());
-      let today = day(now());
-      ws_conversation::report(entries, days, |at| {
-        let ago = today?.since(day(at)?).ok()?.get_days();
-        usize::try_from(ago).ok().and_then(|ago| (days - 1).checked_sub(ago))
-      })
-    }
+    self.report = ws_conversation::period_report(entries, DAYS[self.period], now(), &jiff::tz::TimeZone::system());
   }
 
   /// The name and mark of an assistant, and the color its figures are drawn in.

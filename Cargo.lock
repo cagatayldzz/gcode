@@ -11666,6 +11666,7 @@ dependencies = [
 name = "ws-devices"
 version = "0.1.0"
 dependencies = [
+ "image",
  "serde_json",
  "tempfile",
  "ws-process",
@@ -11744,12 +11745,21 @@ dependencies = [
 ]
 
 [[package]]
-name = "ws-notes"
+name = "ws-notebook"
 version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+ "sha2",
+]
+
+[[package]]
+name = "ws-notes"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
  "ws-extensions",
+ "ws-notebook",
 ]
 
 [[package]]
@@ -11768,6 +11778,8 @@ version = "0.1.0"
 name = "ws-remote"
 version = "0.1.0"
 dependencies = [
+ "base64 0.23.1",
+ "image",
  "rcgen",
  "ring",
  "rustls",
@@ -11775,7 +11787,9 @@ dependencies = [
  "serde_json",
  "tempfile",
  "ws-conversation",
+ "ws-devices",
  "ws-git",
+ "ws-hosting",
  "ws-product",
  "ws-storage",
 ]
@@ -11908,6 +11922,7 @@ dependencies = [
  "ws-hosting",
  "ws-index",
  "ws-language",
+ "ws-notebook",
  "ws-process",
  "ws-product",
  "ws-remote",

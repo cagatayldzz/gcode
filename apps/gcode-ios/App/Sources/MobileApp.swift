@@ -6,6 +6,7 @@ import SwiftUI
 struct MobileApp: App {
   @State private var model = AppModel()
   @Environment(\.scenePhase) private var phase
+  @AppStorage(Appearance.key) private var appearance = Appearance.system
   /// A link that was opened and waits for the user's consent.
   @State private var offered: Pairing?
 
@@ -24,6 +25,7 @@ struct MobileApp: App {
         }
       }
       .environment(model)
+      .preferredColorScheme(appearance.scheme)
       .onChange(of: phase) {
         if phase != .active { model.keepNavigation() }
         if phase != .inactive { Task { await model.sceneChanged(toBackground: phase == .background) } }
@@ -50,7 +52,7 @@ struct MobileApp: App {
         ForEach(Array(Destination.allCases.enumerated()), id: \.element) { index, destination in
           Button(destination.title) { model.navigation.destination = destination }
             .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: .command)
-            .disabled(model.session.map { !destination.needs.allSatisfy($0.supports) } ?? true)
+            .disabled(model.session.map { !$0.offers(destination) } ?? true)
         }
         Divider()
         Button("New Conversation") { model.composing = true }

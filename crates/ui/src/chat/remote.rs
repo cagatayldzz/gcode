@@ -45,6 +45,12 @@ impl Chat {
     Ok(())
   }
 
+  /// Sends a picture from the phone with the words about it, in the same way as a typed message.
+  pub(crate) fn remote_attach(&mut self, text: &str, picture: PathBuf, cx: &mut Context<Self>) -> Result<(), String> {
+    let message = with_attachments(text.trim().to_string(), &[picture], &self.conversation.folder);
+    self.remote_send(message, cx)
+  }
+
   /// The whole input of a waiting request, with the revision an approval of it has to name.
   pub(crate) fn remote_input(&self, id: &str) -> Result<Value, String> {
     let Some(request) = self.conversation.waiting.iter().find(|request| request.id == id) else { return Err(tr("remoteAnswered").to_string()) };

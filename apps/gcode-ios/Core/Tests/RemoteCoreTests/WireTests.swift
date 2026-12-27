@@ -46,6 +46,27 @@ private func extended(_ value: Any) -> Any {
   #expect(detail.changes.map(\.path) == ["README.md"])
 }
 
+@Test func readsTheUsageAndSettingsTheComputerEncodes() throws {
+  let fixtures = try fixtures()
+  let usage = try read(try #require(fixtures["usage"]), as: UsageSummary.self)
+  #expect(usage == (try read(extended(try #require(fixtures["usage"])), as: UsageSummary.self)))
+  #expect(usage.profile.id == "default")
+  #expect(usage.accounts.map(\.limits) == [.known, .silent])
+  #expect(usage.accounts.first?.windows.map(\.percent) == [42, 7])
+  // Data the computer does not have is told apart from nothing used.
+  #expect(usage.accounts.last?.totals == nil)
+  #expect(usage.total?.cost == 1234.5)
+  let settings = try read(try #require(fixtures["settings"]), as: HostSettings.self)
+  #expect(settings.general.keepAwake == "agent")
+  #expect(settings.languages.map(\.status) == ["Running", "Off · Not installed"])
+}
+
+@Test func writesFiguresAsTheComputerDoes() {
+  #expect(money(1234.5) == "$1,234.50")
+  #expect(money(0.05) == "$0.05")
+  #expect([999, 1_500, 2_000_000, 3_210_000_000].map(short) == ["999", "1.5K", "2.0M", "3.21B"])
+}
+
 @Test func fieldsOfANewerComputerChangeNothing() throws {
   let fixtures = try fixtures()
   let overview = try #require(fixtures["overview"])
@@ -70,13 +91,35 @@ func appliesTheChangeTheComputerSends(newer: Bool) throws {
 }
 
 @Test func writesTheRequestsTheComputerReads() throws {
+  var draft = AutomationDraft()
+  (draft.name, draft.prompt, draft.project, draft.agent) = ("Nightly", "Check the build", "/sample", "assistant")
+  draft.zone = "Europe/London"
   let requests: [Request] = [
     .overview, .thread("thread-1"), .watch("thread-1"), .send(thread: "thread-1", text: "Go on"),
     .start(project: "/sample", text: "Look around"), .input(thread: "thread-1", request: "permission-1"),
     .answer(thread: "thread-1", request: "permission-1", decision: .allow, revision: "abc"),
     .reply(thread: "thread-1", request: "question-1", answers: [(question: "Which?", answer: "A")]), .stop(thread: "thread-1"),
     .folder(.project("/sample"), path: ""), .file(.thread("thread-1"), path: "README.md"), .git(.project("/sample")),
-    .terminals(project: "/sample"), .screen(project: "/sample", terminal: "1"),
+    .terminals(project: "/sample"), .screen(project: "/sample", terminal: "1"), .previews, .tunnel(port: 5173),
+    .attach(thread: "thread-1", text: "Look", image: Data([0xFF, 0xD8, 0xFF])), .usage(profile: "default", days: 7),
+    .settings(profile: nil), .extensions(project: "/sample"), .toggle(extension: "notes", enabled: true),
+    .notes(project: "/sample", query: "plan"), .note(NoteRef(project: "/sample", id: "n1")),
+    .createNote(NoteRef(project: "/sample", id: "n2"), title: "Plan", text: "First"),
+    .editNote(NoteRef(project: "/sample", id: "n1"), revision: "abc", title: "Plan", text: "Second"),
+    .pinNote(NoteRef(project: "/sample", id: "n1"), pinned: true),
+    .deleteNote(NoteRef(project: "/sample", id: "n1"), revision: "abc"),
+    .automations, .saveAutomation(id: "1", draft: draft), .switchAutomation(id: "1", enabled: false), .runAutomation(id: "1"),
+    .devices, .device("android:Pixel_9", .start), .frame(device: "android:Pixel_9", max: 1280, quality: 70),
+    .touch(device: "android:Pixel_9", stroke: .down, place: TouchPlace(x: 5_000, y: 2_500), width: 720, height: 1600),
+    .hosted(.pulls(project: "/sample")), .hosted(.pullDraft(project: "/sample")),
+    .hosted(.openPull(project: "/sample", title: "Fix", body: "Why", source: "topic", target: "main", draft: false)),
+    .hosted(.pull(project: "/sample", number: 7)), .hosted(.pullDiff(project: "/sample", number: 7)),
+    .hosted(
+      .review(
+        project: "/sample", number: 7, head: "abc", verdict: .changes, body: "Again",
+        comments: [LineNote(path: "a.rs", line: 2, old: true, body: "Why?")])),
+    .hosted(.runs(project: "/sample", pages: 1)), .hosted(.jobs(project: "/sample", run: 9)),
+    .hosted(.log(project: "/sample", job: 41, before: 100)), .hosted(.rerun(project: "/sample", run: 9, attempt: 1, job: 41)),
   ]
   let expected = try #require(try fixtures()["requests"] as? [[String: Any]])
   #expect(requests.count == expected.count)

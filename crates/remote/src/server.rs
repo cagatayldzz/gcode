@@ -2,7 +2,7 @@
 //! writes it, so there is never more than one request per connection in flight. A connection that watches a conversation is
 //! written to from then on: its thread sleeps until the application signals a change, so a quiet conversation costs a ping.
 
-use crate::{change, review::fingerprint, Call, Identity, Method, Signal, CAPABILITIES, OLDEST_PHONE_VERSION, PROTOCOL_VERSION};
+use crate::{change, review::fingerprint, Call, Identity, Method, Previews, Signal, CAPABILITIES, OLDEST_PHONE_VERSION, PROTOCOL_VERSION};
 use ring::digest;
 use rustls::{
   pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer},
@@ -22,7 +22,7 @@ use std::{
   time::Duration,
 };
 
-/// The most connections served at once; a phone needs one, and a second while it watches a conversation.
+/// The most connections served at once besides tunnels; a phone needs one, and a second while it watches a conversation.
 const CONNECTIONS: usize = 8;
 
 /// The most watching connections. A phone that lost the network leaves one behind that is not yet known to be dead, so the oldest
@@ -35,8 +35,11 @@ const PING_PAUSE: Duration = Duration::from_secs(15);
 /// The shortest time between two changes, so that a reply arriving word by word is sent in small batches.
 const CHANGE_PAUSE: Duration = Duration::from_millis(100);
 
-/// The longest request line, which bounds what a message can hold.
+/// The longest first line, which bounds what a phone that has not proven anything can make the computer hold.
 const LINE_LIMIT: u64 = 256 * 1024;
+
+/// The longest line of a paired phone, which can carry a picture.
+const PAIRED_LINE_LIMIT: u64 = 4 * 1024 * 1024;
 
 /// How long a new connection has to prove that it is paired.
 const HELLO_PATIENCE: Duration = Duration::from_secs(10);
@@ -64,6 +67,7 @@ pub struct Server {
   address: SocketAddr,
   stopped: Arc<AtomicBool>,
   open: Open,
+  previews: Previews,
   accepting: Option<thread::JoinHandle<()>>,
 }
 
@@ -77,16 +81,29 @@ impl Server {
     let address = listener.local_addr()?;
     let stopped = Arc::new(AtomicBool::new(false));
     let open = Open::default();
-    let shared =
-      Shared { config, token: identity.token.clone(), name, handler: Arc::new(handler), open: open.clone(), watching: Watching::default() };
+    let previews = Previews::default();
+    let shared = Shared {
+      config,
+      token: identity.token.clone(),
+      name,
+      handler: Arc::new(handler),
+      open: open.clone(),
+      watching: Watching::default(),
+      previews: previews.clone(),
+    };
     let stopping = stopped.clone();
     let accepting = thread::Builder::new().name("remote-accept".into()).spawn(move || shared.accept(listener, &stopping))?;
-    Ok(Self { address, stopped, open, accepting: Some(accepting) })
+    Ok(Self { address, stopped, open, previews, accepting: Some(accepting) })
   }
 
   /// The port that is listened on, which differs from the identity's when that is 0.
   pub fn port(&self) -> u16 {
     self.address.port()
+  }
+
+  /// The development servers shared with paired phones. Nothing is shared at the start, and stopping the server ends every share.
+  pub fn previews(&self) -> &Previews {
+    &self.previews
   }
 }
 
@@ -99,6 +116,7 @@ impl Drop for Server {
     if let Some(accepting) = self.accepting.take() {
       let _ = accepting.join();
     }
+    self.previews.clear();
     for stream in self.open.lock().unwrap_or_else(PoisonError::into_inner).values() {
       let _ = stream.shutdown(Shutdown::Both);
     }
@@ -126,6 +144,7 @@ struct Shared {
   handler: Handler,
   open: Open,
   watching: Watching,
+  previews: Previews,
 }
 
 // Serving.
@@ -141,7 +160,7 @@ impl Shared {
       {
         let mut open = self.open.lock().unwrap_or_else(PoisonError::into_inner);
         // Refused by closing: the stream is dropped here.
-        if open.len() >= CONNECTIONS {
+        if open.len() >= CONNECTIONS + self.previews.tunnels() {
           continue;
         }
         open.insert(number, handle);
@@ -169,7 +188,8 @@ impl Shared {
     let mut paired = false;
     loop {
       let mut line = String::new();
-      if (&mut lines).take(LINE_LIMIT).read_line(&mut line)? == 0 || !line.ends_with('\n') {
+      let limit = if paired { PAIRED_LINE_LIMIT } else { LINE_LIMIT };
+      if (&mut lines).take(limit).read_line(&mut line)? == 0 || !line.ends_with('\n') {
         return Ok(());
       }
       let Ok(request) = serde_json::from_str::<Map<String, Value>>(&line) else { return Ok(()) };
@@ -177,6 +197,9 @@ impl Shared {
       let answer = if paired && request.get("method").and_then(Value::as_str) == Some("watch") {
         // The rest of the connection belongs to the watch.
         return self.watch(number, lines.get_mut(), id, request);
+      } else if paired && request.get("method").and_then(Value::as_str) == Some("tunnel") {
+        // The rest of the connection is bytes to and from the shared server.
+        return self.tunnel(lines, id, request);
       } else if paired {
         self.answer(id, request)
       } else if !self.is_paired(&request) {
@@ -212,13 +235,31 @@ impl Shared {
     let known = request.remove("known");
     request.remove("id");
     let Ok(method) = serde_json::from_value::<Method>(Value::Object(request)) else { return not_understood(id) };
-    match self.ask(method, None) {
+    // The shares are the server's own, so the list needs no window.
+    let answer = if method == Method::Previews { Ok(self.previews.list()) } else { self.ask(method, None) };
+    match answer {
       Ok(value) => {
         let revision = revision(&value);
         current(id, value, &revision, known.as_ref())
       }
       Err(error) => json!({ "id": id, "error": error }),
     }
+  }
+
+  /// Connects to a shared server and passes bytes both ways until either end closes or the share is revoked.
+  fn tunnel(&self, mut lines: BufReader<StreamOwned<ServerConnection, TcpStream>>, id: Value, mut request: Map<String, Value>) -> io::Result<()> {
+    request.remove("id");
+    let Ok(Method::Tunnel { port }) = serde_json::from_value::<Method>(Value::Object(request)) else {
+      return send(lines.get_mut(), &not_understood(id));
+    };
+    let pipe = match self.previews.open(port, &lines.get_ref().sock) {
+      Ok(pipe) => pipe,
+      Err(error) => return send(lines.get_mut(), &json!({ "id": id, "error": error })),
+    };
+    send(lines.get_mut(), &json!({ "id": id, "ok": {} }))?;
+    // Anything that arrived with the request belongs to the shared server.
+    let early = lines.buffer().to_vec();
+    pipe.run(lines.into_inner(), &early)
   }
 
   /// Asks the application and waits for it.
