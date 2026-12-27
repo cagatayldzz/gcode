@@ -1,5 +1,5 @@
 //! A short title for a new conversation, written by its assistant from the first message. Until it arrives, and when it cannot be
-//! had, the conversation is named by that message's first line.
+//! had, the conversation is named by that message's first line, or by the item it was started about.
 
 use super::*;
 use crate::chat::Chat;
@@ -22,11 +22,11 @@ impl Workspace {
   /// Asks the conversation's assistant for a title in the background, if it has a way to answer one question without keeping a
   /// session or using tools.
   pub(super) fn name_chat(&mut self, chat: &Entity<Chat>, message: String, cx: &mut Context<Self>) {
-    let (project, folder, assistant, first_line) = {
+    let (project, folder, assistant, account, first_line) = {
       let chat = chat.read(cx);
       let Some(assistant) = chat.assistant(cx) else { return };
       let conversation = &chat.conversation;
-      (conversation.project.clone(), conversation.folder.clone(), assistant, conversation.title.clone())
+      (conversation.project.clone(), conversation.folder.clone(), assistant, conversation.account.clone(), conversation.title.clone())
     };
     // Naming it starts the assistant in the project too.
     if chat.read(cx).permission_needed(cx).is_some() {
@@ -39,7 +39,13 @@ impl Workspace {
     };
     let program = Start::login_shell(&assistant.program, &arguments);
     let launch = Launch { project, kind: ProcessKind::Agent };
-    let (Some((program, words)), environment) = self.launch_parts(Some(program), &launch, cx) else { return };
+    let (Some((program, words)), mut environment) = self.launch_parts(Some(program), &launch, cx) else { return };
+    // Asked on the conversation's own account: the program's own sign-in may be signed out or used up while that one works.
+    if let (Some(account), Some(commands)) = (&account, &assistant.account) {
+      let agents = &self.settings.read(cx).preferences.agents;
+      let Some(account) = agents.account(account) else { return };
+      environment.push((commands.variable.clone(), account.folder().to_string_lossy().into_owned()));
+    }
     let work = cx.background_executor().spawn(async move {
       let invocation = environment.into_iter().fold(
         ws_process::Invocation::new(program).args(words).current_dir(folder).timeout(PATIENCE).label("Name a conversation"),

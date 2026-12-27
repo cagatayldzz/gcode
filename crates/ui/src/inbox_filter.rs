@@ -127,7 +127,7 @@ impl Filter {
 pub fn task_text(issue: &Issue) -> String {
   /// The most of the item's text that goes into the message, in characters.
   const LIMIT: usize = 4_000;
-  let (ask, noun) = if issue.pull.is_some() { ("Review this pull request.", "Pull request") } else { ("Work on this issue.", "Issue") };
+  let (ask, noun) = if issue.pull.is_some() { (ws_conversation::PULL_REQUEST_ASK, "Pull request") } else { (ws_conversation::ISSUE_ASK, "Issue") };
   let body: String = issue.body.chars().take(LIMIT).collect();
   format!("{ask}\n\n{noun} #{}: {}\n{}\n\n{}", issue.number, issue.url, issue.title, body.trim()).trim_end().to_string()
 }

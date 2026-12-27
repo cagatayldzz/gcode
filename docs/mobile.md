@@ -55,12 +55,24 @@ While a conversation is on screen the phone opens a second connection and sends 
 - The cursor is the conversation's revision. A phone that reconnects names it and is sent the conversation only when it changed
   meanwhile, once and whole. A change whose `from` is not the phone's cursor, or whose entries do not add up, is a gap: the phone
   drops its cursor and subscribes again. Nothing is kept on the computer for a phone that is away.
-- The application raises a `Signal` when the conversation's view changes; the signal holds one mark, not events. The connection
+- The application raises a `Signal` when the conversation changes, or reply text arrives for one that is not being drawn; the signal holds one mark, not events. The connection
   then asks for the conversation and sends the difference, at most every 100 ms. A slow phone therefore gets fewer, larger changes
   instead of a queue.
 - A quiet subscription sends a `ping` every 15 seconds and reads nothing on either side. The phone gives it up after 40 seconds of
   silence, and closes it when the screen is left or the app goes to the back. At most four are kept; the oldest gives way.
 - A computer that does not list `watch` is asked with `thread` every second while a turn runs and every three seconds otherwise.
+
+Measured on one Mac with the phone's `Client` against the server over loopback, for a conversation of 150 entries and a reply of
+200 words written over ten seconds. Bytes are what crossed the network, TLS included; the delay is from a word being written to it
+being in the phone's model, without drawing it.
+
+| | `watch` | asking every second |
+| --- | --- | --- |
+| delay, median / 95th percentile | 61 / 108 ms | 531 / 964 ms |
+| bytes for the reply | 16 kB | 1.1 MB |
+| bytes for the reply, network cut in the middle | 106 kB | 978 kB |
+| bytes in a quiet minute | under 200, four pings | about 260 for each request |
+| reads of the conversation: during the reply / quiet | about 10 a second / none | 1 a second / 1 for each request |
 
 ## Approvals
 

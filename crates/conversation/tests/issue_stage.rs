@@ -90,3 +90,24 @@ fn a_conversation_is_linked_to_what_its_first_message_names() {
   assert_eq!(linked, ["https://example.com/o/n/pull/7"]);
   assert_eq!(ws_conversation::linked_addresses(&[said("See https://example.com/o/n/issues/7")]).next(), None);
 }
+
+/// Conversations started from items are told apart by number and title, not by the request they all begin with.
+#[test]
+fn an_item_names_its_conversation() {
+  let mut conversation = Conversation::default();
+  conversation.said("Work on this issue.\n\nIssue #7: https://example.com/owner/name/issues/7\nA title");
+  assert_eq!(conversation.title, "#7 A title");
+  // One saved under the stock request is renamed when it is read.
+  conversation.title = "Work on this issue.".into();
+  conversation.name_after_item();
+  assert_eq!(conversation.title, "#7 A title");
+
+  let mut review = Conversation::default();
+  review.said("Review this pull request.\n\nPull request #8: https://example.com/owner/name/pull/8\nAnother");
+  assert_eq!(review.title, "#8 Another");
+
+  // What the user wrote keeps its own first line.
+  let mut written = Conversation::default();
+  written.said("Look at this\n\nIssue #7: https://example.com/owner/name/issues/7\nA title");
+  assert_eq!(written.title, "Look at this");
+}
