@@ -1,0 +1,32 @@
+{
+  "on": true,
+  "zone": "Europe/London",
+  "projects": [{ "path": "/sample", "name": "Sample" }],
+  "agents": [{ "id": "assistant", "name": "Assistant" }],
+  "templates": [{ "name": "Check dependencies", "every": "week", "prompt": "Check them." }],
+  "automations": [
+    {
+      "id": "1",
+      "name": "Nightly",
+      "prompt": "Check the build",
+      "project": "/sample",
+      "project_name": "Sample",
+      "agent": "assistant",
+      "agent_name": "Assistant",
+      "once": false,
+      "every": "day",
+      "time": "09:00",
+      "weekday": 1,
+      "zone": "UTC",
+      "enabled": true,
+      "completed": false,
+      "state": "scheduled",
+      "next_run": 1799139600,
+      "retry_at": null,
+      "runs": [
+        { "started": 1799053260, "ended": null, "outcome": "running", "reason": "", "attempt": 2, "conversation": null },
+        { "started": 1799053200, "ended": 1799053230, "outcome": "failed", "reason": "No network", "attempt": 1, "conversation": "thread-1" }
+      ]
+    }
+  ]
+}

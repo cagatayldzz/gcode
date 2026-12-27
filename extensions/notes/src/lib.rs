@@ -2,14 +2,28 @@
 //! area. A note has a title and a description, can be pinned, and shows how long it is. The app keeps one document per project for
 //! the extension.
 
-use serde::{Deserialize, Serialize};
-use std::sync::Arc;
-use ws_extensions::{
-  ago_at, load, now, save, ButtonStyle, Effect, Event, Extension, Fields, Gap, Host, Info, Node, Panel, PanelSpec, TextStyle, Tone, View,
+use std::sync::{
+  atomic::{AtomicU64, Ordering},
+  Arc,
 };
+use ws_extensions::{
+  ago_at, now, ButtonStyle, ContractVersion, Effect, Event, Extension, Fields, Gap, Host, Info, Node, Panel, PanelSpec, TextStyle, Tone, View,
+};
+pub use ws_notebook::Note;
+use ws_notebook::{Notebook, TITLE_LIMIT};
 
-/// The longest a title or preview line is, in characters.
-const LINE_LIMIT: usize = 80;
+/// Said when what was typed did not fit what another writer had saved meanwhile.
+const KEPT_AS_COPY: &str = "This note was changed somewhere else. What you typed is kept in a copy.";
+
+/// Said when a note that was to be deleted had changed meanwhile.
+const NOT_DELETED: &str = "This note was changed somewhere else, so it was not deleted.";
+
+/// A number for a text field. A field with a new number is made anew with the text it is given, so that nothing typed for another
+/// note or an older state of this one stays in it.
+fn next_field() -> u64 {
+  static NEXT: AtomicU64 = AtomicU64::new(0);
+  NEXT.fetch_add(1, Ordering::Relaxed)
+}
 
 /// What the Extensions view says about the extension.
 const INFO: Info = Info::new(
@@ -20,7 +34,8 @@ const INFO: Info = Info::new(
   "0.1.0",
   "icons/notebook-pen.svg",
 )
-.contributes(&["Activity bar: Notes, with the number of notes"]);
+.contributes(&["Activity bar: Notes, with the number of notes"])
+.requires(ContractVersion::new(1, 6));
 
 /// The Notes extension.
 pub struct Notes;
@@ -42,39 +57,24 @@ impl Extension for Notes {
   }
 }
 
-/// One note.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Note {
-  pub id: String,
-  /// The short name of the note, shown in the list.
-  #[serde(default)]
-  pub title: String,
-  /// The description: everything the note says besides its title.
-  #[serde(default)]
-  pub text: String,
-  /// Whether the note stays at the top of the list.
-  #[serde(default)]
-  pub pinned: bool,
-  /// When it was last written, in seconds since 1970.
-  pub updated: u64,
-}
-
-/// The document kept for a project.
-#[derive(Default, Serialize, Deserialize)]
-struct Saved {
-  notes: Vec<Note>,
-}
-
 /// The state of the panel: the notes of the open project and what is chosen among them.
 #[derive(Default)]
 pub struct NotesPanel {
   notes: Vec<Note>,
   /// The id of the note in the editor; empty for none.
   selected: String,
+  /// The chosen note as the editor holds it, which is what a change is checked against.
+  open: Note,
   /// The title the editor is given when a note is chosen.
   editor_title: String,
   /// The description the editor is given when a note is chosen.
   editor: String,
+  /// The numbers of the title field and the description field.
+  title_field: u64,
+  body_field: u64,
+  /// The fields that were replaced because the note changed elsewhere, with what they held: typing that was still on its way
+  /// from one of them is checked against that.
+  replaced: Vec<(u64, Note)>,
   query: String,
   /// Whether the chosen note is being asked about deleting.
   confirming: bool,
@@ -95,62 +95,114 @@ impl NotesPanel {
     &self.selected
   }
 
-  /// Reads the notes saved for the open project and forgets what was chosen.
+  /// Reads the notes saved for the open project. The chosen note stays chosen while it is saved; a field whose text was changed
+  /// elsewhere is replaced.
   fn load(&mut self, host: &dyn Host) {
     self.loaded = true;
-    let kept = std::mem::take(&mut self.selected);
-    self.editor_title.clear();
-    self.editor.clear();
-    self.confirming = false;
-    match load::<Saved>(host) {
-      Ok(saved) => {
-        self.notes = saved.unwrap_or_default().notes;
-        // Notes kept before titles existed have only text: the first line becomes the title and the rest the description.
-        for note in self.notes.iter_mut().filter(|note| note.title.is_empty() && !note.text.is_empty()) {
-          let text = std::mem::take(&mut note.text);
-          let (first, rest) = text.trim_start().split_once('\n').unwrap_or((text.trim_start(), ""));
-          note.title = first.trim().chars().take(LINE_LIMIT).collect();
-          note.text = rest.trim_start_matches('\n').to_string();
-        }
+    match host.load_data().and_then(Notebook::read) {
+      Ok(book) => {
+        self.notes = book.notes;
         self.error.clear();
-        // Reading again (the repository became known, the view was shown) keeps the note that is open, as long as it is still saved.
-        if let Some(note) = self.notes.iter().find(|note| note.id == kept) {
-          self.selected = kept;
-          self.editor_title = note.title.clone();
-          self.editor = note.text.clone();
-        }
+        self.follow();
       }
       Err(message) => {
         self.notes.clear();
+        self.selected.clear();
         self.error = message;
+      }
+    }
+  }
+
+  /// Brings the editor in line with the chosen note as it was just read.
+  fn follow(&mut self) {
+    if self.selected.is_empty() {
+      return;
+    }
+    let Some(note) = self.position(&self.selected).map(|at| self.notes[at].clone()) else {
+      // Deleted elsewhere.
+      self.replaced = vec![(self.title_field, self.open.clone()), (self.body_field, self.open.clone())];
+      self.selected.clear();
+      self.confirming = false;
+      return;
+    };
+    if note.title != self.open.title {
+      self.replaced.push((self.title_field, self.open.clone()));
+      self.title_field = next_field();
+      self.editor_title = note.title.clone();
+    }
+    if note.text != self.open.text {
+      self.replaced.push((self.body_field, self.open.clone()));
+      self.body_field = next_field();
+      self.editor = note.text.clone();
+    }
+    self.open = note;
+  }
+
+  /// Puts a note in the editor, in fields of its own.
+  fn edit_note(&mut self, note: Note) {
+    self.selected = note.id.clone();
+    self.editor_title = note.title.clone();
+    self.editor = note.text.clone();
+    self.title_field = next_field();
+    self.body_field = next_field();
+    self.replaced.clear();
+    self.confirming = false;
+    self.open = note;
+  }
+
+  /// Empties the editor.
+  fn close_note(&mut self) {
+    self.selected.clear();
+    self.replaced.clear();
+    self.confirming = false;
+  }
+
+  /// Changes the saved notes as one step, starting from what is saved now and not from what the panel last read. `change` says
+  /// whether anything is to be written. A failure is shown in the list.
+  fn transact<T>(&mut self, host: &dyn Host, mut change: impl FnMut(&mut Notebook) -> (bool, T)) -> Option<T> {
+    let mut done = None;
+    let result = host.update_data(&mut |saved| {
+      let mut book = Notebook::read(saved)?;
+      let (write, outcome) = change(&mut book);
+      let document = if write { Some(book.document()?) } else { None };
+      done = Some((book.notes, outcome));
+      Ok(document)
+    });
+    match result {
+      Ok(()) => {
+        let (notes, outcome) = done?;
+        self.notes = notes;
+        self.error.clear();
+        Some(outcome)
+      }
+      Err(message) => {
+        self.error = message;
+        None
       }
     }
   }
 
   /// Stores a picture and writes a Markdown reference to it at the end of the description of the chosen note. A failure is shown.
   fn attach(&mut self, bytes: &[u8], host: &dyn Host) -> Vec<Effect> {
-    let Some(at) = self.position(&self.selected) else { return Vec::new() };
+    if self.position(&self.selected).is_none() {
+      return Vec::new();
+    }
     let name = match host.save_attachment(bytes) {
       Ok(name) => name,
       Err(message) => return vec![Effect::Error(message)],
     };
-    let mut text = self.notes[at].text.clone();
+    let mut text = self.open.text.clone();
     if !text.is_empty() && !text.ends_with('\n') {
       text.push('\n');
     }
     text.push_str(&format!("![image](attachment:{name})\n"));
-    // The editor is given the new text, so that the field shows the reference that was added.
+    // The field is only given a text it was not given before, so an equal one needs a new field.
+    if self.editor == text {
+      self.body_field = next_field();
+    }
     self.editor = text.clone();
-    self.put_text(&text, false, host);
-    Vec::new()
-  }
-
-  /// Keeps the notes; a failure is shown in the list instead of being lost.
-  fn persist(&mut self, host: &dyn Host) {
-    self.error = match save(host, &Saved { notes: self.notes.clone() }) {
-      Ok(()) => String::new(),
-      Err(message) => message,
-    };
+    let mine = Note { text, ..self.open.clone() };
+    self.write(self.open.clone(), mine, host)
   }
 
   /// Where a note is in the list.
@@ -160,19 +212,24 @@ impl NotesPanel {
 
   /// A note that nobody wrote in is not kept when the user moves on, as in the Notes app of the Mac.
   fn drop_empty(&mut self, host: &dyn Host) {
-    let blank = |note: &Note| note.title.trim().is_empty() && note.text.trim().is_empty();
-    if let Some(at) = self.position(&self.selected).filter(|at| blank(&self.notes[*at])) {
-      self.notes.remove(at);
-      self.persist(host);
+    if self.position(&self.selected).is_none() || !self.open.is_blank() {
+      return;
     }
+    let id = self.selected.clone();
+    self.transact(host, |book| {
+      // Only while it is still blank where it is saved.
+      let before = book.notes.len();
+      book.notes.retain(|note| note.id != id || !note.is_blank());
+      (book.notes.len() != before, ())
+    });
   }
 
   /// An id no note has yet.
-  fn new_id(&self) -> String {
+  fn new_id(book: &Notebook) -> String {
     let base = format!("n{}", now());
     let mut id = base.clone();
     let mut count = 0;
-    while self.position(&id).is_some() {
+    while book.get(&id).is_some() {
       count += 1;
       id = format!("{base}-{count}");
     }
@@ -182,12 +239,13 @@ impl NotesPanel {
   /// Starts a note at the top of the list and shows it ready to be written.
   fn create(&mut self, host: &dyn Host) {
     self.drop_empty(host);
-    let id = self.new_id();
-    self.notes.insert(0, Note { id: id.clone(), title: String::new(), text: String::new(), pinned: false, updated: now() });
-    self.selected = id;
-    self.editor_title.clear();
-    self.editor.clear();
-    self.confirming = false;
+    let added = self.transact(host, |book| {
+      let note = Note { id: Self::new_id(book), updated: now(), ..Note::default() };
+      book.insert(note.clone());
+      (true, note)
+    });
+    let Some(note) = added else { return };
+    self.edit_note(note);
     // A new note starts in the editor, not in the preview.
     self.preview = false;
   }
@@ -198,77 +256,114 @@ impl NotesPanel {
       return;
     }
     self.drop_empty(host);
-    // Dropping an empty note may have moved the others, so the note is looked for again.
-    let Some(at) = self.position(id) else { return };
-    self.selected = id.to_string();
-    self.editor_title = self.notes[at].title.clone();
-    self.editor = self.notes[at].text.clone();
-    self.confirming = false;
+    // Read again, so that the editor starts from what is saved now.
+    self.close_note();
+    self.load(host);
+    if let Some(at) = self.position(id) {
+      self.edit_note(self.notes[at].clone());
+    }
   }
 
-  /// Takes what was typed into the title (`title` is true) or the description of the note; a note that changed goes to the top.
-  fn put_text(&mut self, text: &str, title: bool, host: &dyn Host) {
-    let Some(at) = self.position(&self.selected).filter(|at| if title { self.notes[*at].title != text } else { self.notes[*at].text != text }) else {
-      return;
-    };
-    let mut note = self.notes.remove(at);
-    if title {
-      note.title = text.chars().take(LINE_LIMIT).collect();
+  /// Takes what was typed into the field with number `field`, which is the title (`title` is true) or the description.
+  fn put_text(&mut self, field: u64, text: &str, title: bool, host: &dyn Host) -> Vec<Effect> {
+    let current = if title { self.title_field } else { self.body_field };
+    let seen = if field == current && !self.selected.is_empty() {
+      self.open.clone()
     } else {
-      note.text = text.to_string();
+      // Typed into a field that has been replaced since: it is checked against what that field held.
+      let Some((_, seen)) = self.replaced.iter().find(|(replaced, _)| *replaced == field) else { return Vec::new() };
+      seen.clone()
+    };
+    let mut mine = seen.clone();
+    if title {
+      mine.title = text.chars().take(TITLE_LIMIT).collect();
+    } else {
+      mine.text = text.to_string();
     }
-    note.updated = now();
-    self.notes.insert(0, note);
-    self.persist(host);
+    if mine == seen {
+      return Vec::new();
+    }
+    self.write(seen, mine, host)
+  }
+
+  /// Saves the words of `mine`, written over `seen`. When the saved note is no longer `seen`, both are kept: what was typed goes
+  /// into a new note, which the editor moves to.
+  fn write(&mut self, seen: Note, mine: Note, host: &dyn Host) -> Vec<Effect> {
+    let written = self.transact(host, |book| match book.edit(&seen.id, &seen.revision(), &mine.title, &mine.text, now()) {
+      Ok(note) => (true, (note, false)),
+      Err(_) => {
+        let title = format!("{} (conflicted copy)", mine.title.trim()).trim().chars().take(TITLE_LIMIT).collect();
+        let copy = Note { id: Self::new_id(book), title, text: mine.text.clone(), pinned: false, updated: now() };
+        book.insert(copy.clone());
+        (true, (copy, true))
+      }
+    });
+    let Some((note, copied)) = written else { return Vec::new() };
+    if !copied {
+      self.open = note;
+      return Vec::new();
+    }
+    // The title field is replaced to show the name of the copy. The description field keeps the cursor while it holds the text of
+    // the copy, which it does unless it had been replaced.
+    if self.open.text != seen.text || self.selected != seen.id {
+      self.body_field = next_field();
+      self.editor = note.text.clone();
+    }
+    self.title_field = next_field();
+    self.editor_title = note.title.clone();
+    self.selected = note.id.clone();
+    self.replaced.clear();
+    self.open = note;
+    vec![Effect::Notify(KEPT_AS_COPY.into())]
   }
 
   /// Pins the chosen note to the top of the list, or lets it go back to its place.
   fn toggle_pin(&mut self, host: &dyn Host) {
-    if let Some(at) = self.position(&self.selected) {
-      self.notes[at].pinned = !self.notes[at].pinned;
-      self.persist(host);
-    }
+    let Some(at) = self.position(&self.selected) else { return };
+    let (id, pinned) = (self.selected.clone(), !self.notes[at].pinned);
+    self.transact(host, |book| (book.pin(&id, pinned).is_some(), ()));
+    self.follow();
   }
 
   /// Makes a copy of the chosen note and shows the copy.
   fn duplicate(&mut self, host: &dyn Host) {
-    let Some(at) = self.position(&self.selected) else { return };
-    let mut copy = self.notes[at].clone();
-    copy.id = self.new_id();
-    copy.title = format!("{} copy", copy.title.trim()).trim().chars().take(LINE_LIMIT).collect();
-    copy.pinned = false;
-    copy.updated = now();
-    self.editor_title = copy.title.clone();
-    self.editor = copy.text.clone();
-    self.selected = copy.id.clone();
-    self.notes.insert(0, copy);
-    self.confirming = false;
-    self.persist(host);
+    let id = self.selected.clone();
+    let added = self.transact(host, |book| {
+      let Some(mut copy) = book.get(&id).cloned() else { return (false, None) };
+      copy.id = Self::new_id(book);
+      copy.title = format!("{} copy", copy.title.trim()).trim().chars().take(TITLE_LIMIT).collect();
+      copy.pinned = false;
+      copy.updated = now();
+      book.insert(copy.clone());
+      (true, Some(copy))
+    });
+    if let Some(Some(copy)) = added {
+      self.edit_note(copy);
+    }
   }
 
-  /// Removes the chosen note for good.
-  fn delete_selected(&mut self, host: &dyn Host) {
-    if let Some(at) = self.position(&self.selected) {
-      self.notes.remove(at);
-    }
-    self.selected.clear();
-    self.editor_title.clear();
-    self.editor.clear();
+  /// Removes the chosen note for good, unless it changed since it was shown.
+  fn delete_selected(&mut self, host: &dyn Host) -> Vec<Effect> {
+    let (id, seen) = (self.selected.clone(), self.open.revision());
+    let deleted = self.transact(host, |book| {
+      let deleted = book.delete(&id, &seen).is_ok();
+      (deleted, deleted)
+    });
     self.confirming = false;
-    self.persist(host);
+    match deleted {
+      Some(true) => self.close_note(),
+      Some(false) => {
+        self.follow();
+        return vec![Effect::Notify(NOT_DELETED.into())];
+      }
+      None => {}
+    }
+    Vec::new()
   }
 
   /// The notes that match the search, as rows: pinned notes first, then the newest.
   fn rows(&self) -> Vec<Node> {
-    let query = self.query.trim().to_lowercase();
-    let mut shown: Vec<&Note> = self
-      .notes
-      .iter()
-      .filter(|note| query.is_empty() || note.title.to_lowercase().contains(&query) || note.text.to_lowercase().contains(&query))
-      .collect();
-    // The sort is stable, so the notes keep their order of recency inside each group.
-    shown.sort_by_key(|note| !note.pinned);
-    shown
+    ws_notebook::search(&self.notes, &self.query)
       .into_iter()
       .map(|note| {
         let node = Node::item(format!("note-{}", note.id), title(note)).subtitle(format!("{} · {}", ago_at(note.updated), preview(note)));
@@ -352,7 +447,7 @@ impl NotesPanel {
     let body = if self.preview {
       Node::scroll("preview", [Node::column([Node::markdown(note.text.clone())]).pad()])
     } else {
-      Node::input("body")
+      Node::input(format!("body:{}", self.body_field))
         .placeholder("Description (Markdown). Paste an image to add it.")
         .lines(20)
         .live()
@@ -363,7 +458,7 @@ impl NotesPanel {
     Some(
       Node::column([
         Node::row([Node::text(format!("Edited {}", ago_at(note.updated))).style(TextStyle::Small).tone(Tone::Muted), tools]).between(),
-        Node::input("title").placeholder("Title").live().value(self.editor_title.clone()),
+        Node::input(format!("title:{}", self.title_field)).placeholder("Title").live().value(self.editor_title.clone()),
         body,
         Node::text(format!("{words} words · {characters} characters")).style(TextStyle::Small).tone(Tone::Muted),
       ])
@@ -377,10 +472,13 @@ impl Panel for NotesPanel {
   /// Routes an event by control id.
   fn update(&mut self, event: &Event, _: &Fields, host: &dyn Host) -> Vec<Effect> {
     match event {
-      Event::Init => self.load(host),
+      Event::Init | Event::Refresh => self.load(host),
       Event::Input { id, value } if id == "query" => self.query = value.clone(),
-      Event::Input { id, value } if id == "title" => self.put_text(value, true, host),
-      Event::Input { id, value } if id == "body" => self.put_text(value, false, host),
+      Event::Input { id, value } => {
+        if let Some((field, title)) = note_field(id) {
+          return self.put_text(field, value, title, host);
+        }
+      }
       Event::Attach(bytes) => return self.attach(bytes, host),
       Event::Select(id) => {
         if let Some(note) = id.strip_prefix("note-") {
@@ -395,7 +493,7 @@ impl Panel for NotesPanel {
         "attach" if !self.selected.is_empty() => return vec![Effect::PickImage],
         "duplicate" => self.duplicate(host),
         "cancel" => self.confirming = false,
-        "confirm" if self.confirming => self.delete_selected(host),
+        "confirm" if self.confirming => return self.delete_selected(host),
         _ => {}
       },
       _ => {}
@@ -405,13 +503,13 @@ impl Panel for NotesPanel {
 
   /// While a change to the chosen note is being saved, its row in the list shows a small spinner.
   fn pending(&self, event: &Event) -> Option<&'static str> {
-    matches!(event, Event::Input { id, .. } if id == "title" || id == "body").then_some("")
+    matches!(event, Event::Input { id, .. } if note_field(id).is_some()).then_some("")
   }
 
   /// The typed text belongs to the chosen note, whose row shows the spinner.
   fn pending_row(&self, event: &Event) -> Option<String> {
     match event {
-      Event::Input { id, .. } if (id == "title" || id == "body") && !self.selected.is_empty() => Some(format!("note-{}", self.selected)),
+      Event::Input { id, .. } if note_field(id).is_some() && !self.selected.is_empty() => Some(format!("note-{}", self.selected)),
       Event::Select(id) | Event::Menu { item: id, .. } => Some(id.clone()),
       _ => None,
     }
@@ -438,6 +536,16 @@ fn title(note: &Note) -> String {
 
 /// What follows the title in the list: the first line of the description.
 fn preview(note: &Note) -> String {
-  let first = note.text.lines().map(str::trim).find(|line| !line.is_empty());
-  first.map_or_else(|| "No description".into(), |line| line.chars().take(LINE_LIMIT).collect())
+  Some(note.preview()).filter(|line| !line.is_empty()).unwrap_or_else(|| "No description".into())
+}
+
+/// The number of the note field this id names, and whether it is the title.
+fn note_field(id: &str) -> Option<(u64, bool)> {
+  let (name, number) = id.split_once(':')?;
+  let title = match name {
+    "title" => true,
+    "body" => false,
+    _ => return None,
+  };
+  Some((number.parse().ok()?, title))
 }

@@ -19,19 +19,33 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# The link is printed once the host listens.
+wait_for_link() {
+  for _ in $(seq 100); do
+    [[ -s "$work/link" ]] && break
+    kill -0 "$host" 2>/dev/null || { echo "The paired host did not start." >&2; exit 1; }
+    sleep 0.1
+  done
+  [[ -s "$work/link" ]] || { echo "The paired host printed no pairing link." >&2; exit 1; }
+}
+
 swift test --package-path apps/gcode-ios/Core
 
 # Built apart from running it, so that the process that is stopped above is the host itself.
 cargo build --locked -p ws-remote --example paired-host
 "${CARGO_TARGET_DIR:-target}/debug/examples/paired-host" >"$work/link" &
 host=$!
-# The link is printed once the host listens.
-for _ in $(seq 100); do
-  [[ -s "$work/link" ]] && break
-  kill -0 "$host" 2>/dev/null || { echo "The paired host did not start." >&2; exit 1; }
-  sleep 0.1
-done
-[[ -s "$work/link" ]] || { echo "The paired host printed no pairing link." >&2; exit 1; }
+wait_for_link
+
+# The preview workflow runs here on the Mac, against a host of its own, since it starts a conversation: a fixture page over a
+# tunnel in a web view, and its screenshot back to the host.
+PAIRING_LINK="$(head -n 1 "$work/link")" swift test --package-path apps/gcode-ios/Core --filter previewsASharedPageAndSendsItsScreenshot
+kill "$host"
+wait "$host" 2>/dev/null || true
+: >"$work/link"
+"${CARGO_TARGET_DIR:-target}/debug/examples/paired-host" >"$work/link" &
+host=$!
+wait_for_link
 
 apps/gcode-ios/generate.sh
 

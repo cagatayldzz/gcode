@@ -123,6 +123,16 @@ pub trait Host: Send + Sync {
     Err("This extension cannot keep data here.".into())
   }
 
+  /// Changes that document as one step: `change` is given what is saved now and returns what to save, or `None` to leave it.
+  /// Nothing else writes the document in between, which a [`Host::load_data`] followed by a [`Host::save_data`] does not
+  /// promise: a paired phone may write too. Since contract 1.6.
+  fn update_data(&self, change: &mut dyn FnMut(Option<Value>) -> Result<Option<Value>, String>) -> Result<(), String> {
+    match change(self.load_data()?)? {
+      Some(value) => self.save_data(value),
+      None => Ok(()),
+    }
+  }
+
   /// Keeps an image for the open project and returns the plain file name it was stored under, which Markdown refers to as
   /// `attachment:NAME`. The same bytes always give the same name.
   fn save_attachment(&self, _: &[u8]) -> Result<String, String> {

@@ -1,0 +1,22 @@
+# The notes of one project and the rules for changing them. The Notes extension and mobile access both write through it, so that
+# neither overwrites what the other wrote.
+
+[package]
+name = "ws-notebook"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "The notes of a project, changed with revision checks"
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json.workspace = true
+sha2 = "0.11.3"

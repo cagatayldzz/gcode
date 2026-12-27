@@ -158,10 +158,8 @@ impl Workspace {
     cx.notify();
   }
 
-  /// Makes the view of the Usage settings page: the limits, and what the session logs of this computer say was used.
-  pub(crate) fn usage_view(&mut self, cx: &mut Context<Self>) -> Entity<crate::usage_window::UsageView> {
-    // The accounts are told apart by their names, which may not have been read since the window opened.
-    self.read_account_names(cx);
+  /// The sign-ins the usage figures tell about, one for each account of each assistant that can be asked.
+  pub(super) fn usage_assistants(&self, cx: &App) -> Vec<crate::usage_window::Assistant> {
     let agents = &self.settings.read(cx).preferences.agents;
     let assistants = enabled(agents).into_iter().filter_map(|assistant| {
       let provider = ws_conversation::provider(&assistant.id)?;
@@ -181,17 +179,31 @@ impl Workspace {
       });
       Some(entries.collect::<Vec<_>>())
     });
-    let assistants: Vec<_> = assistants.flatten().collect();
-    // The logs are beside each sign-in: the agent's own and those of the added accounts.
-    let mut homes = crate::usage_window::own_homes();
-    for account in &agents.accounts {
-      let Some(provider) = ws_conversation::provider(&account.agent) else { continue };
-      homes.push((ws_conversation::Agent(provider.id()), account.folder()));
-    }
+    assistants.flatten().collect()
+  }
+
+  /// The folders whose session logs are counted, each with the added account it belongs to: the agents' own first, then those
+  /// of the added accounts.
+  pub(super) fn usage_homes(&self, cx: &App) -> Vec<(ws_conversation::Agent, Option<String>, PathBuf)> {
     // A simulated run shows no real history.
     if ws_simulations::is_active(cx) {
-      homes.clear();
+      return Vec::new();
     }
+    // The logs are beside each sign-in.
+    let own = crate::usage_window::own_homes().into_iter().map(|(agent, home)| (agent, None, home));
+    let added = self.settings.read(cx).preferences.agents.accounts.iter().filter_map(|account| {
+      let provider = ws_conversation::provider(&account.agent)?;
+      Some((ws_conversation::Agent(provider.id()), Some(account.id.clone()), account.folder()))
+    });
+    own.chain(added).collect()
+  }
+
+  /// Makes the view of the Usage settings page: the limits, and what the session logs of this computer say was used.
+  pub(crate) fn usage_view(&mut self, cx: &mut Context<Self>) -> Entity<crate::usage_window::UsageView> {
+    // The accounts are told apart by their names, which may not have been read since the window opened.
+    self.read_account_names(cx);
+    let assistants = self.usage_assistants(cx);
+    let homes = self.usage_homes(cx).into_iter().map(|(agent, _, home)| (agent, home)).collect();
     let logs = self.usage_logs.clone();
     let workspace = cx.entity();
     // Showing the page is a request for the figures: every account is asked, also with the questions by itself turned off.

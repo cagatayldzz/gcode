@@ -32,7 +32,7 @@ use std::{
   path::PathBuf,
   time::{SystemTime, UNIX_EPOCH},
 };
-use ws_storage::{Automation, Every, RunOutcome};
+use ws_storage::{Automation, Every, RunOutcome, Schedule};
 
 /// The ready-made automations, kept as data so that they change without code.
 const TEMPLATES: &str = include_str!("../assets/automations.json");
@@ -42,14 +42,14 @@ const WEEKDAYS: [&str; 7] = ["Monday", "Tuesday", "Wednesday", "Thursday", "Frid
 
 /// One ready-made automation.
 #[derive(Clone, Deserialize)]
-struct Template {
-  name: String,
-  every: Every,
-  prompt: String,
+pub(crate) struct Template {
+  pub(crate) name: String,
+  pub(crate) every: Every,
+  pub(crate) prompt: String,
 }
 
 /// Reads the ready-made automations.
-fn templates() -> Vec<Template> {
+pub(crate) fn templates() -> Vec<Template> {
   serde_json::from_str(TEMPLATES).expect("the built-in automations are valid")
 }
 
@@ -96,7 +96,7 @@ fn schedule_label(automation: &Automation) -> &'static str {
 }
 
 /// The agents that can run without anybody at a terminal: those that talk as a chat.
-fn chat_agents(store: &Store, cx: &App) -> Vec<Assistant> {
+pub(crate) fn chat_agents(store: &Store, cx: &App) -> Vec<Assistant> {
   enabled(&store.preferences(cx).agents).into_iter().filter(|assistant| !assistant.chat.is_empty()).collect()
 }
 
@@ -198,45 +198,23 @@ impl AutomationForm {
     let now = since_epoch();
     let every = if self.repeat { self.every } else { Every::Day };
     let mut automation = self.original.clone().unwrap_or_else(|| Automation { id: now.as_nanos().to_string(), enabled: true, ..Default::default() });
+    // An hourly one counts from now and has no time to write.
+    let written = self.written_time(cx);
+    if written.is_none() && !(self.repeat && every == Every::Hour) {
+      window.push_notification(crate::failure(tr("autoWriteTimeHours")), cx);
+      return;
+    }
+    let (hour, minute) = written.unwrap_or_default();
+    let schedule = Schedule { once: !self.repeat, every, hour, minute, weekday: self.weekday, zone: automation.zone.clone() };
     // The schedule starts over only when it was changed; an edit of the words leaves the next run where it was.
-    let rescheduled = self.original.as_ref().is_none_or(|original| {
-      let written = self.written_time(cx);
-      let kept = local(original.next_run()).map(|next| (next.hour(), next.minute(), next.weekday().to_monday_zero_offset()));
-      original.once == self.repeat
-        || original.every != every
-        || original.completed
-        || kept.is_some_and(|(hour, minute, day)| {
-          (every != Every::Hour && written != Some((hour, minute))) || (self.repeat && every == Every::Week && day != self.weekday)
-        })
-    });
-    if rescheduled {
-      // An hourly one counts from now; the others start the next time the clock shows the written time.
-      let first = if self.repeat && every == Every::Hour {
-        Some(now.as_secs() + every.seconds())
-      } else {
-        let Some((hour, minute)) = self.written_time(cx) else {
-          window.push_notification(crate::failure(tr("autoWriteTimeHours")), cx);
-          return;
-        };
-        let weekday = (self.repeat && every == Every::Week).then_some(self.weekday);
-        Automation::first_run(now.as_secs(), hour, minute, weekday, &TimeZone::system())
-      };
-      let Some(first) = first else {
-        window.push_notification(crate::failure(tr("autoWorkOutFirstFailed")), cx);
-        return;
-      };
-      automation.last_run = first.saturating_sub(every.seconds());
-      // A finished single run that is scheduled again is switched back on.
-      if automation.completed {
-        (automation.completed, automation.enabled) = (false, true);
-      }
+    if automation.set_schedule(now.as_secs(), &schedule).is_err() {
+      window.push_notification(crate::failure(tr("autoWorkOutFirstFailed")), cx);
+      return;
     }
     automation.name = name;
     automation.prompt = prompt;
     automation.project = self.project.clone();
     automation.agent = self.agent.clone();
-    automation.every = every;
-    automation.once = !self.repeat;
     automation.model = self.model.clone();
     automation.effort = self.effort.clone();
     automation.same_conversation = self.repeat && self.same_conversation;
@@ -376,10 +354,10 @@ impl AutomationsPage {
       },
     };
     let saved = original.clone().unwrap_or_default();
-    // The time and the day shown are those of the next run.
-    let next = original.as_ref().and_then(|automation| local(automation.next_run()));
-    let time = next.as_ref().map_or_else(|| "09:00".to_string(), |next| next.strftime("%H:%M").to_string());
-    let weekday = next.as_ref().map_or(0, |next| next.weekday().to_monday_zero_offset());
+    // The time and the day shown are those of the next run, on the clock of the automation's zone.
+    let next = original.as_ref().and_then(Automation::wall);
+    let time = next.map_or_else(|| "09:00".to_string(), |(hour, minute, _)| format!("{hour:02}:{minute:02}"));
+    let weekday = next.map_or(0, |(.., day)| day);
     let projects = self.projects(cx);
     let store = self.store.clone();
     let form = cx.new(|cx| AutomationForm {
@@ -507,7 +485,11 @@ impl AutomationsPage {
   fn render_detail(&self, automation: Automation, projects: &[(PathBuf, String)], cx: &mut Context<Self>) -> AnyElement {
     let palette = colors(cx);
     let project = projects.iter().find(|(path, _)| *path == automation.project).map_or(tr("autoProjectNotListed"), |(_, name)| name.as_str());
-    let facts = format!("{project} · {} · {}", tr(schedule_label(&automation)), next_run_label(&automation));
+    let mut facts = format!("{project} · {} · {}", tr(schedule_label(&automation)), next_run_label(&automation));
+    // The next run is told on this computer's clock; a schedule meant in another zone says which.
+    if !automation.zone.is_empty() {
+      facts = format!("{facts} · {}", automation.zone);
+    }
     let (run, edited, removed) = (automation.clone(), automation.clone(), automation.clone());
     let (store, switched) = (self.store.clone(), automation.id.clone());
     let actions = h_flex()
@@ -547,13 +529,7 @@ impl AutomationsPage {
           .on_click(move |value, _, cx| {
             let (value, id) = (*value, switched.clone());
             update_agents(&store, cx, |agents| {
-              agents.automations.iter_mut().filter(|other| other.id == id && !other.completed).for_each(|other| {
-                other.enabled = value;
-                // Switching on does not make up for the time it was paused.
-                if value {
-                  other.skip_missed(since_epoch().as_secs());
-                }
-              })
+              agents.automations.iter_mut().filter(|other| other.id == id).for_each(|other| other.switch(value, since_epoch().as_secs()))
             });
           }),
       );

@@ -31,7 +31,16 @@ impl Host for Saved {
 /// Sends events to the panel one after the other.
 fn run(panel: &mut NotesPanel, host: &Saved, events: &[Event]) {
   for event in events {
-    panel.update(event, &Fields::default(), host);
+    let event = on_screen(panel, event);
+    panel.update(&event, &Fields::default(), host);
+  }
+}
+
+/// The event as the view would send it: text for `title` or `body` comes from the field that shows now.
+fn on_screen(panel: &NotesPanel, event: &Event) -> Event {
+  match event {
+    Event::Input { id, value } if id == "title" || id == "body" => input(&field(panel, id), value),
+    other => other.clone(),
   }
 }
 
@@ -43,6 +52,21 @@ fn click(id: &str) -> Event {
 /// Text typed in the field `id`.
 fn input(id: &str, value: &str) -> Event {
   Event::Input { id: id.into(), value: value.into() }
+}
+
+/// The id the field `name` (`title` or `body`) of the open note has now.
+fn field(panel: &NotesPanel, name: &str) -> String {
+  let mut found = String::new();
+  if let Some(page) = panel.view().page {
+    page.walk(&mut |node| {
+      if let Node::Input { id, .. } = node {
+        if id.starts_with(name) {
+          found = id.clone();
+        }
+      }
+    });
+  }
+  found
 }
 
 /// The ids of the buttons and the titles of the rows of both regions, and whether an editor fills the page.
@@ -177,6 +201,7 @@ fn an_attached_image_is_referenced_in_the_description() {
   let host = WithFiles::default();
   let mut panel = NotesPanel::default();
   for event in [Event::Init, click("new"), input("body", "Look:")] {
+    let event = on_screen(&panel, &event);
     panel.update(&event, &Fields::default(), &host);
   }
   panel.update(&Event::Attach(vec![1, 2, 3]), &Fields::default(), &host);
@@ -192,4 +217,53 @@ fn reading_again_keeps_the_open_note() {
   let open = panel.selected().to_string();
   run(&mut panel, &host, &[Event::Init]);
   assert_eq!(panel.selected(), open);
+}
+
+/// What another writer saved is not overwritten by what is typed over an older state: both are kept.
+#[test]
+fn a_change_made_elsewhere_is_not_overwritten() {
+  let host = Saved::default();
+  let mut panel = NotesPanel::default();
+  run(&mut panel, &host, &[Event::Init, click("new"), input("title", "Plan"), input("body", "first")]);
+  elsewhere(&host, "from the phone");
+  run(&mut panel, &host, &[input("body", "from the desk")]);
+  let mut texts: Vec<_> = panel.notes().iter().map(|note| (note.title.as_str(), note.text.as_str())).collect();
+  texts.sort();
+  assert_eq!(texts, [("Plan", "from the phone"), ("Plan (conflicted copy)", "from the desk")]);
+  // Typing goes on in the copy.
+  run(&mut panel, &host, &[input("body", "from the desk, more")]);
+  assert_eq!(panel.notes().len(), 2);
+}
+
+/// Reading again shows a change made elsewhere in a new field, and typing still on its way from the old one is kept apart.
+#[test]
+fn reading_again_replaces_a_changed_field() {
+  let host = Saved::default();
+  let mut panel = NotesPanel::default();
+  run(&mut panel, &host, &[Event::Init, click("new"), input("title", "Plan"), input("body", "first")]);
+  let (title, body) = (field(&panel, "title"), field(&panel, "body"));
+  elsewhere(&host, "from the phone");
+  run(&mut panel, &host, &[Event::Refresh]);
+  assert_eq!(field(&panel, "title"), title);
+  assert_ne!(field(&panel, "body"), body);
+  run(&mut panel, &host, &[input(&body, "late typing")]);
+  assert!(panel.notes().iter().any(|note| note.text == "from the phone"));
+  assert!(panel.notes().iter().any(|note| note.text == "late typing"));
+}
+
+/// A note that changed since it was shown is not deleted.
+#[test]
+fn a_changed_note_is_not_deleted() {
+  let host = Saved::default();
+  let mut panel = NotesPanel::default();
+  run(&mut panel, &host, &[Event::Init, click("new"), input("title", "Plan"), click("delete")]);
+  elsewhere(&host, "from the phone");
+  run(&mut panel, &host, &[click("confirm")]);
+  assert_eq!(panel.notes().len(), 1);
+  assert_eq!(panel.notes()[0].text, "from the phone");
+}
+
+/// Writes the text of the one saved note, as a paired phone would.
+fn elsewhere(host: &Saved, text: &str) {
+  host.0.lock().unwrap().as_mut().unwrap()["notes"][0]["text"] = text.into();
 }

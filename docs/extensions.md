@@ -18,7 +18,7 @@ does not download or interpret anything: extensions are compiled in, and the use
 
 ## Contract version
 
-The contract is versioned apart from the app: `CONTRACT` in `crates/extensions/src/contract.rs`, now **1.5**. An extension's own
+The contract is versioned apart from the app: `CONTRACT` in `crates/extensions/src/contract.rs`, now **1.6**. An extension's own
 `version` is unrelated.
 
 - An extension needs `1.0` unless it says otherwise with `Info::requires`. It says so when it uses something added later.
@@ -38,6 +38,7 @@ The contract is versioned apart from the app: `CONTRACT` in `crates/extensions/s
 | 1.3 | the node `Split`: main content with a column at its right |
 | 1.4 | the nodes `Title` and `Post` |
 | 1.5 | `Host::write_refusals` and `WriteRefusals`: what the token is known not to allow, before it is tried |
+| 1.6 | `Host::update_data`: changes the saved document as one step, for data that something besides the panel writes |
 
 Third-party loading, isolation, permissions and distribution are designed in
 [Third-party extensions](./extensions-third-party.md) and not built.

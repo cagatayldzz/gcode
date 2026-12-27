@@ -1,0 +1,14 @@
+<!doctype html>
+<!-- The development server's page of the paired host: what it shows changes only through its WebSocket. -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fixture</title>
+<h1 id="state">Waiting for the socket</h1>
+<script>
+  console.log("Fixture started with token=fixture-secret");
+  const socket = new WebSocket(`ws://${location.host}/live`);
+  socket.onmessage = (message) => {
+    document.getElementById("state").textContent = message.data;
+    document.title = message.data;
+  };
+</script>

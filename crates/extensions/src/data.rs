@@ -8,6 +8,7 @@ use sha2::{Digest, Sha256};
 use std::{
   fs,
   path::{Path, PathBuf},
+  sync::{Mutex, PoisonError},
 };
 
 /// The largest document an extension may keep, so that it cannot fill the disk.
@@ -83,6 +84,19 @@ pub fn write_data(file: &Path, value: &Value) -> Result<(), String> {
   fs::create_dir_all(parent).map_err(|error| format!("Could not save the data: {error}"))?;
   let temporary = file.with_extension("json.tmp");
   fs::write(&temporary, text).and_then(|()| fs::rename(&temporary, file)).map_err(|error| format!("Could not save the data: {error}"))
+}
+
+/// Held while a document is read, changed and written again, so that two writers of the app never work from the same state.
+static UPDATES: Mutex<()> = Mutex::new(());
+
+/// Changes the document in `file` as one step: `change` is given what is saved now and returns what to save, or `None` to leave
+/// it. No other update of the app runs in between.
+pub fn update_data(file: &Path, change: &mut dyn FnMut(Option<Value>) -> Result<Option<Value>, String>) -> Result<(), String> {
+  let _held = UPDATES.lock().unwrap_or_else(PoisonError::into_inner);
+  match change(read_data(file)?)? {
+    Some(value) => write_data(file, &value),
+    None => Ok(()),
+  }
 }
 
 /// Reads the document the extension saved for the open project as `T`; `None` when nothing was saved yet.

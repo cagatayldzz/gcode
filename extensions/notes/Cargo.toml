@@ -17,7 +17,7 @@ doctest = false
 
 [dependencies]
 ws-extensions.workspace = true
-serde = { version = "1", features = ["derive"] }
+ws-notebook.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true

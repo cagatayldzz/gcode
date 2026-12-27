@@ -68,6 +68,7 @@ ws-remote = { path = "crates/remote" }
 ws-commitgen = { path = "crates/commitgen" }
 ws-conversation = { path = "crates/conversation" }
 ws-automations = { path = "extensions/automations" }
+ws-notebook = { path = "crates/notebook" }
 ws-notes = { path = "extensions/notes" }
 ws-simulator = { path = "extensions/simulator" }
 ws-language = { path = "crates/language" }
@@ -112,6 +113,10 @@ opt-level = 3
 
 # The usage window reads hundreds of megabytes of session logs.
 [profile.dev.package.ws-conversation]
+opt-level = 3
+
+# A paired phone is sent the screen of a device scaled and encoded many times a second.
+[profile.dev.package.ws-devices]
 opt-level = 3
 
 [profile.dev.package.gpui-fast]

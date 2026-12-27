@@ -4,6 +4,7 @@
 use crate::Review;
 use serde_json::{json, Value};
 use ws_conversation::{Conversation, Item, Request, Status, PLAN_TOOL, QUESTION_TOOL};
+use ws_storage::{Automation, RunOutcome};
 
 /// The most entries of a transcript sent to the phone; earlier ones stay on the computer.
 const ITEMS: usize = 150;
@@ -128,4 +129,75 @@ pub fn detail(conversation: &Conversation, title: &str, queued: &[String], proje
 pub fn overview(projects: impl IntoIterator<Item = (String, String)>, threads: Vec<Value>) -> Value {
   let projects: Vec<Value> = projects.into_iter().map(|(path, name)| json!({ "path": path, "name": name })).collect();
   json!({ "projects": projects, "threads": threads })
+}
+
+/// One scheduled task with its runs, the newest first. `openable` says whether the conversation of a run can still be shown.
+pub fn automation(automation: &Automation, project: &str, agent: &str, now: u64, openable: impl Fn(&str) -> bool) -> Value {
+  let state = if automation.running(now) {
+    "running"
+  } else if automation.completed {
+    "completed"
+  } else if !automation.enabled {
+    "paused"
+  } else if automation.due(now) {
+    "due"
+  } else {
+    "scheduled"
+  };
+  let runs: Vec<Value> = automation
+    .runs
+    .iter()
+    .rev()
+    .map(|run| {
+      let (outcome, reason) = match &run.outcome {
+        RunOutcome::Running => ("running", ""),
+        RunOutcome::Succeeded => ("succeeded", ""),
+        RunOutcome::Failed(reason) => ("failed", reason.as_str()),
+      };
+      json!({
+        "started": run.started,
+        "ended": (run.ended != 0).then_some(run.ended),
+        "outcome": outcome,
+        "reason": reason,
+        "attempt": run.attempt,
+        "conversation": openable(&run.conversation).then_some(&run.conversation),
+      })
+    })
+    .collect();
+  let (hour, minute, weekday) = automation.wall().unwrap_or_default();
+  json!({
+    "id": automation.id,
+    "name": automation.name,
+    "prompt": automation.prompt,
+    "project": automation.project,
+    "project_name": project,
+    "agent": automation.agent,
+    "agent_name": agent,
+    "once": automation.once,
+    "every": automation.every,
+    "time": format!("{hour:02}:{minute:02}"),
+    "weekday": weekday,
+    "zone": automation.zone,
+    "enabled": automation.enabled,
+    "completed": automation.completed,
+    "state": state,
+    "next_run": (automation.enabled && !automation.completed).then(|| automation.next_run()),
+    "retry_at": (automation.retry_at != 0).then_some(automation.retry_at),
+    "runs": runs,
+  })
+}
+
+/// Everything the phone shows of the scheduled tasks: whether the computer runs them at all, its time zone, what a new one can
+/// be made of, and the lines made by [`automation`]. Agents are id and name, projects path and name.
+pub fn automations(
+  on: bool,
+  zone: &str,
+  projects: impl IntoIterator<Item = (String, String)>,
+  agents: impl IntoIterator<Item = (String, String)>,
+  templates: Vec<Value>,
+  automations: Vec<Value>,
+) -> Value {
+  let projects: Vec<Value> = projects.into_iter().map(|(path, name)| json!({ "path": path, "name": name })).collect();
+  let agents: Vec<Value> = agents.into_iter().map(|(id, name)| json!({ "id": id, "name": name })).collect();
+  json!({ "on": on, "zone": zone, "projects": projects, "agents": agents, "templates": templates, "automations": automations })
 }

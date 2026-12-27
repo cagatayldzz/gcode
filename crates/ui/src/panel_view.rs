@@ -231,6 +231,11 @@ impl Host for WorkspaceHost {
     ws_extensions::write_data(&self.data_file()?, &value)
   }
 
+  /// Change the document of the open project as one step, so that a paired phone's writes are not lost.
+  fn update_data(&self, change: &mut dyn FnMut(Option<Value>) -> Result<Option<Value>, String>) -> Result<(), String> {
+    ws_extensions::update_data(&self.data_file()?, change)
+  }
+
   /// Store an image beside the document of the open project.
   fn save_attachment(&self, bytes: &[u8]) -> Result<String, String> {
     ws_extensions::write_attachment(&self.attachment_dir()?, bytes)
@@ -277,6 +282,11 @@ struct Slot {
   pending_row: Option<(String, &'static str)>,
   /// Where the panel was last told it is; it is asked to start again when that changes.
   place: Option<Place>,
+  /// The text fields of this project's view, so that what was typed in one project never shows in another's.
+  fields: HashMap<String, Field>,
+  /// What the panel last put in each field, so that a field is only overwritten when it says something new.
+  supplied: HashMap<String, String>,
+  _subscriptions: HashMap<String, Subscription>,
 }
 
 impl Slot {
@@ -292,6 +302,9 @@ impl Slot {
       busy: false,
       pending_row: None,
       place: None,
+      fields: HashMap::new(),
+      supplied: HashMap::new(),
+      _subscriptions: HashMap::new(),
     }
   }
 }
@@ -309,10 +322,6 @@ pub(crate) struct PanelView {
   slot: Slot,
   /// The slots of the projects that were left, which come back as they were when the project is opened again.
   away: HashMap<Option<PathBuf>, Slot>,
-  fields: HashMap<String, Field>,
-  /// What the panel last put in each field, so that a field is only overwritten when it says something new.
-  supplied: HashMap<String, String>,
-  _subscriptions: HashMap<String, Subscription>,
 }
 
 /// What a view asks of the workspace that holds it.
@@ -340,9 +349,6 @@ impl PanelView {
       project: None,
       slot: Slot::new(extension, spec.create),
       away: HashMap::new(),
-      fields: HashMap::new(),
-      supplied: HashMap::new(),
-      _subscriptions: HashMap::new(),
     };
     this.sync_fields(window, cx);
     this
@@ -362,7 +368,8 @@ impl PanelView {
   pub fn sync(&mut self, place: Place, accounts: Accounts, cx: &mut Context<Self>) {
     // Another project: what was shown for the old one is put away and the new one's own state comes back at once (or starts empty), so
     // the view never shows the previous project's list while the new one is read.
-    if self.project != place.project {
+    let switched = self.project != place.project;
+    if switched {
       let fresh = self.away.remove(&place.project).unwrap_or_else(|| Slot::new(&self.extension, self.create));
       let left = std::mem::replace(&mut self.slot, fresh);
       let old = std::mem::replace(&mut self.project, place.project.clone());
@@ -381,6 +388,9 @@ impl PanelView {
     if self.slot.place.as_ref() != Some(&place) {
       self.slot.place = Some(place);
       self.send_event(Event::Init, cx);
+    } else if switched {
+      // The data may have been written while the project was away, by a paired phone for one.
+      self.refresh(cx);
     }
     cx.notify();
   }
@@ -454,7 +464,7 @@ impl PanelView {
     }
     let Some(event) = self.slot.queue.pop_front() else { return };
     self.slot.busy = true;
-    let fields = Fields(self.fields.iter().map(|(id, field)| (id.clone(), field.value(cx))).collect());
+    let fields = Fields(self.slot.fields.iter().map(|(id, field)| (id.clone(), field.value(cx))).collect());
     let panel = self.slot.panel.clone();
     // The row's text is asked for before the work starts, so that the row shows it while the work runs.
     self.slot.pending_row = {
@@ -581,13 +591,13 @@ impl PanelView {
       root.walk(&mut |node| nodes.push(node.clone()));
     }
     let visible: HashSet<_> = nodes.iter().filter_map(|node| if let Node::Input { id, .. } = node { Some(id) } else { None }).collect();
-    self.fields.retain(|id, _| visible.contains(id));
-    self.supplied.retain(|id, _| visible.contains(id));
-    self._subscriptions.retain(|id, _| visible.contains(id));
+    self.slot.fields.retain(|id, _| visible.contains(id));
+    self.slot.supplied.retain(|id, _| visible.contains(id));
+    self.slot._subscriptions.retain(|id, _| visible.contains(id));
     for node in nodes {
       // Reconcile only input fields here; the Kit owns scroll state in the window.
       if let Node::Input { id, placeholder, value, lines, live, .. } = node {
-        if !self.fields.contains_key(&id) {
+        if !self.slot.fields.contains_key(&id) {
           let field = if lines > 1 {
             let area = cx.new(|cx| TextareaState::new(window, cx).placeholder(tr(&placeholder).to_string()));
             // A live text area tells the script at every change, as a live line does; the editor of a note saves from it.
@@ -599,7 +609,7 @@ impl PanelView {
                   this.send_event(Event::Input { id: field_id.clone(), value }, cx);
                 }
               });
-              self._subscriptions.insert(id.clone(), subscription);
+              self.slot._subscriptions.insert(id.clone(), subscription);
             }
             Field::Area(area)
           } else {
@@ -615,14 +625,14 @@ impl PanelView {
               InputEvent::PressEnter { .. } => this.send_event(Event::Click(format!("enter:{field_id}")), cx),
               _ => {}
             });
-            self._subscriptions.insert(id.clone(), subscription);
+            self.slot._subscriptions.insert(id.clone(), subscription);
             Field::Line(input)
           };
-          self.fields.insert(id.clone(), field);
+          self.slot.fields.insert(id.clone(), field);
         }
-        if self.supplied.get(&id) != Some(&value) {
-          self.supplied.insert(id.clone(), value.clone());
-          match self.fields.get(&id) {
+        if self.slot.supplied.get(&id) != Some(&value) {
+          self.slot.supplied.insert(id.clone(), value.clone());
+          match self.slot.fields.get(&id) {
             Some(Field::Line(input)) => input.update(cx, |input, cx| input.set_value(value, window, cx)),
             Some(Field::Area(input)) => input.update(cx, |input, cx| input.set_value(value, window, cx)),
             None => {}
@@ -971,7 +981,7 @@ fn draw(node: &Node, view: &Entity<PanelView>, data: &PanelView, cx: &App) -> An
         })
         .into_any_element()
     }
-    Node::Input { id, fill, attach, .. } => match data.fields.get(id) {
+    Node::Input { id, fill, attach, .. } => match data.slot.fields.get(id) {
       Some(Field::Line(input)) => soft_input(input, cx).bg(palette.background).into_any_element(),
       Some(Field::Area(input)) => {
         let area = soft_textarea(input, cx);
