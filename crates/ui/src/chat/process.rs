@@ -429,8 +429,18 @@ impl Chat {
     if ours || !self.queued.is_empty() || current.pushing || saved.updated < current.updated {
       return;
     }
-    // Whether it was read is this app's to say, and alone is no change that should end the assistant.
-    saved.unseen = current.unseen;
+    // Reading it in any window or app counts, so the mark of the same work only ever goes away: a copy that still has it must not
+    // bring it back, and one without it clears it here. Only later work brings its own mark.
+    if saved.updated == current.updated {
+      saved.unseen &= current.unseen;
+    }
+    // The mark alone is no change that should end the assistant, so it is taken in before the two are compared.
+    if self.conversation.unseen != saved.unseen {
+      self.conversation.unseen = saved.unseen;
+      cx.emit(ChatEvent::Changed);
+      cx.notify();
+    }
+    let current = &self.conversation;
     // The box on this screen is what its user sees, so it is not replaced by what another app saved.
     saved.unsent = current.unsent.clone();
     if serde_json::to_value(&saved).ok() == serde_json::to_value(current).ok() {

@@ -1299,6 +1299,36 @@ fn an_unread_thread_is_marked_until_it_is_opened(cx: &mut TestAppContext) {
   .unwrap();
 }
 
+/// A thread read in another window or app is no longer marked here, though nothing else of it changed.
+#[gpui_kit::test]
+fn a_thread_read_elsewhere_loses_its_unread_mark(cx: &mut TestAppContext) {
+  use gpui_kit::test::TestQueryExt as _;
+  // Conversations are only kept in step between windows where assistants can outlive the app.
+  cx.update(ws_ui::enable_background_chats);
+  let (data, _repository, handle) = open_project_with_thread(cx, serde_json::json!({ "unseen": true }));
+  cx.update_window(handle, |_, window, cx| window.click("activity-toggle", cx)).unwrap();
+  draw_every_window(cx);
+  let marked = |cx: &mut TestAppContext| {
+    cx.update_window(handle, |_, window, cx| {
+      window.render_frame(cx);
+      window.elements().iter().any(|element| format!("{:?}", element.path()).contains("session-unread"))
+    })
+    .unwrap()
+  };
+  assert!(marked(cx));
+  // The other side reads it, which saves the same work without the mark.
+  let folder = data.path().join("conversations");
+  let mut read = ws_conversation::load(&folder, "7").unwrap();
+  read.unseen = false;
+  ws_conversation::save(&folder, &read).unwrap();
+  // The saved conversations are looked at every second, and the next wait only starts once a look was taken in.
+  for _ in 0..2 {
+    cx.executor().advance_clock(std::time::Duration::from_secs(1));
+    draw_every_window(cx);
+  }
+  assert!(!marked(cx));
+}
+
 /// A request for permission waits in the conversation, and approving it lets the assistant go on.
 #[gpui_kit::test]
 fn an_approved_permission_request_reaches_the_assistant(cx: &mut TestAppContext) {

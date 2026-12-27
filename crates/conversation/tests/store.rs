@@ -139,4 +139,28 @@ fn the_unread_mark_is_saved() {
   conversation.unseen = true;
   save(folder.path(), &conversation).unwrap();
   assert!(load_all(folder.path()).remove(0).unseen);
+  // Reading it is saved too: the mark that was there before must not come back.
+  conversation.unseen = false;
+  save(folder.path(), &conversation).unwrap();
+  assert!(!load_all(folder.path()).remove(0).unseen);
+}
+
+/// A field that is left out of the document while it is empty stays empty, rather than getting its earlier value back as though a
+/// newer version had added it.
+#[test]
+fn an_emptied_field_stays_empty() {
+  let folder = tempfile::tempdir().unwrap();
+  let mut conversation = greeting();
+  conversation.past_sessions = vec!["earlier".to_string()];
+  conversation.about.insert("tool".to_string(), "Lists the files".to_string());
+  conversation.issue_check.seen = Some("abc".to_string());
+  save(folder.path(), &conversation).unwrap();
+  conversation.past_sessions.clear();
+  conversation.about.clear();
+  conversation.issue_check = Default::default();
+  save(folder.path(), &conversation).unwrap();
+  let after = stored(folder.path(), &conversation.id);
+  for field in ["past_sessions", "about", "issue_check"] {
+    assert_eq!(after.get(field), None, "{field}");
+  }
 }
