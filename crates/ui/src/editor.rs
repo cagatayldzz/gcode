@@ -51,6 +51,7 @@ pub(crate) use problems::problem_origin;
 mod editing;
 mod opening;
 mod recovery;
+mod recovery_writer;
 mod save;
 mod svg_preview;
 mod symbols;
@@ -62,7 +63,7 @@ pub(crate) use save::SaveOutcome;
 
 use indentation::FileIndentation;
 use problems::ProjectLanguage;
-use recovery::RecoveryWriter;
+use recovery_writer::{RecoveryWriter, Snapshot};
 use svg_preview::{SvgDocument, SvgPreview};
 use ws_language::{Problem, Server};
 use ws_storage::{FileVersion, ProjectEditorSettings};
@@ -302,6 +303,8 @@ pub(crate) struct EditorPanel {
   wrap_switched: std::collections::HashSet<PathBuf>,
   /// The Markdown tabs that show their formatted text beside the source.
   markdown_preview: std::collections::HashSet<PathBuf>,
+  /// The text the drawn Markdown preview shows; gone after a frame that draws none.
+  markdown_text: Option<crate::preview_text::PreviewText>,
   /// How often a Markdown preview was opened here: its images are looked up again each time.
   markdown_previews_opened: u64,
   /// The tree or table views shown beside the source of JSON, CSV and TSV tabs.
@@ -505,6 +508,7 @@ impl EditorPanel {
       svg_source: std::collections::HashSet::new(),
       wrap_switched: std::collections::HashSet::new(),
       markdown_preview: std::collections::HashSet::new(),
+      markdown_text: None,
       markdown_previews_opened: 0,
       structured_preview: HashMap::new(),
       history: None,

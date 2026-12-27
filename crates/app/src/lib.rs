@@ -3,6 +3,7 @@
 pub mod build_cleanup;
 pub mod keymap;
 mod shortcuts;
+pub mod startup_bench;
 
 use gpui_kit::*;
 pub use shortcuts::platform_binding;
@@ -54,6 +55,27 @@ fn install(bound: keymap::Bound, cx: &mut App) {
   }
 }
 
+/// How often a measured launch looks whether everything has been reached.
+const MEASURE_POLL: std::time::Duration = std::time::Duration::from_millis(50);
+
+/// A launch that the startup benchmark measures quits by itself once there is nothing left to measure. It quits the ordinary way,
+/// so the next launch restores what this one saved and is not taken for a crashed one.
+fn quit_when_measured(cx: &mut App) {
+  if !ws_ui::startup::tracing() {
+    return;
+  }
+  cx.spawn(async move |cx| {
+    while !ws_ui::startup::complete() {
+      cx.background_executor().timer(MEASURE_POLL).await;
+    }
+    cx.update(|cx| {
+      ws_storage::finish_launch();
+      cx.quit();
+    });
+  })
+  .detach();
+}
+
 /// Starts the application and runs it until it quits.
 pub fn run() {
   // An assistant's relay is this executable too, and it opens no window.
@@ -68,6 +90,8 @@ pub fn run() {
   if ws_updater::run_watcher(std::env::args_os()) {
     return;
   }
+  // The first thing the startup benchmark sees of a launch; the helper processes above are not launches.
+  ws_ui::startup::mark("main");
   // Started from a terminal or an agent of the app, this process carries the account in use there. A relay keeps it, so this
   // comes after the relay's way out.
   ws_ui::forget_inherited_accounts();
@@ -93,6 +117,7 @@ pub fn run() {
     std::thread::spawn(move || child.wait());
   }
   app.run(move |cx| {
+    ws_ui::startup::mark("app_run");
     gpui_kit::init(cx);
     cx.activate(true);
     // The keys of the commands come from the catalog in `ws_ui`; the ones below belong to no command of the menus or the palette.
@@ -162,7 +187,9 @@ pub fn run() {
       }
     });
     // The Profiles menu is handled by `ws_ui::init`.
+    ws_ui::startup::mark("app_ready");
     ws_ui::open_last_window(cx);
+    quit_when_measured(cx);
     // The launch counts as finished once a window has stayed up for a moment: a crash while starting never gets here.
     cx.spawn(async move |cx| loop {
       cx.background_executor().timer(LAUNCH_SETTLE).await;

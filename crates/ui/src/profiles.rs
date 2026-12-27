@@ -101,7 +101,13 @@ pub fn open_window(profile: Profile, cx: &mut App) {
     ..TitleBar::window_options()
   };
   update_profiles(cx, |list| list.set_last(&profile.id));
-  let opening = gpui_kit::open_window(options, cx, move |window, cx| cx.new(|cx| Workspace::new(profile.clone(), window, cx)));
+  let opening = gpui_kit::open_window(options, cx, move |window, cx| {
+    // Building the window is the part of a launch that holds the interface thread, so the startup benchmark times it by itself.
+    crate::startup::mark("workspace_begin");
+    let workspace = cx.new(|cx| Workspace::new(profile.clone(), window, cx));
+    crate::startup::mark("workspace_end");
+    workspace
+  });
   // The Kit reports the finished window through a task, so the setup that needs the window handle runs once it resolves.
   cx.spawn(async move |cx| {
     // A window that fails to open leaves the app running without it, as a failed launch must not take the whole app down.
@@ -120,9 +126,31 @@ pub fn open_window(profile: Profile, cx: &mut App) {
       }
       let focus = workspace.read(cx).focus_handle().clone();
       focus.focus(window, cx);
+      measure_first_frame(window);
     });
   })
   .detach();
+}
+
+/// For the startup benchmark: marks when the window has been shown and when it takes its first keystroke. Does nothing otherwise.
+fn measure_first_frame(window: &mut Window) {
+  if !crate::startup::tracing() {
+    return;
+  }
+  crate::startup::mark("window_open");
+  // Callbacks run before their frame is drawn, so the second one runs after the first frame has been handed to the screen.
+  window.on_next_frame(|window, _| {
+    window.on_next_frame(|window, cx| {
+      crate::startup::mark("first_frame");
+      // A key that no command uses goes the way typed keys go; it counts only if something in the window has the keyboard.
+      if let Ok(key) = Keystroke::parse("f20") {
+        window.dispatch_keystroke(key, cx);
+        if window.focused(cx).is_some() {
+          crate::startup::mark(crate::startup::INPUT_ACCEPTED);
+        }
+      }
+    });
+  });
 }
 
 /// Opens a recent file or project from the Dock menu: the window of the profile comes forward (or opens), and shows the project.

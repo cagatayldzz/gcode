@@ -67,6 +67,8 @@ Two systems cover all languages:
   Deleted files can be recreated only after confirmation and only while the path is vacant.
 - Closing a tab keeps its editor in memory. The owning panel checkpoints changed drafts in the profile's private recovery directory
   and reopens them as dirty tabs with the original base version. A successful save or explicit discard removes its draft.
+  A checkpoint only clones each changed buffer's rope on the interface thread; `editor/recovery_writer.rs` encodes and writes it in the
+  background and skips a state that a newer one replaced. Quitting and closing a window flush the queue and wait for it.
 
 ## Minimap
 

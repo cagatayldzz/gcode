@@ -41,6 +41,18 @@ public final class Session: Identifiable {
     host?.capabilities.contains(capability) ?? true
   }
 
+  /// Whether an area is offered: the computer can serve it and, for an extension's area, that extension runs there.
+  public func offers(_ destination: Destination) -> Bool {
+    guard destination.needs.allSatisfy(supports) else { return false }
+    guard let id = destination.extensionID else { return true }
+    return overview?.extensions?.contains(id) == true
+  }
+
+  /// A further connection of this pairing, which closing the session closes.
+  public func connection() async -> any RemoteCalling {
+    await client.dedicated()
+  }
+
   /// Looks at the list of conversations.
   public func refresh() async {
     guard !closed else { return }
@@ -174,6 +186,20 @@ public final class Session: Identifiable {
     guard !closed else { return nil }
     do {
       let answer = try await client.call(.start(project: project, text: text), as: Started.self, known: nil)
+      guard !closed, case .value(let started, _) = answer else { return nil }
+      await refresh()
+      return closed ? nil : started.thread
+    } catch {
+      fail(error)
+      return nil
+    }
+  }
+
+  /// Starts a run of an automation now and returns the id of its conversation, which the caller opens.
+  public func run(automation: String) async -> String? {
+    guard !closed else { return nil }
+    do {
+      let answer = try await client.call(.runAutomation(id: automation), as: Started.self, known: nil)
       guard !closed, case .value(let started, _) = answer else { return nil }
       await refresh()
       return closed ? nil : started.thread

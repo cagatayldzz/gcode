@@ -22,10 +22,13 @@ mod watch;
 // Only the tests of concurrent reads pause one.
 #[doc(hidden)]
 pub use database::between_reads;
+// Figures that only measurements read.
+pub use database::rows_read;
 pub use draft::{load_drafts, save_draft, TaskContext, ThreadDraft};
 pub use edits::{EditLocks, Turn};
 pub use history::{
-  claude_entries, codex_entries, cost, parse_time, report, scan, scan_sessions, Agent, Cache, Cost, Entry, Line, Reading, Report, Sum, Tokens,
+  claude_entries, codex_entries, cost, parse_time, period_report, period_start, report, scan, scan_homes, scan_sessions, Agent, Cache, Cost, Entry,
+  Line, Reading, Report, Sum, Tokens,
 };
 pub use issue_check::IssueCheck;
 pub use items::Items;
@@ -35,7 +38,7 @@ pub use protocol::{
   questions_of, reread_line, user_line, BackgroundTask, Command, Event, Limit, Limits, Question, Request, PLAN_TOOL, QUESTION_TOOL,
 };
 pub use provider::{provider, AppServerProtocol, Found, Logs, Opening, Protocol, Provider, StreamJsonProtocol, PROVIDERS};
-pub use queue::{event_queue, EventSender, Events, COALESCE_LIMIT, QUEUE_LIMIT};
+pub use queue::{event_queue, peak_queue_depth, EventSender, Events, COALESCE_LIMIT, QUEUE_LIMIT};
 pub use reference::with_references;
 pub use relay::{busy_elsewhere, finished_runs, remove_finished_runs, run_relay, set_busy};
 pub use store::{revisions_of, saved_text, visit_saved_texts, Unreadable, TRANSCRIPT_VERSION};

@@ -36,7 +36,7 @@ struct RootView: View {
   }
 
   private func offered(_ destination: Destination) -> Bool {
-    destination.needs.allSatisfy(session.supports)
+    session.offers(destination)
   }
 
   @ViewBuilder
@@ -46,6 +46,10 @@ struct RootView: View {
     case .code: CodeView()
     case .git: GitView()
     case .terminal: TerminalsView()
+    case .preview: PreviewView()
+    case .notes: NotesView()
+    case .devices: DevicesView()
+    case .automations: AutomationsView()
     }
   }
 
@@ -62,6 +66,8 @@ struct RootView: View {
       }
     }
     model.navigation.settle(on: overview.projects)
+    // An extension switched off on the computer takes its tab away.
+    if !offered(model.navigation.destination) { model.navigation.destination = .activity }
   }
 
   private func follow(_ route: AlertRoute?) {
@@ -83,6 +89,10 @@ extension Destination {
     case .code: "Code"
     case .git: "Git"
     case .terminal: "Terminal"
+    case .preview: "Preview"
+    case .notes: "Notes"
+    case .devices: "Devices"
+    case .automations: "Automations"
     }
   }
 
@@ -92,6 +102,10 @@ extension Destination {
     case .code: "chevron.left.forwardslash.chevron.right"
     case .git: "arrow.triangle.branch"
     case .terminal: "terminal"
+    case .preview: "globe"
+    case .notes: "note.text"
+    case .devices: "iphone"
+    case .automations: "calendar.badge.clock"
     }
   }
 }

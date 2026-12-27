@@ -7,6 +7,7 @@ mod agent_settings;
 mod all_changes;
 mod assets;
 mod attachment_marks;
+pub mod attachment_tokens;
 mod attachment_view;
 mod automations_page;
 mod backup_page;
@@ -91,9 +92,15 @@ pub mod large_file;
 pub mod limit_quiet;
 mod pull_request_review;
 mod remote;
+mod return_trace;
 // What a paired phone only looks at: files, repositories and terminals.
+mod remote_automations;
+mod remote_extensions;
+mod remote_summary;
 mod remote_views;
-pub use remote::enable_remote_access;
+// Development servers offered to the paired phone and the pictures it sends.
+mod remote_previews;
+pub use remote::{answer_remote, enable_remote_access};
 mod shortcut_editor;
 pub mod strings;
 // The wording of tool steps in a conversation, public for its tests.
@@ -103,6 +110,8 @@ pub mod tool_steps;
 pub use command_catalog::{shipped_keys, summaries, Key, ShippedKey, Summary};
 pub use keymap_view::{command_label, publish_keymap};
 pub mod markdown_safety;
+// The copy of a buffer that a preview draws, public for its tests.
+pub mod preview_text;
 // Failures that were shown, kept for the notification dialog.
 mod failures;
 mod notification_log;
@@ -144,6 +153,7 @@ mod settings;
 mod settings_window;
 mod side_diff;
 // The pace of redraws while an answer streams, public for its tests.
+pub mod startup;
 pub mod stream_pace;
 mod syntax;
 mod task_dialog;

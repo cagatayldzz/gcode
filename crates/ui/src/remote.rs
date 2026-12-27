@@ -5,6 +5,8 @@
 use crate::chat::TextStreamed;
 use crate::host;
 use crate::mentions::readable_title;
+use crate::remote_automations;
+use crate::remote_extensions;
 use crate::remote_views;
 use crate::strings::{tr, trf};
 use futures::{
@@ -45,6 +47,8 @@ pub(crate) struct RemoteAccess {
   calls: UnboundedSender<Call>,
   /// What is observed for each watching connection, until it ends.
   watches: Vec<(Weak<()>, Vec<Subscription>)>,
+  /// The simulators and emulators phones are connected to, while listening.
+  devices: Option<Arc<ws_remote::Hub>>,
 }
 
 impl Global for RemoteAccess {}
@@ -59,6 +63,16 @@ impl RemoteAccess {
   /// Whether phones can reach the app now.
   pub(crate) fn serving(&self) -> bool {
     self.server.is_some()
+  }
+
+  /// The development servers shared with paired phones, while listening.
+  pub(crate) fn previews(&self) -> Option<ws_remote::Previews> {
+    self.server.as_ref().map(|server| server.previews().clone())
+  }
+
+  /// The devices a paired phone views and controls, while listening.
+  pub(crate) fn devices(&self) -> Option<Arc<ws_remote::Hub>> {
+    self.devices.clone()
   }
 
   /// The link and code to pair with, while listening.
@@ -86,37 +100,55 @@ pub fn enable_remote_access(cx: &mut App) {
   // Nothing is made before the user switches it on.
   let identity = if path.exists() { Identity::load_or_create(&path, port).ok() } else { None };
   let (calls, mut received) = unbounded::<Call>();
-  cx.set_global(RemoteAccess { path, identity, server: None, pairing: None, error: None, calls, watches: Vec::new() });
+  cx.set_global(RemoteAccess { path, identity, server: None, pairing: None, error: None, calls, watches: Vec::new(), devices: None });
   cx.spawn(async move |cx| {
     while let Some(call) = received.next().await {
+      let mut writes_notes = false;
       let outcome = cx.update(|cx| {
         // Observed before the conversation is read, so that no change is missed.
         if let (Method::Watch { thread }, Some(changes)) = (&call.method, call.changes) {
           watch(thread, changes, cx);
         }
+        // A picture is written off the interface thread and delivered afterwards, which answers the call itself.
+        if let Method::Attach { thread, text, image } = call.method {
+          crate::remote_previews::attach(thread, text, image, call.reply.clone(), cx);
+          return None;
+        }
+        writes_notes = remote_extensions::writes_notes(&call.method);
         // Reading the disk can take long, so it is only prepared here and done off the interface thread.
-        match remote_views::job(&call.method, cx) {
+        Some(match remote_views::job(&call.method, cx) {
           Some(job) => Outcome::Later(job),
           None => Outcome::Now(run(call.method, cx)),
-        }
+        })
       });
+      let Some(outcome) = outcome else { continue };
       match outcome {
         Outcome::Now(answer) => {
           let _ = call.reply.send(answer);
         }
         Outcome::Later(job) => {
           let reply = call.reply;
-          cx.background_executor()
-            .spawn(async move {
-              let _ = reply.send(job.and_then(|job| job()));
-            })
-            .detach();
+          let work = cx.background_executor().spawn(async move { job.and_then(|job| job()) });
+          // What the job wrote is read again by the views that show it, once it is saved.
+          cx.spawn(async move |cx| {
+            let _ = reply.send(work.await);
+            if writes_notes {
+              cx.update(remote_extensions::notes_changed);
+            }
+          })
+          .detach();
         }
       }
     }
   })
   .detach();
   restart(cx);
+}
+
+/// Answers a request as a paired phone's would be, without a connection; for tests of what the windows do with it.
+#[doc(hidden)]
+pub fn answer_remote(method: Method, cx: &mut App) -> Result<Value, String> {
+  run(method, cx)
 }
 
 /// Switches mobile access on or off and saves the choice.
@@ -166,12 +198,18 @@ fn restart(cx: &mut App) {
   remote.pairing = None;
   remote.error = None;
   remote.watches.clear();
+  // Switching off or renewing the secret also gives up the screens and recordings of phones.
+  remote.devices = None;
   let Some(identity) = remote.identity.clone().filter(|identity| identity.enabled) else { return };
   let calls = remote.calls.clone();
   match Server::start(&identity, ws_product::NAME.to_string(), move |call| {
     let _ = calls.unbounded_send(call);
   }) {
-    Ok(server) => remote.server = Some(server),
+    Ok(server) => {
+      remote.server = Some(server);
+      let scratch = std::env::temp_dir().join(format!("phone-devices-{}", std::process::id()));
+      remote.devices = Some(Arc::new(ws_remote::Hub::new(scratch, ws_storage::data_dir().join("recordings"))));
+    }
     Err(error) => {
       let message = trf("remoteListenFailed", &[&identity.port, &error]);
       ws_activity::error("remote", || message.clone());
@@ -248,7 +286,10 @@ fn overview(cx: &App) -> Value {
   threads.sort_by_key(|(updated, ..)| std::cmp::Reverse(*updated));
   threads.truncate(THREADS);
   let threads: Vec<Value> = threads.into_iter().map(|(.., summary)| summary).collect();
-  ws_remote::overview(host::projects(cx), threads)
+  let mut overview = ws_remote::overview(host::projects(cx), threads);
+  // The phone offers what the running extensions add.
+  overview["extensions"] = json!(crate::extensions::active_ids(cx));
+  overview
 }
 
 /// Runs one request of a phone.
@@ -277,8 +318,36 @@ fn run(method: Method, cx: &mut App) -> Result<Value, String> {
     Method::Stop { thread } => host::find(&thread, cx)?.0.update(cx, |chat, cx| chat.remote_stop(cx)).map(|()| done),
     Method::Terminals { project } => remote_views::terminals(&project, cx),
     Method::Screen { project, terminal } => remote_views::screen(&project, &terminal, cx),
+    Method::Automations => Ok(remote_automations::list(cx)),
+    Method::SaveAutomation { automation, draft } => remote_automations::save(automation, draft, cx),
+    Method::SwitchAutomation { automation, enabled } => remote_automations::switch(&automation, enabled, cx),
+    Method::RunAutomation { automation } => remote_automations::run(&automation, cx),
+    Method::Toggle { extension, enabled } => crate::extensions::switch(&extension, enabled, cx).map(|_| done),
     // Taken by `remote_views::job` before this is reached.
-    Method::Folder { .. } | Method::File { .. } | Method::Git { .. } => Err(tr("remoteNoFile").to_string()),
+    Method::Extensions { .. }
+    | Method::Notes { .. }
+    | Method::Note { .. }
+    | Method::CreateNote { .. }
+    | Method::EditNote { .. }
+    | Method::PinNote { .. }
+    | Method::DeleteNote { .. } => Err(tr("remoteNoFile").to_string()),
+    Method::Folder { .. } | Method::File { .. } | Method::Git { .. } | Method::Usage { .. } | Method::Settings { .. } => {
+      Err(tr("remoteNoFile").to_string())
+    }
+    Method::Pulls { .. }
+    | Method::PullDraft { .. }
+    | Method::OpenPull { .. }
+    | Method::Pull { .. }
+    | Method::PullDiff { .. }
+    | Method::PullReview { .. }
+    | Method::Runs { .. }
+    | Method::RunJobs { .. }
+    | Method::JobLog { .. }
+    | Method::RerunRun { .. } => Err(tr("remoteNoProject").to_string()),
+    // Taken by `remote_views::job` as well, since the tools of a device take long.
+    Method::Devices | Method::Device { .. } | Method::Frame { .. } | Method::Touch { .. } => Err(tr("remoteNoDevices").to_string()),
+    // The server answers the first two itself and a picture is taken before this is reached.
+    Method::Previews | Method::Tunnel { .. } | Method::Attach { .. } => Err(tr("remoteNoFile").to_string()),
     Method::Start { project, text } => {
       let text = written(text)?;
       let id = host::start(project, text, cx)?;

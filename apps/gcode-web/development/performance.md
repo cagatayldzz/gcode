@@ -74,17 +74,60 @@ bash scripts/build/app.sh release --build
 bash scripts/dev/record-baseline.sh path/to/the/built/executable 120
 ```
 
-It prints one CSV row: the commit, system, how long the launch took to settle (startup, without the 3 s the app waits before it counts a
+It prints one CSV row (also the memory of the app's children and, on a Mac, its idle wakeups; headless workloads are in
+[Performance baseline](../../../docs/performance-baseline.md)): the commit, system, how long the launch took to settle (startup, without the 3 s the app waits before it counts a
 launch as finished), average and peak idle CPU, peak resident memory, and on a Mac the battery percentage before and after. Run it on
 battery for the battery columns to mean anything, and compare only rows from the same machine. Add the row to the table below with the
 date; a row is a baseline, not a limit.
 
-| Date | Commit | System | Startup (ms) | Idle CPU avg / peak (%) | RSS peak (MiB) | Battery (120 s) |
-| --- | --- | --- | ---: | ---: | ---: | --- |
-| _none recorded yet: run the command above on the reference machine_ | | | | | | |
+| Date | Commit | System | Startup (ms) | Idle CPU avg / peak (%) | RSS peak (MiB) | Children RSS (MiB) | Wakeups/s | Battery (120 s) |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
+| _none recorded yet: run the command above on the reference machine_ | | | | | | | | |
 
 A start that does something slow on the interface thread also fails the headless test
 `a_window_with_a_project_starts_and_draws_within_the_startup_budget` (20 s, many times what a laptop needs); it prints the time.
+
+### Startup by phase
+
+`startup-bench` launches a release build again and again on scratch profiles and reports where the time of a launch goes. It opens
+windows, so nothing runs it for you. Keep the windows visible, the machine idle and on mains power.
+
+```sh
+bash scripts/build/app.sh release --build
+cargo run --release -p ws-app --bin startup-bench -- path/to/the/built/executable > /tmp/startup.csv
+# Later, on the same machine: exits with 1 and names what became slower or larger.
+cargo run --release -p ws-app --bin startup-bench -- path/to/the/built/executable --baseline /tmp/startup.csv > /tmp/now.csv
+```
+
+| Scenario | Profile |
+| --- | --- |
+| `empty` | nothing, as for a new user |
+| `project` | an open project of 200 files with a repository, and an unsent message |
+| `history` | the same with 500 saved conversations of 40 entries |
+
+Each scenario is measured twice, 20 samples each (`--samples`): `first` starts on a profile nothing has launched, so it includes the
+one-time setup; `warm` relaunches a profile that has been launched once and quit, so it restores what was saved. The report gives the
+median and p95 in milliseconds, and the peak resident memory of the app's own process (assistants and shells are not counted).
+
+The system's file cache is warm unless `--purge` is given, which empties it before every `first` launch (run `sudo -v` just before;
+a long run may outlast that permission). The report states which it was. The assistants and tools installed for your user are found
+as usual, so compare reports of one machine only.
+
+| Metric | What it covers |
+| --- | --- |
+| `phase/launch` | from asking for the process to the app's first line |
+| `phase/prepare` | the data folder, the launch guard and the start of the window system |
+| `phase/setup` | the toolkit, the key bindings and the extensions |
+| `phase/construct` | building the window, on the interface thread |
+| `phase/first_draw`, `phase/present` | the first frame: drawing it and handing it to the screen |
+| `phase/input` | until the focused window has taken a keystroke that the app sends to itself |
+| `at/chats`, `at/drafts`, `at/recovery`, `at/repository`, `at/index` | when each background read was done, from the start |
+| `at/background_ready` | when all of them were done |
+
+`phase/input` does not include the delay of the keyboard and the operating system, and `at/first_frame` is exact to about a screen
+refresh. A change under 20 ms is never reported as a regression; `--tolerance` sets the percentage above that (25).
+
+The app writes these marks, then quits, when `GCODE_STARTUP_TRACE` names a file (`crates/ui/src/startup.rs`).
 
 ### Stress fixtures
 

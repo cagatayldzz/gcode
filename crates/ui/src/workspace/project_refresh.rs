@@ -14,6 +14,8 @@ impl Workspace {
     self.watched = false;
     let Some(root) = self.projects.active.clone() else {
       self.index_task = Task::ready(());
+      // With no project there is nothing to index, so a launch does not wait for it.
+      crate::startup::mark("index");
       return;
     };
     let work = cx.background_executor().spawn(async move {
@@ -25,7 +27,10 @@ impl Workspace {
       })
     });
     self.index_task = cx.spawn(async move |this, cx| {
-      let Ok((mut watcher, covers)) = work.await else { return };
+      let built = work.await;
+      // A failed watcher still opened the index, so either way this part of the launch is over.
+      crate::startup::mark("index");
+      let Ok((mut watcher, covers)) = built else { return };
       // Only the project's own folder is watched: with folders added beside it the window keeps reading on the timer.
       if this.update(cx, |this, _| this.watched = covers && this.added_folders().is_empty()).is_err() {
         return;
@@ -167,7 +172,11 @@ impl Workspace {
 
   /// Refresh project data while preserving the path that should be shown in the Explorer.
   pub(super) fn refresh_with_explorer_reveal(&mut self, reveal: Option<(PathBuf, ScrollStrategy)>, cx: &mut Context<Self>) {
-    let Some(root) = self.projects.active.clone() else { return };
+    let Some(root) = self.projects.active.clone() else {
+      // With no project there is no repository to read, so a launch does not wait for it.
+      crate::startup::mark("repository");
+      return;
+    };
     // Git's checkout is not a stable snapshot for the normal repository and Explorer refresh.
     if self.clone_work.as_ref().is_some_and(|work| work.root == root) {
       return;
@@ -213,6 +222,8 @@ impl Workspace {
     cx.spawn(async move |this, cx| {
       let ((git, rows, stamp, config), states) = work.await;
       let _ = this.update(cx, |this, cx| {
+        // The first read is back; what follows shows it in this same turn of the interface thread.
+        crate::startup::mark("repository");
         // Requests that waited for this read are served now, for whichever project is open by then. This runs before the checks
         // below, which may leave early.
         if let Some(waited) = this.refresh_gate.finish() {
@@ -229,6 +240,10 @@ impl Workspace {
           return;
         }
         this.refresh_shown = epoch;
+        // The read is shown in this same turn of the interface thread, which is when a timed return has its answer.
+        if this.returned.is_some_and(|returned| returned.finish(epoch)) {
+          this.returned = None;
+        }
         // A change of the config folder (a pull brings a new one, someone edits a file) is followed without opening the project again.
         if this.projects.active.as_ref() == Some(&root) && this.project_config != config {
           this.apply_project_config(config, cx);

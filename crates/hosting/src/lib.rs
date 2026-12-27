@@ -27,7 +27,8 @@ pub mod transport;
 
 pub use accounts::{copy_token, Account, Accounts, Connection, KeychainStore, MemoryStore, Provider, TokenGuide, TokenStore};
 pub use actions::{
-  cancel_workflow_run, job_log, rerun_workflow_run, workflow_jobs, workflow_run_page, JobLog, WorkflowJob, WorkflowRun, WorkflowStep, LOG_LIMIT,
+  cancel_workflow_run, job_log, job_log_page, rerun_workflow_job, rerun_workflow_run, workflow_jobs, workflow_run, workflow_run_page, JobLog,
+  LogPage, WorkflowJob, WorkflowRun, WorkflowStep, LOG_LIMIT,
 };
 pub use api::{
   check_access, close_pull_request, create_pull_request, current_name, default_branch, merge_pull_request, pull_request_page, pull_requests,
@@ -42,7 +43,8 @@ pub use issue_work::{link_issue_branch, pull_request_merged, set_issue_status, I
 pub use protection::{branch_protection, BranchProtection};
 pub use remote::{permalink, remote_host, renamed_url, web_repository, RepoRef, WebRepository};
 pub use reviews::{
-  failed_checks, pull_request_diff, review_status, submit_review, Check, LineComment, PostedComment, PullRequestDiff, Review, ReviewStatus, Verdict,
+  failed_checks, pull_request_diff, pull_request_head, review_status, submit_review, Check, FileDiff, LineComment, MergeCheck, Outcome,
+  PostedComment, PullRequestDiff, Review, ReviewStatus, Verdict,
 };
 pub use secrets::{
   environment as secret_environment, files_directory as secret_files_directory, filter_granted as filter_granted_secrets,

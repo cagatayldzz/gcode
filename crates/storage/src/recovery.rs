@@ -6,7 +6,7 @@ use sha2::{Digest as _, Sha256};
 use std::{
   ffi::OsString,
   fs::{self, DirBuilder, File},
-  io,
+  io::{self, Write as _},
   path::{Path, PathBuf},
 };
 
@@ -87,7 +87,12 @@ impl RecoveryJournal {
     directory.create(&self.0)?;
     let path = self.entry(&draft.path());
     let mut temporary = temporary_for(&path, false)?;
-    serde_json::to_writer(&mut temporary, draft)?;
+    // The encoder emits a long text in many small pieces. Buffering them avoids one system call per piece, which takes
+    // seconds for a draft of a few megabytes.
+    let mut writer = io::BufWriter::new(&mut temporary);
+    serde_json::to_writer(&mut writer, draft)?;
+    writer.flush()?;
+    drop(writer);
     temporary.as_file().sync_all()?;
     temporary.persist(path).map_err(|error| error.error)?;
     Ok(())

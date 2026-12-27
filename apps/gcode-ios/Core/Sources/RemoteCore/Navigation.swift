@@ -2,7 +2,7 @@ import Foundation
 
 /// A main area of the app, as the desktop's rail has them.
 public enum Destination: String, Codable, CaseIterable, Sendable {
-  case activity, code, git, terminal
+  case activity, code, git, terminal, preview, notes, devices, automations
 
   /// What the computer has to be able to do for the area to be offered.
   public var needs: [Capability] {
@@ -11,6 +11,20 @@ public enum Destination: String, Codable, CaseIterable, Sendable {
     case .code: [.folder, .file]
     case .git: [.git, .file]
     case .terminal: [.terminals, .screen]
+    case .preview: [.previews, .tunnel]
+    case .notes: [.notes, .note]
+    case .devices: [.devices, .device, .frame, .touch]
+    case .automations: [.automations, .saveAutomation, .switchAutomation, .runAutomation]
+    }
+  }
+
+  /// The extension that has to run on the computer for the area to be there.
+  public var extensionID: String? {
+    switch self {
+    case .notes: "notes"
+    case .devices: "simulator"
+    case .automations: "automations"
+    default: nil
     }
   }
 }
@@ -24,6 +38,8 @@ public struct Selections: Codable, Equatable, Sendable {
   /// The changed file open in the Git area.
   public var change: FileRef?
   public var terminal: TerminalRef?
+  /// The note open in the Notes area.
+  public var note: NoteRef?
 }
 
 /// Where the user is, so that moving between the areas and projects, and starting the app again, leads back there. It belongs to
@@ -34,11 +50,19 @@ public struct Navigation: Codable, Equatable, Sendable {
   public var project: String?
   /// The conversation that is open.
   public var thread: String?
+  /// The port of the shared server that is shown.
+  public var preview: Int?
+  /// The simulator or emulator that is shown.
+  public var device: String?
+  /// The automation that is shown.
+  public var automation: String?
   private var projects: [String: Selections] = [:]
   /// Messages written and not sent, by conversation.
   private var drafts: [String: String] = [:]
   /// The line at the top of each file that was scrolled.
   private var lines: [String: Int] = [:]
+  /// Notes written and not saved on the computer. Optional so that what an earlier version kept is still read.
+  private var noteDrafts: [String: NoteDraft]?
 
   public init() {}
 
@@ -54,6 +78,20 @@ public struct Navigation: Codable, Equatable, Sendable {
 
   public mutating func setDraft(_ text: String, of thread: String) {
     drafts[thread] = text.isEmpty ? nil : text
+  }
+
+  public func noteDraft(of note: NoteRef) -> NoteDraft? {
+    noteDrafts?[key(of: note)]
+  }
+
+  public mutating func setNoteDraft(_ draft: NoteDraft?, of note: NoteRef) {
+    var drafts = noteDrafts ?? [:]
+    drafts[key(of: note)] = draft
+    noteDrafts = drafts
+  }
+
+  private func key(of note: NoteRef) -> String {
+    "\(note.project)\u{0}\(note.id)"
   }
 
   public func line(of file: FileRef) -> Int? {

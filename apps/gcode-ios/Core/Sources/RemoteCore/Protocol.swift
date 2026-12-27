@@ -2,7 +2,25 @@ import Foundation
 
 /// What the computer can be asked to do, named as in the request. A name this app does not know is ignored.
 public enum Capability: String, CaseIterable, Sendable {
-  case overview, thread, watch, send, start, input, answer, reply, stop, folder, file, git, terminals, screen
+  case overview, thread, watch, send, start, input, answer, reply, stop, folder, file, git, terminals, screen, usage, settings
+  case devices, device, frame, touch
+  case extensions, toggle, notes, note, createnote, editnote, pinnote, deletenote
+  case pulls, pull, runs
+  case pullDraft = "pull_draft"
+  case openPull = "open_pull"
+  case pullDiff = "pull_diff"
+  case pullReview = "pull_review"
+  case runJobs = "run_jobs"
+  case jobLog = "job_log"
+  case rerunRun = "rerun_run"
+  /// The scheduled tasks, which the computer keeps and runs.
+  case automations
+  case saveAutomation = "save_automation"
+  case switchAutomation = "switch_automation"
+  case runAutomation = "run_automation"
+
+  /// The development servers the computer shares, the pipe to one, and a message with a picture.
+  case previews, tunnel, attach
 
   /// What a computer of protocol 1 does without listing it.
   public static let version1: Set<Capability> = [.overview, .thread, .send, .start, .answer, .reply, .stop]
@@ -68,11 +86,50 @@ public enum Request: Sendable {
   /// The terminals of a project; an empty one means those of the home folder.
   case terminals(project: String)
   case screen(project: String, terminal: String)
+  case previews
+  /// Turns the connection into a pipe to the shared server on this port.
+  case tunnel(port: Int)
+  /// A message with a JPEG or PNG picture.
+  case attach(thread: String, text: String, image: Data)
+  /// What a profile's accounts have used over the last `days`; nil is the profile the computer used last.
+  case usage(profile: String?, days: Int)
+  /// The settings of the computer in force for a profile.
+  case settings(profile: String?)
+  /// The computer's extensions, with the ones the project recommends marked.
+  case extensions(project: String?)
+  case toggle(extension: String, enabled: Bool)
+  case notes(project: String, query: String)
+  case note(NoteRef)
+  /// A new note under an id the phone chose, so that sending it again makes no second one.
+  case createNote(NoteRef, title: String, text: String)
+  /// New words for a note that still has this revision.
+  case editNote(NoteRef, revision: String, title: String, text: String)
+  case pinNote(NoteRef, pinned: Bool)
+  case deleteNote(NoteRef, revision: String)
+
+  /// The simulators and emulators of the computer.
+  case devices
+  case device(String, DeviceAction)
+  /// The screen of a connected device, its longer side at most `max` pixels.
+  case frame(device: String, max: Int, quality: Int)
+  /// A finger on a device's screen, placed on the picture of `width` by `height` pixels.
+  case touch(device: String, stroke: TouchStroke, place: TouchPlace, width: Int, height: Int)
+
+  case automations
+  /// Changes the automation of this id, or makes a new one without it.
+  case saveAutomation(id: String?, draft: AutomationDraft)
+  case switchAutomation(id: String, enabled: Bool)
+  /// Starts one run now, on the computer.
+  case runAutomation(id: String)
+
+  /// Something about the hosting service of a project's repository.
+  case hosted(HostingRequest)
 
   /// What the computer has to be able to do for this request; nil for the greeting, which every computer takes.
   public var capability: Capability? {
     switch self {
     case .hello: nil
+    case .hosted(let request): request.capability
     case .overview: .overview
     case .thread: .thread
     case .watch: .watch
@@ -87,6 +144,27 @@ public enum Request: Sendable {
     case .git: .git
     case .terminals: .terminals
     case .screen: .screen
+    case .previews: .previews
+    case .tunnel: .tunnel
+    case .attach: .attach
+    case .usage: .usage
+    case .settings: .settings
+    case .devices: .devices
+    case .device: .device
+    case .frame: .frame
+    case .touch: .touch
+    case .extensions: .extensions
+    case .toggle: .toggle
+    case .notes: .notes
+    case .note: .note
+    case .createNote: .createnote
+    case .editNote: .editnote
+    case .pinNote: .pinnote
+    case .deleteNote: .deletenote
+    case .automations: .automations
+    case .saveAutomation: .saveAutomation
+    case .switchAutomation: .switchAutomation
+    case .runAutomation: .runAutomation
     }
   }
 
@@ -94,6 +172,9 @@ public enum Request: Sendable {
   public func line(id: Int, known: String? = nil) throws -> Data {
     var object: [String: Any] = ["id": id]
     switch self {
+    case .hosted(let request):
+      object.merge(request.fields) { current, _ in current }
+      object["method"] = request.capability.rawValue
     case .hello(let token):
       object["method"] = "hello"
       object["token"] = token
@@ -150,6 +231,85 @@ public enum Request: Sendable {
       object["method"] = "screen"
       object["project"] = project
       object["terminal"] = terminal
+    case .previews:
+      object["method"] = "previews"
+    case .tunnel(let port):
+      object["method"] = "tunnel"
+      object["port"] = port
+    case .attach(let thread, let text, let image):
+      object["method"] = "attach"
+      object["thread"] = thread
+      object["text"] = text
+      object["image"] = image.base64EncodedString()
+    case .usage(let profile, let days):
+      object["method"] = "usage"
+      object["profile"] = profile
+      object["days"] = days
+    case .settings(let profile):
+      object["method"] = "settings"
+      object["profile"] = profile
+    case .devices:
+      object["method"] = "devices"
+    case .device(let device, let action):
+      object["method"] = "device"
+      object["device"] = device
+      object.merge(action.fields) { $1 }
+    case .frame(let device, let max, let quality):
+      object["method"] = "frame"
+      object["device"] = device
+      object["max"] = max
+      object["quality"] = quality
+    case .touch(let device, let stroke, let place, let width, let height):
+      object["method"] = "touch"
+      object["device"] = device
+      object["stroke"] = stroke.rawValue
+      object["x"] = place.x
+      object["y"] = place.y
+      object["width"] = width
+      object["height"] = height
+    case .extensions(let project):
+      object["method"] = "extensions"
+      object["project"] = project
+    case .toggle(let id, let enabled):
+      object["method"] = "toggle"
+      object["extension"] = id
+      object["enabled"] = enabled
+    case .notes(let project, let query):
+      object["method"] = "notes"
+      object["project"] = project
+      object["query"] = query
+    case .note(let ref):
+      object["method"] = "note"
+      (object["project"], object["note"]) = (ref.project, ref.id)
+    case .createNote(let ref, let title, let text):
+      object["method"] = "createnote"
+      (object["project"], object["note"]) = (ref.project, ref.id)
+      (object["title"], object["text"]) = (title, text)
+    case .editNote(let ref, let revision, let title, let text):
+      object["method"] = "editnote"
+      (object["project"], object["note"]) = (ref.project, ref.id)
+      (object["revision"], object["title"], object["text"]) = (revision, title, text)
+    case .pinNote(let ref, let pinned):
+      object["method"] = "pinnote"
+      (object["project"], object["note"]) = (ref.project, ref.id)
+      object["pinned"] = pinned
+    case .deleteNote(let ref, let revision):
+      object["method"] = "deletenote"
+      (object["project"], object["note"]) = (ref.project, ref.id)
+      object["revision"] = revision
+    case .automations:
+      object["method"] = "automations"
+    case .saveAutomation(let id, let draft):
+      object["method"] = "save_automation"
+      object["automation"] = id
+      object["draft"] = draft.object
+    case .switchAutomation(let id, let enabled):
+      object["method"] = "switch_automation"
+      object["automation"] = id
+      object["enabled"] = enabled
+    case .runAutomation(let id):
+      object["method"] = "run_automation"
+      object["automation"] = id
     }
     object["known"] = known
     var data = try JSONSerialization.data(withJSONObject: object)

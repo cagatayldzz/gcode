@@ -2,42 +2,9 @@
 
 use super::*;
 use crate::strings::trf;
-use std::sync::Mutex;
 use ws_storage::{Draft, RecoveryJournal};
 
 const CHECKPOINT_INTERVAL: Duration = Duration::from_millis(500);
-
-/// Serializes checkpoints and removals. The UI only locks the queue long enough to submit new work.
-pub(super) struct RecoveryWriter {
-  journal: RecoveryJournal,
-  pending: Mutex<HashMap<PathBuf, Option<Draft>>>,
-  writing: Mutex<()>,
-}
-
-impl RecoveryWriter {
-  /// Create the writer that serializes updates to a profile's draft journal.
-  pub(super) fn new(journal: RecoveryJournal) -> Self {
-    Self { journal, pending: Mutex::default(), writing: Mutex::default() }
-  }
-
-  /// Write queued journal entries under the writer lock and retain failed entries for retry.
-  fn flush(&self) -> io::Result<()> {
-    let _writing = self.writing.lock().unwrap();
-    let batch = std::mem::take(&mut *self.pending.lock().unwrap());
-    let mut failure = None;
-    for (path, draft) in batch {
-      let result = match &draft {
-        Some(draft) => self.journal.store(draft),
-        None => self.journal.remove(&path),
-      };
-      if let Err(error) = result {
-        failure = Some(error);
-        self.pending.lock().unwrap().entry(path).or_insert(draft);
-      }
-    }
-    failure.map_or(Ok(()), Err)
-  }
-}
 
 impl EditorPanel {
   /// Start loading the saved drafts for this editor's profile.
@@ -71,6 +38,8 @@ impl EditorPanel {
         .await;
       let _ = this.update_in(cx, |this, window, cx| {
         this.recovery_loading = false;
+        // Unsaved edits of the last run have been read, whether or not there were any.
+        crate::startup::mark("recovery");
         match loaded {
           Ok((drafts, unreadable)) => {
             let restored = this.restore_drafts(drafts, &roots, window, cx);
@@ -160,22 +129,18 @@ impl EditorPanel {
     restored
   }
 
-  /// Send the current file draft to the background writer.
+  /// Send snapshots of the changed buffers to the background writer.
   fn queue_recovery(&mut self, cx: &App) -> bool {
     let Some(writer) = &self.recovery else { return false };
     if self.recovery_pending.is_empty() {
-      return !writer.pending.lock().unwrap().is_empty();
+      return writer.has_pending();
     }
-    let batch = self
-      .recovery_pending
-      .drain()
-      .map(|path| {
-        let draft =
-          self.files.get(&path).filter(|file| file.dirty).map(|file| Draft::new(&path, file.state.read(cx).value().to_string(), file.disk.clone()));
-        (path, draft)
-      })
-      .collect::<Vec<_>>();
-    writer.pending.lock().unwrap().extend(batch);
+    // Only share each buffer's rope here. The writer turns it into text on a background thread.
+    writer.queue(self.recovery_pending.drain().map(|path| {
+      let snapshot = self.files.get(&path).filter(|file| file.dirty);
+      let snapshot = snapshot.map(|file| Snapshot { text: file.state.read(cx).text().clone(), base: file.disk.clone() });
+      (path, snapshot)
+    }));
     true
   }
 

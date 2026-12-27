@@ -34,7 +34,9 @@ impl Workspace {
     cx.spawn(async move |this, cx| {
       let saved = work.await;
       let _ = this.update(cx, |this, cx| {
+        // Added to whatever was typed while this was reading, never put in its place.
         this.thread_drafts.extend(saved);
+        crate::startup::mark("drafts");
         cx.notify();
       });
     })
