@@ -1,0 +1,47 @@
+{
+  "phones": [
+    { "case": "a phone from before versions were sent", "hello": { "id": 1, "method": "hello" }, "accepted": true },
+    { "case": "a current phone", "hello": { "id": 1, "method": "hello", "version": 1 }, "accepted": true },
+    { "case": "a newer phone, which decides for itself", "hello": { "id": 1, "method": "hello", "version": 2 }, "accepted": true },
+    { "case": "a field nobody knows", "hello": { "id": 1, "method": "hello", "version": 1, "locale": "en" }, "accepted": true },
+    { "case": "a version that is too old", "hello": { "id": 1, "method": "hello", "version": 0 }, "accepted": false },
+    { "case": "a version that is not a number", "hello": { "id": 1, "method": "hello", "version": "1" }, "accepted": false }
+  ],
+  "hosts": [
+    {
+      "case": "a current host",
+      "answer": { "id": 1, "ok": { "version": 1, "name": "Test", "capabilities": ["overview", "thread", "send", "start", "input", "answer", "reply", "stop"] } },
+      "outcome": "connected",
+      "capabilities": ["overview", "thread", "send", "start", "input", "answer", "reply", "stop"]
+    },
+    {
+      "case": "a host from before capabilities were listed",
+      "answer": { "id": 1, "ok": { "version": 1, "name": "Test" } },
+      "outcome": "connected",
+      "capabilities": ["overview", "thread", "send", "start", "answer", "reply", "stop"]
+    },
+    {
+      "case": "no version and no name",
+      "answer": { "id": 1, "ok": {} },
+      "outcome": "connected",
+      "capabilities": ["overview", "thread", "send", "start", "answer", "reply", "stop"]
+    },
+    {
+      "case": "a capability nobody knows",
+      "answer": { "id": 1, "ok": { "version": 1, "capabilities": ["overview", "teleport", "send"] } },
+      "outcome": "connected",
+      "capabilities": ["overview", "send"]
+    },
+    {
+      "case": "an empty list of capabilities",
+      "answer": { "id": 1, "ok": { "version": 1, "capabilities": [] } },
+      "outcome": "connected",
+      "capabilities": []
+    },
+    { "case": "a newer version", "answer": { "id": 1, "ok": { "version": 2, "capabilities": { "send": 2 } } }, "outcome": "incompatible" },
+    { "case": "a version that is too old", "answer": { "id": 1, "ok": { "version": 0 } }, "outcome": "incompatible" },
+    { "case": "a host that refuses the phone's version", "answer": { "id": 1, "error": "Update.", "code": "incompatible" }, "outcome": "incompatible" },
+    { "case": "a wrong secret", "answer": { "id": 1, "error": "No.", "code": "unpaired" }, "outcome": "unpaired" },
+    { "case": "no content", "answer": { "id": 1 }, "outcome": "garbled" }
+  ]
+}

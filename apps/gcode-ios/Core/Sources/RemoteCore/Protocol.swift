@@ -1,5 +1,50 @@
 import Foundation
 
+/// What the computer can be asked to do, named as in the request. A name this app does not know is ignored.
+public enum Capability: String, CaseIterable, Sendable {
+  case overview, thread, send, start, input, answer, reply, stop
+
+  /// What a computer of protocol 1 does without listing it.
+  public static let version1: Set<Capability> = [.overview, .thread, .send, .start, .answer, .reply, .stop]
+}
+
+/// What the computer says of itself in the answer to `hello`.
+public struct HostInfo: Equatable, Sendable {
+  /// The protocol version this app sends.
+  public static let version = 1
+  /// The versions of computers this app can talk to.
+  public static let supported = 1...1
+
+  public let name: String
+  public let version: Int
+  public let capabilities: Set<Capability>
+}
+
+/// The version alone, read before the rest, which another version may shape differently.
+private struct Versioned: Decodable, Sendable {
+  let version: Int?
+}
+
+/// The other fields of the answer to `hello`.
+private struct Hello: Decodable, Sendable {
+  let name: String?
+  let capabilities: [String]?
+}
+
+/// Reads the answer to `hello` and refuses a computer this app cannot talk to.
+public func decodeHello(_ line: Data) throws -> HostInfo {
+  guard case .value(let versioned, _) = try decodeAnswer(line, as: Versioned.self) else { throw RemoteError.garbled }
+  let version = versioned.version ?? 1
+  guard HostInfo.supported.contains(version) else {
+    let older = version < HostInfo.supported.lowerBound
+    throw RemoteError.incompatible("Update the app on your \(older ? "computer" : "phone"): the two versions do not work together.")
+  }
+  guard case .value(let hello, _) = try decodeAnswer(line, as: Hello.self) else { throw RemoteError.garbled }
+  // A missing list is an earlier computer; an empty one is taken at its word.
+  let capabilities = hello.capabilities.map { Set($0.compactMap(Capability.init)) } ?? Capability.version1
+  return HostInfo(name: hello.name ?? "", version: version, capabilities: capabilities)
+}
+
 /// One request. Every line sent is one of these as a JSON object.
 public enum Request: Sendable {
   case hello(token: String)
@@ -7,10 +52,28 @@ public enum Request: Sendable {
   case thread(String)
   case send(thread: String, text: String)
   case start(project: String, text: String)
-  case answer(thread: String, request: String, decision: Decision)
+  /// The whole input of a waiting request.
+  case input(thread: String, request: String)
+  /// Agreeing names the revision of the request that was reviewed.
+  case answer(thread: String, request: String, decision: Decision, revision: String?)
   /// The answers to questions, each as the question and the answer.
   case reply(thread: String, request: String, answers: [(question: String, answer: String)])
   case stop(thread: String)
+
+  /// What the computer has to be able to do for this request; nil for the greeting, which every computer takes.
+  public var capability: Capability? {
+    switch self {
+    case .hello: nil
+    case .overview: .overview
+    case .thread: .thread
+    case .send: .send
+    case .start: .start
+    case .input: .input
+    case .answer: .answer
+    case .reply: .reply
+    case .stop: .stop
+    }
+  }
 
   /// The line to send, with its newline. `known` is the revision the phone already has.
   public func line(id: Int, known: String? = nil) throws -> Data {
@@ -19,6 +82,7 @@ public enum Request: Sendable {
     case .hello(let token):
       object["method"] = "hello"
       object["token"] = token
+      object["version"] = HostInfo.version
     case .overview:
       object["method"] = "overview"
     case .thread(let thread):
@@ -32,11 +96,16 @@ public enum Request: Sendable {
       object["method"] = "start"
       object["project"] = project
       object["text"] = text
-    case .answer(let thread, let request, let decision):
+    case .input(let thread, let request):
+      object["method"] = "input"
+      object["thread"] = thread
+      object["request"] = request
+    case .answer(let thread, let request, let decision, let revision):
       object["method"] = "answer"
       object["thread"] = thread
       object["request"] = request
       object["decision"] = decision.rawValue
+      object["revision"] = revision
     case .reply(let thread, let request, let answers):
       object["method"] = "reply"
       object["thread"] = thread
@@ -66,6 +135,10 @@ public enum RemoteError: LocalizedError, Equatable {
   case refused(String)
   /// The secret is no longer accepted: the phone has to pair again.
   case unpaired
+  /// The two apps speak versions that do not fit; the sentence says which one to update.
+  case incompatible(String)
+  /// The computer does not list what the request needs, so it was not sent.
+  case unsupported
   case unreachable
   case garbled
 
@@ -73,6 +146,8 @@ public enum RemoteError: LocalizedError, Equatable {
     switch self {
     case .refused(let reason): reason
     case .unpaired: "This phone is no longer paired. Scan the code on your computer again."
+    case .incompatible(let reason): reason
+    case .unsupported: "The app on your computer cannot do this. Update it there."
     case .unreachable: "The computer cannot be reached. Check that the app is open there and both are on the same network."
     case .garbled: "The answer of the computer is not understood. Update both apps."
     }
@@ -104,7 +179,11 @@ private struct Failure: Decodable {
 public func decodeAnswer<Value: Decodable & Sendable>(_ line: Data, as type: Value.Type) throws -> Answer<Value> {
   // The error is read first: an answer that fails to decode as a value still says why it was refused.
   if let failure = try? JSONDecoder().decode(Failure.self, from: line), let error = failure.error {
-    throw failure.code == "unpaired" ? RemoteError.unpaired : RemoteError.refused(error)
+    switch failure.code {
+    case "unpaired": throw RemoteError.unpaired
+    case "incompatible": throw RemoteError.incompatible(error)
+    default: throw RemoteError.refused(error)
+    }
   }
   guard let envelope = try? JSONDecoder().decode(Envelope<Value>.self, from: line) else { throw RemoteError.garbled }
   if envelope.unchanged == true { return .unchanged }

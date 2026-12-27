@@ -3,7 +3,18 @@
 
 use super::*;
 use crate::strings::tr;
-use ws_remote::Decision;
+use crate::workspace::remote_review;
+use serde_json::{json, Value};
+use ws_remote::{Decision, Refusal};
+
+/// The words for why the phone may not agree to a request.
+fn refused(refusal: Refusal) -> String {
+  match refusal {
+    Refusal::Stale => tr("remoteStale"),
+    Refusal::TooLarge => tr("remoteTooLarge"),
+  }
+  .to_string()
+}
 
 // The actions of the phone.
 impl Chat {
@@ -28,14 +39,24 @@ impl Chat {
     Ok(())
   }
 
+  /// The whole input of a waiting request, with the revision an approval of it has to name.
+  pub(crate) fn remote_input(&self, id: &str) -> Result<Value, String> {
+    let Some(request) = self.conversation.waiting.iter().find(|request| request.id == id) else { return Err(tr("remoteAnswered").to_string()) };
+    let review = remote_review(request);
+    let input = review.input().map_err(refused)?;
+    Ok(json!({ "input": input, "revision": review.revision() }))
+  }
+
   /// Decides about a permission request or a plan.
-  pub(crate) fn remote_answer(&mut self, id: &str, decision: Decision, cx: &mut Context<Self>) -> Result<(), String> {
+  pub(crate) fn remote_answer(&mut self, id: &str, decision: Decision, revision: Option<&str>, cx: &mut Context<Self>) -> Result<(), String> {
     let Some(request) = self.conversation.waiting.iter().find(|request| request.id == id) else { return Err(tr("remoteAnswered").to_string()) };
     let plan = request.tool == PLAN_TOOL;
     // A question takes words, not a yes.
     if request.tool == QUESTION_TOOL && decision != Decision::Deny {
       return Err(tr("remoteAnswered").to_string());
     }
+    // What is agreed to has to be what was reviewed, not a request that has since taken its place.
+    remote_review(request).permits(decision, revision).map_err(refused)?;
     match decision {
       Decision::Deny => self.answer(id, false, cx),
       _ if plan => self.approve_plan(id, cx),

@@ -8,11 +8,15 @@ struct RequestCard: View {
   /// Looks at the conversation again once something was sent.
   let answered: () async -> Void
 
-  @Environment(AppModel.self) private var model
+  @Environment(Session.self) private var session
   @State private var sending = false
   /// The picked options and the typed words of each question, by its position.
   @State private var picked: [Int: Set<String>] = [:]
   @State private var words: [Int: String] = [:]
+  /// The whole input of a request that arrived cut off, and how fetching it went.
+  @State private var loaded: FullInput?
+  @State private var loading = false
+  @State private var loadProblem: String?
 
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
@@ -31,13 +35,15 @@ struct RequestCard: View {
   @ViewBuilder
   private var permission: some View {
     Label("Allow \(request.tool)?", systemImage: "lock.shield").font(.headline)
-    // All of it, since this is what is agreed to.
+    // Only a line that names the operation; the input below is what is agreed to.
     CodeBlock(request.summary)
-    DisclosureGroup("Details") { CodeBlock(request.detail) }.font(.footnote)
+    input
+    unanswerable
     HStack {
-      Button("Allow") { decide(.allow) }.buttonStyle(.borderedProminent)
-      Button("Always") { decide(.always) }.buttonStyle(.bordered)
+      Button("Allow") { decide(.allow) }.buttonStyle(.borderedProminent).disabled(approval == nil)
+      Button("Always") { decide(.always) }.buttonStyle(.bordered).disabled(approval == nil)
       Spacer()
+      // Never waits for the input: refusing is safe without having read it.
       Button("Deny", role: .destructive) { decide(.deny) }.buttonStyle(.bordered)
     }
   }
@@ -46,10 +52,57 @@ struct RequestCard: View {
   private var plan: some View {
     Label("Plan", systemImage: "list.bullet.clipboard").font(.headline)
     MarkdownText(request.plan)
+    unanswerable
     HStack {
-      Button("Go ahead") { decide(.allow) }.buttonStyle(.borderedProminent)
+      Button("Go ahead") { decide(.allow) }.buttonStyle(.borderedProminent).disabled(approval == nil)
       Spacer()
       Button("Keep planning", role: .destructive) { decide(.deny) }.buttonStyle(.bordered)
+    }
+  }
+
+  /// The revision Allow would name; nil while the request is not wholly on screen.
+  private var approval: String? { request.approvalRevision(loaded: loaded) }
+
+  /// The input of a permission request: whole, or marked as cut with the way to get the rest.
+  @ViewBuilder
+  private var input: some View {
+    if request.isComplete {
+      DisclosureGroup("Details") { CodeBlock(request.detail) }.font(.footnote)
+    } else if let whole = request.wholeInput(loaded: loaded) {
+      // Wrapped and in pieces, since one very large text may not be drawn at all.
+      VStack(alignment: .leading, spacing: 0) {
+        ForEach(Array(pieces(of: whole).enumerated()), id: \.offset) { _, piece in
+          Text(piece.last?.isNewline == true ? String(piece.dropLast()) : piece)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+      }
+      .font(.caption.monospaced())
+      .textSelection(.enabled)
+      .padding(8)
+      .background(.background.secondary, in: RoundedRectangle(cornerRadius: 8))
+    } else {
+      CodeBlock(request.detail)
+      Label("Incomplete: only the start of the input is shown.", systemImage: "exclamationmark.triangle.fill")
+        .font(.footnote)
+        .foregroundStyle(.orange)
+      if let loadProblem {
+        Text(loadProblem).font(.footnote).foregroundStyle(.red)
+      }
+      if !request.needsComputer && request.isAnswerable {
+        Button(loading ? "Loading…" : "Show the whole input") { load() }
+          .buttonStyle(.bordered)
+          .disabled(loading)
+      }
+    }
+  }
+
+  /// Why this request cannot be agreed to from the phone at all.
+  @ViewBuilder
+  private var unanswerable: some View {
+    if request.needsComputer {
+      Text("Too long to review here. Allow it on your computer, or deny it.").font(.footnote)
+    } else if !request.isAnswerable {
+      Text("Update the app on your computer to allow this from here.").font(.footnote)
     }
   }
 
@@ -106,8 +159,25 @@ struct RequestCard: View {
     picked[question] = chosen
   }
 
+  private func load() {
+    loading = true
+    loadProblem = nil
+    Task {
+      do {
+        loaded = try await session.input(thread: thread, request: request.id)
+      } catch {
+        loadProblem = error.localizedDescription
+      }
+      // The request may have been replaced meanwhile, which only a new look shows.
+      await answered()
+      loading = false
+    }
+  }
+
   private func decide(_ decision: Decision) {
-    send(.answer(thread: thread, request: request.id, decision: decision))
+    let revision = decision == .deny ? nil : approval
+    guard decision == .deny || revision != nil else { return }
+    send(.answer(thread: thread, request: request.id, decision: decision, revision: revision))
   }
 
   private func reply() {
@@ -117,7 +187,7 @@ struct RequestCard: View {
   private func send(_ message: Request) {
     sending = true
     Task {
-      await model.perform(message)
+      await session.perform(message)
       await answered()
       sending = false
     }

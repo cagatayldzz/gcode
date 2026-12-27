@@ -234,8 +234,9 @@ fn run(method: Method, cx: &mut App) -> Result<Value, String> {
       let text = written(text)?;
       find(&thread, cx)?.0.update(cx, |chat, cx| chat.remote_send(text, cx)).map(|()| done)
     }
-    Method::Answer { thread, request, decision } => {
-      find(&thread, cx)?.0.update(cx, |chat, cx| chat.remote_answer(&request, decision, cx)).map(|()| done)
+    Method::Input { thread, request } => find(&thread, cx)?.0.read(cx).remote_input(&request),
+    Method::Answer { thread, request, decision, revision } => {
+      find(&thread, cx)?.0.update(cx, |chat, cx| chat.remote_answer(&request, decision, revision.as_deref(), cx)).map(|()| done)
     }
     Method::Reply { thread, request, answers } => {
       find(&thread, cx)?.0.update(cx, |chat, cx| chat.remote_reply(&request, &answers, cx)).map(|()| done)

@@ -3058,5 +3058,7 @@
   "remoteNoAssistant": "Choose an assistant that supports conversations on the computer.",
   "remoteGone": "The conversation is not open on the computer.",
   "remoteNoProject": "The project is not open on the computer.",
+  "remoteStale": "The request changed. Review it again, or update the app on your phone.",
+  "remoteTooLarge": "This input is too long to review on the phone. Allow it on the computer, or deny it.",
   "remoteEmpty": "Write a message first."
 }

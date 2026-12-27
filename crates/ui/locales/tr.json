@@ -3058,5 +3058,7 @@
   "remoteNoAssistant": "Bilgisayarda konuşmayı destekleyen bir asistan seçin.",
   "remoteGone": "Konuşma bilgisayarda açık değil.",
   "remoteNoProject": "Proje bilgisayarda açık değil.",
+  "remoteStale": "İstek değişti. Yeniden inceleyin ya da telefondaki uygulamayı güncelleyin.",
+  "remoteTooLarge": "Bu girdi telefonda incelenemeyecek kadar uzun. Bilgisayarda izin verin ya da reddedin.",
   "remoteEmpty": "Önce bir mesaj yazın."
 }

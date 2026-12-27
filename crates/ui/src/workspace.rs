@@ -84,7 +84,7 @@ mod browser_agent;
 #[cfg(target_os = "macos")]
 pub(crate) use browser_agent::run_browser_call;
 // What the paired phone is shown. Mobile access runs on every system, so this is never limited to one.
-pub(crate) use remote::{detail as remote_detail, summary as remote_summary};
+pub(crate) use remote::{detail as remote_detail, review_of as remote_review, summary as remote_summary};
 mod browser_pane;
 mod browser_window;
 // Counts what a window owns, for the retention test.

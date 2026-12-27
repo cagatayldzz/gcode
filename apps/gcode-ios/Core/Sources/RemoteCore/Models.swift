@@ -83,10 +83,54 @@ public struct PendingRequest: Decodable, Equatable, Sendable, Identifiable {
   public let kind: Kind
   public let tool: String
   public let summary: String
-  /// The whole input of the tool.
+  /// The input of the tool, or only its start when `isComplete` is false.
   public let detail: String
   public let plan: String
   public let questions: [Question]
+  /// Missing from an older computer, which is read as incomplete.
+  let complete: Bool?
+  /// Whether the input is too long to be reviewed here.
+  let desktop: Bool?
+  /// The name of the request as it is now.
+  let revision: String?
+
+  public var isComplete: Bool { complete == true }
+  public var needsComputer: Bool { desktop == true }
+  /// Whether the computer says enough for this request to ever be agreed to from here.
+  public var isAnswerable: Bool { revision != nil }
+
+  /// The whole input, if `loaded` still belongs to the request as it is now.
+  public func wholeInput(loaded: FullInput?) -> String? {
+    guard let loaded, let revision, loaded.revision == revision else { return nil }
+    return loaded.input
+  }
+
+  /// The revision to agree with; nil while what is on screen is not all of the request as it is now.
+  public func approvalRevision(loaded: FullInput?) -> String? {
+    guard !needsComputer, isComplete || wholeInput(loaded: loaded) != nil else { return nil }
+    return revision
+  }
+}
+
+/// The whole input of a waiting request.
+public struct FullInput: Decodable, Equatable, Sendable {
+  public let input: String
+  public let revision: String
+}
+
+/// A long text in pieces small enough to be drawn, broken after a line where one ends in reach. Joined they are the text again.
+public func pieces(of text: String, limit: Int = 2_000) -> [String] {
+  var pieces: [String] = []
+  var rest = Substring(text)
+  while !rest.isEmpty {
+    var head = rest.prefix(limit)
+    if head.endIndex < rest.endIndex, let line = head.lastIndex(where: \.isNewline) {
+      head = rest[...line]
+    }
+    pieces.append(String(head))
+    rest = rest[head.endIndex...]
+  }
+  return pieces
 }
 
 /// A file the latest turn changed.

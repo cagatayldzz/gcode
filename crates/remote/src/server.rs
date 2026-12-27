@@ -1,7 +1,8 @@
 //! Listens for paired phones. Each connection has a thread of its own that reads a request, waits for the application's answer and
-//! writes it, so there is never more than one request per connection in flight.
+//! writes it, so there is never more than one request per connection in flight. A connection that watches a conversation is
+//! written to from then on: its thread sleeps until the application signals a change, so a quiet conversation costs a ping.
 
-use crate::{identity::hex, Call, Identity, Method, PROTOCOL_VERSION};
+use crate::{review::fingerprint, Call, Identity, Method, CAPABILITIES, OLDEST_PHONE_VERSION, PROTOCOL_VERSION};
 use ring::digest;
 use rustls::{
   pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer},
@@ -158,15 +159,21 @@ impl Shared {
       let id = request.get("id").cloned().unwrap_or(Value::Null);
       let answer = if paired {
         self.answer(id, request)
-      } else if self.is_paired(&request) {
-        paired = true;
-        lines.get_ref().sock.set_read_timeout(Some(IDLE_PATIENCE))?;
-        json!({ "id": id, "ok": { "version": PROTOCOL_VERSION, "name": self.name } })
-      } else {
+      } else if !self.is_paired(&request) {
         thread::sleep(REFUSAL_PAUSE);
         let refusal = json!({ "id": id, "error": "This phone is not paired.", "code": "unpaired" });
         send(lines.get_mut(), &refusal)?;
         return Ok(());
+      } else if !is_supported(&request) {
+        // Closed right away, so that nothing the phone sends afterwards is acted on. The secret is checked first: only a paired
+        // phone learns anything about this computer.
+        let refusal = json!({ "id": id, "error": "Update the app on your phone to use it with this computer.", "code": "incompatible" });
+        send(lines.get_mut(), &refusal)?;
+        return Ok(());
+      } else {
+        paired = true;
+        lines.get_ref().sock.set_read_timeout(Some(IDLE_PATIENCE))?;
+        json!({ "id": id, "ok": { "version": PROTOCOL_VERSION, "name": self.name, "capabilities": CAPABILITIES } })
       };
       send(lines.get_mut(), &answer)?;
     }
@@ -191,7 +198,7 @@ impl Shared {
     (self.handler)(Call { method, reply });
     match answered.recv_timeout(ANSWER_PATIENCE) {
       Ok(Ok(value)) => {
-        let revision = hex(&digest::digest(&digest::SHA256, value.to_string().as_bytes()).as_ref()[..12]);
+        let revision = fingerprint(&value.to_string());
         if known.as_ref().and_then(Value::as_str) == Some(revision.as_str()) {
           json!({ "id": id, "unchanged": true })
         } else {
@@ -202,6 +209,13 @@ impl Shared {
       Err(_) => json!({ "id": id, "error": "The computer did not answer in time." }),
     }
   }
+}
+
+/// Whether the phone of this `hello` can still be served. A newer phone is let in and decides for itself from the answer.
+fn is_supported(hello: &Map<String, Value>) -> bool {
+  // Phones from before the version was sent speak version 1.
+  let version = hello.get("version").map_or(Some(1), Value::as_u64);
+  version.is_some_and(|version| version >= u64::from(OLDEST_PHONE_VERSION))
 }
 
 /// Writes one answer line.

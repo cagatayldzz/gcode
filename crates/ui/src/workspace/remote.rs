@@ -5,11 +5,12 @@ use crate::assistants::{chosen, default_mode, named, unrestricted, Choice};
 use crate::strings::tr;
 use serde_json::{json, Value};
 use ws_conversation::{Conversation, Item, Request, Status, PLAN_TOOL, QUESTION_TOOL};
+use ws_remote::Review;
 
 /// The most entries of a transcript sent to the phone; earlier ones stay on the computer.
 const ITEMS: usize = 150;
 
-/// The most characters of a tool's output or input sent to the phone, so that a long one does not slow every look.
+/// The most characters of a tool step's summary or output sent to the phone, so that a long one does not slow every look.
 const DETAIL: usize = 1_500;
 
 /// The start of a text, marked when there is more.
@@ -48,6 +49,11 @@ pub(crate) fn summary(conversation: &Conversation, project: &str) -> Value {
   })
 }
 
+/// What a phone reviews of a request and what its answer is held against. A plan is sent whole beside its input.
+pub(crate) fn review_of(request: &Request) -> Review {
+  Review::new(&request.id, &request.tool, &request.input, &request.suggestions, request.tool == PLAN_TOOL)
+}
+
 /// A request that waits, with what the phone needs to show it.
 fn request_value(request: &Request) -> Value {
   let plan = request.input.get("plan").and_then(Value::as_str).unwrap_or_default();
@@ -64,14 +70,17 @@ fn request_value(request: &Request) -> Value {
       json!({ "text": question.text, "several": question.several, "options": options })
     })
     .collect();
-  // The whole input is what is agreed to, so it is shown beside the one-line summary.
-  let input = serde_json::to_string_pretty(&request.input).unwrap_or_default();
+  // The input is what is agreed to. A long one is cut here and marked, and the phone asks for the rest before it can agree.
+  let review = review_of(request);
   json!({
     "id": request.id,
     "kind": kind,
     "tool": request.tool,
     "summary": request.summary,
-    "detail": shortened(&input, DETAIL),
+    "detail": review.preview(),
+    "complete": review.complete(),
+    "desktop": review.desktop_only(),
+    "revision": review.revision(),
     "plan": plan,
     "questions": questions,
   })

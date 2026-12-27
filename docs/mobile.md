@@ -19,6 +19,9 @@ Settings → Mobile switches access on and shows a QR code. The phone's camera (
 The phone keeps the pairing in its Keychain, for that device only. **Unpair all phones** makes a new secret and closes every
 connection.
 
+In the app, everything known through a pairing belongs to its `Session` (`apps/gcode-ios/Core`). Pairing again or unpairing closes
+that session and its connection and rebuilds the screens, so a late answer of the old computer changes nothing.
+
 ## The connection
 
 TCP with TLS. The certificate is self-signed and made on first use; the phone accepts exactly the pinned one. One JSON object per
@@ -31,9 +34,17 @@ line, one request at a time:
 ← {"id":2,"unchanged":true}            or {"id":2,"ok":{…},"revision":"…"}   or {"id":2,"error":"…"}
 ```
 
-Methods: `overview`, `thread`, `send`, `start`, `answer`, `reply`, `stop` (`crates/remote/src/protocol.rs`, and
+Methods: `overview`, `thread`, `send`, `start`, `input`, `answer`, `reply`, `stop` (`crates/remote/src/protocol.rs`, and
 `apps/gcode-ios/Core` for the other end). The phone asks again every second while a turn runs and every three seconds otherwise; an
 unchanged answer costs a few bytes. Connections, line length and waiting times are limited (`server.rs`).
+
+## Approvals
+
+A request's input is sent with the conversation up to 1,500 characters and marked `complete: false` when it is longer; `input`
+returns all of it. Allow and Always (`answer`) have to name the request's `revision`, a hash of what an approval acts on, so a
+request that was replaced is not agreed to (`review.rs`); the phone offers it only once the whole input is on screen. An input over
+100,000 characters is marked `desktop` and allowed at the computer only. Deny needs neither. A phone that does not name a revision
+can only deny.
 
 ## In the desktop app
 
