@@ -29,7 +29,7 @@ regex = "1.13.2"
 unicode-width = "0.2.3"
 
 [target.'cfg(unix)'.dependencies]
-rustix = { version = "1.1.6", features = ["termios", "process"] }
+rustix = { version = "1.1.7", features = ["termios", "process"] }
 
 [dev-dependencies]
 tempfile = "3.27.0"
