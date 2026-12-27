@@ -3071,7 +3071,6 @@
   "remoteNotesOff": "Notlar bilgisayarda kapalı.",
   "remoteNoteGone": "Bu not artık bilgisayarda yok.",
   "remoteNoteId": "Bu bir not değil.",
-  "remoteComingSoon": "Yakında",
   "remoteNeedsNewerApp": "Bilgisayardaki uygulamanın daha yeni bir sürümü gerekiyor",
   "remoteAfterRestart": "Bilgisayardaki uygulama yeniden başlatılınca uygulanır",
   "remoteNoProject": "Proje bilgisayarda açık değil.",

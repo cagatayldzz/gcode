@@ -122,7 +122,7 @@ fn described(entry: &Entry, recommended: &[String]) -> Value {
   let info = entry.info;
   let supported = CONTRACT.supports(info.contract);
   let requirement = if info.planned {
-    Some(tr("remoteComingSoon"))
+    Some(tr("extensionsComingSoon"))
   } else if !supported {
     Some(tr("remoteNeedsNewerApp"))
   } else if info.restart {
