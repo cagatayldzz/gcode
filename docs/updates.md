@@ -135,6 +135,10 @@ from the commits that touched it since its last tag: the iOS app and the extensi
 `product.toml` and the icon), the desktop app everything else. Only a desktop release may be *latest*, which is what the updater
 reads. The updater accepts `desktop-v` tags only, so a copy from the older shared `v*` releases has to be replaced by hand once.
 
+Every release requires that **CI** and **Security** succeeded for the released commit (`release.sh gate`). An iOS release also requires
+the **Mobile** workflow. It runs only for changes that can affect the app, so the gate reads its newest run for the released commit or
+one before it, and refuses the release while that run is failed or unfinished.
+
 The rest of this section describes a desktop release. It is started by hand from the default branch. **Prepare** first requires that the **CI** and **Security** workflows succeeded
 for the very commit that is released (`release.sh gate`), then chooses the version and writes the notes. The **Tests** matrix (*macOS*: the full workspace,
 interface included; *Linux* and *Windows*: the parts that differ between systems; *core*) and the **Build** matrix run beside and

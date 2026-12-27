@@ -106,7 +106,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - name: Require CI and Security success for this commit
+      - name: Require the checks of this commit
         env:
           EXPECTED_SHA: ${{ github.sha }}
         run: bash scripts/release/release.sh gate

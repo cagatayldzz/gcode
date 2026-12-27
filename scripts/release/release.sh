@@ -275,7 +275,25 @@ priority() {
   done
 }
 
-# Require a successful run of every required workflow for the commit that is about to be released, not for an earlier one.
+# Require the simulator tests of the iOS app. Mobile runs only for pushes that touch what the app depends on, so the run that counts
+# is the newest one of the released commit or of a commit before it; an older success never hides a later failed or unfinished run.
+require_mobile() {
+  local repository="$1" sha="$2" runs head conclusion
+  # The API lists the newest run first.
+  runs="$(gh api "repos/$repository/actions/workflows/mobile.yml/runs?event=push&per_page=50" \
+    --jq '.workflow_runs[] | "\(.head_sha) \(.conclusion)"')" || fail "Could not read the runs of mobile.yml."
+  while read -r head conclusion; do
+    # Commits pushed after the released one are not part of it.
+    git merge-base --is-ancestor "$head" "$sha" 2>/dev/null || continue
+    [[ "$conclusion" == success ]] ||
+      fail "mobile.yml has not succeeded for $head, its latest run for $sha. Wait for it (or fix it) and request the release again."
+    return
+  done <<<"$runs"
+  fail "No run of mobile.yml covers $sha."
+}
+
+# Require a successful run of every required workflow for the commit that is about to be released, not for an earlier one. An iOS
+# release also needs the app's own tests, which follow the rule of `require_mobile`.
 gate() {
   require_ci
   local repository="${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is required}" sha="${EXPECTED_SHA:?EXPECTED_SHA is required}" workflow count
@@ -284,6 +302,9 @@ gate() {
       fail "Could not read the runs of $workflow."
     [[ "$count" =~ ^[1-9][0-9]*$ ]] || fail "$workflow has not succeeded for $sha. Wait for it (or fix it) and request the release again."
   done
+  if [[ "$release_product" == ios ]]; then
+    require_mobile "$repository" "$sha"
+  fi
 }
 
 # Run the failed jobs of one attempt again, but only when every one of them is a job that GitHub never gave a runner (hosted macOS

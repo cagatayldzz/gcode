@@ -29,6 +29,22 @@ assert_fails "the gate needs every required workflow" gate
 echo 1 >"$FAKE_STATE/runs-security.yml"
 gate || { echo "FAIL: the gate accepts a commit whose workflows succeeded" >&2; failures=$((failures + 1)); }
 
+# An iOS release also needs the newest Mobile run that the released commit contains.
+printf 'abc123\nolder\n' >"$FAKE_STATE/ancestors"
+release_product=ios
+assert_fails "the iOS gate needs a Mobile run" gate
+echo "older success" >"$FAKE_STATE/runs-mobile.yml"
+gate || { echo "FAIL: the iOS gate accepts an earlier commit's run when nothing later touched the app" >&2; failures=$((failures + 1)); }
+printf 'abc123 failure\nolder success\n' >"$FAKE_STATE/runs-mobile.yml"
+assert_fails "the iOS gate refuses a failed Mobile run" gate
+printf 'abc123 null\nolder success\n' >"$FAKE_STATE/runs-mobile.yml"
+assert_fails "the iOS gate waits for an unfinished Mobile run" gate
+printf 'newer failure\nabc123 success\n' >"$FAKE_STATE/runs-mobile.yml"
+gate || { echo "FAIL: the iOS gate ignores runs of commits after the released one" >&2; failures=$((failures + 1)); }
+release_product=desktop
+printf 'abc123 failure\n' >"$FAKE_STATE/runs-mobile.yml"
+gate || { echo "FAIL: only the iOS gate asks for Mobile" >&2; failures=$((failures + 1)); }
+
 # Priority: the waiting runs of other commits are cancelled, those of the released commit stay.
 reset
 printf '11 other\n12 abc123\n' >"$FAKE_STATE/waiting-ci.yml-queued"
