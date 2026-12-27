@@ -1,7 +1,7 @@
 # Mobile app
 
-A native SwiftUI app that follows and continues the desktop app's conversations and shows its files, Git changes
-and terminals. How it pairs and talks, its limits and how to build
+A native SwiftUI app that follows and continues the desktop app's conversations and shows its files, Git changes,
+terminals and shared development servers. How it pairs and talks, its limits and how to build
 it are in [`docs/mobile.md`](../../docs/mobile.md).
 
 | Folder | Holds |
