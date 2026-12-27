@@ -78,9 +78,9 @@ jobs:
     if: github.ref_name == github.event.repository.default_branch
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    # Reading the runs of other workflows is what the gate needs.
+    # Reading the runs of other workflows is what the gate needs; writing is for the release's tag.
     permissions:
-      contents: read
+      contents: write
       actions: read
     env:
       GH_TOKEN: ${{ github.token }}
@@ -124,6 +124,12 @@ jobs:
             echo "This release is already published." >&2
             exit 1
           fi
+      # Now, while the default branch still has this commit's workflow files: see `reserve` in the script.
+      - name: Reserve the release tag
+        env:
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
+          RELEASE_SHA: ${{ steps.version.outputs.sha }}
+        run: bash scripts/release/release.sh reserve
       - name: Generate release notes
         run: bash scripts/release/release.sh notes
       - name: Preserve versioned build inputs
@@ -247,7 +253,7 @@ jobs:
           APP_BUILD: ${{ needs.prepare.outputs.build }}
         run: bash scripts/release/testflight.sh
 
-  # Only an accepted upload gets a tag, so a refused one is simply requested again.
+  # Only an accepted upload gets a published release, so a refused one is simply requested again.
   publish-ios:
     name: Publish iOS
     needs: [prepare, testflight]

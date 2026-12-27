@@ -4,6 +4,7 @@
 #                                          request a release of one product (desktop when none is named): dispatches the
 #                                          Release workflow for the default branch
 #   scripts/release/release.sh prepare    (CI) choose the next version from commits and stamp the build inputs
+#   scripts/release/release.sh reserve    (CI) push the release's tag before anything is built
 #   scripts/release/release.sh notes      (CI) write dist/RELEASE_NOTES.md from commit titles
 #   scripts/release/release.sh priority   (CI) cancel the runs of other commits, so the release does not wait for a runner behind them
 #   scripts/release/release.sh gate       (CI) require that the CI and Security workflows succeeded for this very commit
@@ -23,7 +24,7 @@
 
 set -euo pipefail
 
-usage="Usage: scripts/release/release.sh [desktop|ios|chrome|priority|gate|retry|watch|prepare|notes|package|finalize|sbom|sign|publish]"
+usage="Usage: scripts/release/release.sh [desktop|ios|chrome|priority|gate|retry|watch|prepare|reserve|notes|package|finalize|sbom|sign|publish]"
 # The workflows that must have succeeded on a commit before it can be released.
 required_workflows=("ci.yml" "security.yml")
 # The workflows that give up their runners to a release. The website and the security checks are short and stay.
@@ -401,12 +402,22 @@ sign() {
   cargo run --locked --quiet -p ws-updater --bin ws-release-sign -- dist/SHA256SUMS.txt || fail "Could not sign the checksum list."
 }
 
-# Publish the release from dist/. Nothing is visible to users until the last step, and every step can be repeated: a draft left by
-# an earlier attempt is replaced, a tag already on the right commit is kept, and a tag pushed by a failed attempt is taken back.
+# Push the release's tag before anything is built. GitHub refuses the workflow token a new tag or release for a commit whose
+# workflow files differ from the default branch's (403), so a tag made at publishing time fails whenever a workflow changed
+# while the release was running. A tag whose release never gets published is removed by the next `prepare`.
+reserve() {
+  require_ci
+  local tag="${RELEASE_TAG:-}" sha="${RELEASE_SHA:?RELEASE_SHA is required}"
+  require_tag "$tag"
+  git tag -f "$tag" "$sha" && git push origin "refs/tags/$tag" || fail "Could not push the tag $tag. Request the release again."
+}
+
+# Publish the release from dist/ on the tag that `reserve` pushed. Nothing is visible to users until the last step, and every step
+# can be repeated: a draft left by an earlier attempt is replaced.
 publish() {
   require_ci
   local tag="${RELEASE_TAG:-}" sha="${RELEASE_SHA:?RELEASE_SHA is required}" repository="${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is required}"
-  local state remote pushed=""
+  local state remote
   require_tag "$tag"
   # Only the desktop app and the extension have files to download; the iOS app is delivered by TestFlight.
   local files=() latest=false
@@ -421,9 +432,9 @@ publish() {
   state="$(gh release view "$tag" --repo "$repository" --json isDraft --jq .isDraft 2>/dev/null || true)"
   [[ "$state" != false ]] || fail "$tag is already published."
   remote="$(git ls-remote origin "refs/tags/$tag" | cut -f1)"
-  [[ -z "$remote" || "$remote" == "$sha" ]] || fail "The tag $tag exists on another commit."
+  [[ "$remote" == "$sha" ]] || fail "The tag $tag is not on the built commit. Request the release again."
   [[ "$state" != true ]] || gh release delete "$tag" --repo "$repository" --yes || fail "Could not replace the draft of $tag."
-  # A draft creates no tag, so a failed upload leaves nothing that the next version would be counted from.
+  # The tag exists already, so GitHub is not asked to create one.
   (
     cd dist
     case "$release_product" in
@@ -434,23 +445,42 @@ publish() {
       chrome) files=("$product_name-$tag.zip") ;;
     esac
     gh release create "$tag" ${files[@]+"${files[@]}"} \
-      --repo "$repository" --target "$sha" --title "$product_name $(product_label) ${tag##*-v}" --notes-file RELEASE_NOTES.md --draft
+      --repo "$repository" --verify-tag --title "$product_name $(product_label) ${tag##*-v}" --notes-file RELEASE_NOTES.md --draft
   ) || fail "Could not upload $tag. Run the publish job again."
-  # The tag is created with git: the release API was refused with a 403 when it had to create it.
-  if [[ -z "$remote" ]]; then
-    git tag -f "$tag" "$sha" && git push origin "refs/tags/$tag" || fail "Could not push the tag $tag. Run the publish job again."
-    pushed=1
-  fi
-  if ! gh release edit "$tag" --repo "$repository" --verify-tag --draft=false "--latest=$latest"; then
-    [[ -z "$pushed" ]] || git push origin ":refs/tags/$tag"
+  gh release edit "$tag" --repo "$repository" --verify-tag --draft=false "--latest=$latest" ||
     fail "Could not publish $tag. Run the publish job again."
-  fi
 }
 
 # Order the product's stable release tags newest first while excluding prereleases.
 stable_tags() {
   git tag --list "$release_product-v*" --sort=-version:refname |
     grep -E "^$release_product-v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$" || true
+}
+
+# published_tag <repository>: the newest tag of the product that has a published release, or nothing. A failed or running release
+# has a tag already, which no version is counted from.
+published_tag() {
+  local published tag
+  published="$(gh api --paginate "repos/$1/releases?per_page=100" --jq '.[] | select(.draft | not) | .tag_name')" ||
+    fail "Could not read the releases."
+  while IFS= read -r tag; do
+    if grep -Fxq -- "$tag" <<<"$published"; then
+      echo "$tag"
+      return
+    fi
+  done < <(stable_tags)
+}
+
+# drop_unpublished_tags <repository>: remove the tags that failed releases left above the newest published one. Only `prepare`
+# calls this: the workflow runs one release of a product at a time, so no running release owns such a tag.
+drop_unpublished_tags() {
+  local published tag
+  published="$(published_tag "$1")" || return
+  while IFS= read -r tag; do
+    [[ -n "$tag" && "$tag" != "$published" ]] || break
+    git push origin ":refs/tags/$tag" || fail "Could not remove the unpublished tag $tag."
+    git tag -d "$tag" >/dev/null
+  done <<<"$(stable_tags)"
 }
 
 # notes_base <previous tag or empty>: the tag the release notes start after. Before its own first tag the desktop app
@@ -482,7 +512,7 @@ request_release() {
   # The workflow derives the next version from the product's latest tag and the commits since, so no version is sent. Fetch tags only to
   # preview the version and to fail early when there is nothing to release.
   git fetch --tags
-  previous="$(stable_tags | head -n 1)"
+  previous="$(published_tag "$repository")"
   tag="$(next_release_tag "$previous")"
   gh workflow run release.yml --repo "$repository" --ref "$branch" -f product="$release_product"
   echo "Release $tag requested from $branch."
@@ -521,6 +551,7 @@ prepare() {
   local sha previous version tag
   sha="$(git rev-parse HEAD)"
   [[ -z "${EXPECTED_SHA:-}" || "$EXPECTED_SHA" == "$sha" ]] || fail "The checkout does not match the workflow source commit. Run the release again."
+  drop_unpublished_tags "${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is required}"
   previous="$(stable_tags | head -n 1)"
   tag="$(next_release_tag "$previous")"
   version="${tag##*-v}"
@@ -620,6 +651,7 @@ main() {
     priority) priority ;;
     gate) gate ;;
     prepare) prepare ;;
+    reserve) reserve ;;
     notes) notes ;;
     package) package ;;
     finalize) finalize ;;

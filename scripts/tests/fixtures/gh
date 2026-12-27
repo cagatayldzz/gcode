@@ -2,6 +2,7 @@
 # A stand-in for the GitHub CLI: releases and workflow runs are files in $FAKE_STATE.
 set -euo pipefail
 case "$1 ${2:-}" in
+  "api --paginate") cat "$FAKE_STATE/published" 2>/dev/null || true ;;
   "api "*"per_page=100")
     workflow="${2#*actions/workflows/}"
     status="${2#*status=}"

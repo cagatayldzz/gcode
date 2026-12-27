@@ -42,16 +42,20 @@ reset
 (unset APPLE_UPDATE_SIGNING_KEY UPDATE_PUBLIC_KEY; assert_fails "a release without a key" in_work sign; finish) || failures=$((failures + 1))
 (export UPDATE_PUBLIC_KEY=abc; unset APPLE_UPDATE_SIGNING_KEY; assert_fails "a public key without the signing key" in_work sign; finish) || failures=$((failures + 1))
 
+# A published release needs the tag that was pushed before the build.
 reset
+assert_fails "publishing needs the reserved tag" in_work publish
+in_work reserve
+assert_eq abc123 "$(state tag)" "the tag is reserved on the built commit"
 in_work publish >/dev/null
 assert_eq published "$(state release)" "a release is published"
-assert_eq abc123 "$(state tag)" "on the built commit"
 assert_eq true "$(state latest)" "a desktop release is the latest one"
 
 # The other products have releases of their own and never take the place of the desktop one.
 for product in ios chrome; do
   reset
   touch "$work/dist/$product_name-$product-v1.2.3.zip"
+  echo abc123 >"$FAKE_STATE/tag"
   (release_product="$product" RELEASE_TAG="$product-v1.2.3" in_work publish >/dev/null)
   assert_eq published "$(state release)" "a $product release is published"
   assert_eq false "$(state latest)" "a $product release is not the latest one"
@@ -60,14 +64,15 @@ reset
 assert_fails "a tag of another product is refused" env RELEASE_PRODUCT=chrome bash -c "cd '$work' && source '$PWD/scripts/release/release.sh' && publish"
 
 reset
+echo abc123 >"$FAKE_STATE/tag"
 touch "$FAKE_STATE/fail-create"
 assert_fails "a failed upload stops" in_work publish
-assert_eq "" "$(state tag)" "a failed upload leaves no tag"
 
 reset
+echo abc123 >"$FAKE_STATE/tag"
 touch "$FAKE_STATE/fail-edit"
 assert_fails "a failed publication stops" in_work publish
-assert_eq "" "$(state tag)" "the tag that was pushed is taken back"
+assert_eq abc123 "$(state tag)" "the tag stays, so the job can run again"
 assert_eq draft "$(state release)" "only a draft remains"
 rm "$FAKE_STATE/fail-edit"
 in_work publish >/dev/null
@@ -77,5 +82,17 @@ assert_fails "a published release is never replaced" in_work publish
 reset
 echo other >"$FAKE_STATE/tag"
 assert_fails "a tag on another commit is refused" in_work publish
+
+# Tags that failed releases left are not counted, and the next release removes them.
+reset
+printf 'desktop-v1.4.0\ndesktop-v1.3.0\ndesktop-v1.2.0\n' >"$FAKE_STATE/tags"
+echo desktop-v1.2.0 >"$FAKE_STATE/published"
+echo abc123 >"$FAKE_STATE/tag"
+assert_eq desktop-v1.2.0 "$(published_tag owner/project)" "versions are counted from the published release"
+# The fake remote holds one tag, so one leftover is pushed away here.
+printf 'desktop-v1.3.0\ndesktop-v1.2.0\n' >"$FAKE_STATE/tags"
+drop_unpublished_tags owner/project
+assert_eq desktop-v1.3.0 "$(state deleted)" "only the unpublished tag is removed"
+assert_eq "" "$(state tag)" "on the remote too"
 
 finish
