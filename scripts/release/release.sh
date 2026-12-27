@@ -7,7 +7,7 @@
 #   scripts/release/release.sh reserve    (CI) push the release's tag before anything is built
 #   scripts/release/release.sh notes      (CI) write dist/RELEASE_NOTES.md from commit titles
 #   scripts/release/release.sh priority   (CI) cancel the runs of other commits, so the release does not wait for a runner behind them
-#   scripts/release/release.sh gate       (CI) require that the CI and Security workflows succeeded for this very commit
+#   scripts/release/release.sh gate       (CI) wait until the CI and Security workflows succeeded for this very commit
 #   scripts/release/release.sh retry      (CI) run a workflow's failed jobs again when GitHub never gave them a runner
 #   scripts/release/release.sh watch      (CI) follow a run and start its jobs again when they wait too long for a runner
 #   scripts/release/release.sh package    (CI) archive the build of the host platform as dist/<name>-<tag>-<platform>.<zip|tar.gz>
@@ -35,6 +35,10 @@ runner_wait_seconds=360
 # How often a watched run is read, and how many times its jobs are queued again before GitHub's own limit applies.
 watch_poll_seconds=30
 watch_max_reruns=10
+# How often the gate reads the checks that are still running, and how many times before it gives up (75 minutes in all, within the
+# limit of the job that runs it).
+gate_poll_seconds=30
+gate_max_polls=150
 # One archive per platform: <platform>.<extension>. Each is built by one entry of the release workflow's matrix.
 release_targets=("macos-arm64.zip" "linux-x86_64.tar.gz" "linux-aarch64.tar.gz" "windows-x86_64.zip")
 # The product being released, and the version its first release carries.
@@ -275,9 +279,23 @@ priority() {
   done
 }
 
-# Require the simulator tests of the iOS app. Mobile runs only for pushes that touch what the app depends on, so the run that counts
-# is the newest one of the released commit or of a commit before it; an older success never hides a later failed or unfinished run.
-require_mobile() {
+# Where a required workflow stands for one commit: `success`, or `pending` while its newest run is unfinished or not listed yet.
+# A run that ended any other way fails the release.
+workflow_state() {
+  local repository="$1" sha="$2" workflow="$3" run
+  run="$(gh api "repos/$repository/actions/workflows/$workflow/runs?head_sha=$sha&event=push&per_page=1" \
+    --jq '.workflow_runs[] | "\(.status) \(.conclusion)"')" || fail "Could not read the runs of $workflow."
+  case "$run" in
+    "completed success") echo success ;;
+    completed*) fail "$workflow did not succeed for $sha. Fix it and request the release again." ;;
+    *) echo pending ;;
+  esac
+}
+
+# The same for the simulator tests of the iOS app. Mobile runs only for pushes that touch what the app depends on, so the run that
+# counts is the newest one of the released commit or of a commit before it; an older success never hides a later failed or
+# unfinished run.
+mobile_state() {
   local repository="$1" sha="$2" runs head conclusion
   # The API lists the newest run first.
   runs="$(gh api "repos/$repository/actions/workflows/mobile.yml/runs?event=push&per_page=50" \
@@ -285,26 +303,39 @@ require_mobile() {
   while read -r head conclusion; do
     # Commits pushed after the released one are not part of it.
     git merge-base --is-ancestor "$head" "$sha" 2>/dev/null || continue
-    [[ "$conclusion" == success ]] ||
-      fail "mobile.yml has not succeeded for $head, its latest run for $sha. Wait for it (or fix it) and request the release again."
+    case "$conclusion" in
+      success) echo success ;;
+      null) echo pending ;;
+      *) fail "mobile.yml did not succeed for $head, its latest run for $sha. Fix it and request the release again." ;;
+    esac
     return
   done <<<"$runs"
   fail "No run of mobile.yml covers $sha."
 }
 
 # Require a successful run of every required workflow for the commit that is about to be released, not for an earlier one. An iOS
-# release also needs the app's own tests, which follow the rule of `require_mobile`.
+# release also needs the app's own tests, which follow the rule of `mobile_state`. A release is often requested right after a
+# push, so checks that are still running are waited for; all are read each round, so a failure ends the wait at once.
 gate() {
   require_ci
-  local repository="${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is required}" sha="${EXPECTED_SHA:?EXPECTED_SHA is required}" workflow count
-  for workflow in "${required_workflows[@]}"; do
-    count="$(gh api "repos/$repository/actions/workflows/$workflow/runs?head_sha=$sha&event=push&status=success&per_page=1" --jq .total_count)" ||
-      fail "Could not read the runs of $workflow."
-    [[ "$count" =~ ^[1-9][0-9]*$ ]] || fail "$workflow has not succeeded for $sha. Wait for it (or fix it) and request the release again."
+  local repository="${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is required}" sha="${EXPECTED_SHA:?EXPECTED_SHA is required}"
+  local workflow state waiting poll
+  for ((poll = 1; poll <= gate_max_polls; poll++)); do
+    waiting=""
+    for workflow in "${required_workflows[@]}"; do
+      # A failure is reported inside the substitution, which only ends its own shell.
+      state="$(workflow_state "$repository" "$sha" "$workflow")" || exit 1
+      [[ "$state" == success ]] || waiting="$waiting $workflow"
+    done
+    if [[ "$release_product" == ios ]]; then
+      state="$(mobile_state "$repository" "$sha")" || exit 1
+      [[ "$state" == success ]] || waiting="$waiting mobile.yml"
+    fi
+    [[ -n "$waiting" ]] || return 0
+    echo "Waiting for$waiting."
+    sleep "$gate_poll_seconds"
   done
-  if [[ "$release_product" == ios ]]; then
-    require_mobile "$repository" "$sha"
-  fi
+  fail "Still not finished for $sha:$waiting. Request the release again once it is."
 }
 
 # Run the failed jobs of one attempt again, but only when every one of them is a job that GitHub never gave a runner (hosted macOS

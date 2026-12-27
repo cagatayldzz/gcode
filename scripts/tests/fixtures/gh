@@ -11,7 +11,10 @@ case "$1 ${2:-}" in
   "run cancel") echo "$3" >>"$FAKE_STATE/cancelled" ;;
   "api "*)
     workflow="${2#*actions/workflows/}"
-    cat "$FAKE_STATE/runs-${workflow%%/*}" 2>/dev/null || echo 0
+    runs="$FAKE_STATE/runs-${workflow%%/*}"
+    cat "$runs" 2>/dev/null || true
+    # What the next read finds, for a run that finishes while it is waited for.
+    [[ ! -f "$runs.next" ]] || mv "$runs.next" "$runs"
     ;;
   "release view")
     [[ -f "$FAKE_STATE/release" ]] || exit 1

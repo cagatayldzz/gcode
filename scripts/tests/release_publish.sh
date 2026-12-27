@@ -22,12 +22,24 @@ in_work() { (cd "$work" && "$@"); }
 # What the fake programs remember about one thing; empty when nothing.
 state() { cat "$FAKE_STATE/$1" 2>/dev/null || true; }
 
+# No time passes between the gate's reads here.
+gate_poll_seconds=0
+gate_max_polls=2
+
 reset
-assert_fails "the gate refuses a commit without a successful run" gate
-echo 1 >"$FAKE_STATE/runs-ci.yml"
+assert_fails "the gate gives up on a commit without a run" gate
+echo "completed success" >"$FAKE_STATE/runs-ci.yml"
 assert_fails "the gate needs every required workflow" gate
-echo 1 >"$FAKE_STATE/runs-security.yml"
+echo "completed success" >"$FAKE_STATE/runs-security.yml"
 gate || { echo "FAIL: the gate accepts a commit whose workflows succeeded" >&2; failures=$((failures + 1)); }
+echo "in_progress null" >"$FAKE_STATE/runs-ci.yml"
+echo "completed success" >"$FAKE_STATE/runs-ci.yml.next"
+gate >/dev/null || { echo "FAIL: the gate waits for a running workflow" >&2; failures=$((failures + 1)); }
+echo "completed failure" >"$FAKE_STATE/runs-ci.yml"
+echo "completed success" >"$FAKE_STATE/runs-ci.yml.next"
+assert_fails "the gate refuses a failed workflow without waiting" gate
+echo "completed success" >"$FAKE_STATE/runs-ci.yml"
+rm -f "$FAKE_STATE/runs-ci.yml.next"
 
 # An iOS release also needs the newest Mobile run that the released commit contains.
 printf 'abc123\nolder\n' >"$FAKE_STATE/ancestors"
@@ -38,7 +50,9 @@ gate || { echo "FAIL: the iOS gate accepts an earlier commit's run when nothing 
 printf 'abc123 failure\nolder success\n' >"$FAKE_STATE/runs-mobile.yml"
 assert_fails "the iOS gate refuses a failed Mobile run" gate
 printf 'abc123 null\nolder success\n' >"$FAKE_STATE/runs-mobile.yml"
-assert_fails "the iOS gate waits for an unfinished Mobile run" gate
+assert_fails "the iOS gate gives up on an unfinished Mobile run" gate
+echo "abc123 success" >"$FAKE_STATE/runs-mobile.yml.next"
+gate >/dev/null || { echo "FAIL: the iOS gate waits for a running Mobile run" >&2; failures=$((failures + 1)); }
 printf 'newer failure\nabc123 success\n' >"$FAKE_STATE/runs-mobile.yml"
 gate || { echo "FAIL: the iOS gate ignores runs of commits after the released one" >&2; failures=$((failures + 1)); }
 release_product=desktop

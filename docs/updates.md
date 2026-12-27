@@ -137,9 +137,9 @@ reads. The updater accepts `desktop-v` tags only, so a copy from the older share
 
 Every release requires that **CI** and **Security** succeeded for the released commit (`release.sh gate`). An iOS release also requires
 the **Mobile** workflow. It runs only for changes that can affect the app, so the gate reads its newest run for the released commit or
-one before it, and refuses the release while that run is failed or unfinished.
+one before it. The gate waits, up to 75 minutes, for checks that are still running, and refuses the release as soon as one has failed.
 
-The rest of this section describes a desktop release. It is started by hand from the default branch. **Prepare** first requires that the **CI** and **Security** workflows succeeded
+The rest of this section describes a desktop release. It is started by hand from the default branch. **Prepare** first waits until the **CI** and **Security** workflows succeeded
 for the very commit that is released (`release.sh gate`), then chooses the version and writes the notes. The **Tests** matrix (*macOS*: the full workspace,
 interface included; *Linux* and *Windows*: the parts that differ between systems; *core*) and the **Build** matrix run beside and
 after it; publication waits for all of them. **CI** runs on Linux only and compiles the interface without running its tests. **Verify and publish** compares every archive with the checksum its build recorded, writes `SHA256SUMS.txt` and a
