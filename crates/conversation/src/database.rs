@@ -4,7 +4,10 @@ use std::{
   cell::RefCell,
   collections::HashMap,
   path::{Path, PathBuf},
-  sync::{LazyLock, Mutex, PoisonError},
+  sync::{
+    atomic::{AtomicU64, Ordering},
+    LazyLock, Mutex, PoisonError,
+  },
   time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use turso::{transaction::TransactionBehavior, Builder, Connection, Database};
@@ -73,6 +76,20 @@ const DELETE_CONVERSATION: &str = include_str!("sql/delete_conversation.sql");
 
 /// The databases this run has opened, by file. Opening one again for every save would cost more than the save.
 static OPEN: LazyLock<Mutex<HashMap<PathBuf, Database>>> = LazyLock::new(Mutex::default);
+
+/// The rows this process has read from its conversation databases, for measurements.
+static ROWS_READ: AtomicU64 = AtomicU64::new(0);
+
+/// The rows read from the conversation databases since this process started. Measurements take the difference around the work
+/// they look at.
+pub fn rows_read() -> u64 {
+  ROWS_READ.load(Ordering::Relaxed)
+}
+
+/// Counts rows a statement handed back.
+fn count_rows(rows: usize) {
+  ROWS_READ.fetch_add(rows as u64, Ordering::Relaxed);
+}
 
 /// What a test runs while a read is between its two statements.
 type Pause = Box<dyn FnOnce()>;
@@ -204,12 +221,14 @@ async fn read(connection: &Connection, id: &str) -> Result<Option<Row>, String> 
   };
   // The first statement is finished before the next one starts.
   while rows.next().await.map_err(failed)?.is_some() {}
+  count_rows(1);
   pause_between_reads();
   let mut statement = connection.prepare_cached(SELECT_ITEMS).await.map_err(failed)?;
   let mut rows = statement.query((id,)).await.map_err(failed)?;
   while let Some(row) = rows.next().await.map_err(failed)? {
     found.items.push(row.get(0).map_err(failed)?);
   }
+  count_rows(found.items.len());
   Ok(Some(found))
 }
 
@@ -222,6 +241,7 @@ pub(crate) async fn visit_texts(connection: &mut Connection, visit: &mut dyn FnM
   for statement in [SELECT_HEADERS, SELECT_BODIES] {
     let mut rows = transaction.query(statement, ()).await.map_err(failed)?;
     while let Some(row) = rows.next().await.map_err(failed)? {
+      count_rows(1);
       visit(&row.get::<String>(0).map_err(failed)?);
     }
     pause_between_reads();
@@ -234,6 +254,7 @@ async fn numbers(connection: &Connection, statement: &str) -> Result<HashMap<Str
   let mut rows = connection.query(statement, ()).await.map_err(failed)?;
   let mut found = HashMap::new();
   while let Some(row) = rows.next().await.map_err(failed)? {
+    count_rows(1);
     found.insert(row.get::<String>(0).map_err(failed)?, row.get::<i64>(1).map_err(failed)?.unsigned_abs());
   }
   Ok(found)
