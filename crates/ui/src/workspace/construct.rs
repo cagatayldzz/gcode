@@ -171,7 +171,8 @@ impl Workspace {
       chats: Vec::new(),
       shown_chat: None,
       picked: thread_selection::Picked::new(cx),
-      _chat_subscriptions: Vec::new(),
+      // Every change of the conversation on screen notifies the window, so this follows it wherever it is changed.
+      _chat_subscriptions: vec![cx.observe_self(Self::mark_shown_chat)],
       _chat_sync: None,
       _automations: None,
       history_filter: history_filter.clone(),

@@ -197,7 +197,12 @@ fn measure_the_time_of_a_key_press(cx: &mut TestAppContext) {
     })
     .collect();
   times.sort();
-  println!("{turns} turns: a key press median {:.2?}, slowest {:.2?}", times[times.len() / 2], times[times.len() - 1]);
+  println!(
+    "{turns} turns: a key press median {:.2?}, p95 {:.2?}, slowest {:.2?}",
+    times[times.len() / 2],
+    times[(times.len() * 95).div_ceil(100) - 1],
+    times[times.len() - 1]
+  );
 }
 
 /// One turn in which the assistant did `steps` things: each a thought, a tool call and a few words.
@@ -386,4 +391,24 @@ fn a_line_of_the_outline_scrolls_to_its_message(cx: &mut TestAppContext) {
     assert!(window.try_find("chat-copy-0").is_some(), "the first message is in sight");
   })
   .unwrap();
+}
+
+/// The actions of an answer take their text when pressed: copying yields every reply of the turn as saved, code and accents too.
+#[gpui_kit::test]
+fn copying_an_answer_takes_every_reply_of_its_turn(cx: &mut TestAppContext) {
+  let first = "Başlık 🚀\n\n```rust\nfn main() {}\n```";
+  let second = "| a | b |\n|---|---|\n| 1 | 2 |";
+  let items = vec![
+    serde_json::json!({ "kind": "user", "text": "Question", "at": 1 }),
+    serde_json::json!({ "kind": "reply", "text": first, "at": 2 }),
+    serde_json::json!({ "kind": "tool", "id": "t", "name": "Read", "summary": "a.rs", "output": "", "failed": false }),
+    serde_json::json!({ "kind": "reply", "text": format!("{second}\n"), "at": 3 }),
+  ];
+  let (handle, _data, _turn) = open_items(items, cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("chat-copy-3", cx);
+  })
+  .unwrap();
+  assert_eq!(cx.read_from_clipboard().and_then(|item| item.text()), Some(format!("{first}\n\n{second}")));
 }

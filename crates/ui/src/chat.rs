@@ -16,6 +16,7 @@ mod inline_edit;
 mod outline;
 mod process;
 mod remote;
+pub(crate) use remote::TextStreamed;
 mod requests;
 mod rows;
 mod saving;
@@ -23,6 +24,7 @@ mod selection;
 mod session;
 mod setup;
 mod stall;
+mod streaming;
 mod turns;
 mod unsent;
 mod view;
@@ -196,7 +198,7 @@ pub(crate) struct Chat {
   /// The turns as a list that builds only what is in sight, an item for each block of a turn (see `rows.rs`).
   list: ListState,
   /// What the items of that list show, as of the last frame.
-  rows: Vec<rows::Row>,
+  rows: crate::chat_rows::RowModel,
   /// Keeps the saves of the transcript in order.
   saves: saving::Saves,
   /// The smooth scroll to the end, while it runs.
@@ -220,6 +222,11 @@ pub(crate) struct Chat {
   _idle: Option<Task<()>>,
   /// Draws the conversation every second while the assistant works, so that the time it has taken moves.
   _ticking: Option<Task<()>>,
+  /// Whether this conversation is the one on screen; the text of one that is not is not drawn as it streams.
+  shown: bool,
+  /// Folds the redraws of streaming text into one per frame, with the timer that ends the running frame.
+  pace: crate::stream_pace::StreamPace,
+  _frame: Option<Task<()>>,
   /// The project the conversation is listed under, for its mark in the header.
   pub(crate) project: Option<ws_storage::Project>,
   /// The commands the running assistant listed.

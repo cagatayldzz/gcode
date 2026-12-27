@@ -5,7 +5,7 @@ mod app_server;
 mod app_server_protocol;
 mod stream_json;
 
-use crate::{Entry, Event, Request, Usage};
+use crate::{Event, Line, Reading, Request, Usage};
 use serde::{Deserialize, Serialize};
 use std::{
   ffi::OsString,
@@ -32,8 +32,8 @@ pub struct Logs {
   pub home: &'static str,
   /// The folders below it that hold the logs.
   pub folders: &'static [&'static str],
-  /// Reads the lines of one log; the second argument is the file's name without its ending.
-  pub read: fn(&mut dyn Iterator<Item = String>, &str) -> Vec<Entry>,
+  /// Reads one line of a log; the second argument is the file's name without its ending, the third what the lines before it said.
+  pub read: fn(&str, &str, &Reading) -> Line,
 }
 
 /// One model as its program describes it.

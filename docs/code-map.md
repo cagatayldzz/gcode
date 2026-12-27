@@ -252,10 +252,15 @@ that file. The cost shown in a conversation is only what the program reports.
 ## Benchmarks and budgets
 
 A conversation draws only what is in sight (`chat.rs`, a `list` with an item for each block of a turn, such as the message, a
-group of steps or the answer; `chat/rows.rs`), so a turn of hundreds of steps costs no more per frame than a short one.
+group of steps or the answer; `chat_rows.rs`), so a turn of hundreds of steps costs no more per frame than a short one. The
+items are kept between frames: the transcript notes where it was changed (`ws-conversation` `items.rs`), only the turns from there
+on are built again, and a frame without a change, as while typing, reads nothing of it. `--test chat_rows` prints what that reads,
+allocates and takes for 10, 500 and 5,000 turns.
 `cargo test --release -p ws-ui --test chat_frames -- --ignored --nocapture` prints the time of a frame and of one save for a
 conversation of `CHAT_TURNS` turns (500 by default), and of a frame in one turn of `CHAT_STEPS` steps (200 by default).
 Progress saves made while a reply streams run in the background (`chat/saving.rs`).
+Streaming text is taken in as it arrives and drawn at most once a frame, and not while its conversation is out of sight
+(`chat/streaming.rs`, `stream_pace.rs`).
 
 `bun run benchmark` prints `case,samples,median_us,p95_us` for the editor and Explorer paths (`crates/ui/benches/performance.rs`;
 `<prefix>_BENCH_SAMPLES` sets the sample count). `scripts/ci/benchmark-budgets.csv` holds the largest p95 each case may have: four

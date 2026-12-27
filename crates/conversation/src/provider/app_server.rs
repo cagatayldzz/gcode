@@ -1,7 +1,7 @@
 //! The adapter of the assistant that is talked to through an app server; `app_server_protocol.rs` reads and writes its lines.
 
 use super::{account_folder, app_server_protocol::SERVERS_OPTION, usable_only, AppServerProtocol, Found, Logs, Protocol, Provider};
-use crate::{codex_entries, read_codex, Usage};
+use crate::{history::codex_line, read_codex, Usage};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use serde::Deserialize;
 use serde_json::Value;
@@ -65,8 +65,7 @@ impl Provider for AppServer {
   }
 
   fn logs(&self) -> Option<Logs> {
-    let read = |lines: &mut dyn Iterator<Item = String>, name: &str| codex_entries(lines, name);
-    Some(Logs { variable: "CODEX_HOME", home: ".codex", folders: &["sessions", "archived_sessions"], read })
+    Some(Logs { variable: "CODEX_HOME", home: ".codex", folders: &["sessions", "archived_sessions"], read: codex_line })
   }
 
   fn writing_arguments(&self, _system: &str) -> Option<Vec<String>> {

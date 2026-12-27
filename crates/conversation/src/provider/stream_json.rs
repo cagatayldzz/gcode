@@ -2,7 +2,7 @@
 
 use super::{account_folder, usable_only, Found, Logs, Protocol, Provider};
 use crate::{
-  allow_always_line, allow_line, answers_line, claude_entries, deny_line, initialize_line, interrupt_line, is_heartbeat, parse, proceed_line,
+  allow_always_line, allow_line, answers_line, deny_line, history::claude_line, initialize_line, interrupt_line, is_heartbeat, parse, proceed_line,
   read_claude, reread_line, user_line, Event, Request, Usage, CLAUDE_ARGUMENTS,
 };
 use serde::Deserialize;
@@ -133,8 +133,7 @@ impl Provider for StreamJson {
   }
 
   fn logs(&self) -> Option<Logs> {
-    let read = |lines: &mut dyn Iterator<Item = String>, _: &str| claude_entries(lines);
-    Some(Logs { variable: "CLAUDE_CONFIG_DIR", home: ".claude", folders: &["projects"], read })
+    Some(Logs { variable: "CLAUDE_CONFIG_DIR", home: ".claude", folders: &["projects"], read: claude_line })
   }
 
   fn question_arguments(&self, question: &str, system: &str) -> Option<Vec<String>> {

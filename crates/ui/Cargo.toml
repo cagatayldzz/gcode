@@ -91,6 +91,8 @@ objc2-foundation = { version = "0.3.2", default-features = false, features = ["s
 [dev-dependencies]
 base64 = "0.23.1"
 proptest = "1.12"
+# Counts the allocations of the measurement of the list of messages.
+stats_alloc = "0.1.10"
 git2.workspace = true
 gpui-kit = { workspace = true, features = ["test-support"] }
 # Tracks every entity handle, so the retention test can tell which ones outlive a closed project.

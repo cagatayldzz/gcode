@@ -6,7 +6,7 @@ use std::{
   fs,
   path::{Path, PathBuf},
 };
-use ws_conversation::{load, load_all, load_reporting, remove, save, saved_text, saved_texts, Conversation, TRANSCRIPT_VERSION};
+use ws_conversation::{load, load_all, load_reporting, remove, save, saved_text, Conversation, TRANSCRIPT_VERSION};
 
 /// A conversation with one message.
 fn greeting() -> Conversation {
@@ -41,7 +41,6 @@ fn a_saved_conversation_is_read_back_from_the_database() {
   conversation.items.truncate(1);
   save(folder.path(), &conversation).unwrap();
   assert_eq!(load(folder.path(), &conversation.id).unwrap().items.len(), 1);
-  assert_eq!(saved_texts(folder.path()).unwrap().len(), 1);
 }
 
 #[test]

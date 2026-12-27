@@ -1,12 +1,11 @@
 //! What the assistants have used, read from the session logs they keep on this computer: tokens per reply, and what they would cost
 //! at list prices. Nothing is sent anywhere, and no message text is kept.
 
-use crate::provider;
+use crate::{log_file::LogFile, provider};
 use serde::Deserialize;
 use serde_json::Value;
 use std::{
   collections::{BTreeMap, HashMap, HashSet},
-  io::{BufRead as _, BufReader},
   path::{Path, PathBuf},
   sync::OnceLock,
   time::{SystemTime, UNIX_EPOCH},
@@ -160,88 +159,136 @@ fn count(value: &Value, path: &str) -> u64 {
   value.pointer(path).and_then(Value::as_u64).unwrap_or(0)
 }
 
-/// The replies of one Claude Code session log. A reply is written once per block of its content, all with the same usage.
-pub fn claude_entries(lines: impl Iterator<Item = String>) -> Vec<Entry> {
-  let mut entries: Vec<Entry> = Vec::new();
-  let mut seen: HashMap<String, usize> = HashMap::new();
-  for line in lines {
-    // Most lines carry no usage; they are not worth parsing.
-    if !line.contains("\"usage\"") {
-      continue;
+/// What has been read of one log so far: its replies, and what the next line is read against.
+#[derive(Default)]
+pub struct Reading {
+  /// The replies in the order of the log.
+  pub(crate) entries: Vec<Entry>,
+  /// Where the reply with a key stands in `entries`, so that a later line of it takes its place.
+  pub(crate) places: HashMap<String, usize>,
+  /// The model the latest turn named, for a program that does not name it with the count.
+  model: String,
+  /// The latest running total, for a program that tells totals instead of replies.
+  total: [u64; 5],
+}
+
+/// What one line of a log says. It is kept apart from [`Reading`] so that a line still being written can be looked at
+/// without being taken in.
+#[derive(Default)]
+pub struct Line {
+  pub(crate) entry: Option<Entry>,
+  model: Option<String>,
+  total: Option<[u64; 5]>,
+}
+
+/// Taking lines in, one at a time, so that a log that grew is gone on with instead of read again.
+impl Reading {
+  /// Takes one line in. A reply already known by its key is replaced, since its last line has the final count.
+  pub(crate) fn apply(&mut self, line: Line) {
+    if let Some(model) = line.model {
+      self.model = model;
     }
-    let Ok(row) = serde_json::from_str::<Value>(&line) else { continue };
-    let Some(usage) = row.pointer("/message/usage") else { continue };
-    let text = |path: &str| row.pointer(path).and_then(Value::as_str);
-    let (Some(model), Some(at)) = (text("/message/model"), text("/timestamp").and_then(parse_time)) else { continue };
-    let tokens = Tokens {
-      input: count(usage, "/input_tokens"),
-      cache_write: count(usage, "/cache_creation_input_tokens"),
-      cache_write_long: count(usage, "/cache_creation/ephemeral_1h_input_tokens"),
-      cache_read: count(usage, "/cache_read_input_tokens"),
-      output: count(usage, "/output_tokens"),
-      thinking: count(usage, "/output_tokens_details/thinking_tokens"),
-    };
-    // A message the program wrote itself names no model and used nothing.
-    if tokens.total() == 0 {
-      continue;
+    if let Some(total) = line.total {
+      self.total = total;
     }
-    let key = text("/message/id").map(|id| format!("{id}/{}", text("/requestId").unwrap_or_default()));
-    let entry = Entry { at, agent: Agent("claude"), model: model.into(), session: text("/sessionId").unwrap_or_default().into(), tokens, key };
-    // The last block of a reply has its final count.
-    match entry.key.as_ref().and_then(|key| seen.get(key).copied()) {
-      Some(at) => entries[at] = entry,
+    let Some(entry) = line.entry else { return };
+    match entry.key.as_ref().and_then(|key| self.places.get(key).copied()) {
+      Some(at) => self.entries[at] = entry,
       None => {
         if let Some(key) = &entry.key {
-          seen.insert(key.clone(), entries.len());
+          self.places.insert(key.clone(), self.entries.len());
         }
-        entries.push(entry);
+        self.entries.push(entry);
       }
     }
   }
-  entries
+}
+
+/// Reads all the lines of a log from its start.
+fn entries(lines: impl Iterator<Item = String>, session: &str, read: fn(&str, &str, &Reading) -> Line) -> Vec<Entry> {
+  let mut reading = Reading::default();
+  for line in lines {
+    let line = read(&line, session, &reading);
+    reading.apply(line);
+  }
+  reading.entries
+}
+
+/// The replies of one Claude Code session log. A reply is written once per block of its content, all with the same usage.
+pub fn claude_entries(lines: impl Iterator<Item = String>) -> Vec<Entry> {
+  entries(lines, "", claude_line)
+}
+
+/// One line of a Claude Code log. It names its session itself and stands on its own, so nothing read before it is needed.
+pub(crate) fn claude_line(line: &str, _session: &str, _before: &Reading) -> Line {
+  // Most lines carry no usage; they are not worth parsing.
+  if !line.contains("\"usage\"") {
+    return Line::default();
+  }
+  let Ok(row) = serde_json::from_str::<Value>(line) else { return Line::default() };
+  let Some(usage) = row.pointer("/message/usage") else { return Line::default() };
+  let text = |path: &str| row.pointer(path).and_then(Value::as_str);
+  let (Some(model), Some(at)) = (text("/message/model"), text("/timestamp").and_then(parse_time)) else { return Line::default() };
+  let tokens = Tokens {
+    input: count(usage, "/input_tokens"),
+    cache_write: count(usage, "/cache_creation_input_tokens"),
+    cache_write_long: count(usage, "/cache_creation/ephemeral_1h_input_tokens"),
+    cache_read: count(usage, "/cache_read_input_tokens"),
+    output: count(usage, "/output_tokens"),
+    thinking: count(usage, "/output_tokens_details/thinking_tokens"),
+  };
+  // A message the program wrote itself names no model and used nothing.
+  if tokens.total() == 0 {
+    return Line::default();
+  }
+  let key = text("/message/id").map(|id| format!("{id}/{}", text("/requestId").unwrap_or_default()));
+  let entry = Entry { at, agent: Agent("claude"), model: model.into(), session: text("/sessionId").unwrap_or_default().into(), tokens, key };
+  Line { entry: Some(entry), ..Line::default() }
 }
 
 /// The replies of one Codex session log. It tells the running total of the session, so each reply is what the total grew by.
 pub fn codex_entries(lines: impl Iterator<Item = String>, session: &str) -> Vec<Entry> {
-  let mut entries = Vec::new();
-  let mut model = String::new();
-  let mut before = [0u64; 5];
-  for line in lines {
-    if !line.contains("token_count") && !line.contains("turn_context") {
-      continue;
-    }
-    let Ok(row) = serde_json::from_str::<Value>(&line) else { continue };
-    let kind = row.pointer("/type").and_then(Value::as_str);
-    if kind == Some("turn_context") {
-      if let Some(named) = row.pointer("/payload/model").and_then(Value::as_str) {
-        model = named.into();
-      }
-      continue;
-    }
-    let Some(total) = row.pointer("/payload/info/total_token_usage") else { continue };
-    let Some(at) = row.pointer("/timestamp").and_then(Value::as_str).and_then(parse_time) else { continue };
-    let now = ["/input_tokens", "/cached_input_tokens", "/cache_write_input_tokens", "/output_tokens", "/reasoning_output_tokens"]
-      .map(|path| count(total, path));
-    // A total that went down starts over.
-    if now.iter().zip(before).any(|(now, before)| *now < before) {
-      before = [0; 5];
-    }
-    let [input, cached, written, output, thinking] = std::array::from_fn(|index| now[index] - before[index]);
-    before = now;
-    // Codex counts what was cached inside the input.
-    let tokens =
-      Tokens { input: input.saturating_sub(cached + written), cache_write: written, cache_write_long: 0, cache_read: cached, output, thinking };
-    if tokens.total() > 0 {
-      entries.push(Entry { at, agent: Agent("codex"), model: model.clone(), session: session.into(), tokens, key: None });
-    }
-  }
-  entries
+  entries(lines, session, codex_line)
 }
 
-/// The logs already read, so that reading again only opens what changed.
+/// One line of a Codex log, read against the model and the total before it.
+pub(crate) fn codex_line(line: &str, session: &str, before: &Reading) -> Line {
+  if !line.contains("token_count") && !line.contains("turn_context") {
+    return Line::default();
+  }
+  let Ok(row) = serde_json::from_str::<Value>(line) else { return Line::default() };
+  let kind = row.pointer("/type").and_then(Value::as_str);
+  if kind == Some("turn_context") {
+    let model = row.pointer("/payload/model").and_then(Value::as_str).map(str::to_owned);
+    return Line { model, ..Line::default() };
+  }
+  let Some(total) = row.pointer("/payload/info/total_token_usage") else { return Line::default() };
+  let Some(at) = row.pointer("/timestamp").and_then(Value::as_str).and_then(parse_time) else { return Line::default() };
+  let now = ["/input_tokens", "/cached_input_tokens", "/cache_write_input_tokens", "/output_tokens", "/reasoning_output_tokens"]
+    .map(|path| count(total, path));
+  // A total that went down starts over.
+  let from = if now.iter().zip(before.total).any(|(now, before)| *now < before) { [0; 5] } else { before.total };
+  let [input, cached, written, output, thinking] = std::array::from_fn(|index| now[index] - from[index]);
+  // Codex counts what was cached inside the input.
+  let tokens =
+    Tokens { input: input.saturating_sub(cached + written), cache_write: written, cache_write_long: 0, cache_read: cached, output, thinking };
+  let entry =
+    (tokens.total() > 0).then(|| Entry { at, agent: Agent("codex"), model: before.model.clone(), session: session.into(), tokens, key: None });
+  Line { entry, model: None, total: Some(now) }
+}
+
+/// The logs already read, so that reading again only reads what was added to them.
 #[derive(Default)]
 pub struct Cache {
-  files: HashMap<PathBuf, (SystemTime, u64, Vec<Entry>)>,
+  files: HashMap<PathBuf, LogFile>,
+  bytes_read: u64,
+}
+
+impl Cache {
+  /// How many bytes of logs were read through this cache, the ones read to check an earlier reading included.
+  pub fn bytes_read(&self) -> u64 {
+    self.bytes_read
+  }
 }
 
 /// Every `.jsonl` file under `folder` that changed at or after `since`, with when it changed and how long it is.
@@ -280,6 +327,7 @@ pub fn scan_sessions(homes: &[(Agent, PathBuf)], since: u64, cache: &mut Cache, 
 fn scan_logs(homes: &[(Agent, PathBuf)], since: u64, cache: &mut Cache, wanted: impl Fn(&Path) -> bool) -> Vec<Entry> {
   let mut entries = Vec::new();
   let mut counted = HashSet::new();
+  let mut present = HashSet::new();
   for (agent, home) in homes {
     let Some(source) = provider(agent.0).and_then(|provider| provider.logs()) else { continue };
     let mut files = Vec::new();
@@ -288,18 +336,24 @@ fn scan_logs(homes: &[(Agent, PathBuf)], since: u64, cache: &mut Cache, wanted: 
     }
     files.retain(|(path, ..)| wanted(path));
     for (path, modified, length) in files {
-      let fresh = cache.files.get(&path).is_some_and(|(at, size, _)| *at == modified && *size == length);
-      if !fresh {
-        let Ok(file) = std::fs::File::open(&path) else { continue };
-        // A line that is not UTF-8 is skipped with the rest of the file left readable.
-        let mut lines = BufReader::new(file).split(b'\n').map_while(Result::ok).map(|line| String::from_utf8_lossy(&line).into_owned());
-        let read = (source.read)(&mut lines, &path.file_stem().unwrap_or_default().to_string_lossy());
-        cache.files.insert(path.clone(), (modified, length, read));
+      present.insert(path.clone());
+      let log = cache.files.entry(path.clone()).or_default();
+      if !log.is_fresh(modified, length) {
+        let session = path.file_stem().unwrap_or_default().to_string_lossy();
+        match log.update(&path, &session, source.read) {
+          Ok(bytes) => cache.bytes_read += bytes,
+          // A reading that stopped half way is not gone on with; the next scan starts over.
+          Err(_) => {
+            cache.files.remove(&path);
+            continue;
+          }
+        }
       }
-      let Some((_, _, read)) = cache.files.get(&path) else { continue };
-      entries.extend(read.iter().filter(|entry| entry.at >= since && entry.key.as_ref().is_none_or(|key| counted.insert(key.clone()))).cloned());
+      entries.extend(log.entries().filter(|entry| entry.at >= since && entry.key.as_ref().is_none_or(|key| counted.insert(key.clone()))).cloned());
     }
   }
+  // A log that was deleted or moved away is forgotten. One this scan only left out, by its age or session, is kept.
+  cache.files.retain(|path, _| present.contains(path) || path.exists());
   entries
 }
 

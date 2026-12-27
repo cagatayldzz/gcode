@@ -83,3 +83,123 @@ fn the_time_a_limit_starts_again_is_read_from_claude_codes_words() {
   assert_eq!(ws_conversation::reset_time("Jan 2 at 1am (UTC)", now), parse_time("2027-01-02T01:00:00Z"));
   assert_eq!(ws_conversation::reset_time("soon", now), None);
 }
+
+/// One line of a Codex log with the running total of its session.
+fn codex_total(input: u64, output: u64) -> String {
+  serde_json::json!({ "type": "event_msg", "timestamp": "2026-12-22T12:00:00.000Z", "payload": { "type": "token_count",
+    "info": { "total_token_usage": { "input_tokens": input, "output_tokens": output } } } })
+  .to_string()
+}
+
+/// The path of a log below a sign-in folder, with the folders around it made.
+fn log_path(home: &std::path::Path, folder: &str, name: &str) -> std::path::PathBuf {
+  let folder = home.join(folder);
+  std::fs::create_dir_all(&folder).expect("the log folder");
+  folder.join(name)
+}
+
+/// Adds text to the end of a log.
+fn append(path: &std::path::Path, text: &str) {
+  use std::io::Write as _;
+
+  let mut file = std::fs::OpenOptions::new().append(true).create(true).open(path).expect("a log");
+  file.write_all(text.as_bytes()).expect("the log written");
+}
+
+/// What a scan says, in a form two scans can be compared by: counts, costs and times.
+fn told(entries: &[ws_conversation::Entry]) -> Vec<(u64, String, String, Tokens, Option<String>)> {
+  entries.iter().map(|entry| (entry.at, entry.model.clone(), entry.session.clone(), entry.tokens, entry.key.clone())).collect()
+}
+
+/// Scans with the cache that has seen the earlier steps and checks it against a scan that has seen nothing.
+fn scan_like_a_clean_one(homes: &[(Agent, std::path::PathBuf)], cache: &mut Cache) -> Vec<ws_conversation::Entry> {
+  let kept = scan(homes, 0, cache);
+  assert_eq!(told(&kept), told(&scan(homes, 0, &mut Cache::default())));
+  kept
+}
+
+#[test]
+fn appended_records_are_read_without_the_ones_before_them() {
+  let home = tempfile::tempdir().expect("a temporary folder");
+  let path = log_path(home.path(), "projects/demo", "long.jsonl");
+  let history: String = (0..2_000).map(|number| claude_line(&format!("m{number}"), "claude-sonnet-5-6", 1) + "\n").collect();
+  append(&path, &history);
+  let homes = [(Agent("claude"), home.path().to_path_buf())];
+  let mut cache = Cache::default();
+  assert_eq!(scan(&homes, 0, &mut cache).len(), 2_000);
+
+  // A new reply, a later block of an old one, and a line that arrives in two parts.
+  let split = claude_line("m2001", "claude-sonnet-5-6", 3);
+  let (first, rest) = split.split_at(split.len() / 2);
+  for step in [claude_line("m2000", "claude-sonnet-5-6", 1) + "\n", claude_line("m5", "claude-sonnet-5-6", 9) + "\n", first.into(), rest.into()] {
+    let before = cache.bytes_read();
+    append(&path, &step);
+    scan_like_a_clean_one(&homes, &mut cache);
+    let read = cache.bytes_read() - before;
+    // The suffix and four windows of four kilobytes to check what was read before.
+    assert!(read <= step.len() as u64 + 16_384, "{read} bytes read for {} added", step.len());
+  }
+  assert_eq!(scan(&homes, 0, &mut cache).len(), 2_002);
+
+  // Ending the line changes nothing that is counted.
+  append(&path, "\n");
+  assert_eq!(scan_like_a_clean_one(&homes, &mut cache).len(), 2_002);
+}
+
+#[test]
+fn a_whole_last_line_without_a_break_is_counted_once() {
+  let home = tempfile::tempdir().expect("a temporary folder");
+  let path = log_path(home.path(), "sessions", "c1.jsonl");
+  let homes = [(Agent("codex"), home.path().to_path_buf())];
+  let mut cache = Cache::default();
+  let context = r#"{"type":"turn_context","payload":{"model":"gpt-6.2-sol"}}"#;
+  // The running total and the model carry over from one scan to the next, and a total that went down starts over.
+  for step in [format!("{context}\n{}", codex_total(100, 10)), format!("\n{}\n", codex_total(250, 30)), format!("{}\n", codex_total(40, 4))] {
+    append(&path, &step);
+    scan_like_a_clean_one(&homes, &mut cache);
+  }
+  let entries = scan(&homes, 0, &mut cache);
+  assert_eq!(entries.iter().map(|entry| entry.tokens.total()).collect::<Vec<_>>(), [110, 170, 44]);
+}
+
+#[test]
+fn a_log_that_was_cut_rewritten_or_replaced_is_read_from_its_start() {
+  let home = tempfile::tempdir().expect("a temporary folder");
+  let path = log_path(home.path(), "projects/demo", "one.jsonl");
+  let line = |id: &str| claude_line(id, "claude-sonnet-5-6", 1) + "\n";
+  let homes = [(Agent("claude"), home.path().to_path_buf())];
+  let mut cache = Cache::default();
+  std::fs::write(&path, line("m1") + &line("m2")).expect("a log");
+  assert_eq!(scan_like_a_clean_one(&homes, &mut cache).len(), 2);
+
+  std::fs::write(&path, line("m3")).expect("a shorter log");
+  assert_eq!(scan_like_a_clean_one(&homes, &mut cache).len(), 1);
+
+  // The same file, longer, but not starting with what was read.
+  std::fs::write(&path, line("m4") + &line("m5")).expect("a rewritten log");
+  assert_eq!(scan_like_a_clean_one(&homes, &mut cache)[0].key.as_deref(), Some("m4/r1"));
+
+  // Another file moved to the path, as a rotation does.
+  let next = home.path().join("next");
+  std::fs::write(&next, line("m4") + &line("m5") + &line("m6")).expect("the next log");
+  std::fs::rename(&next, &path).expect("the log replaced");
+  assert_eq!(scan_like_a_clean_one(&homes, &mut cache).len(), 3);
+
+  std::fs::remove_file(&path).expect("the log removed");
+  assert!(scan(&homes, 0, &mut cache).is_empty());
+}
+
+#[test]
+fn a_reply_repeated_in_another_account_stays_counted_once_as_the_logs_grow() {
+  let (first, second) = (tempfile::tempdir().expect("a folder"), tempfile::tempdir().expect("a folder"));
+  let paths = [log_path(first.path(), "projects/demo", "a.jsonl"), log_path(second.path(), "projects/demo", "b.jsonl")];
+  let homes = [(Agent("claude"), first.path().to_path_buf()), (Agent("claude"), second.path().to_path_buf())];
+  let mut cache = Cache::default();
+  for id in ["m1", "m2"] {
+    for path in &paths {
+      append(path, &(claude_line(id, "claude-sonnet-5-6", 1) + "\n"));
+      scan_like_a_clean_one(&homes, &mut cache);
+    }
+  }
+  assert_eq!(scan(&homes, 0, &mut cache).len(), 2);
+}
