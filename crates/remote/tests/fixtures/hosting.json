@@ -1,0 +1,110 @@
+{
+  "pull": {
+    "head": "aaaaaaa1",
+    "merge": "unstable",
+    "reviews": [
+      {
+        "author": "ann",
+        "state": "CHANGES_REQUESTED"
+      }
+    ],
+    "checks": [
+      {
+        "name": "build",
+        "state": "failed",
+        "detail": "failure",
+        "url": "https://example.test/build"
+      },
+      {
+        "name": "lint",
+        "state": "passed",
+        "detail": "success",
+        "url": null
+      },
+      {
+        "name": "deploy",
+        "state": "incomplete",
+        "detail": "cancelled",
+        "url": null
+      },
+      {
+        "name": "test",
+        "state": "pending",
+        "detail": "in progress",
+        "url": null
+      },
+      {
+        "name": "legacy",
+        "state": "failed",
+        "detail": "failure",
+        "url": null
+      }
+    ],
+    "incomplete": false
+  },
+  "pull_diff": {
+    "head": "aaaaaaa1",
+    "files": [
+      {
+        "path": "src/a.rs",
+        "old": "src/a.rs",
+        "status": "modified",
+        "patch": "@@ -1,2 +1,2 @@\n keep\n-old\n+new"
+      },
+      {
+        "path": "logo.png",
+        "old": "logo.png",
+        "status": "added",
+        "patch": null
+      }
+    ],
+    "comments": [
+      {
+        "author": "ann",
+        "path": "src/a.rs",
+        "line": 2,
+        "original_line": 2,
+        "body": "Why?"
+      },
+      {
+        "author": "bob",
+        "path": "src/a.rs",
+        "line": null,
+        "original_line": 14,
+        "body": "Rename this."
+      }
+    ],
+    "truncated": false
+  },
+  "run_jobs": {
+    "run": {
+      "id": 9,
+      "name": "CI",
+      "title": "Fix it",
+      "branch": "topic",
+      "event": "push",
+      "url": "https://example.test/runs/9",
+      "attempt": 1,
+      "state": "failed",
+      "detail": "failure"
+    },
+    "jobs": [
+      {
+        "id": 41,
+        "name": "build",
+        "state": "failed",
+        "detail": "failure",
+        "failed": [
+          "Compile"
+        ]
+      },
+      {
+        "id": 42,
+        "name": "lint",
+        "state": "passed",
+        "detail": "success",
+        "failed": []
+      }
+    ]
+  }
+}
