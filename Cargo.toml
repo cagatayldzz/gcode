@@ -3,7 +3,7 @@
 [workspace]
 resolver = "2"
 members = ["apps/*", "crates/*", "extensions/*"]
-exclude = ["apps/gcode-web", "apps/gcode-ios"]
+exclude = ["apps/gcode-web", "apps/gcode-ios", "apps/gcode-chrome"]
 default-members = ["apps/gcode-desktop"]
 
 [workspace.package]

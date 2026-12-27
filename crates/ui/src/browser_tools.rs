@@ -5,7 +5,14 @@ use gpui_kit::{App, Global};
 
 /// Runs as the tool server of an assistant when the arguments ask for it; returns whether they did.
 pub fn run_browser_tools(arguments: impl Iterator<Item = std::ffi::OsString>) -> bool {
-  ws_browser_tools::run(arguments)
+  // Both look at the same arguments: the built-in browser's server, then the Chrome server and the extension's host.
+  let arguments: Vec<_> = arguments.collect();
+  ws_browser_tools::run(arguments.iter().cloned()) || ws_browser_tools::run_chrome(arguments.into_iter(), &chrome_folder())
+}
+
+/// Where the hosts of the Chrome extension put their sockets. The script that registers the host creates it.
+fn chrome_folder() -> std::path::PathBuf {
+  ws_storage::data_dir().join("chrome")
 }
 
 /// What an assistant needs to start its tool server. Set only while the application listens.
@@ -17,6 +24,17 @@ pub(crate) struct BrowserTools {
 impl Global for BrowserTools {}
 
 impl BrowserTools {
+  /// The definition of the Chrome tool server, when the user registered the extension's host.
+  pub(crate) fn chrome_server(&self) -> Option<serde_json::Value> {
+    let folder = chrome_folder();
+    folder.is_dir().then(|| {
+      serde_json::json!({
+        "command": self.executable.to_string_lossy(),
+        "args": [ws_browser_tools::CHROME_ARGUMENT, folder.to_string_lossy()],
+      })
+    })
+  }
+
   /// The definition of the tool server for one conversation, as the `mcpServers` object of the assistants has it.
   pub(crate) fn server(&self, conversation: &str) -> serde_json::Value {
     serde_json::json!({

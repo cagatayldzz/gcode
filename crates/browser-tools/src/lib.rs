@@ -2,10 +2,14 @@
 //! Context Protocol over its standard streams); that process has no browser of its own and passes every call to the running
 //! application over a socket in the data directory, one line each way.
 
+mod chrome;
 mod protocol;
 #[cfg(unix)]
 mod socket;
 
+#[cfg(unix)]
+pub use chrome::{host, run_tool, tool_server};
+pub use chrome::{run_chrome, CHROME_ARGUMENT, CHROME_SERVER_NAME, EXTENSION_ORIGIN};
 pub use protocol::{answer, definitions};
 #[cfg(unix)]
 pub use socket::{call, serve, Call};
@@ -27,7 +31,7 @@ pub fn run(mut arguments: impl Iterator<Item = std::ffi::OsString>) -> bool {
     let socket = std::path::PathBuf::from(socket);
     let send = |tool: &str, input: &serde_json::Value| call(&socket, &conversation, tool, input);
     // A broken pipe only means that the assistant is gone.
-    let _ = protocol::serve_lines(std::io::stdin().lock(), std::io::stdout().lock(), send);
+    let _ = protocol::serve_lines(&protocol::BUILT_IN, std::io::stdin().lock(), std::io::stdout().lock(), send);
   }
   true
 }

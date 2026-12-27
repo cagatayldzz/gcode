@@ -58,7 +58,7 @@ the list, with the steps through its changes and line wrapping.
 **Chat parity.** The conversation view is a face on the assistant program: its commands come from the program itself, its
 questions and plans are answered in the transcript, and messages written while it works are queued: they go one at a time from the top, each after the turn before it has ended. A turn that prints
 nothing for five minutes shows a card naming its running step, with *Keep waiting* and *Stop and continue*; a notification
-says so too, also as a system notification (macOS) while the window is in the background.
+says so too, also as a system notification (from an app bundle on macOS; clicking it opens the conversation) while the window is in the background.
 
 **Surface picker** (`components::surface_picker`). An empty second pane, the pane beside a conversation and the drawer under it
 show what can be opened in them as a row of small tiles. The pane beside a conversation is tall, so there they are a column

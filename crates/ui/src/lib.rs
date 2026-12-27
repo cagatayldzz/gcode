@@ -85,6 +85,8 @@ pub mod job_report;
 mod keep_awake;
 mod keymap_view;
 pub mod large_file;
+
+pub mod limit_quiet;
 mod pull_request_review;
 mod remote;
 pub use remote::enable_remote_access;
@@ -482,6 +484,8 @@ pub fn init(cx: &mut App) {
   backup_service::BackupService::start(cx);
   syntax::register_highlights();
   profiles::init(cx);
+  // Activating a notification of the system comes back to what it was about.
+  workspace::init_system_alerts(cx);
   recent::init(cx);
   extensions::init(cx);
   if let Err(error) = cx.text_system().add_fonts(vec![

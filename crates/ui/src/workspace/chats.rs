@@ -357,6 +357,10 @@ impl Workspace {
       // The browser beside the conversation; a server the user named the same way keeps the name.
       if let Some(browser) = cx.try_global::<crate::browser_tools::BrowserTools>() {
         added.entry(ws_browser_tools::SERVER_NAME).or_insert_with(|| browser.server(&conversation.id));
+        // The user's own Chrome, only once its extension was set up.
+        if let Some(chrome) = browser.chrome_server() {
+          added.entry(ws_browser_tools::CHROME_SERVER_NAME).or_insert(chrome);
+        }
       }
       arguments.extend(provider.tool_server_arguments(&tools.blocked, &added));
     }

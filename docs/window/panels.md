@@ -39,6 +39,10 @@ own, never those of the drawer or second group; `browser/agent.js` reads the pag
 another origin are out of reach. Screenshots need the tab on screen in the window in front. The assistant's own permission mode
 decides whether each call is asked about.
 
+**The user's own Chrome.** The extension in `apps/gcode-chrome` lets assistants read the tabs the user shares, through a second tool
+server (`app_chrome`, `--chrome-tools`) and a native messaging host, both the app's executable (`ws-browser-tools`). The sockets are
+in `<data dir>/chrome` (mode 0700), which `scripts/dev/chrome-host.sh` creates; the server is offered only when it is there.
+
 **Panel tabs.** The right panel has one row of tabs: one for each of its shells and pages, one for the devices, and one each for
 **Diff** and **Code** (`workspace/side_views.rs`). Those two are the panel's own, one per conversation and project: the working tree's changes, and
 the project's folder tree with search, refresh and collapse. A file chosen in either opens in a column at the right of the panel: its diff,

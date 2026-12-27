@@ -1,0 +1,50 @@
+//! Lets an assistant read tabs of the user's own Chrome through the extension. Chrome starts the application's executable as the
+//! extension's native messaging host, one per profile, and each listens on its own socket. The assistant's tool server is the
+//! executable too: it asks every socket in the folder. Everything is read only.
+
+#[cfg(unix)]
+mod host;
+#[cfg(unix)]
+mod tools;
+
+#[cfg(unix)]
+pub use host::host;
+#[cfg(unix)]
+pub use tools::{run_tool, tool_server};
+
+/// The name the Chrome tool server is given to the assistant under.
+pub const CHROME_SERVER_NAME: &str = "app_chrome";
+
+/// The argument that makes the executable run as the Chrome tool server.
+pub const CHROME_ARGUMENT: &str = "--chrome-tools";
+
+/// What Chrome passes a native host first: the origin of the extension, whose id the key in its manifest fixes.
+pub const EXTENSION_ORIGIN: &str = "chrome-extension://pikinenefgjflblbcomdkhlekknjaaoc/";
+
+/// Runs as the Chrome tool server or as the extension's host when the arguments ask for one; returns whether they did. `folder`
+/// is where a host puts its socket; the tool server is told it in its arguments.
+pub fn run_chrome(mut arguments: impl Iterator<Item = std::ffi::OsString>, folder: &std::path::Path) -> bool {
+  let Some(first) = arguments.nth(1) else { return false };
+  if first == CHROME_ARGUMENT {
+    #[cfg(unix)]
+    if let Some(folder) = arguments.next() {
+      // A broken pipe only means that the assistant is gone.
+      let _ = tool_server(std::path::Path::new(&folder), std::io::stdin().lock(), std::io::stdout().lock());
+    }
+    return true;
+  }
+  if first == EXTENSION_ORIGIN {
+    #[cfg(unix)]
+    {
+      let socket = folder.join(format!("{}.sock", std::process::id()));
+      // Chrome reports a host that ends to the extension, which shows why it is not connected.
+      if let Err(error) = host(std::io::stdin().lock(), std::io::stdout(), &socket) {
+        eprintln!("The Chrome host stopped: {error}");
+      }
+    }
+    #[cfg(not(unix))]
+    let _ = folder;
+    return true;
+  }
+  false
+}

@@ -1,0 +1,92 @@
+//! The Chrome extension's host and tool server.
+
+#![cfg(unix)]
+
+use serde_json::{json, Value};
+use std::{
+  io::{Read as _, Write as _},
+  os::unix::net::UnixStream,
+  path::Path,
+  time::Duration,
+};
+
+/// Sends one native message the way Chrome does.
+fn send(stream: &mut UnixStream, message: Value) {
+  let bytes = message.to_string().into_bytes();
+  stream.write_all(&u32::try_from(bytes.len()).expect("a short message").to_ne_bytes()).expect("written");
+  stream.write_all(&bytes).expect("written");
+}
+
+/// Reads one native message the way Chrome does.
+fn receive(stream: &mut UnixStream) -> Value {
+  let mut length = [0; 4];
+  stream.read_exact(&mut length).expect("a length");
+  let mut bytes = vec![0; u32::from_ne_bytes(length) as usize];
+  stream.read_exact(&mut bytes).expect("a message");
+  serde_json::from_slice(&bytes).expect("JSON")
+}
+
+/// Starts a host for a profile called `name` and returns the extension's end of its pipes.
+fn extension(socket: &Path, name: &str) -> UnixStream {
+  let (mut chrome, host) = UnixStream::pair().expect("a pair");
+  let output = host.try_clone().expect("a second end");
+  let path = socket.to_path_buf();
+  std::thread::spawn(move || ws_browser_tools::host(host, output, &path));
+  send(&mut chrome, json!({ "type": "hello", "name": name }));
+  // The host listens once it has read the greeting.
+  for _ in 0..500 {
+    if UnixStream::connect(socket).is_ok() {
+      return chrome;
+    }
+    std::thread::sleep(Duration::from_millis(10));
+  }
+  panic!("the host does not listen");
+}
+
+/// A call reaches the profile it names, and the extension's answer comes back.
+#[test]
+fn a_call_reaches_the_named_profile() {
+  let folder = tempfile::tempdir().expect("a folder");
+  let _home = extension(&folder.path().join("1.sock"), "home");
+  let mut work = extension(&folder.path().join("2.sock"), "work");
+  let answering = std::thread::spawn(move || {
+    let request = receive(&mut work);
+    send(&mut work, json!({ "type": "result", "id": request["id"], "ok": format!("text of {}", request["tool"]) }));
+    work
+  });
+  let text = ws_browser_tools::run_tool(folder.path(), "read", &json!({ "profile": "work" }));
+  assert_eq!(text, Ok("text of \"read\"".into()));
+  answering.join().expect("answered");
+}
+
+/// With several profiles and none named there is no guessing; with none connected the reason is told.
+#[test]
+fn a_call_needs_one_profile() {
+  let folder = tempfile::tempdir().expect("a folder");
+  assert!(ws_browser_tools::run_tool(folder.path(), "read", &json!({})).is_err());
+  let _home = extension(&folder.path().join("1.sock"), "home");
+  let _work = extension(&folder.path().join("2.sock"), "work");
+  let error = ws_browser_tools::run_tool(folder.path(), "read", &json!({})).expect_err("no profile named");
+  assert!(error.contains("home, work"), "{error}");
+}
+
+/// The server answers under its own name and offers only tools that read.
+#[test]
+fn the_server_offers_reading_tools() {
+  let folder = tempfile::tempdir().expect("a folder");
+  let messages = "{\"id\":1,\"method\":\"initialize\"}\n{\"id\":2,\"method\":\"tools/list\"}\n";
+  let mut output = Vec::new();
+  ws_browser_tools::tool_server(folder.path(), messages.as_bytes(), &mut output).expect("served");
+  let replies: Vec<Value> = String::from_utf8(output).expect("text").lines().map(|line| serde_json::from_str(line).expect("JSON")).collect();
+  assert_eq!(replies[0]["result"]["serverInfo"]["name"], ws_browser_tools::CHROME_SERVER_NAME);
+  let names: Vec<_> = replies[1]["result"]["tools"].as_array().expect("tools").iter().filter_map(|tool| tool["name"].as_str()).collect();
+  assert_eq!(names, ["tabs", "read", "links"]);
+}
+
+/// The script that registers the host allows the extension the executable recognizes, and its manifest key gives that id.
+#[test]
+fn the_script_names_the_same_extension() {
+  let script = include_str!("../../../scripts/dev/chrome-host.sh");
+  let id = ws_browser_tools::EXTENSION_ORIGIN.trim_start_matches("chrome-extension://").trim_end_matches('/');
+  assert!(script.contains(&format!("extension=\"{id}\"")));
+}

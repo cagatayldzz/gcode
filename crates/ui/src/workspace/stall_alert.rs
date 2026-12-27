@@ -1,16 +1,11 @@
 //! Telling the user that a conversation went quiet, also when it is not the one on screen or the app is in the background.
 
-use super::*;
+use super::{
+  system_alert::{chat_tag, notify_system},
+  *,
+};
 use crate::chat::Chat;
 use crate::strings::trf;
-
-/// Shows a notification of the system; a file of its own, built in here.
-#[cfg(target_os = "macos")]
-const NOTIFY_SCRIPT: &str = include_str!("notify.applescript");
-
-/// How long the system's scripting may take to show it.
-#[cfg(target_os = "macos")]
-const NOTIFY_LIMIT: std::time::Duration = std::time::Duration::from_secs(10);
 
 // The alert of a stuck turn.
 impl Workspace {
@@ -20,24 +15,8 @@ impl Workspace {
     let message = trf("stallAlertNoProgress", &[&title]);
     window.push_notification(Notification::warning(message.clone()), cx);
     if !window.is_window_active() {
-      notify_system(format!("{message}\n{step}"), cx);
+      let tag = chat_tag(&chat.read(cx).conversation.id);
+      notify_system(tag, format!("{message}\n{step}"), cx);
     }
   }
 }
-
-/// Shows a notification of the system, off the interface thread.
-#[cfg(target_os = "macos")]
-pub(super) fn notify_system(message: String, cx: &mut App) {
-  let task = cx.background_executor().spawn(async move {
-    let invocation = ws_process::Invocation::new("osascript").args(["-e", NOTIFY_SCRIPT, &message, ws_product::NAME]).timeout(NOTIFY_LIMIT);
-    // The notification in the window is there either way, so a failure is only logged.
-    if let Err(failure) = ws_process::run(&invocation, None) {
-      ws_activity::error("chat", || format!("could not show a system notification: {}", failure.detail()));
-    }
-  });
-  task.detach();
-}
-
-/// Other systems only get the notification in the window.
-#[cfg(not(target_os = "macos"))]
-pub(super) fn notify_system(_message: String, _cx: &mut App) {}

@@ -10,8 +10,18 @@ const INSTRUCTIONS: &str = "These tools drive the browser built into the app, be
 /// The protocol version answered when the client names none.
 const VERSION: &str = "2025-06-18";
 
+/// What tells one tool server of the application from another.
+pub(crate) struct Server {
+  pub name: &'static str,
+  pub instructions: &'static str,
+  pub tools: fn() -> Vec<Value>,
+}
+
+/// The server of the built-in browser.
+pub(crate) const BUILT_IN: Server = Server { name: crate::SERVER_NAME, instructions: INSTRUCTIONS, tools: definitions };
+
 /// One tool: its name, what it does, its inputs and which of them must be given.
-fn tool(name: &str, description: &str, properties: Value, required: &[&str]) -> Value {
+pub(crate) fn tool(name: &str, description: &str, properties: Value, required: &[&str]) -> Value {
   json!({ "name": name, "description": description, "inputSchema": { "type": "object", "properties": properties, "required": required } })
 }
 
@@ -73,6 +83,11 @@ pub fn definitions() -> Vec<Value> {
 
 /// The reply to one message of the assistant; `None` for a notification, which gets none. `send` runs a tool.
 pub fn answer(message: &Value, send: impl FnOnce(&str, &Value) -> Result<String, String>) -> Option<Value> {
+  answer_as(&BUILT_IN, message, send)
+}
+
+/// [`answer`] for any of the application's tool servers.
+fn answer_as(server: &Server, message: &Value, send: impl FnOnce(&str, &Value) -> Result<String, String>) -> Option<Value> {
   let id = message.get("id")?.clone();
   let method = message.get("method").and_then(Value::as_str)?;
   let params = message.get("params").cloned().unwrap_or(Value::Null);
@@ -80,11 +95,11 @@ pub fn answer(message: &Value, send: impl FnOnce(&str, &Value) -> Result<String,
     "initialize" => json!({
       "protocolVersion": params.get("protocolVersion").and_then(Value::as_str).unwrap_or(VERSION),
       "capabilities": { "tools": {} },
-      "serverInfo": { "name": crate::SERVER_NAME, "version": env!("CARGO_PKG_VERSION") },
-      "instructions": INSTRUCTIONS,
+      "serverInfo": { "name": server.name, "version": env!("CARGO_PKG_VERSION") },
+      "instructions": server.instructions,
     }),
     "ping" => json!({}),
-    "tools/list" => json!({ "tools": definitions() }),
+    "tools/list" => json!({ "tools": (server.tools)() }),
     "tools/call" => {
       let name = params.get("name").and_then(Value::as_str).unwrap_or_default();
       let input = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
@@ -103,6 +118,7 @@ pub fn answer(message: &Value, send: impl FnOnce(&str, &Value) -> Result<String,
 /// Answers the messages of `input`, one per line, until it ends.
 #[cfg(unix)]
 pub(crate) fn serve_lines(
+  server: &Server,
   input: impl std::io::BufRead,
   mut output: impl std::io::Write,
   send: impl Fn(&str, &Value) -> Result<String, String>,
@@ -110,7 +126,7 @@ pub(crate) fn serve_lines(
   for line in input.lines() {
     // A line that is no message is passed over.
     let Ok(message) = serde_json::from_str::<Value>(&line?) else { continue };
-    if let Some(reply) = answer(&message, &send) {
+    if let Some(reply) = answer_as(server, &message, &send) {
       writeln!(output, "{reply}")?;
       output.flush()?;
     }
