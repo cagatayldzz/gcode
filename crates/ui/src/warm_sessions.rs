@@ -3,6 +3,7 @@
 
 use crate::chat::Chat;
 use gpui_kit::*;
+use std::time::Duration;
 
 /// The most idle assistants kept. Each holds 130–210 MB and another starts in under 0.2 s (see `docs/workspace.md`).
 pub const WARM_LIMIT: usize = 3;
@@ -10,6 +11,15 @@ pub const WARM_LIMIT: usize = 3;
 /// The most memory idle assistants and what they started may hold together, for those that grew large. The most recently used one
 /// is kept whatever it holds, so that the conversation the user is in does not restart after every turn.
 pub const WARM_BUDGET: u64 = 1 << 30;
+
+/// How long an assistant is kept after its last turn. Each process holds a few hundred megabytes; the next message starts
+/// another one, which goes on with the same session.
+pub const IDLE_LIMIT: Duration = Duration::from_secs(30 * 60);
+
+/// Replaces [`IDLE_LIMIT`] while it is set. Tests set a short one, since moving their clock runs every repeating timer on the way.
+pub struct IdleLimit(pub Duration);
+
+impl Global for IdleLimit {}
 
 /// How many assistants to end, given what each idle one holds, the least recently used first.
 pub fn excess(memory: &[u64]) -> usize {

@@ -2,8 +2,8 @@
 # Usage:
 #   scripts/release/report-warnings.sh [--dry-run] [run-id]
 #
-# Reads the job logs of a run and opens one issue, labelled `log`, for every distinct warning in them. The Release workflow runs it
-# after a successful publication; by hand it takes the id of any run (the number in the run's address). `--dry-run` only prints what
+# Reads the job logs of a run and opens one issue, labelled `log`, for every distinct warning in them. A test that Cargo reports as
+# running for over 60 seconds counts as one. The Release workflow runs it after a successful publication; by hand it takes the id of any run (the number in the run's address). `--dry-run` only prints what
 # would be opened or closed. A warning that already has an open issue, or one closed as "not planned", is not opened again. An open
 # issue is closed as completed once a later run no longer prints its warning in any of the jobs the issue lists.
 # The script can be sourced (the tests do) without running anything.
@@ -29,7 +29,7 @@ collect_warnings() {
     # File the warning collected so far under its title. The title leaves out the line number, so that moved code stays one issue.
     function flush(    title, n) {
       if (message == "") return
-      title = "Build warning: " message (file == "" ? "" : " (" file ")")
+      title = kind ": " message (file == "" ? "" : " (" file ")")
       title = substr(title, 1, 250)
       if (!(title in seen)) {
         seen[title] = n = ++count
@@ -47,16 +47,36 @@ collect_warnings() {
       }
       message = ""
     }
-    /^@@job / { flush(); job = substr($0, 7); next }
+    /^@@job / { flush(); job = substr($0, 7); suite = ""; next }
     {
       # Drop the byte order mark and the time GitHub puts in front of every line.
       sub(/^\357\273\277/, "")
       sub(/^[0-9][0-9-]*T[0-9:.]*Z /, "")
     }
+    # The file of the tests that run from here on, which tells tests of the same name apart.
+    /^ +Running / {
+      flush()
+      suite = $2 == "unittests" ? $3 : $2
+      gsub(/\\/, "/", suite)
+      next
+    }
+    # The test runner names a test that takes long; the line stands alone.
+    /^test .+ has been running for over [0-9]+ seconds$/ {
+      flush()
+      kind = "Slow test"
+      message = $0
+      sub(/^test /, "", message)
+      sub(/ has been running for over [0-9]+ seconds$/, "", message)
+      file = suite
+      text = $0 "\n"
+      flush()
+      next
+    }
     /^(warning(\[[^]]*\])?: |##\[warning\])/ {
       flush()
       # Cargo counting the warnings it has just printed is not a warning of its own.
       if ($0 ~ /generated [0-9]+ warnings?/ || $0 ~ /warnings? emitted$/) next
+      kind = "Build warning"
       message = $0
       sub(/^(warning(\[[^]]*\])?: |##\[warning\])/, "", message)
       file = ""

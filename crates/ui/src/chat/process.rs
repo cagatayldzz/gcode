@@ -3,10 +3,6 @@
 use super::*;
 use crate::strings::{tr, trf};
 
-/// How long an assistant is kept after its last turn. Each process holds a few hundred megabytes; the next message starts
-/// another one, which goes on with the same session.
-const IDLE_LIMIT: Duration = Duration::from_secs(30 * 60);
-
 /// How often the progress of a turn is written for other running apps.
 const PROGRESS_SAVE: Duration = Duration::from_secs(2);
 
@@ -153,11 +149,13 @@ impl Chat {
     }
   }
 
-  /// Ends the assistant after [`IDLE_LIMIT`] without a turn, or sooner when too many others rest (see `warm_sessions.rs`). The
+  /// Ends the assistant after [`IDLE_LIMIT`](crate::warm_sessions::IDLE_LIMIT) without a turn, or sooner when too many others rest (see `warm_sessions.rs`). The
   /// list of commands is kept, so `/` still offers it.
   pub(super) fn rest(&mut self, cx: &mut Context<Self>) {
+    // A test may have set a shorter limit than the app's.
+    let limit = cx.try_global::<crate::warm_sessions::IdleLimit>().map_or(crate::warm_sessions::IDLE_LIMIT, |limit| limit.0);
     self._idle = Some(cx.spawn(async move |this, cx| {
-      cx.background_executor().timer(IDLE_LIMIT).await;
+      cx.background_executor().timer(limit).await;
       let _ = this.update(cx, |this, _| this.end_resting());
     }));
     // Deferred, so that no conversation is in an update when the others are looked at, and a queued message has been sent.

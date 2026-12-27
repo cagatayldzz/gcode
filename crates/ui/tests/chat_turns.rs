@@ -161,6 +161,8 @@ fn a_model_picked_during_a_turn_starts_with_the_next_message(cx: &mut TestAppCon
 #[gpui_kit::test]
 fn an_idle_assistant_is_ended_and_started_again(cx: &mut TestAppContext) {
   let (data, handle) = open_conversation(cx);
+  // A short limit, so that the clock has little to move through: the workspace's repeating looks run on the way.
+  cx.update(|cx| cx.set_global(ws_ui::warm_sessions::IdleLimit(Duration::from_secs(2 * 60))));
   let starts = || fs::read_to_string(data.project().join("starts.log")).unwrap_or_default().lines().count();
   say(cx, handle, "first");
   wait(cx, "the first answer", |_| data.sent().len() == 1);
@@ -171,7 +173,7 @@ fn an_idle_assistant_is_ended_and_started_again(cx: &mut TestAppContext) {
   wait(cx, "the second message", |_| data.sent().len() == 2);
   wait_for_the_turn_to_end(cx, handle);
   assert_eq!(starts(), 1);
-  cx.executor().advance_clock(Duration::from_secs(31 * 60));
+  cx.executor().advance_clock(Duration::from_secs(3 * 60));
   draw(cx);
   say(cx, handle, "third");
   wait(cx, "the third message", |_| data.sent().len() == 3);

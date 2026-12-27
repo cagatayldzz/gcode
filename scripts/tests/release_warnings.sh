@@ -1,5 +1,5 @@
 #!/bin/bash
-# The warnings of a run's logs become issues, each distinct one once.
+# The warnings and slow tests of a run's logs become issues, each distinct one once.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 source scripts/tests/lib.sh
@@ -30,6 +30,23 @@ assert_eq $'- Build / Windows\n- Build / Linux' "$(cat "$work/1.jobs")" "one war
 assert_contains "38 | const CANVAS" "$(cat "$work/1.text")" "the quoted source is kept"
 assert_eq "Build warning: An action is deprecated." "$(cat "$work/2.title")" "annotations are warnings too"
 assert_eq "no" "$([[ -f "$work/3.title" ]] && echo yes || echo no)" "count lines are not warnings"
+
+# A test reported as slow is filed with the file it is in; one name in two files is two issues.
+mkdir "$work/slow"
+collect_warnings "$work/slow" <<'LOG'
+@@job Tests / macOS
+2026-01-01T10:00:00.0000000Z      Running tests/retention.rs (target/debug/deps/retention-0)
+2026-01-01T10:00:00.0000000Z test closing_releases has been running for over 60 seconds
+2026-01-01T10:00:00.0000000Z test closing_releases ... ok
+@@job Tests / Windows
+2026-01-01T10:00:00.0000000Z      Running tests\retention.rs (target\debug\deps\retention-0.exe)
+2026-01-01T10:00:00.0000000Z test closing_releases has been running for over 60 seconds
+2026-01-01T10:00:00.0000000Z      Running tests/other.rs (target/debug/deps/other-0)
+2026-01-01T10:00:00.0000000Z test closing_releases has been running for over 60 seconds
+LOG
+assert_eq "Slow test: closing_releases (tests/retention.rs)" "$(cat "$work/slow/1.title")" "a slow test is reported with its file"
+assert_eq $'- Tests / macOS\n- Tests / Windows' "$(cat "$work/slow/1.jobs")" "a slow test lists every job"
+assert_eq "Slow test: closing_releases (tests/other.rs)" "$(cat "$work/slow/2.title")" "tests of one name in two files are apart"
 
 # Stand in for GitHub: the first warning already has an issue.
 gh() {

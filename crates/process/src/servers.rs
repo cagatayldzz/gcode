@@ -51,13 +51,16 @@ fn ask(program: &str, arguments: &[&str]) -> String {
 /// The listening sockets of the app's own processes that work inside `folder`, each as its process, program and port, with the
 /// table of processes they were found in.
 fn own_sockets(folder: &Path) -> (Vec<(u32, String, u16)>, String) {
-  let sockets = parse_sockets(&ask("lsof", &["-nP", "-iTCP", "-sTCP:LISTEN", "-Fpcn"]));
-  if sockets.is_empty() {
-    return Default::default();
-  }
+  // The processes come first, so that `lsof` looks only at the app's own. Scanning every socket of the system takes several times
+  // as long, and this look repeats every few seconds.
   let table = ask("ps", &["-axo", "pid=,ppid="]);
   let ours = descendants(&table, std::process::id());
-  let mut sockets: Vec<_> = sockets.into_iter().filter(|(process, ..)| ours.contains(process)).collect();
+  if ours.is_empty() {
+    return Default::default();
+  }
+  let ids = ours.iter().map(u32::to_string).collect::<Vec<_>>().join(",");
+  // `-a` requires both conditions: one of these processes and a listening TCP socket. A process that ended meanwhile is skipped.
+  let mut sockets = parse_sockets(&ask("lsof", &["-nP", "-a", "-p", &ids, "-iTCP", "-sTCP:LISTEN", "-Fpcn"]));
   if sockets.is_empty() {
     return Default::default();
   }

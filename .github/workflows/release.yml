@@ -293,7 +293,7 @@ jobs:
       - name: Publish GitHub release
         run: bash scripts/release/release.sh publish
 
-  # Turn the warnings of a published release into issues. The release is out by then, so a failure here does not fail the run.
+  # Turn the warnings and slow tests of a published release into issues. The release is out by then, so a failure here does not fail the run.
   report:
     name: Report warnings
     needs: [publish, publish-ios]

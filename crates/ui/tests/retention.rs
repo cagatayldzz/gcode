@@ -107,14 +107,15 @@ fn open_files() -> usize {
   fs::read_dir("/dev/fd").expect("list the open files").count()
 }
 
-/// Everything counted from outside the interface.
-fn process() -> Process {
+/// Everything counted from outside the interface. The live heap is read only when asked for, and is zero otherwise: the tool
+/// that reads it is the slowest part of a sample.
+fn process(with_heap: bool) -> Process {
   let own = std::process::id().to_string();
   let files = open_files();
   let threads = output("/bin/ps", &["-M", "-p", &own]).lines().count().saturating_sub(1);
   let resident_kb = output("/bin/ps", &["-o", "rss=", "-p", &own]).trim().parse().expect("the resident size");
   let children = children();
-  let report = output("/usr/bin/heap", &[&own]);
+  let report = if with_heap { output("/usr/bin/heap", &[&own]) } else { String::new() };
   let heap =
     report.lines().find_map(|line| line.strip_prefix("All zones: ")?.split_once('(')?.1.split_once(" bytes")?.0.parse().ok()).unwrap_or_default();
   Process { files, threads, children, heap, resident_kb }
@@ -297,7 +298,7 @@ fn window_cycle(cx: &mut TestAppContext, profile: &Profile, project: &Path) {
 }
 
 /// Waits for the shells and threads of what was closed to end, then reads what the process holds.
-fn settled_process(cx: &mut TestAppContext) -> Process {
+fn settled_process(cx: &mut TestAppContext, with_heap: bool) -> Process {
   settle(cx);
   let deadline = Instant::now() + Duration::from_secs(10);
   let mut last = (usize::MAX, usize::MAX);
@@ -310,7 +311,7 @@ fn settled_process(cx: &mut TestAppContext) -> Process {
     std::thread::sleep(Duration::from_millis(200));
     draw(cx);
   }
-  process()
+  process(with_heap)
 }
 
 /// The entities made since `snapshot` that are still held, counted by their type. The leak detector only reports them by failing,
@@ -435,21 +436,24 @@ fn closing_projects_and_windows_releases_what_they_own(cx: &mut TestAppContext) 
     cycle(cx, number);
   }
 
+  // Only a long run checks the heap's trend, so only that one reads it.
+  let with_heap = cycles >= TREND_CYCLES;
+
   // The control: the same settling, with nothing opened or closed.
-  let mut idle = vec![settled_process(cx)];
+  let mut idle = vec![settled_process(cx, with_heap)];
   for _ in 0..cycles {
     settle(cx);
-    idle.push(settled_process(cx));
+    idle.push(settled_process(cx, with_heap));
   }
   report("idle control", &idle);
 
   let held = census(cx, handle);
   let entities = cx.update(|cx| cx.leak_detector_snapshot());
-  let mut load = vec![settled_process(cx)];
+  let mut load = vec![settled_process(cx, with_heap)];
   let mut held_entities = Vec::new();
   for number in WARMUP..total {
     cycle(cx, number);
-    load.push(settled_process(cx));
+    load.push(settled_process(cx, with_heap));
     assert_eq!(census(cx, handle), held, "after cycle {number}");
     if let Some(hosting) = &hosting {
       assert_eq!(hosting.owners(), std::slice::from_ref(&home), "the host holds only the home shell after cycle {number}");
@@ -469,7 +473,7 @@ fn closing_projects_and_windows_releases_what_they_own(cx: &mut TestAppContext) 
   assert!(after.files <= quiet.files.max(before.files) + FILE_TOLERANCE, "open files grew: {quiet:?} then {after:?}");
   assert!(after.threads <= quiet.threads.max(before.threads) + THREAD_TOLERANCE, "threads grew: {quiet:?} then {after:?}");
   let growth = slope(&load, |sample| sample.heap as f64) - slope(&idle, |sample| sample.heap as f64).max(0.);
-  if cycles >= TREND_CYCLES {
+  if with_heap {
     assert!(load.iter().all(|sample| sample.heap > 0), "the heap tool could not read the process");
     assert!(growth < HEAP_TOLERANCE, "the heap grows by {growth:.0} bytes a cycle");
   }
