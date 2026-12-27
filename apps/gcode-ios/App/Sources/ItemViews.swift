@@ -92,21 +92,34 @@ struct MarkdownText: View {
 struct ChangesView: View {
   let changes: [ChangedFile]
   let branch: String?
+  /// Opens one of the files; nil while the computer cannot show them.
+  let open: ((String) -> Void)?
 
   var body: some View {
     DisclosureGroup {
       ForEach(changes) { file in
-        HStack {
-          Text(file.path).lineLimit(1).truncationMode(.head)
-          Spacer()
-          Text("+\(file.added)").foregroundStyle(.green)
-          Text("−\(file.removed)").foregroundStyle(.red)
+        if let open {
+          Button { open(file.path) } label: { row(file) }
+            .accessibilityHint("Opens the file")
+        } else {
+          row(file)
         }
-        .font(.caption.monospaced())
       }
     } label: {
       Label(branch.map { "\(changes.count) changed files · \($0)" } ?? "\(changes.count) changed files", systemImage: "doc.text")
         .font(.footnote)
     }
+  }
+
+  private func row(_ file: ChangedFile) -> some View {
+    HStack {
+      Text(file.path).lineLimit(1).truncationMode(.head)
+      Spacer()
+      Text("+\(file.added)").foregroundStyle(.green)
+      Text("−\(file.removed)").foregroundStyle(.red)
+    }
+    .font(.caption.monospaced())
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel("\(file.path), \(file.added) lines added, \(file.removed) removed")
   }
 }

@@ -140,14 +140,17 @@ struct RequestCard: View {
         .textFieldStyle(.roundedBorder)
     }
     HStack {
-      Button("Send answer") { reply() }
-        .buttonStyle(.borderedProminent)
-        .disabled(!session.supports(.reply) || answers.count < request.questions.count)
+      if session.supports(.reply) {
+        Button("Send answer") { reply() }
+          .buttonStyle(.borderedProminent)
+          .disabled(answers.count < request.questions.count)
+      }
       Spacer()
       // Dismissing is a decision, which is another capability than answering the questions.
-      Button("Dismiss", role: .destructive) { decide(.deny) }
-        .buttonStyle(.bordered)
-        .disabled(!session.supports(.answer))
+      if session.supports(.answer) {
+        Button("Dismiss", role: .destructive) { decide(.deny) }
+          .buttonStyle(.bordered)
+      }
     }
     if !session.supports(.reply) {
       UnsupportedNote("answer questions")

@@ -3,9 +3,8 @@
 
 use super::*;
 use crate::strings::tr;
-use crate::workspace::remote_review;
 use serde_json::{json, Value};
-use ws_remote::{Decision, Refusal};
+use ws_remote::{review_of, Decision, Refusal};
 
 /// The words for why the phone may not agree to a request.
 fn refused(refusal: Refusal) -> String {
@@ -49,7 +48,7 @@ impl Chat {
   /// The whole input of a waiting request, with the revision an approval of it has to name.
   pub(crate) fn remote_input(&self, id: &str) -> Result<Value, String> {
     let Some(request) = self.conversation.waiting.iter().find(|request| request.id == id) else { return Err(tr("remoteAnswered").to_string()) };
-    let review = remote_review(request);
+    let review = review_of(request);
     let input = review.input().map_err(refused)?;
     Ok(json!({ "input": input, "revision": review.revision() }))
   }
@@ -63,7 +62,7 @@ impl Chat {
       return Err(tr("remoteAnswered").to_string());
     }
     // What is agreed to has to be what was reviewed, not a request that has since taken its place.
-    remote_review(request).permits(decision, revision).map_err(refused)?;
+    review_of(request).permits(decision, revision).map_err(refused)?;
     match decision {
       Decision::Deny => self.answer(id, false, cx),
       _ if plan => self.approve_plan(id, cx),

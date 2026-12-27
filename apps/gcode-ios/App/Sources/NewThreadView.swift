@@ -6,6 +6,7 @@ struct NewThreadView: View {
   /// Opens the conversation that was started.
   let started: (String) -> Void
 
+  @Environment(AppModel.self) private var model
   @Environment(Session.self) private var session
   @Environment(\.dismiss) private var dismiss
   @State private var project = ""
@@ -38,7 +39,11 @@ struct NewThreadView: View {
       }
       .failureAlert()
       .onAppear {
-        if project.isEmpty { project = session.overview?.projects.first?.path ?? "" }
+        if project.isEmpty {
+          let listed = session.overview?.projects ?? []
+          let current = listed.first { $0.path == model.navigation.project }
+          project = (current ?? listed.first)?.path ?? ""
+        }
       }
     }
   }
