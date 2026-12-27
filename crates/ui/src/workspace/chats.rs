@@ -138,6 +138,7 @@ impl Workspace {
         this.turn_ended(chat, window, cx);
       }
       ChatEvent::Stalled(step) => this.tell_stalled(chat, step, window, cx),
+      ChatEvent::LimitsReported => this.check_account_limit(window, cx),
       ChatEvent::Approve => this.approve(chat.clone(), window, cx),
       ChatEvent::Git(GitAction::Commit) => this.commit_conversation(chat.clone(), window, cx),
       ChatEvent::Git(GitAction::CommitPush) => this.commit_and_push(chat.clone(), window, cx),

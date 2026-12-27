@@ -171,3 +171,35 @@ fn lines_that_build_on_others_are_not_counted_alone() {
 
   assert_eq!(part_line_counts(root, &mine).unwrap()[Path::new("shared.txt")], None);
 }
+
+#[test]
+fn a_file_removed_and_written_again_is_nobodys_change() {
+  let repository = repository();
+  let root = repository.path();
+  let file = root.join("shared.txt");
+  let content = std::fs::read(&file).unwrap();
+  let mut watch = FolderWatch::begin(root).unwrap();
+
+  // Removed when one command ends and back when the next one does.
+  std::fs::remove_file(&file).unwrap();
+  let removed = watch.claim(None).unwrap();
+  assert!(watch.take_restored().is_empty());
+  std::fs::write(&file, &content).unwrap();
+  assert!(watch.claim(None).unwrap().is_empty(), "the file that is back is not a new one");
+  assert_eq!(watch.take_restored(), removed);
+
+  // Back with no further claim to see it.
+  std::fs::remove_file(&file).unwrap();
+  let removed = watch.claim(None).unwrap();
+  std::fs::write(&file, &content).unwrap();
+  watch.look_for_restored().unwrap();
+  assert_eq!(watch.take_restored(), removed);
+  assert!(watch.claim(None).unwrap().is_empty());
+
+  // Written again with other content, which is a change.
+  std::fs::remove_file(&file).unwrap();
+  watch.claim(None).unwrap();
+  std::fs::write(&file, "another\n").unwrap();
+  assert_eq!(watch.claim(None).unwrap().len(), 1);
+  assert!(watch.take_restored().is_empty());
+}

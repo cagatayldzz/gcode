@@ -1377,6 +1377,57 @@ fn an_approved_permission_request_reaches_the_assistant(cx: &mut TestAppContext)
   wait_until(cx, "the request is gone", &|cx| cx.update_window(handle, |_, window, _| window.try_find("chat-allow-ask1").is_none()).unwrap());
 }
 
+/// A chosen account close to its 5-hour limit stops the running conversation and asks; choosing another account has it go on
+/// there.
+#[gpui_kit::test]
+fn an_account_near_its_limit_stops_the_turn_and_offers_another(cx: &mut TestAppContext) {
+  let data = scratch_data_dir();
+  let project = data.path().join("project");
+  fs::create_dir_all(&project).unwrap();
+  fs::write(data.path().join("projects.json"), serde_json::json!({ "projects": [{ "path": project }], "active": project }).to_string()).unwrap();
+  let program = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/claude_turns.sh");
+  // Without the update check nothing is asked of a program, so the figure is the one the conversation reports.
+  let mut preferences = ws_storage::Preferences { welcome_shown: true, check_updates: false, ..Default::default() };
+  preferences.agents.default_agent = "claude".into();
+  preferences.agents.accounts.push(ws_storage::AgentAccount { id: "2".into(), agent: "claude".into(), name: "Account 2".into() });
+  let claude = ws_storage::AgentProvider { command: program.display().to_string(), ..Default::default() };
+  preferences.agents.providers.insert("claude".into(), claude);
+  preferences.agents.providers.insert("codex".into(), ws_storage::AgentProvider { disabled: true, ..Default::default() });
+  preferences.save(&data.path().join("preferences.json")).unwrap();
+  trust(&data, &project);
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  draw_every_window(cx);
+  let handle = cx.windows()[0];
+  cx.dispatch_action(handle, ws_ui::NewThread);
+  draw_every_window(cx);
+  cx.simulate_input(handle, "nearlimit");
+  draw_every_window(cx);
+  cx.simulate_keystrokes(handle, "enter");
+
+  // The assistant is a real process, so its report and its end are waited for.
+  let wait_until = |cx: &mut TestAppContext, what: &str, ready: &dyn Fn(&mut TestAppContext) -> bool| {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    loop {
+      draw_every_window(cx);
+      if ready(cx) {
+        return;
+      }
+      assert!(std::time::Instant::now() < deadline, "{what}");
+      std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+  };
+  let choice = "limit-switch-claude-2";
+  wait_until(cx, "the other account is offered", &|cx| cx.update_window(handle, |_, window, _| window.try_find(choice).is_some()).unwrap());
+  cx.update_window(handle, |_, window, cx| window.click(choice, cx)).unwrap();
+  let sent = project.join("sent.log");
+  wait_until(cx, "the turn goes on", &|_| fs::read_to_string(&sent).is_ok_and(|text| text.contains("Go on where you left off")));
+}
+
 /// Deleting the conversation on screen leads to the window of a new one.
 #[gpui_kit::test]
 fn deleting_the_open_conversation_shows_a_new_thread(cx: &mut TestAppContext) {
@@ -1562,6 +1613,67 @@ fn a_file_changed_by_a_command_opens_its_diff_from_the_turn(cx: &mut TestAppCont
   cx.update_window(handle, |_, window, _| {
     let listed = |file: &'static str| window.try_find(gpui_kit::ElementId::from(file)).is_some();
     assert!(listed("side-diff-file-notes.txt") && !listed("side-diff-file-other.txt"));
+  })
+  .unwrap();
+}
+
+/// A file that a command removes and a later one writes again is not listed, and the unfolded list builds only the rows in sight.
+#[gpui_kit::test]
+fn a_long_list_of_changes_leaves_out_a_file_that_came_back(cx: &mut TestAppContext) {
+  let data = scratch_data_dir();
+  let project = data.path().join("project");
+  fs::create_dir_all(&project).unwrap();
+  let initialized = std::process::Command::new("git").arg("-C").arg(&project).args(["init", "-q"]).status().unwrap();
+  assert!(initialized.success());
+  fs::write(project.join("kept.txt"), "kept\n").unwrap();
+  for arguments in [&["add", "kept.txt"][..], &["-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-qm", "Start"]] {
+    assert!(std::process::Command::new("git").arg("-C").arg(&project).args(arguments).status().unwrap().success());
+  }
+  fs::write(data.path().join("projects.json"), serde_json::json!({ "projects": [{ "path": project }], "active": project }).to_string()).unwrap();
+  let program = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/claude_turns.sh");
+  let mut preferences = ws_storage::Preferences { welcome_shown: true, ..Default::default() };
+  preferences.agents.default_agent = "claude".into();
+  let assistant = ws_storage::AgentProvider { command: program.display().to_string(), ..Default::default() };
+  preferences.agents.providers.insert("claude".into(), assistant);
+  preferences.agents.providers.insert("codex".into(), ws_storage::AgentProvider { disabled: true, ..Default::default() });
+  preferences.save(&data.path().join("preferences.json")).unwrap();
+  trust(&data, &project);
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  draw_every_window(cx);
+  let handle = cx.windows()[0];
+  cx.dispatch_action(handle, ws_ui::NewThread);
+  draw_every_window(cx);
+  cx.simulate_input(handle, "rebuild");
+  draw_every_window(cx);
+  cx.simulate_keystrokes(handle, "enter");
+
+  let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+  // The turn is over once it can be restored, and every look at the folder was made before that.
+  loop {
+    draw_every_window(cx);
+    let ended = cx
+      .update_window(handle, |_, window, _| window.try_find("chat-restore-0").is_some() && window.try_find("chat-changes-more-0").is_some())
+      .unwrap();
+    let saved = ws_conversation::load_all(&data.path().join("conversations"));
+    let listed = saved.first().and_then(|conversation| conversation.turn_changes.values().next()).map(|record| record.files.len());
+    if ended && listed == Some(40) {
+      break;
+    }
+    assert!(std::time::Instant::now() < deadline, "the returned file leaves the card: {listed:?}");
+    std::thread::sleep(std::time::Duration::from_millis(20));
+  }
+  cx.update_window(handle, |_, window, cx| window.click("chat-changes-more-0", cx)).unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("chat-changes-all-0").is_some(), "the list is unfolded");
+    assert!(window.try_find("chat-written-0-made-10.txt").is_some(), "its first rows are built");
+    assert!(window.try_find("chat-written-0-made-49.txt").is_none(), "rows out of sight are not");
   })
   .unwrap();
 }

@@ -29,6 +29,10 @@ pub struct FolderWatch {
   scratch: tempfile::TempDir,
   seen: Oid,
   head: Option<Oid>,
+  /// The files that claims handed out as gone, with what each held, so that one that comes back unchanged is noticed.
+  removed: HashMap<PathBuf, Version>,
+  /// The removals that turned out to be passing ones and were not taken back yet.
+  restored: Vec<Part>,
 }
 
 // Looking at the folder and handing out the differences.
@@ -47,7 +51,7 @@ impl FolderWatch {
       }
       Err(error) => return Err(format!("Could not copy Git's index: {error}")),
     }
-    let mut watch = Self { workdir, scratch, seen: Oid::ZERO_SHA1, head: None };
+    let mut watch = Self { workdir, scratch, seen: Oid::ZERO_SHA1, head: None, removed: HashMap::new(), restored: Vec::new() };
     (watch.seen, watch.head) = watch.look(&repository)?;
     Ok(watch)
   }
@@ -73,6 +77,30 @@ impl FolderWatch {
     let (now, _) = self.look(&repository)?;
     let (old, new) = (repository.find_tree(self.seen).map_err(message)?, repository.find_tree(now).map_err(message)?);
     self.seen = updated(&repository, &old, files.iter().map(|file| (file.as_path(), in_tree(&new, file))))?;
+    Ok(())
+  }
+
+  /// The removals handed out earlier whose files are back as they were, such as of a folder that a command emptied and wrote
+  /// again. They changed nothing, so whoever was given them has to let them go.
+  pub fn take_restored(&mut self) -> Vec<Part> {
+    std::mem::take(&mut self.restored)
+  }
+
+  /// Looks for removed files that are back without claiming anything else, for when no further claim may come.
+  pub fn look_for_restored(&mut self) -> Result<(), String> {
+    if self.removed.is_empty() {
+      return Ok(());
+    }
+    let repository = Repository::open(&self.workdir).map_err(message)?;
+    let (now, _) = self.look(&repository)?;
+    let (old, new) = (repository.find_tree(self.seen).map_err(message)?, repository.find_tree(now).map_err(message)?);
+    let back: Vec<(PathBuf, Version)> =
+      self.removed.iter().filter(|(file, held)| in_tree(&new, file) == **held).map(|(file, held)| (file.clone(), *held)).collect();
+    self.seen = updated(&repository, &old, back.iter().map(|(file, held)| (file.as_path(), *held)))?;
+    for (file, held) in back {
+      self.removed.remove(&file);
+      self.restored.push(Part { file, before: held, after: None });
+    }
     Ok(())
   }
 
@@ -102,10 +130,21 @@ impl FolderWatch {
       let part = Part { before: in_tree(&old, &file), after: in_tree(&new, &file), file };
       let arrived = landed.as_ref().is_some_and(|landed| in_tree(landed, &part.file) == part.after);
       let nested = [part.before, part.after].into_iter().flatten().any(|(_, mode)| mode == SUBMODULE);
-      if arrived || nested {
+      // A file that is back as it was before its removal is nobody's new file, whichever call brought it back.
+      let back = part.before.is_none() && part.after.is_some() && self.removed.get(&part.file) == Some(&part.after);
+      if back {
+        self.removed.remove(&part.file);
+        self.restored.push(Part { file: part.file.clone(), before: part.after, after: None });
+        settled.push(part);
+      } else if arrived || nested {
         settled.push(part);
       } else if wanted.as_ref().is_none_or(|wanted| wanted.as_ref() == Some(&part.file)) {
         settled.push(part.clone());
+        // Only the last removal of a file can still be undone.
+        match part.after {
+          None => self.removed.insert(part.file.clone(), part.before),
+          Some(_) => self.removed.remove(&part.file),
+        };
         claimed.push(part);
       }
     }

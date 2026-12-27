@@ -2,7 +2,10 @@
 
 use crate::{Conversation, Item};
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::{
+  collections::HashMap,
+  path::{Path, PathBuf},
+};
 
 /// What one file held before a turn and after it, as Git object ids, and how many lines that adds and removes.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -59,6 +62,24 @@ impl Conversation {
       stale.push(merged);
     }
     stale
+  }
+
+  /// Takes removed files out of the turns that list them, after the files came back as they were. Each is named relative to
+  /// `root` with what it held. Returns the files that left a list.
+  pub fn retract_removals(&mut self, root: &Path, removals: &[(PathBuf, String)]) -> Vec<PathBuf> {
+    // Looked up by path, since a command can empty a folder of many files.
+    let removals: HashMap<&Path, &str> = removals.iter().map(|(path, held)| (path.as_path(), held.as_str())).collect();
+    let mut retracted = Vec::new();
+    for record in self.turn_changes.values_mut().filter(|record| record.root == root) {
+      record.files.retain(|file| {
+        let passing = file.after.is_none() && file.before.as_deref().is_some_and(|held| removals.get(file.path.as_path()) == Some(&held));
+        if passing {
+          retracted.push(file.path.clone());
+        }
+        !passing
+      });
+    }
+    retracted
   }
 
   /// Takes in the line counts of files of a turn. A count made for a version that was replaced meanwhile is dropped.

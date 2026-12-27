@@ -13,6 +13,8 @@ const PROGRESS_SAVE: Duration = Duration::from_secs(2);
 impl Chat {
   /// Puts a message in the transcript and hands it to the assistant.
   pub fn send(&mut self, message: String, cx: &mut Context<Self>) {
+    // Any message takes this conversation off those to resume after its account's limit.
+    self.limit_paused = false;
     // Two running apps must not drive one conversation: the message waits in the box of this one.
     if self.process.is_none() && self.relay_folder(cx).is_some_and(|folder| busy_elsewhere(&folder)) {
       cx.emit(ChatEvent::Elsewhere(message));
@@ -270,7 +272,12 @@ impl Chat {
       // The user already said this tool may always run, so the request is answered without a card.
       self.write(&line, cx);
     } else {
+      let limits = matches!(event, Event::Usage(_));
       self.conversation.apply(event);
+      // The window asks what to do when this fills the account up.
+      if limits {
+        cx.emit(ChatEvent::LimitsReported);
+      }
     }
     // The message that waited for the session goes now that it is known.
     if started && !self.ready {

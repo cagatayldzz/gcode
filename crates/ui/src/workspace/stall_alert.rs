@@ -27,7 +27,7 @@ impl Workspace {
 
 /// Shows a notification of the system, off the interface thread.
 #[cfg(target_os = "macos")]
-fn notify_system(message: String, cx: &mut App) {
+pub(super) fn notify_system(message: String, cx: &mut App) {
   let task = cx.background_executor().spawn(async move {
     let invocation = ws_process::Invocation::new("osascript").args(["-e", NOTIFY_SCRIPT, &message, ws_product::NAME]).timeout(NOTIFY_LIMIT);
     // The notification in the window is there either way, so a failure is only logged.
@@ -40,4 +40,4 @@ fn notify_system(message: String, cx: &mut App) {
 
 /// Other systems only get the notification in the window.
 #[cfg(not(target_os = "macos"))]
-fn notify_system(_message: String, _cx: &mut App) {}
+pub(super) fn notify_system(_message: String, _cx: &mut App) {}

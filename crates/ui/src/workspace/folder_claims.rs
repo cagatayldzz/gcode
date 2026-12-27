@@ -86,6 +86,18 @@ impl Workspace {
               continue;
             }
             Step::Ended => {
+              // A command may have written its removed files again after the last look, so that is checked before the commit.
+              if let Some(mut looking) = watch.take() {
+                let look = cx.background_executor().spawn(async move {
+                  if let Err(error) = looking.look_for_restored() {
+                    ws_activity::error("git", || format!("the folder could not be looked at after a turn: {error}"));
+                  }
+                  looking
+                });
+                let mut looked = look.await;
+                retract(&this, &folder, &mut looked, cx);
+                watch = Some(looked);
+              }
               let _ = this.update_in(cx, |this, window, cx| {
                 if let Some(chat) = chat.upgrade() {
                   this.branch_turn(chat, window, cx);
@@ -127,7 +139,8 @@ impl Workspace {
             };
             (looking, parts)
           });
-          let (looked, parts) = look.await;
+          let (mut looked, parts) = look.await;
+          retract(&this, &folder, &mut looked, cx);
           match parts {
             Ok(parts) => {
               if !parts.is_empty() {
@@ -157,6 +170,22 @@ impl Workspace {
     // The line ends only with the window.
     let _ = claims.steps.unbounded_send((chat, step));
   }
+}
+
+/// Has every conversation of the folder let go of removals that turned out to be passing: the removal and the return of a file
+/// can have gone to different ones.
+fn retract(this: &WeakEntity<Workspace>, folder: &Path, watch: &mut ws_git::FolderWatch, cx: &mut AsyncWindowContext) {
+  let removals = watch.take_restored();
+  if removals.is_empty() {
+    return;
+  }
+  let root = watch.root().to_path_buf();
+  let _ = this.update(cx, |this, cx| {
+    for chat in this.chats.iter().filter(|chat| chat.read(cx).conversation.folder == folder).cloned().collect::<Vec<_>>() {
+      chat.update(cx, |chat, cx| chat.retract_removals(&root, &removals, cx));
+    }
+    this.reload_side_diff(cx);
+  });
 }
 
 /// Counts the added and removed lines of changed files, off the interface thread. A file that cannot be counted stays at zero.

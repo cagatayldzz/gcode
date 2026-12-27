@@ -53,7 +53,8 @@ use gpui_kit::{
   *,
 };
 use std::{
-  collections::HashSet,
+  collections::{HashMap, HashSet},
+  ops::Range,
   path::{Path, PathBuf},
   rc::Rc,
   time::{Duration, Instant, SystemTime, UNIX_EPOCH},
@@ -106,6 +107,8 @@ pub(crate) enum ChatEvent {
   TurnEnded,
   /// A running turn has reported nothing for a long while; the text says what it was doing.
   Stalled(String),
+  /// The assistant told how much of its account's limits is used.
+  LimitsReported,
   /// The switch of the terminal drawer was pressed. The workspace holds the drawer, which all conversations share.
   ToggleDrawer,
   /// The switch of the panel at the right was pressed; that panel is shared the same way.
@@ -199,7 +202,7 @@ pub(crate) struct Chat {
   /// The turns the user folded or unfolded against the preference, by the position of their first entry.
   open_turns: HashSet<usize>,
   /// The turns whose whole list of changed files the user asked for, by the position of their first entry.
-  open_changes: HashSet<usize>,
+  open_changes: HashMap<usize, UniformListScrollHandle>,
   /// The thoughts the user unfolded, by their position.
   open_thoughts: HashSet<usize>,
   /// The line of the outline under the pointer.
@@ -207,6 +210,8 @@ pub(crate) struct Chat {
   /// When the running turn last showed a sign of life, and whether the user was already told that it went quiet.
   heard: Instant,
   stall_told: bool,
+  /// Whether the running turn was stopped for its account's limit and waits for the user's choice.
+  limit_paused: bool,
   /// Ends the assistant if it does not answer the request to stop a stuck step; cleared when the turn ends.
   _stopping: Option<Task<()>>,
   /// Ends the assistant once the conversation has rested for a while.

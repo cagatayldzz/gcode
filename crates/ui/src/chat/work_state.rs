@@ -36,6 +36,20 @@ impl Chat {
     stale
   }
 
+  /// Lets go of removals in the repository at `root` whose files came back as they were: they leave the turns that listed them
+  /// and no longer wait for a commit.
+  pub fn retract_removals(&mut self, root: &Path, removals: &[ws_git::Part], cx: &mut Context<Self>) {
+    let held: Vec<(PathBuf, String)> = removals.iter().filter_map(|part| part.before.map(|(id, _)| (part.file.clone(), id.to_string()))).collect();
+    let listed = self.conversation.retract_removals(root, &held);
+    let waiting = self.turn_parts.retract(removals);
+    // A conversation that was never given these keeps its files as they are.
+    if listed.is_empty() && waiting.is_empty() {
+      return;
+    }
+    let files: Vec<PathBuf> = listed.iter().chain(waiting.iter().map(|part| &part.file)).map(|file| root.join(file)).collect();
+    self.place(&files, &[], cx);
+  }
+
   /// Takes in how many lines the files of a turn gained and lost.
   pub fn set_line_counts(&mut self, turn: u64, counted: &[TurnFile], cx: &mut Context<Self>) {
     self.conversation.set_line_counts(turn, counted);

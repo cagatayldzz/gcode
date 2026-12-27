@@ -16,6 +16,9 @@ pub(super) const FIRST: Duration = Duration::from_secs(3);
 /// How long between two questions to the assistants.
 const ROUND: Duration = Duration::from_secs(300);
 
+/// The same while a conversation is at work, which uses the limit up much faster; the warning near it should not come late.
+const BUSY_ROUND: Duration = Duration::from_secs(60);
+
 /// A question about one account: whose it is, the program to start, and the variable and folder that point it at the sign-in.
 type Question = (Key, String, String, Option<PathBuf>);
 
@@ -25,11 +28,14 @@ impl Workspace {
   pub(super) fn watch_usage(first: Duration, cx: &mut Context<Self>) -> Task<()> {
     cx.spawn(async move |this, cx| {
       cx.background_executor().timer(first).await;
+      // The time since the last question; the first is due at once.
+      let mut since = ROUND;
       loop {
         // Read again each round: the accounts, the assistants in use and the setting change in Settings.
         let Ok(asked) = this.update(cx, |this, cx| {
           let by_itself = this.settings.read(cx).preferences.check_updates;
-          if by_itself {
+          let due = since >= ROUND || this.chats.iter().any(|chat| chat.read(cx).conversation.working);
+          if by_itself && due {
             // The footer names the account, which may not have been read since the window opened.
             this.read_account_names(cx);
             this.usage_questions(false, cx)
@@ -39,8 +45,12 @@ impl Workspace {
         }) else {
           break;
         };
-        Self::ask_usage(this.clone(), asked, cx).await;
-        cx.background_executor().timer(ROUND).await;
+        if !asked.is_empty() {
+          since = Duration::ZERO;
+          Self::ask_usage(this.clone(), asked, cx).await;
+        }
+        cx.background_executor().timer(BUSY_ROUND).await;
+        since += BUSY_ROUND;
       }
     })
   }
@@ -69,6 +79,9 @@ impl Workspace {
     for question in questions {
       question.await;
     }
+    // With the new figures in, the chosen account may be close to its limit.
+    let Ok(window) = this.read_with(cx, |this, _| this.window_handle) else { return };
+    let _ = window.update(cx, |_, window, cx| this.update(cx, |this, cx| this.check_account_limit(window, cx)));
   }
 
   /// What is known about one account: the assistant's last answer, together with what a conversation on it was told since.
@@ -108,7 +121,7 @@ impl Workspace {
   }
 
   /// The agent and the added account chosen for the app. Neither the conversation shown nor the one being written changes it.
-  fn global_account(&self, cx: &App) -> Option<Key> {
+  pub(super) fn global_account(&self, cx: &App) -> Option<Key> {
     let (assistant, account) = crate::assistants::chosen(&self.settings.read(cx).preferences.agents)?;
     Some((assistant.id, account))
   }

@@ -127,6 +127,8 @@ mod image_preview;
 mod inbox;
 mod issue_counts;
 mod issue_stages;
+/// The warning that the chosen account is close to its limit.
+mod limit_alert;
 mod patches;
 mod templates;
 mod work_branches;
@@ -475,6 +477,10 @@ pub struct Workspace {
   _usage: Task<()>,
   /// The questions about every account that the Usage page asked for.
   _usage_now: Task<()>,
+  /// The accounts the user was asked about for being close to their 5-hour limit, so that each filling up asks once.
+  limit_warned: std::collections::HashSet<crate::agent_accounts::Key>,
+  /// The window of this workspace, for what a new figure has to show in it.
+  window_handle: gpui_kit::AnyWindowHandle,
   /// Reads the names again; a newer reading replaces it.
   _account_names: Task<()>,
   /// The session logs the Usage page has read, kept so that it shows at once the next time.

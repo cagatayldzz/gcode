@@ -25,6 +25,9 @@ const EARLIER_FOLD: usize = usize::MAX / 4;
 /// How many changed files the card of a turn lists before the rest is asked for.
 const SHOWN_CHANGES: usize = 3;
 
+/// How many rows the unfolded list of a card shows at once; the others are reached by scrolling it.
+const OPEN_CHANGES_ROWS: usize = 12;
+
 /// When something was said, as a person would say it: "today at 9:47 PM", "yesterday at 9:47 PM", or the date and the time.
 /// The second text is the full date, for a tooltip. The times are the computer's local time.
 pub(super) fn said_at(at: u64) -> (String, String) {
@@ -873,40 +876,13 @@ impl Chat {
           .label(tr("commonReviewChanges"))
           .on_click(cx.listener(|_, _, _, cx| cx.emit(ChatEvent::Review))),
       );
-    let open = self.open_changes.contains(&turn);
+    let scroll = self.open_changes.get(&turn).cloned();
+    let open = scroll.is_some();
     let hidden = files.len().saturating_sub(SHOWN_CHANGES);
-    let shown = if open { files.len() } else { SHOWN_CHANGES };
-    let rows: Vec<_> = files
-      .into_iter()
-      .take(shown)
-      .map(|file| {
-        let name = file.path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-        let folder = file.path.parent().filter(|parent| !parent.as_os_str().is_empty()).map(|parent| format!("{}/", parent.display()));
-        let (root, path) = (root.clone(), file.path.clone());
-        h_flex()
-          .id(SharedString::from(format!("chat-written-{turn}-{}", file.path.display())))
-          .test_support()
-          .keyboard_row(cx)
-          .aria_label(SharedString::from(file.path.display().to_string()))
-          .h_8()
-          .px_3()
-          .gap_2()
-          .items_center()
-          .cursor_pointer()
-          .hover(|row| row.bg(palette.hover))
-          .child(
-            h_flex()
-              .flex_1()
-              .min_w_0()
-              .overflow_hidden()
-              .whitespace_nowrap()
-              .children(folder.map(|folder| div().min_w_0().truncate().text_color(muted).child(folder)))
-              .child(div().flex_none().child(name)),
-          )
-          .when(file.added + file.removed > 0, |row| row.child(Self::line_counts(file.added, file.removed, cx)))
-          .on_click(cx.listener(move |_, _, _, cx| cx.emit(ChatEvent::ShowChange { root: root.clone(), path: path.clone() })))
-      })
-      .collect();
+    let rows = match scroll {
+      Some(scroll) => Self::all_changes(turn, root, files, scroll, cx),
+      None => v_flex().children(files.iter().take(SHOWN_CHANGES).map(|file| Self::change_row(turn, &root, file, cx))).into_any_element(),
+    };
     let more = (hidden > 0).then(|| {
       let words = if open { tr("turnsShowFewerFiles").to_string() } else { trn(hidden, "turnsShowMoreFile", "turnsShowMoreFiles") };
       h_flex()
@@ -933,17 +909,82 @@ impl Chat {
         .overflow_hidden()
         .text_size(FONT_SIZE_SM)
         .child(head)
-        .child(v_flex().border_t_1().border_color(palette.border).py_1().children(rows).children(more))
+        .child(v_flex().border_t_1().border_color(palette.border).py_1().child(rows).children(more))
         .into_any_element(),
     )
+  }
+
+  /// One file of a turn's card, which opens its diff.
+  fn change_row(turn: usize, root: &Path, file: &TurnFile, cx: &mut Context<Self>) -> AnyElement {
+    let palette = colors(cx);
+    let muted = cx.theme().muted_foreground;
+    let name = file.path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+    let folder = file.path.parent().filter(|parent| !parent.as_os_str().is_empty()).map(|parent| format!("{}/", parent.display()));
+    let (root, path) = (root.to_path_buf(), file.path.clone());
+    h_flex()
+      .id(SharedString::from(format!("chat-written-{turn}-{}", file.path.display())))
+      .test_support()
+      .keyboard_row(cx)
+      .aria_label(SharedString::from(file.path.display().to_string()))
+      .w_full()
+      .h_8()
+      .px_3()
+      .gap_2()
+      .items_center()
+      .cursor_pointer()
+      .hover(|row| row.bg(palette.hover))
+      .child(
+        h_flex()
+          .flex_1()
+          .min_w_0()
+          .overflow_hidden()
+          .whitespace_nowrap()
+          .children(folder.map(|folder| div().min_w_0().truncate().text_color(muted).child(folder)))
+          .child(div().flex_none().child(name)),
+      )
+      .when(file.added + file.removed > 0, |row| row.child(Self::line_counts(file.added, file.removed, cx)))
+      .on_click(cx.listener(move |_, _, _, cx| cx.emit(ChatEvent::ShowChange { root: root.clone(), path: path.clone() })))
+      .into_any_element()
+  }
+
+  /// Every file of a turn, in a list of its own height that builds only the rows in sight: a command can change thousands of
+  /// files, and building a row for each would stall the whole window.
+  fn all_changes(turn: usize, root: PathBuf, files: Vec<TurnFile>, scroll: UniformListScrollHandle, cx: &mut Context<Self>) -> AnyElement {
+    // Rows are `h_8`, two rems; a short list is only as tall as its rows.
+    let height = rems(2. * files.len().min(OPEN_CHANGES_ROWS) as f32);
+    let list = uniform_list(
+      SharedString::from(format!("chat-changes-list-{turn}")),
+      files.len(),
+      cx.processor(move |_, range: Range<usize>, _, cx| {
+        files.get(range).unwrap_or_default().iter().map(|file| Self::change_row(turn, &root, file, cx)).collect()
+      }),
+    )
+    .track_scroll(&scroll)
+    .size_full();
+    let scrollbar = Scrollbar::new(&scroll)
+      .id(SharedString::from(format!("chat-changes-scrollbar-{turn}")))
+      .axis(ScrollbarAxis::Vertical)
+      .mode(ScrollbarMode::Scrolling)
+      .viewport_from_layout();
+    div()
+      .id(SharedString::from(format!("chat-changes-all-{turn}")))
+      .test_support()
+      .relative()
+      .w_full()
+      .h(height)
+      // The transcript around the card would scroll along with the list otherwise.
+      .on_scroll(|_, _, cx| cx.stop_propagation())
+      .child(list)
+      .child(div().absolute().inset_0().child(scrollbar))
+      .into_any_element()
   }
 
   /// Shows all changed files of the turn at `turn`, or the first few again.
   fn toggle_changes(&mut self, turn: usize, cx: &mut Context<Self>) {
     // Unfolding must not push its own line out of sight.
     self.list.pause_following_tail();
-    if !self.open_changes.insert(turn) {
-      self.open_changes.remove(&turn);
+    if self.open_changes.remove(&turn).is_none() {
+      self.open_changes.insert(turn, UniformListScrollHandle::new());
     }
     cx.notify();
   }

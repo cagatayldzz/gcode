@@ -507,6 +507,19 @@ fn a_turn_keeps_one_entry_for_each_changed_file() {
   assert!(conversation.turn_changes[&7].files.is_empty());
 }
 
+/// A removal that was undone leaves the turns that list it; a removal of other content and other changes stay.
+#[test]
+fn a_removal_that_was_undone_leaves_its_turn() {
+  let mut conversation = ws_conversation::Conversation::default();
+  let removed = |path: &str, held: &str| ws_conversation::TurnFile { path: path.into(), before: Some(held.into()), ..Default::default() };
+  conversation.record_changes(7, "/project".into(), vec![removed("a.json", "one"), removed("b.json", "two")]);
+
+  let undone = [("a.json".into(), "one".into()), ("b.json".into(), "other".into())];
+  assert!(conversation.retract_removals(std::path::Path::new("/elsewhere"), &undone).is_empty());
+  assert_eq!(conversation.retract_removals(std::path::Path::new("/project"), &undone), [std::path::PathBuf::from("a.json")]);
+  assert_eq!(conversation.turn_changes[&7].files, [removed("b.json", "two")]);
+}
+
 /// A conversation that moves to another assistant drops what belongs to the old session and carries what was said, until a turn
 /// there completes.
 #[test]

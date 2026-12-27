@@ -30,6 +30,20 @@ impl TurnParts {
     }
   }
 
+  /// Takes out the waiting removals among `removals`, of files that came back, and returns those that waited here.
+  pub fn retract(&mut self, removals: &[Part]) -> Vec<Part> {
+    let mut taken = Vec::new();
+    self.waiting.retain(|waiting| {
+      // The mode is part of the comparison: a file that came back with another one did change.
+      let passing = removals.contains(waiting);
+      if passing {
+        taken.push(waiting.clone());
+      }
+      !passing
+    });
+    taken
+  }
+
   /// Whether a change of this file (absolute) waits.
   pub fn holds(&self, file: &Path) -> bool {
     self.waiting.iter().any(|part| file.ends_with(&part.file))
