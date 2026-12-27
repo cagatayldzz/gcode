@@ -1,7 +1,8 @@
 #!/bin/bash
 # Usage: scripts/dev/record-baseline.sh <executable> [seconds]
 # Starts the built app with a scratch data folder and prints one CSV row of what it costs while idle: how long the launch took to
-# settle, the average and peak CPU, the peak resident memory and, on a Mac, how much the battery gave up. It launches the app, so run
+# settle, the average and peak CPU, the peak resident memory of the app, the resident memory of what it started, its idle wakeups
+# and, on a Mac, how much the battery gave up. A figure that cannot be read is "unavailable", never 0. It launches the app, so run
 # it yourself on the reference machine; nothing else starts it. Keep the rows outside the repository unless they are the published
 # baseline (docs: Development → Performance).
 #
@@ -35,6 +36,28 @@ battery() {
   fi
 }
 
+# The idle wakeups a process has had so far, on a Mac, or nothing where there is no way to read them.
+wakeups() {
+  [[ "$(uname -s)" == Darwin ]] || return 0
+  top -l 1 -pid "$1" -stats idlew 2>/dev/null | awk 'END { sub(/[^0-9].*/, ""); print }'
+}
+
+# The resident memory in KiB of everything a process started, or "unavailable".
+children_rss() {
+  local table
+  table="$(ps -axo pid=,ppid=,rss= 2>/dev/null)" || { echo unavailable; return; }
+  awk -v root="$1" '
+    { parent[$1] = $2; size[$1] = $3 }
+    END {
+      for (process in parent) {
+        for (up = parent[process]; up > 1 && up != root; up = parent[up]) {}
+        if (up == root) sum += size[process]
+      }
+      printf "%d", sum
+    }
+  ' <<<"$table"
+}
+
 before_battery="$(battery)"
 "$1" >"$data/output.log" 2>&1 &
 app=$!
@@ -56,7 +79,16 @@ startup_ms=$((polls * 50 - settle_ms))
 [[ $startup_ms -ge 0 ]] || startup_ms=0
 
 # Idle samples: CPU and resident memory once a second.
+woken_before="$(wakeups "$app")"
+began=$SECONDS
 samples="$(bash "$root/scripts/dev/profile-app.sh" "$app" "$seconds" | tail -n +2)"
+woken_after="$(wakeups "$app")"
+elapsed=$((SECONDS - began))
+children="$(children_rss "$app")"
+idle_wakeups=unavailable
+if [[ -n "$woken_before" && -n "$woken_after" && $elapsed -gt 0 ]]; then
+  idle_wakeups="$(awk -v count="$((woken_after - woken_before))" -v time="$elapsed" 'BEGIN { printf "%.1f", count / time }')"
+fi
 stop_process "$app"
 after_battery="$(battery)"
 
@@ -65,7 +97,7 @@ cpu_average="$(awk -F, '{ sum += $2; count++ } END { printf "%.1f", count ? sum 
 cpu_peak="$(awk -F, '$2 > peak { peak = $2 } END { printf "%.1f", peak + 0 }' <<<"$samples")"
 rss_peak="$(awk -F, '$3 > peak { peak = $3 } END { printf "%d", peak + 0 }' <<<"$samples")"
 
-printf 'commit,os,arch,seconds,startup_ms,idle_cpu_avg_percent,idle_cpu_peak_percent,rss_peak_kib,battery_before_percent,battery_after_percent\n'
-printf '%s,%s,%s,%s,%s,%s,%s,%s,%s,%s\n' \
+printf 'commit,os,arch,seconds,startup_ms,idle_cpu_avg_percent,idle_cpu_peak_percent,rss_peak_kib,battery_before_percent,battery_after_percent,children_rss_kib,idle_wakeups_per_s\n'
+printf '%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s\n' \
   "$(git -C "$root" rev-parse --short HEAD 2>/dev/null || echo unknown)" "$(uname -s)" "$(uname -m)" "$seconds" \
-  "$startup_ms" "$cpu_average" "$cpu_peak" "$rss_peak" "$before_battery" "$after_battery"
+  "$startup_ms" "$cpu_average" "$cpu_peak" "$rss_peak" "$before_battery" "$after_battery" "$children" "$idle_wakeups"

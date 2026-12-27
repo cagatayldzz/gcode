@@ -50,7 +50,11 @@ helper=""
 # Stops what this script started: the helper window, the app, and whatever it left running that names this run's data folder.
 stop_all() {
   [[ -z "$helper" ]] || kill "$helper" 2>/dev/null || true
-  [[ -z "$app" ]] || kill "$app" 2>/dev/null || true
+  if [[ -n "$app" ]]; then
+    kill "$app" 2>/dev/null || true
+    # Collected here, so that the shell does not report the end of a program this script stopped.
+    wait "$app" 2>/dev/null || true
+  fi
   [[ -z "$data" ]] || pkill -f "$data" 2>/dev/null || true
   helper=""
   app=""
@@ -215,7 +219,7 @@ for repeat in $(seq 1 "$repeats"); do
     sleep 30
 
     measure "$count" "$repeat" visible
-    ((repeat > 1)) || sample "$app" 10 -file "$out/sample-$count-visible.txt" >/dev/null 2>&1
+    ((repeat > 1)) || sample "$app" 10 -file "$out/sample-$count-visible.txt" >/dev/null 2>&1 || echo "No stack sample was taken." >&2
 
     for state in unfocused occluded; do
       mode=focus
@@ -223,7 +227,7 @@ for repeat in $(seq 1 "$repeats"); do
       "$work/probe" "$mode" &
       helper=$!
       measure "$count" "$repeat" "$state"
-      ((repeat > 1)) || sample "$app" 10 -file "$out/sample-$count-$state.txt" >/dev/null 2>&1
+      ((repeat > 1)) || sample "$app" 10 -file "$out/sample-$count-$state.txt" >/dev/null 2>&1 || echo "No stack sample was taken." >&2
       kill "$helper" 2>/dev/null || echo "The $mode window ended early." >&2
       wait "$helper" 2>/dev/null || true
       helper=""
@@ -233,7 +237,7 @@ for repeat in $(seq 1 "$repeats"); do
 
     windows minimize "$app"
     measure "$count" "$repeat" minimized
-    ((repeat > 1)) || sample "$app" 10 -file "$out/sample-$count-minimized.txt" >/dev/null 2>&1
+    ((repeat > 1)) || sample "$app" 10 -file "$out/sample-$count-minimized.txt" >/dev/null 2>&1 || echo "No stack sample was taken." >&2
     # Another program takes the keyboard first, so that restoring is a return to the app.
     "$work/probe" focus &
     helper=$!

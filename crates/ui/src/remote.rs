@@ -2,7 +2,7 @@
 //! paired phone in the window that has the conversation. A conversation the phone watches is observed, so that the server hears
 //! of its changes without asking.
 
-use crate::chat::TextStreamed;
+use crate::chat::{Chat, TextStreamed};
 use crate::host;
 use crate::mentions::readable_title;
 use crate::remote_automations;
@@ -20,6 +20,7 @@ use std::{
   path::PathBuf,
   sync::{Arc, Weak},
 };
+use ws_conversation::Status;
 use ws_remote::{local_hosts, pairing_link, Call, Identity, Method, Server, Signal, DEFAULT_PORT};
 
 /// The most conversations listed on the phone, newest first.

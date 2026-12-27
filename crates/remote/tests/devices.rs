@@ -136,6 +136,9 @@ fn touches_follow_a_rotated_simulator_and_reach_only_the_named_one() {
   let commands = log(folder.path(), "axe.log");
   assert_eq!(commands[0], format!("{FIRST} touch -x 100 -y 400 --down"));
   assert_eq!(commands[3], format!("{SECOND} touch -x 200 -y 200 --up"));
+  // AXe names its simulator, so Home works beside another one.
+  hub.act(FIRST, DeviceAction::Home).unwrap();
+  assert_eq!(log(folder.path(), "axe.log")[4], format!("{FIRST} button home"));
   // Apple's menu acts on whichever simulator is in front, so it is not used while two run.
   assert!(hub.act(FIRST, DeviceAction::Rotate).unwrap_err().contains("Several simulators"));
 }

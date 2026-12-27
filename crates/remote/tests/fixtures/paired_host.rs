@@ -1,11 +1,14 @@
 //! A double of the desktop app for the mobile app's workflow test (`scripts/ci/test-mobile.sh`): the real server, protocol and
 //! encoder, with one scripted conversation in place of the windows and the assistant. The phone's requests drive the script, so
 //! that each step happens when the test asks for it and not after a guessed time. It prints its pairing link and serves until it
-//! is stopped. The secret and the certificate are made at the start and never written anywhere.
+//! is stopped. The secret and the certificate are made at the start and never written anywhere. It also serves and shares a
+//! fixture page, as a development server would, and takes the screenshot the phone sends back.
 
+use base64::{engine::general_purpose::STANDARD, Engine as _};
+use ring::digest;
 use serde_json::{json, Value};
 use std::{
-  io::{self, Write as _},
+  io::{self, Read as _, Write as _},
   net::{Ipv4Addr, Shutdown, TcpListener, TcpStream},
   sync::{
     atomic::{AtomicBool, Ordering},
@@ -15,7 +18,7 @@ use std::{
   time::Duration,
 };
 use ws_conversation::{Conversation, Item, Request};
-use ws_remote::{pairing_link, review_of, Call, Decision, Identity, Method, Server, Signal};
+use ws_remote::{pairing_link, review_of, save_picture, Call, Decision, Identity, Method, Server, Signal};
 
 /// The one listed project, as path and name.
 const PROJECT: (&str, &str) = ("/sample", "Sample");
@@ -28,6 +31,12 @@ const STEP_PAUSE: Duration = Duration::from_millis(500);
 
 /// How long no connection is let through after the cut.
 const OUTAGE: Duration = Duration::from_secs(1);
+
+/// The page of the fixture development server.
+const PAGE: &str = include_str!("preview.html");
+
+/// What the fixture page is sent over its WebSocket.
+const LIVE: &str = "Updated over WebSocket";
 
 /// Locks a value of the script, which stays usable after a panic elsewhere.
 fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -194,6 +203,16 @@ impl Computer {
         script.changed();
         Ok(json!({}))
       }
+      Method::Attach { thread, text, image } => {
+        script.find(&thread)?;
+        let folder = std::env::temp_dir().join("paired-host-pictures");
+        let picture = save_picture(&folder, &image).map_err(|error| error.to_string())?;
+        // Only that it arrived is kept.
+        let _ = std::fs::remove_file(picture);
+        script.find(&thread)?.items.push(Item::Notice { text: format!("Screenshot received: {text}") });
+        script.changed();
+        Ok(json!({}))
+      }
       // The script asks no questions, and the workflow looks at no files.
       _ => Err("The script does not cover this.".into()),
     }
@@ -259,6 +278,47 @@ fn permission() -> Request {
   }
 }
 
+/// Serves the fixture page, and on `/live` a WebSocket that says one thing and stays open.
+fn fixture() -> io::Result<u16> {
+  let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
+  let port = listener.local_addr()?.port();
+  thread::spawn(move || {
+    for stream in listener.incoming() {
+      let Ok(stream) = stream else { break };
+      thread::spawn(move || serve_fixture(stream));
+    }
+  });
+  Ok(port)
+}
+
+/// Answers one connection to the fixture server.
+fn serve_fixture(mut stream: TcpStream) -> io::Result<()> {
+  let mut head = Vec::new();
+  let mut byte = [0];
+  while !head.ends_with(b"\r\n\r\n") && head.len() < 64 * 1024 && stream.read(&mut byte)? == 1 {
+    head.push(byte[0]);
+  }
+  let head = String::from_utf8_lossy(&head);
+  let key = head.lines().find_map(|line| {
+    let (name, value) = line.split_once(':')?;
+    name.eq_ignore_ascii_case("sec-websocket-key").then(|| value.trim())
+  });
+  let Some(key) = key else {
+    let length = PAGE.len();
+    let answer = format!("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n{PAGE}");
+    return stream.write_all(answer.as_bytes());
+  };
+  // The accept value of the WebSocket handshake.
+  let salted = format!("{key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11");
+  let accept = STANDARD.encode(digest::digest(&digest::SHA1_FOR_LEGACY_USE_ONLY, salted.as_bytes()));
+  let answer = format!("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {accept}\r\n\r\n");
+  stream.write_all(answer.as_bytes())?;
+  // One short, unmasked text frame.
+  stream.write_all(&[0x81, LIVE.len() as u8])?;
+  stream.write_all(LIVE.as_bytes())?;
+  io::copy(&mut stream, &mut io::sink()).map(drop)
+}
+
 /// Starts the server and the relay before it, prints the link and relays until the process is stopped.
 fn main() -> io::Result<()> {
   // The server takes a free port of its own; the link names the relay's.
@@ -266,6 +326,7 @@ fn main() -> io::Result<()> {
   let computer = Computer::default();
   let serving = computer.clone();
   let server = Server::start(&identity, "Paired host".into(), move |call| serving.answer(call))?;
+  server.previews().share(fixture()?, "Fixture page".into());
   let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
   identity.port = listener.local_addr()?.port();
   let mut output = io::stdout();
