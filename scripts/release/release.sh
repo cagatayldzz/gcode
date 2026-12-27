@@ -509,6 +509,12 @@ next_release_tag() {
   printf '%s-v%s\n' "$release_product" "$version"
 }
 
+# The build number of the next iOS release: one more than the releases already tagged. TestFlight asks for a number that is
+# unique within a version only, and every release has a new version.
+next_ios_build() {
+  echo "$(($(stable_tags | wc -l) + 1))"
+}
+
 # Choose the next tag from CI history, continuing from the latest release tag, before stamping any build inputs.
 prepare() {
   require_ci
@@ -524,7 +530,8 @@ prepare() {
   case "$release_product" in
     desktop) stamp_version "$PWD" "$version" "${GITHUB_RUN_NUMBER:?GITHUB_RUN_NUMBER is required to prepare a release.}" ;;
     chrome) stamp_extension "$PWD" "$version" ;;
-    # The iOS project takes its version when testflight.sh generates it.
+    # The iOS project takes its version and build number when testflight.sh generates it.
+    ios) printf 'build=%s\n' "$(next_ios_build)" >>"${GITHUB_OUTPUT:?GITHUB_OUTPUT is required to prepare a release.}" ;;
   esac
   : "${GITHUB_OUTPUT:?GITHUB_OUTPUT is required to prepare a release.}"
   printf 'version=%s\ntag=%s\nsha=%s\n' "$version" "$tag" "$sha" >>"$GITHUB_OUTPUT"

@@ -49,4 +49,10 @@ assert_eq ios-v0.1.0 "$(next ios)" "the first iOS release"
 commit app.txt "feat: more"
 assert_eq desktop-v0.2.0 "$(next desktop)" "a feature of the desktop app is minor"
 
+# The iOS build number follows the iOS releases only, whatever the other products have released.
+build() { (cd "$work" && release_product=ios next_ios_build); }
+assert_eq 1 "$(build)" "the first iOS build"
+git -C "$work" tag ios-v0.1.0
+assert_eq 2 "$(build)" "the next iOS build follows the iOS releases"
+
 finish

@@ -245,7 +245,7 @@ jobs:
           APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
           APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
           RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
-          APP_BUILD: ${{ github.run_number }}
+          APP_BUILD: ${{ needs.prepare.outputs.build }}
         run: bash scripts/release/testflight.sh
 
   # Only an accepted upload gets a tag, so a refused one is simply requested again.
