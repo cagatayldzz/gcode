@@ -16,6 +16,9 @@ struct ThreadListView: View {
         if let problem = session.problem {
           Label(problem, systemImage: "wifi.exclamationmark").foregroundStyle(.orange)
         }
+        if !session.supports(.start) {
+          UnsupportedNote("start conversations")
+        }
         ForEach(groups, id: \.title) { group in
           Section(group.title) {
             ForEach(group.threads) { thread in
@@ -41,7 +44,7 @@ struct ThreadListView: View {
         }
         ToolbarItem(placement: .topBarTrailing) {
           Button("New conversation", systemImage: "square.and.pencil") { composing = true }
-            .disabled(session.overview?.projects.isEmpty ?? true)
+            .disabled(!session.supports(.start) || session.overview?.projects.isEmpty ?? true)
         }
       }
       .sheet(isPresented: $settings) { SettingsView() }
@@ -127,6 +130,22 @@ struct StatusIcon: View {
 
   private func icon(_ name: String, _ color: Color, _ label: String) -> some View {
     Image(systemName: name).foregroundStyle(color).frame(width: 22).accessibilityLabel(label)
+  }
+}
+
+/// Says why a control is missing.
+struct UnsupportedNote: View {
+  /// What cannot be done, as it reads after "cannot".
+  let action: String
+
+  init(_ action: String) {
+    self.action = action
+  }
+
+  var body: some View {
+    Label("The app on your computer cannot \(action) from here. Update it there.", systemImage: "info.circle")
+      .font(.footnote)
+      .foregroundStyle(.secondary)
   }
 }
 

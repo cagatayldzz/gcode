@@ -25,18 +25,42 @@ that session and its connection and rebuilds the screens, so a late answer of th
 ## The connection
 
 TCP with TLS. The certificate is self-signed and made on first use; the phone accepts exactly the pinned one. One JSON object per
-line, one request at a time:
+line, one request at a time (a subscription, below, has a connection of its own):
 
 ```text
-→ {"id":1,"method":"hello","token":"…"}
-← {"id":1,"ok":{"version":1,"name":"…"}}
+→ {"id":1,"method":"hello","token":"…","version":1}
+← {"id":1,"ok":{"version":1,"name":"…","capabilities":["overview","thread","send",…]}}
 → {"id":2,"method":"thread","thread":"…","known":"<revision>"}
 ← {"id":2,"unchanged":true}            or {"id":2,"ok":{…},"revision":"…"}   or {"id":2,"error":"…"}
 ```
 
-Methods: `overview`, `thread`, `send`, `start`, `input`, `answer`, `reply`, `stop` (`crates/remote/src/protocol.rs`, and
-`apps/gcode-ios/Core` for the other end). The phone asks again every second while a turn runs and every three seconds otherwise; an
+Methods: `overview`, `thread`, `watch`, `send`, `start`, `input`, `answer`, `reply`, `stop` (`crates/remote/src/protocol.rs`, and
+`apps/gcode-ios/Core` for the other end). The list of conversations is asked for again every three seconds while it is on screen; an
 unchanged answer costs a few bytes. Connections, line length and waiting times are limited (`server.rs`).
+
+## Following a conversation
+
+While a conversation is on screen the phone opens a second connection and sends `watch`. From then on only the computer writes:
+
+```text
+→ {"id":2,"method":"watch","thread":"…","known":"<cursor>"}
+← {"id":2,"ok":{…},"revision":"c1"}                     or {"id":2,"unchanged":true}
+← {"id":2,"change":{"from":"c1","cursor":"c2","writing":{"append":"…"}}}
+← {"id":2,"ping":true}
+```
+
+- A `change` holds only what differs: text added to the reply (`append`, or `set` when it is replaced), the entries that are new or
+  different (`items`, with `earlier` and `total`, so that entries taken back go too) and each other field, `queued` and `requests`
+  included, as a whole (`change.rs`).
+- The cursor is the conversation's revision. A phone that reconnects names it and is sent the conversation only when it changed
+  meanwhile, once and whole. A change whose `from` is not the phone's cursor, or whose entries do not add up, is a gap: the phone
+  drops its cursor and subscribes again. Nothing is kept on the computer for a phone that is away.
+- The application raises a `Signal` when the conversation's view changes; the signal holds one mark, not events. The connection
+  then asks for the conversation and sends the difference, at most every 100 ms. A slow phone therefore gets fewer, larger changes
+  instead of a queue.
+- A quiet subscription sends a `ping` every 15 seconds and reads nothing on either side. The phone gives it up after 40 seconds of
+  silence, and closes it when the screen is left or the app goes to the back. At most four are kept; the oldest gives way.
+- A computer that does not list `watch` is asked with `thread` every second while a turn runs and every three seconds otherwise.
 
 ## Approvals
 
@@ -45,6 +69,22 @@ returns all of it. Allow and Always (`answer`) have to name the request's `revis
 request that was replaced is not agreed to (`review.rs`); the phone offers it only once the whole input is on screen. An input over
 100,000 characters is marked `desktop` and allowed at the computer only. Deny needs neither. A phone that does not name a revision
 can only deny.
+
+## Versions and capabilities
+
+The version is raised only when a change would break a peer that is not updated; a new method or field does not raise it.
+
+| Peer | Treated as |
+| --- | --- |
+| no `version`, from either side | version 1 |
+| a computer without `capabilities` | does what version 1 does (`Capability.version1`) |
+| a capability the phone does not know | ignored |
+| a method the computer does not list | not offered: the phone says why, and `Client` does not write it |
+| a computer of a version the phone does not speak | the phone says which app to update and sends nothing after `hello` |
+| a phone older than `OLDEST_PHONE_VERSION` | refused with `"code":"incompatible"` and disconnected |
+
+A new method is added to `CAPABILITIES` (`protocol.rs`) and to `Capability` (Swift), not to `version1`. Both sides test the
+handshakes in `crates/remote/tests/fixtures/handshake.json`.
 
 ## In the desktop app
 

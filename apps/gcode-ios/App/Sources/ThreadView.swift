@@ -7,14 +7,15 @@ struct ThreadView: View {
 
   @Environment(Session.self) private var session
   @Environment(\.scenePhase) private var phase
-  @State private var detail: ThreadDetail?
-  @State private var revision: String?
+  @State private var feed = ThreadFeed()
   @State private var text = ""
   @State private var sending = false
   /// Whether the end of the transcript is on screen, which is when new text is followed.
   @State private var atEnd = true
 
   private static let end = "end"
+
+  private var detail: ThreadDetail? { feed.detail }
 
   var body: some View {
     ScrollViewReader { proxy in
@@ -34,7 +35,7 @@ struct ThreadView: View {
       }
       .defaultScrollAnchor(.bottom)
       .scrollDismissesKeyboard(.interactively)
-      .onChange(of: revision) {
+      .onChange(of: feed.cursor) {
         if atEnd { proxy.scrollTo(Self.end, anchor: .bottom) }
       }
     }
@@ -47,10 +48,7 @@ struct ThreadView: View {
     .failureAlert()
     // Follows the reply as it is written, only while this conversation is on screen and the app is in front.
     .task(id: phase) {
-      while phase == .active && !Task.isCancelled {
-        await look()
-        try? await Task.sleep(for: .seconds(detail?.working == true ? 1 : 3))
-      }
+      if phase == .active { await session.follow(thread, into: feed) }
     }
   }
 
@@ -80,13 +78,28 @@ struct ThreadView: View {
   }
 
   private var composer: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      if !session.supports(.send) {
+        UnsupportedNote("take messages")
+      }
+      if detail?.working == true && !session.supports(.stop) {
+        UnsupportedNote("stop a turn")
+      }
+      input
+    }
+    .padding(.horizontal)
+    .padding(.vertical, 8)
+    .background(.bar)
+  }
+
+  private var input: some View {
     HStack(alignment: .bottom, spacing: 8) {
       TextField(detail?.working == true ? "Message for after this turn" : "Message", text: $text, axis: .vertical)
         .lineLimit(1...6)
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .background(.background.secondary, in: RoundedRectangle(cornerRadius: 18))
-      if detail?.working == true {
+      if detail?.working == true && session.supports(.stop) {
         Button("Stop", systemImage: "stop.circle.fill", role: .destructive) {
           Task {
             await session.perform(.stop(thread: thread))
@@ -99,11 +112,8 @@ struct ThreadView: View {
       Button("Send", systemImage: "arrow.up.circle.fill") { send() }
         .font(.title)
         .labelStyle(.iconOnly)
-        .disabled(sending || detail == nil || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        .disabled(sending || !session.supports(.send) || detail == nil || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
     }
-    .padding(.horizontal)
-    .padding(.vertical, 8)
-    .background(.bar)
   }
 
   private func send() {
@@ -120,10 +130,8 @@ struct ThreadView: View {
     }
   }
 
+  /// Looks right away after an action, where no subscription does.
   private func look() async {
-    if let (value, new) = await session.look(at: thread, known: revision) {
-      detail = value
-      revision = new
-    }
+    await session.look(at: thread, into: feed)
   }
 }

@@ -39,12 +39,16 @@ struct RequestCard: View {
     CodeBlock(request.summary)
     input
     unanswerable
-    HStack {
-      Button("Allow") { decide(.allow) }.buttonStyle(.borderedProminent).disabled(approval == nil)
-      Button("Always") { decide(.always) }.buttonStyle(.bordered).disabled(approval == nil)
-      Spacer()
-      // Never waits for the input: refusing is safe without having read it.
-      Button("Deny", role: .destructive) { decide(.deny) }.buttonStyle(.bordered)
+    if session.supports(.answer) {
+      HStack {
+        Button("Allow") { decide(.allow) }.buttonStyle(.borderedProminent).disabled(approval == nil)
+        Button("Always") { decide(.always) }.buttonStyle(.bordered).disabled(approval == nil)
+        Spacer()
+        // Never waits for the input: refusing is safe without having read it.
+        Button("Deny", role: .destructive) { decide(.deny) }.buttonStyle(.bordered)
+      }
+    } else {
+      UnsupportedNote("answer a permission request")
     }
   }
 
@@ -53,10 +57,14 @@ struct RequestCard: View {
     Label("Plan", systemImage: "list.bullet.clipboard").font(.headline)
     MarkdownText(request.plan)
     unanswerable
-    HStack {
-      Button("Go ahead") { decide(.allow) }.buttonStyle(.borderedProminent).disabled(approval == nil)
-      Spacer()
-      Button("Keep planning", role: .destructive) { decide(.deny) }.buttonStyle(.bordered)
+    if session.supports(.answer) {
+      HStack {
+        Button("Go ahead") { decide(.allow) }.buttonStyle(.borderedProminent).disabled(approval == nil)
+        Spacer()
+        Button("Keep planning", role: .destructive) { decide(.deny) }.buttonStyle(.bordered)
+      }
+    } else {
+      UnsupportedNote("answer a plan")
     }
   }
 
@@ -88,7 +96,7 @@ struct RequestCard: View {
       if let loadProblem {
         Text(loadProblem).font(.footnote).foregroundStyle(.red)
       }
-      if !request.needsComputer && request.isAnswerable {
+      if !request.needsComputer && request.isAnswerable && session.supports(.input) {
         Button(loading ? "Loading…" : "Show the whole input") { load() }
           .buttonStyle(.bordered)
           .disabled(loading)
@@ -134,9 +142,15 @@ struct RequestCard: View {
     HStack {
       Button("Send answer") { reply() }
         .buttonStyle(.borderedProminent)
-        .disabled(answers.count < request.questions.count)
+        .disabled(!session.supports(.reply) || answers.count < request.questions.count)
       Spacer()
-      Button("Dismiss", role: .destructive) { decide(.deny) }.buttonStyle(.bordered)
+      // Dismissing is a decision, which is another capability than answering the questions.
+      Button("Dismiss", role: .destructive) { decide(.deny) }
+        .buttonStyle(.bordered)
+        .disabled(!session.supports(.answer))
+    }
+    if !session.supports(.reply) {
+      UnsupportedNote("answer questions")
     }
   }
 

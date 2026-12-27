@@ -20,6 +20,10 @@ struct NewThreadView: View {
         }
         TextField("What should be done?", text: $text, axis: .vertical)
           .lineLimit(4...12)
+        // The computer may have been replaced by an earlier version while this sheet was open.
+        if !session.supports(.start) {
+          UnsupportedNote("start conversations")
+        }
       }
       .navigationTitle("New conversation")
       .navigationBarTitleDisplayMode(.inline)
@@ -29,7 +33,7 @@ struct NewThreadView: View {
         }
         ToolbarItem(placement: .confirmationAction) {
           Button("Start") { start() }
-            .disabled(sending || project.isEmpty || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            .disabled(sending || !session.supports(.start) || project.isEmpty || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
       }
       .failureAlert()
