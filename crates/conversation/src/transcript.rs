@@ -1,6 +1,6 @@
 //! What a conversation holds. It is kept in one JSON file per conversation (see `store`).
 
-use crate::{Event, Limits, Request, Unreadable};
+use crate::{Event, Items, Limits, Request, Unreadable};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::{
@@ -240,9 +240,30 @@ pub fn linked_addresses(items: &[Item]) -> impl Iterator<Item = &str> {
   })
 }
 
-/// The name a conversation takes from its first message.
+/// The first line of a conversation started from an issue. It is the same for every issue, so it names none of them.
+pub const ISSUE_ASK: &str = "Work on this issue.";
+
+/// The first line of a conversation started from a pull request.
+pub const PULL_REQUEST_ASK: &str = "Review this pull request.";
+
+/// The name a conversation takes from its first message: its first line, or the item's number and title when that line is only
+/// the stock request in front of an item.
 pub(crate) fn title_of(message: &str) -> String {
-  message.lines().next().unwrap_or_default().chars().take(80).collect()
+  let mut lines = message.lines();
+  let first = lines.next().unwrap_or_default();
+  // Only behind the stock request: a message the user wrote keeps its own first line, whatever it names further down.
+  let item = if first == ISSUE_ASK || first == PULL_REQUEST_ASK { item_title(lines) } else { None };
+  item.as_deref().unwrap_or(first).chars().take(80).collect()
+}
+
+/// `#N Title` of the first item the lines name; `None` when they name none with a title.
+fn item_title<'a>(mut lines: impl Iterator<Item = &'a str>) -> Option<String> {
+  let number = lines.find_map(|line| {
+    let rest = line.strip_prefix("Issue #").or_else(|| line.strip_prefix("Pull request #"))?;
+    rest.split_once(": ")?.0.parse::<u64>().ok()
+  })?;
+  let title = lines.next()?.trim();
+  (!title.is_empty()).then(|| format!("#{number} {title}"))
 }
 
 /// One entry of the transcript.
@@ -304,7 +325,7 @@ pub struct Conversation {
   pub session_cost: Option<f64>,
   /// What the earlier sessions of this conversation were reported to cost.
   pub earlier_cost: f64,
-  pub items: Vec<Item>,
+  pub items: Items,
   /// The messages of the user, by their position in `items`, before which the files were saved so that they can be put back.
   pub checkpoints: BTreeSet<usize>,
   pub updated: u64,
@@ -403,6 +424,21 @@ impl Conversation {
     first.unwrap_or(self.updated)
   }
 
+  /// Names a conversation after its item if it still goes by the stock request, as one does that was saved before items named
+  /// their conversations, or whose title was never written.
+  pub fn name_after_item(&mut self) {
+    if self.title != ISSUE_ASK && self.title != PULL_REQUEST_ASK {
+      return;
+    }
+    let first = self.items.iter().find_map(|item| match item {
+      Item::User { text, .. } => Some(title_of(text)),
+      _ => None,
+    });
+    if let Some(title) = first {
+      self.title = title;
+    }
+  }
+
   /// Adds what the user sent; the first message names the conversation.
   pub fn said(&mut self, message: &str) {
     if self.title.is_empty() {
@@ -424,7 +460,7 @@ impl Conversation {
   /// assistant's process.
   pub fn withdraw(&mut self) -> Option<String> {
     let at = self.withdrawable()?;
-    let Some(Item::User { text, .. }) = self.items.drain(at..).next() else { return None };
+    let Some(Item::User { text, .. }) = self.items.split_off(at).into_iter().next() else { return None };
     self.checkpoints.retain(|checkpoint| *checkpoint < at);
     self.writing.clear();
     self.pondering.clear();
@@ -478,7 +514,7 @@ impl Conversation {
     let theirs = other.own_files();
     self.handoff.push(handoff_of(other, &title, &theirs));
     self.handoff.append(&mut other.handoff);
-    self.items = interleaved(std::mem::take(&mut self.items), other.items.clone());
+    self.items = interleaved(std::mem::take(&mut self.items).into_vec(), other.items.clone().into_vec()).into();
     // The turns that came along keep their lists of changed files.
     for (turn, changes) in &other.turn_changes {
       self.turn_changes.entry(*turn).or_insert_with(|| changes.clone());
@@ -900,15 +936,12 @@ impl Conversation {
         self.about.insert(id, text);
       }
       Event::Output { id, failed: error, .. } => {
-        for item in self.items.iter_mut().rev() {
-          if let Item::Tool { id: tool, output, failed, .. } = item {
-            if *tool == id {
-              // Only that a result arrived is kept: the text is never shown and made up most of a saved conversation. The field
-              // stays a string, so that other versions of the app read the file.
-              (*output, *failed) = (Some(String::new()), error);
-              break;
-            }
-          }
+        // The call is looked for from the end and only it is marked as changed, so that the turns before it are not read again.
+        let call = self.items.iter().rposition(|item| matches!(item, Item::Tool { id: tool, .. } if *tool == id));
+        if let Some(Item::Tool { output, failed, .. }) = call.and_then(|at| self.items.modify(at)) {
+          // Only that a result arrived is kept: the text is never shown and made up most of a saved conversation. The field
+          // stays a string, so that other versions of the app read the file.
+          (*output, *failed) = (Some(String::new()), error);
         }
       }
       // The events of one line of a relayed run, taken in together.

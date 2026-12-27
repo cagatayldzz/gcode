@@ -35,6 +35,8 @@ while read -r line; do
     *'"subtype":"initialize"'*)
       # One per conversation process; the program is also run once to name the conversation.
       echo started >> starts.log
+      # The process, so that a test can tell whether it is still there.
+      echo $$ >> pids.log
       # Asked to by a file in the folder, it stops reading but stays alive, so that the next write to it fails.
       if [ -f deafen ]; then
         exec 0<&-

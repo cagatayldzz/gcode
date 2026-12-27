@@ -405,11 +405,11 @@ fn discarded_work_no_longer_waits_and_the_next_message_hears_of_it() {
 fn a_conversation_takes_in_another_with_both_histories_in_order() {
   let mut kept = Conversation::new("/project".into(), "/project".into(), "assistant");
   kept.title = "Kept".into();
-  kept.items = vec![Item::User { text: "first".into(), at: 1 }, Item::User { text: "third".into(), at: 3 }];
+  kept.items = vec![Item::User { text: "first".into(), at: 1 }, Item::User { text: "third".into(), at: 3 }].into();
   kept.name_branch("ticket");
   let mut other = Conversation::new("/project".into(), "/project".into(), "assistant");
   other.title = "Other".into();
-  other.items = vec![Item::User { text: "second".into(), at: 2 }, Item::Reply { text: "done".into(), at: 2 }];
+  other.items = vec![Item::User { text: "second".into(), at: 2 }, Item::Reply { text: "done".into(), at: 2 }].into();
   other.name_branch("gc-1");
   other.touch(vec!["/project/a.txt".into()]);
   other.pinned = true;
@@ -556,7 +556,7 @@ fn only_a_tool_that_may_change_files_counts_as_changing_them() {
     failed: false,
   };
   // Start with only finished or read-only tools, so nothing counts as changing files yet.
-  let mut conversation = Conversation { items: vec![tool("Read", None), tool("Bash", Some("done"))], ..Default::default() };
+  let mut conversation = Conversation { items: vec![tool("Read", None), tool("Bash", Some("done"))].into(), ..Default::default() };
   assert!(!conversation.changing_files());
   conversation.items.push(tool("Bash", None));
   assert!(conversation.changing_files());

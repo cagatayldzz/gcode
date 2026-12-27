@@ -153,19 +153,36 @@ impl Chat {
     }
   }
 
-  /// Ends the assistant after [`IDLE_LIMIT`] without a turn. The list of commands is kept, so `/` still offers it.
+  /// Ends the assistant after [`IDLE_LIMIT`] without a turn, or sooner when too many others rest (see `warm_sessions.rs`). The
+  /// list of commands is kept, so `/` still offers it.
   pub(super) fn rest(&mut self, cx: &mut Context<Self>) {
     self._idle = Some(cx.spawn(async move |this, cx| {
       cx.background_executor().timer(IDLE_LIMIT).await;
-      let _ = this.update(cx, |this, _| {
-        // Never under a turn, a question that waits for its answer, or background work, which would end with the process.
-        let resting = !this.conversation.working && this.conversation.waiting.is_empty() && this.queued.is_empty();
-        if resting && this.background_tasks().is_empty() {
-          ws_activity::record("chat", || "an idle assistant was ended".to_string());
-          this.end_process();
-        }
-      });
+      let _ = this.update(cx, |this, _| this.end_resting());
     }));
+    // Deferred, so that no conversation is in an update when the others are looked at, and a queued message has been sent.
+    let chat = cx.weak_entity();
+    cx.defer(move |cx| crate::warm_sessions::rested(chat, cx));
+  }
+
+  /// Whether there is an assistant that can be ended without losing anything: no turn, no message or question that waits, and no
+  /// background work, which would end with the process.
+  pub(crate) fn is_resting(&self) -> bool {
+    let waits = !self.conversation.waiting.is_empty() || !self.queued.is_empty() || self.checkpoint.is_some();
+    self.process.is_some() && !self.conversation.working && !waits && self.background_tasks().is_empty()
+  }
+
+  /// Ends the assistant if it rests; the next message resumes the session in another.
+  pub(crate) fn end_resting(&mut self) {
+    if self.is_resting() {
+      ws_activity::record("chat", || "an idle assistant was ended".to_string());
+      self.end_process();
+    }
+  }
+
+  /// The process whose memory the assistant of this conversation is counted by.
+  pub(crate) fn process_id(&self) -> Option<u32> {
+    self.process.as_ref().and_then(Process::id)
   }
 
   /// The message could not be delivered: the transcript says why. Messages still waiting their turn are held.
@@ -232,6 +249,8 @@ impl Chat {
       return false;
     }
     let ended = matches!(event, Event::Closed(_));
+    // Pieces of an answer still being written arrive many times a frame and change nothing but the text on screen.
+    let streamed = matches!(event, Event::Delta(_) | Event::Pondering(_));
     // Only these change what the list of conversations shows.
     let listed = matches!(event, Event::Permission(_) | Event::Withdrawn(_) | Event::Finished { .. } | Event::Closed(_));
     // Other running apps read the saved file, so the progress of a turn is written now and then.
@@ -331,7 +350,14 @@ impl Chat {
       self.saved = Instant::now();
       self.save_later(cx);
     }
-    cx.notify();
+    // Anything else is drawn at once, and takes the text that waits for its frame with it.
+    if streamed {
+      cx.emit(super::remote::TextStreamed);
+      self.text_streamed(cx);
+    } else {
+      self.end_frame();
+      cx.notify();
+    }
     !ended
   }
 

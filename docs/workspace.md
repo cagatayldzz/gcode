@@ -45,6 +45,25 @@ A conversation keeps its assistant process after a turn, so that the next messag
 last turn (`IDLE_LIMIT`), never during a turn or while a request waits for an answer. The list of `/` commands is kept, and the next
 message resumes the saved session. Ending the process also ends background work the assistant left running in it.
 
+Idle assistants are also limited across all windows (`warm_sessions.rs`): the 3 most recently used conversations keep theirs
+(`WARM_LIMIT`), and fewer while they and what they started hold more than 1 GiB (`WARM_BUDGET`), though the last one always stays.
+Opening a conversation counts as using it. An assistant at work, with a message or question that waits, or with background work is
+neither counted nor ended. Sizes are resident memory from `ps`, read when an assistant comes to rest; they count shared pages once
+per process and leave out compressed ones, so the count is the firm bound. A run taken over from an earlier version of the app, and
+any system without `ps`, is bounded by the count only.
+
+The tradeoff, measured with Claude Code on an Apple silicon Mac by starting fresh assistants and waiting for the answer to
+`initialize` (no saved session, no model request):
+
+| Idle assistants | Resident memory | Start, p95 |
+| --- | --- | --- |
+| 1 | 209 MB | 0.14 s |
+| 5 | 674 MB | 0.14 s |
+| 20 | 2981 MB | 0.16 s |
+
+A conversation whose assistant was ended therefore waits about 0.15 s longer for its next turn, plus the time the program takes to
+load the saved session. With the limit, 20 visited conversations hold what 3 hold, about 0.5 GB.
+
 While such work runs (`Event::Background`, the whole list each time it changes), a strip on the message box names each task and
 how long it has run (`chat/background.rs`), and the process is not ended for resting; the 30 minutes start again when the list
 empties. A turn the assistant then begins by itself counts as a turn like any other: it can be stopped, messages wait for it and its

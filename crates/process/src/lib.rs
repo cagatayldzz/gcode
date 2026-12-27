@@ -3,8 +3,10 @@
 
 mod cancel;
 mod invocation;
+mod memory;
 mod servers;
 
 pub use cancel::{CancelToken, Watch, CANCELLED};
 pub use invocation::{own_group, run, Failure, Invocation, Output};
+pub use memory::{tree_memory, tree_sizes};
 pub use servers::{descendants, listening, may_stop, parse_folders, parse_sockets, stop_server, Server};

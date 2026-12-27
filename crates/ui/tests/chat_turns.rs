@@ -178,6 +178,34 @@ fn an_idle_assistant_is_ended_and_started_again(cx: &mut TestAppContext) {
   assert_eq!(starts(), 2);
 }
 
+/// Only a few idle assistants are kept, the oldest going first, while one at work and one that waits for an answer stay.
+#[gpui_kit::test]
+fn idle_assistants_are_limited_and_busy_ones_are_kept(cx: &mut TestAppContext) {
+  let (data, handle) = open_conversation(cx);
+  let processes = || fs::read_to_string(data.project().join("pids.log")).unwrap_or_default().lines().map(str::to_string).collect::<Vec<_>>();
+  let alive = |id: &String| std::process::Command::new("kill").args(["-0", id]).output().is_ok_and(|output| output.status.success());
+  // The two oldest conversations are busy, and more than the limit come to rest after them.
+  let busy = ["hold", "permit"];
+  let idle = ws_ui::warm_sessions::WARM_LIMIT + 2;
+  let messages = busy.iter().map(|message| message.to_string()).chain((0..idle).map(|at| format!("turn {at}")));
+  for (at, message) in messages.enumerate() {
+    if at > 0 {
+      cx.dispatch_action(handle, ws_ui::NewThread);
+      draw(cx);
+    }
+    say(cx, handle, &message);
+    wait(cx, "the message", |_| data.sent().len() == at + 1);
+    if at >= busy.len() {
+      wait_for_the_turn_to_end(cx, handle);
+    }
+  }
+  let started = processes();
+  assert_eq!(started.len(), busy.len() + idle);
+  wait(cx, "the oldest idle assistants to end", |_| started.iter().filter(|id| alive(id)).count() == busy.len() + idle - 2);
+  assert!(started[..busy.len()].iter().all(alive), "work is not interrupted");
+  assert!(started[busy.len()..busy.len() + 2].iter().all(|id| !alive(id)), "the least recently used go first");
+}
+
 /// A turn that ends in an error keeps the queue back, and the user sends it.
 #[gpui_kit::test]
 fn a_queued_message_is_kept_after_a_failed_turn(cx: &mut TestAppContext) {
