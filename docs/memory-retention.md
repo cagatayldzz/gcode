@@ -41,3 +41,19 @@ after it was freed and what C libraries allocate. It is printed for comparison a
 | Teardown, with every conversation deleted | no conversation, listener, running turn, process, task or queued byte |
 
 At the end the test keeps an entity, memory, a file and a running conversation on purpose, and fails if a check does not notice.
+
+### Baseline
+
+Two runs of 100 cycles on macOS (Apple silicon), debug build, 2026-12-28:
+
+| Measure | Run 1 | Run 2 |
+| --- | --- | --- |
+| Live bytes per cycle over the whole load | +5.1 KB | +5.2 KB |
+| Live bytes per cycle beyond the controls, per quarter | +4.7 to +6.4 KB | −0.1 to +6.7 KB |
+| Live bytes per sample in the controls | −0.9 to 0.0 KB | −0.7 to +2.2 KB |
+| Resident size over the load | 85.7 → 86.6 MB | 85.0 → 87.3 MB |
+| Open files, child processes | 20 → 20, 0 → 0 | 20 → 20, 0 → 0 |
+| Threads | 6 → 5 | 5 → 5 |
+
+The long conversation gains a turn every cycle, so some growth is expected. The 32 KiB tolerance leaves room for noise between
+runs; a closed conversation that is still held also shows as a leaked entity, however small it is.

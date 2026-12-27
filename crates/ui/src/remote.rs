@@ -149,7 +149,14 @@ pub fn enable_remote_access(cx: &mut App) {
 /// Answers a request as a paired phone's would be, without a connection; for tests of what the windows do with it.
 #[doc(hidden)]
 pub fn answer_remote(method: Method, cx: &mut App) -> Result<Value, String> {
-  run(method, cx)
+  // Work that a connection would take off the interface thread is done at once, so that the caller has its answer.
+  let writes_notes = remote_extensions::writes_notes(&method);
+  let Some(job) = remote_views::job(&method, cx) else { return run(method, cx) };
+  let answer = job.and_then(|job| job());
+  if writes_notes {
+    remote_extensions::notes_changed(cx);
+  }
+  answer
 }
 
 /// Switches mobile access on or off and saves the choice.
