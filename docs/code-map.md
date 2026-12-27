@@ -238,7 +238,7 @@ that file. The cost shown in a conversation is only what the program reports.
 
 | I want to change… | Start at |
 | --- | --- |
-| a key binding | `crates/app/src/lib.rs`, written with the macOS keys; `shortcuts.rs` says what Windows and Linux use |
+| a key binding | `crates/app/src/lib.rs`, written with the macOS keys; `apps/gcode-desktop/tests/shortcuts.rs` says what Windows and Linux use |
 | a menu item | `crates/ui/src/menus.rs` |
 | what the branch menu shows | `workspace/render_menus.rs` (rows) and `workspace/branches.rs` (actions) |
 | a Git operation | `crates/git/src/` — a module per concern (`status`, `diff`, `worktree_edit`, `command`, `remote`, `inspect`, `history`, …) re-exported by `lib.rs`; add a test in `crates/git/tests/`, then wire it in `workspace/` |

@@ -19,3 +19,13 @@ ws-app.workspace = true
 [[bin]]
 name = "ws-desktop"
 path = "src/main.rs"
+
+# The system checks of the release live here and not in `ws-app`: its test-only dependencies turn on extra features of the window
+# toolkit, which made the runner compile the interface a second time beside the one of the app.
+[dev-dependencies]
+gpui-kit.workspace = true
+
+# Runs the real application for a moment, so it cannot run under the test harness's threads.
+[[test]]
+name = "clipboard"
+harness = false

@@ -16,7 +16,7 @@ DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent EXPECT_NO_VAULT=1 cargo test --l
 
 echo "== Clipboard (X11)"
 # Only under X11: a Wayland client may set the clipboard after real input, which a runner does not have.
-REQUIRE_SYSTEM_CLIPBOARD=1 xvfb-run -a env -u WAYLAND_DISPLAY cargo test --locked -p ws-app --test clipboard --test shortcuts
+REQUIRE_SYSTEM_CLIPBOARD=1 xvfb-run -a env -u WAYLAND_DISPLAY cargo test --locked -p ws-desktop --test clipboard --test shortcuts
 
 echo "== X11"
 xvfb-run -a env -u WAYLAND_DISPLAY bash "$root/scripts/ci/smoke-launch.sh" "$1"
