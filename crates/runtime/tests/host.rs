@@ -278,3 +278,15 @@ fn a_login_shell_keeps_the_note_and_tells_its_process() {
   assert!(attached.pid > 0);
   client.close(id).unwrap();
 }
+
+/// A terminal that was silent for a while waits longer between its looks at the program; an exit must still be told soon, also
+/// when something the program left behind keeps the terminal open, so that nothing but the look can find it.
+#[test]
+fn a_silent_program_that_ends_is_noticed_soon() {
+  let host = host();
+  let mut client = Client::connect(&host.folder).unwrap();
+  let id = client.create(&script("trap '' HUP; sleep 20 & sleep 2; exit 7")).unwrap();
+  let started = Instant::now();
+  assert_eq!(wait_for_exit(&mut client, id), 7);
+  assert!(started.elapsed() < Duration::from_secs(10), "the exit took {:?}", started.elapsed());
+}

@@ -24,8 +24,12 @@ use std::{
   time::Duration,
 };
 
-/// How long a wait for output lasts before the child is checked.
+/// How long a wait lasts before the child is checked, in a terminal that was just busy.
 const POLL: Timespec = Timespec { tv_sec: 0, tv_nsec: 20_000_000 };
+
+/// The longest such a wait grows to while a terminal stays silent. Output ends a wait at once, so only what comes without output is
+/// noticed this much later: another program taking the terminal, and the exit of one whose terminal something else still holds.
+const QUIET_POLL: Timespec = Timespec { tv_sec: 0, tv_nsec: 200_000_000 };
 
 /// Pieces of input that may wait for a program that is not reading.
 const INPUT_QUEUE: usize = 256;
@@ -160,6 +164,7 @@ impl Hosted {
   /// Moves output to the emulator and the followers until the program ends.
   fn read_output(&self, mut pty: Pty) {
     let mut buffer = vec![0; 64 * 1024];
+    let mut wait = POLL;
     let code = loop {
       // The exit is looked at first: whatever the program wrote before it is then drained below.
       let exited = pty.next_child_event().map(|ChildEvent::Exited(status)| exit_code(status));
@@ -198,7 +203,12 @@ impl Hosted {
         std::thread::sleep(Duration::from_millis(10));
       } else if !read_any {
         let mut fds = [PollFd::new(pty.reader(), PollFlags::IN)];
-        let _ = poll(&mut fds, Some(&POLL));
+        // Each wait that runs out doubles the next one, so that an idle terminal wakes its thread a few times a second, not
+        // fifty. Anything that ends a wait early starts again from the short one.
+        wait = match poll(&mut fds, Some(&wait)) {
+          Ok(0) => Timespec { tv_nsec: (wait.tv_nsec * 2).min(QUIET_POLL.tv_nsec), ..wait },
+          _ => POLL,
+        };
       }
     };
     let mut state = lock(&self.state);

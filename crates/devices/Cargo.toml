@@ -18,6 +18,8 @@ doctest = false
 [dependencies]
 ws-process.workspace = true
 serde_json.workspace = true
+# Makes the smaller JPEG a paired phone is sent.
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
 
 [dev-dependencies]
 tempfile = "3.27.0"

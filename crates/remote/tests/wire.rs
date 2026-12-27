@@ -2,8 +2,11 @@
 //! is renamed, dropped or changes its type on one side fails on the other.
 
 use serde_json::{json, Value};
-use ws_conversation::{Conversation, Item, Request, TurnChanges, TurnFile, PLAN_TOOL, QUESTION_TOOL};
-use ws_remote::{Method, CAPABILITIES};
+use ws_conversation::{Conversation, Item, Limit, Limits, Request, TurnChanges, TurnFile, Usage, PLAN_TOOL, QUESTION_TOOL};
+use ws_remote::{
+  AccountUsage, AssistantSettings, AssistantTotals, GeneralSettings, LanguageStatus, LimitState, Method, ProfileEntry, SettingsSummary, Totals,
+  UsageSummary, CAPABILITIES,
+};
 
 /// The answers and requests both apps are tested against.
 const WIRE: &str = include_str!("fixtures/wire.json");
@@ -89,4 +92,63 @@ fn refuses_malformed_requests() {
   for request in fixtures()["refused_requests"].as_array().unwrap() {
     assert!(serde_json::from_value::<Method>(request.clone()).is_err(), "{request}");
   }
+}
+
+/// The usage of a profile's accounts and its settings are encoded as the mobile app is tested to read them.
+#[test]
+fn encodes_usage_and_settings() {
+  let profile = |id: &str, name: &str, open: bool| ProfileEntry { id: id.into(), name: name.into(), open };
+  let totals = Totals {
+    tokens: 1_200_000,
+    input: 200_000,
+    written: 100_000,
+    cached: 800_000,
+    output: 100_000,
+    thinking: 20_000,
+    cost: Some(1234.5),
+    saved: 2.5,
+    sessions: 1,
+    unpriced: 0,
+  };
+  let answer = Usage {
+    limits: Limits { five_hours: Some(Limit { used: 0.42, resets_at: 1_700_003_600 }), week: Some(Limit { used: 0.07, resets_at: 0 }) },
+    week_resets: Some("soon".into()),
+    ..Usage::default()
+  };
+  let known = AccountUsage {
+    id: "assistant".into(),
+    assistant: "Assistant".into(),
+    account: "Built-in".into(),
+    chosen: true,
+    limits: LimitState::Known,
+    read: 1_700_000_000,
+    windows: ws_remote::limit_windows(&answer, 1_700_000_000),
+    totals: Some(totals.clone()),
+  };
+  let silent = AccountUsage {
+    id: "assistant/work".into(),
+    assistant: "Assistant".into(),
+    account: "Work".into(),
+    limits: LimitState::Silent,
+    ..AccountUsage::default()
+  };
+  let usage = UsageSummary {
+    profile: profile("default", "Default", true),
+    days: 7,
+    from: 1_699_400_000,
+    to: 1_700_000_000,
+    total: Some(totals.clone()),
+    assistants: vec![AssistantTotals { name: "Assistant".into(), totals }],
+    accounts: vec![known, silent],
+  };
+  assert_eq!(ws_remote::encoded(&usage), fixtures()["usage"]);
+  let language = |family, name, enabled, program, running| LanguageStatus { family, name, enabled, program, chosen: false, running };
+  let settings = SettingsSummary {
+    profiles: vec![profile("default", "Default", true), profile("work", "Work", false)],
+    profile: "default".into(),
+    assistant: AssistantSettings { name: Some("Assistant".into()), conversations: true, mode: Some("Ask".into()), plan: false },
+    general: GeneralSettings { check_updates: true, confirm_quit: true, keep_awake: "agent", shell_integration: true, ..GeneralSettings::default() },
+    languages: vec![language("rust", "Rust", true, "found", 1), language("python", "Python", false, "missing", 0)],
+  };
+  assert_eq!(ws_remote::encoded(&settings), fixtures()["settings"]);
 }

@@ -1,7 +1,7 @@
 //! One device the window shows, iOS or Android, behind the same calls. Positions are given as a place in its picture, from 0 to 1
 //! across and down, with the size of that picture.
 
-use super::{Android, Appearance, Axe, CancelToken, Geometry, Hardware, Simctl, Stream, TextSize};
+use super::{Android, Appearance, Axe, CancelToken, Geometry, Hardware, Simctl, Stream, TextSize, Toolbox};
 use std::{path::Path, sync::Arc};
 
 /// What the id of an Android virtual device starts with, to tell it from the UDID of an iOS simulator.
@@ -56,12 +56,17 @@ impl Device {
   /// Starts the device `id` names and waits until its screen can be taken. A simulator also has the services a development device
   /// does not need stopped, while the screen already shows.
   pub fn open(id: &str, cancel: &CancelToken, progress: &dyn Fn(&str)) -> Result<Device, String> {
+    Self::open_with(&Toolbox::system(), id, cancel, progress)
+  }
+
+  /// Like [`Self::open`], with the tools given, so that tests can stand in for them.
+  pub fn open_with(tools: &Toolbox, id: &str, cancel: &CancelToken, progress: &dyn Fn(&str)) -> Result<Device, String> {
     if let Some(name) = id.strip_prefix(ANDROID_PREFIX) {
-      let tool = Android::find()?;
+      let tool = tools.android.clone()?;
       let serial = tool.start(name, cancel, progress)?;
       return Ok(Device::Android { tool, serial });
     }
-    let tool = Simctl::default();
+    let tool = tools.simctl.clone().ok_or("iOS Simulator requires macOS and Xcode.")?;
     tool.boot(id, cancel, progress)?;
     let (slimmed, device_id) = (tool.clone(), id.to_owned());
     std::thread::spawn(move || {
@@ -69,7 +74,7 @@ impl Device {
     });
     let scale = tool.scale(id).unwrap_or(3.);
     let mut device = Device::Ios { tool, id: id.to_owned(), points: (0, 0), scale, touch: None, stream: None };
-    device.find_touch();
+    device.use_touch(tools.axe.clone());
     Ok(device)
   }
 
@@ -85,8 +90,13 @@ impl Device {
 
   /// Looks for the touch program, at the start and again after it was installed.
   pub fn find_touch(&mut self) {
+    self.use_touch(Axe::find());
+  }
+
+  /// Takes `found` as the touch program of a simulator and starts the live picture it gives.
+  fn use_touch(&mut self, found: Option<Axe>) {
     if let Device::Ios { id, points, scale, touch, stream, .. } = self {
-      *touch = Axe::find();
+      *touch = found;
       let Some(axe) = touch else { return };
       // The program tells the size of the screen, which the places of touches and the live picture are counted by.
       let Some((width, height, pixels)) = axe.screen(id) else { return };
@@ -111,7 +121,9 @@ impl Device {
     match self {
       Device::Ios { id, points, touch, .. } => {
         let axe = touch.as_ref().ok_or(NO_TOUCH)?;
-        let (x, y) = place(at, *points);
+        // The places are of the picture. A picture that lies on its side takes the screen's sides the other way round.
+        let turned = (size.0 > size.1) != (points.0 > points.1);
+        let (x, y) = place(at, if turned { (points.1, points.0) } else { *points });
         match stroke {
           Stroke::Down | Stroke::Move => axe.down(id, x, y),
           Stroke::Up => axe.up(id, x, y),

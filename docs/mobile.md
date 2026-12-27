@@ -7,7 +7,8 @@ turn and starts a conversation in a listed project. The assistants, the files an
 ## Moving around
 
 The app has the desktop's areas as tabs: **Activity** (the conversations), **Code**, **Git** and **Terminal**. Code, Git and Terminal
-only read: files are not edited, nothing is staged and nothing is typed into a terminal. An area is left out when the computer does
+only read the computer: files are not edited, nothing is staged and nothing is typed into a terminal. What can be done on the hosting
+service is under [Pull requests and workflow runs](#pull-requests-and-workflow-runs). An area is left out when the computer does
 not list the methods it needs. Each tab is a split view, so a wide window shows the list beside what is picked. A changed file of a
 conversation opens in Code, read from the folder the conversation works in; going back to Activity leads to the same conversation,
 draft and place.
@@ -50,6 +51,26 @@ automations (`automations` says `"on": false`) and refuses to change or start th
 A schedule's time of day is meant in its **time zone**: an IANA name, or empty for the computer's own clock, whatever zone the phone
 is in. Daily and weekly runs keep that time across clock changes; hourly ones count real hours from when they were saved. Changing the
 zone moves the next run to the written time there.
+
+## Pull requests and workflow runs
+
+The pull request button on the **Git** tab shows what the hosting service has for the selected project: its open pull requests, and on
+GitHub its workflow runs. A pull request can be opened for a branch that is already on the service; the phone cannot push it. On
+GitHub a pull request shows its merge check, reviews, checks, changes and comments, and takes a review with comments on lines. A run
+shows its jobs and each ended job's log, loaded from the end, and a finished run or a failed job can be started again. Merging is not
+offered. GitLab and Azure DevOps pull requests are listed and opened here and read in the browser.
+
+The computer asks the service with its own account for the project's remote, off the interface thread, so no token reaches the phone
+(`ws-remote`, `hosting.rs`; the account is picked in `ws_ui`, `remote_views.rs`). What the phone changes is confirmed there first and
+names what was seen:
+
+- `pull_review` names the commit that was read. A pull request with new commits since then is refused before anything is sent, and the
+  phone drops the line comments written on the older changes.
+- `rerun_run` names the attempt that was confirmed. A run that was started again meanwhile, or has not ended, is left alone.
+
+A check, run or job is `pending`, `passed`, `failed` or `incomplete` (cancelled, stale or without a result), decided by the computer
+as it is for the desktop app (`Outcome`). A comment the changes moved past is marked outdated. Lists and patches that are cut say so.
+Both sides test these answers against `crates/remote/tests/fixtures/hosting.json`.
 
 ## Usage and settings of the computer
 

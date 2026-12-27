@@ -17,6 +17,9 @@ const FINISH: Duration = Duration::from_secs(30);
 /// Where a recording is kept on an Android device until it is fetched.
 const REMOTE_RECORDING: &str = "/sdcard/panel-recording.mp4";
 
+/// The most lines of a device's log that are answered at once.
+const LOG_LINES: usize = 200;
+
 /// A link with a scheme and nothing that could be read as more than one address.
 pub fn check_link(link: &str) -> Result<(), String> {
   let scheme = link.split_once(':').map(|(scheme, _)| scheme).unwrap_or_default();
@@ -210,6 +213,27 @@ impl Drop for Recording {
 }
 
 impl Device {
+  /// The last lines of the device's log, for a viewer that cannot follow it.
+  pub fn log_tail(&self) -> Result<String, String> {
+    let mut command = match self {
+      Device::Ios { tool, id, .. } => {
+        check_id(id)?;
+        let mut command = Command::new(&tool.program);
+        command.args(["simctl", "spawn", id, "log", "show", "--last", "30s", "--style", "compact"]);
+        command
+      }
+      Device::Android { tool, serial } => {
+        let mut command = Command::new(&tool.adb);
+        command.args(["-s", serial, "logcat", "-d", "-t", &LOG_LINES.to_string()]);
+        command
+      }
+    };
+    let bytes = within(&mut command, SHORT, None).map_err(|error| format!("Could not read the log: {error}"))?;
+    let text = String::from_utf8_lossy(&bytes);
+    let lines: Vec<&str> = text.lines().collect();
+    Ok(lines[lines.len().saturating_sub(LOG_LINES)..].join("\n"))
+  }
+
   /// Installs the app at `path` (an `.app` folder for iOS, an `.apk` for Android) and opens it.
   pub fn install(&self, path: &Path) -> Result<String, String> {
     match self {

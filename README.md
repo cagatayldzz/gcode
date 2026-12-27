@@ -121,6 +121,7 @@ service you configure. History, branch comparison, and rebase are one click away
 - **Do the rest too.** Stashes, bisect, submodules, tags, Git LFS, patch export and import, permalinks, hooks, signing and repository
   health checks.
 - **Hosting.** Open pull requests on GitHub, GitLab or Azure DevOps. On GitHub, read the diff, comment on lines and submit a review.
+  The iPhone app does this too, and follows and reruns workflow runs.
 
 ## Terminals that remember
 

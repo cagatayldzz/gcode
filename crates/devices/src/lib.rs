@@ -2,17 +2,22 @@
 //! Android emulator through `adb`, with arguments fixed here; a device is only named by its UDID or its virtual device name.
 
 mod android;
+mod builds;
+mod catalog;
 mod console;
 mod device;
 mod finger;
 mod lifecycle;
 mod manage;
 mod run;
+mod shrink;
 mod stream;
 mod tools;
 mod touch;
 
 pub use android::{smaller_screen, Android};
+pub use builds::{builds, Build};
+pub use catalog::{IosEntry, Toolbox};
 pub use console::Console;
 pub use device::{Device, Picture, Place, Stroke, ANDROID_PREFIX};
 pub use finger::Finger;

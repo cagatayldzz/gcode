@@ -175,7 +175,8 @@ panel reaches it through `Host::boards`, for one issue with its status or for th
 
 ## GitHub Actions
 
-`workflow_run_page` (paged like the other listings), `workflow_jobs`, `job_log`, `rerun_workflow_run` and `cancel_workflow_run`; other
+`workflow_run_page` (paged like the other listings), `workflow_run`, `workflow_jobs`, `job_log`, `job_log_page`, `rerun_workflow_run`,
+`rerun_workflow_job` and `cancel_workflow_run`; other
 services answer that runs are not available. A log is read up to `LOG_LIMIT` (512 KiB, the end is kept) and passes through
 `ws_activity::redact_text`. GitHub answers a log request with a redirect to a signed address on another host: it is followed once and
 without the token. **GitHub: Show Workflow Runs** in the command palette opens the dashboard (runs, jobs, log, and rerun or cancel after
@@ -184,8 +185,10 @@ a confirmation).
 ## Reviewing a pull request
 
 `review_status` reads a GitHub pull request's head commit, each reviewer's latest verdict (a plain comment does not undo an approval)
-and the check runs of the head commit. `submit_review` sends Approve, Request changes or Comment with optional line comments, always
-against the commit that was read: a pull request that moved is refused by the service and the error tells the user to refresh. Asking
+and the check runs and commit statuses of the head commit. `Outcome` sorts each into pending, passed, failed or incomplete, for the
+desktop app and the phone alike. `submit_review` sends Approve, Request changes or Comment with optional line comments, always
+against the commit that was read: the head is compared first, because the service accepts an approval of an older commit, and a pull
+request that moved is refused with an error that tells the user to refresh. Asking
 for changes without a message is refused before anything is sent. **GitHub: Review Pull Request** (command palette) asks for the number,
 shows both, and sends only after a confirmation.
 

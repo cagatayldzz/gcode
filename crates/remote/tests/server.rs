@@ -72,11 +72,19 @@ fn answers_old_and_new_phones() {
 /// Every listed capability is a method the computer reads, so that nothing is offered that would not be understood.
 #[test]
 fn lists_only_known_methods() {
-  let fields = json!({ "thread": "a", "text": "b", "project": "c", "request": "d", "decision": "allow", "answers": [], "path": "e", "terminal": "f", "days": 7, "port": 1, "image": "g", "number": 1, "title": "h", "source": "i", "target": "j", "head": "k", "verdict": "comment", "pages": 1, "run": 2, "job": 3,
+  let mut fields = json!({ "thread": "a", "text": "b", "project": "c", "request": "d", "decision": "allow", "answers": [], "path": "e", "terminal": "f", "days": 7, "port": 1, "image": "g", "number": 1, "title": "h", "source": "i", "target": "j", "head": "k", "verdict": "comment", "pages": 1, "run": 2, "job": 3,
     "attempt": 1, "device": "m", "action": "home", "max": 1, "quality": 1, "stroke": "up", "x": 1, "y": 1, "width": 1, "height": 1 });
+  // Added apart, as one literal of this size is more than the macro expands.
+  let draft = json!({ "name": "r", "prompt": "s", "project": "t", "agent": "u", "once": false, "every": "day", "time": "09:00", "weekday": 0, "zone": "Europe/London" });
+  let later = json!({ "automation": "n", "enabled": true, "extension": "o", "note": "p", "revision": "q", "pinned": true });
+  fields.as_object_mut().unwrap().extend(later.as_object().unwrap().clone());
   for capability in CAPABILITIES {
     let mut request = fields.clone();
     request["method"] = json!(capability);
+    // `draft` is a yes or no when opening a pull request and a whole form when saving an automation.
+    if *capability == "save_automation" {
+      request["draft"] = draft.clone();
+    }
     assert!(serde_json::from_value::<Method>(request).is_ok(), "{capability}");
   }
 }
