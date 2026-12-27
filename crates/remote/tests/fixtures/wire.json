@@ -369,8 +369,213 @@
       "method": "screen",
       "project": "/sample",
       "terminal": "1"
-    }
+    },
+    {
+      "id": 1,
+      "method": "previews"
+    },
+    {
+      "id": 1,
+      "method": "tunnel",
+      "port": 5173
+    },
+    {
+      "id": 1,
+      "method": "attach",
+      "thread": "thread-1",
+      "text": "Look",
+      "image": "/9j/"
+    },
+    {
+      "id": 1,
+      "method": "usage",
+      "profile": "default",
+      "days": 7
+    },
+    {
+      "id": 1,
+      "method": "settings"
+    },
+    { "id": 1, "method": "extensions", "project": "/sample" },
+    { "id": 1, "method": "toggle", "extension": "notes", "enabled": true },
+    { "id": 1, "method": "notes", "project": "/sample", "query": "plan" },
+    { "id": 1, "method": "note", "project": "/sample", "note": "n1" },
+    { "id": 1, "method": "createnote", "project": "/sample", "note": "n2", "title": "Plan", "text": "First" },
+    { "id": 1, "method": "editnote", "project": "/sample", "note": "n1", "revision": "abc", "title": "Plan", "text": "Second" },
+    { "id": 1, "method": "pinnote", "project": "/sample", "note": "n1", "pinned": true },
+    { "id": 1, "method": "deletenote", "project": "/sample", "note": "n1", "revision": "abc" },
+    {
+      "id": 1,
+      "method": "automations"
+    },
+    {
+      "id": 1,
+      "method": "save_automation",
+      "automation": "1",
+      "draft": {
+        "name": "Nightly",
+        "prompt": "Check the build",
+        "project": "/sample",
+        "agent": "assistant",
+        "once": false,
+        "every": "day",
+        "time": "09:00",
+        "weekday": 0,
+        "zone": "Europe/London"
+      }
+    },
+    {
+      "id": 1,
+      "method": "switch_automation",
+      "automation": "1",
+      "enabled": false
+    },
+    {
+      "id": 1,
+      "method": "run_automation",
+      "automation": "1"
+    },
+    { "id": 1, "method": "devices" },
+    { "id": 1, "method": "device", "device": "android:Pixel_9", "action": "start" },
+    { "id": 1, "method": "frame", "device": "android:Pixel_9", "max": 1280, "quality": 70 },
+    { "id": 1, "method": "touch", "device": "android:Pixel_9", "stroke": "down", "x": 5000, "y": 2500, "width": 720, "height": 1600 }
   ],
+  "usage": {
+    "profile": {
+      "id": "default",
+      "name": "Default",
+      "open": true
+    },
+    "days": 7,
+    "from": 1699400000,
+    "to": 1700000000,
+    "total": {
+      "tokens": 1200000,
+      "input": 200000,
+      "written": 100000,
+      "cached": 800000,
+      "output": 100000,
+      "thinking": 20000,
+      "cost": 1234.5,
+      "saved": 2.5,
+      "sessions": 1,
+      "unpriced": 0
+    },
+    "assistants": [
+      {
+        "name": "Assistant",
+        "totals": {
+          "tokens": 1200000,
+          "input": 200000,
+          "written": 100000,
+          "cached": 800000,
+          "output": 100000,
+          "thinking": 20000,
+          "cost": 1234.5,
+          "saved": 2.5,
+          "sessions": 1,
+          "unpriced": 0
+        }
+      }
+    ],
+    "accounts": [
+      {
+        "id": "assistant",
+        "assistant": "Assistant",
+        "account": "Built-in",
+        "chosen": true,
+        "limits": "known",
+        "read": 1700000000,
+        "windows": [
+          {
+            "window": "five_hours",
+            "used": 0.42,
+            "resets": 1700003600,
+            "said": null
+          },
+          {
+            "window": "week",
+            "used": 0.07,
+            "resets": null,
+            "said": "soon"
+          }
+        ],
+        "totals": {
+          "tokens": 1200000,
+          "input": 200000,
+          "written": 100000,
+          "cached": 800000,
+          "output": 100000,
+          "thinking": 20000,
+          "cost": 1234.5,
+          "saved": 2.5,
+          "sessions": 1,
+          "unpriced": 0
+        }
+      },
+      {
+        "id": "assistant/work",
+        "assistant": "Assistant",
+        "account": "Work",
+        "chosen": false,
+        "limits": "silent",
+        "read": 0,
+        "windows": [],
+        "totals": null
+      }
+    ]
+  },
+  "settings": {
+    "profiles": [
+      {
+        "id": "default",
+        "name": "Default",
+        "open": true
+      },
+      {
+        "id": "work",
+        "name": "Work",
+        "open": false
+      }
+    ],
+    "profile": "default",
+    "assistant": {
+      "name": "Assistant",
+      "conversations": true,
+      "mode": "Ask",
+      "plan": false
+    },
+    "general": {
+      "check_updates": true,
+      "auto_save": false,
+      "confirm_quit": true,
+      "keep_awake": "agent",
+      "persistent_terminals": false,
+      "shell_integration": true,
+      "branch_after_turn": false,
+      "merge_after_turn": false,
+      "comment_on_issues": false,
+      "verify_issues": false
+    },
+    "languages": [
+      {
+        "family": "rust",
+        "name": "Rust",
+        "enabled": true,
+        "program": "found",
+        "chosen": false,
+        "running": 1
+      },
+      {
+        "family": "python",
+        "name": "Python",
+        "enabled": false,
+        "program": "missing",
+        "chosen": false,
+        "running": 0
+      }
+    ]
+  },
   "refused_requests": [
     {
       "method": "shell"

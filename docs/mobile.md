@@ -13,7 +13,7 @@ conversation opens in Code, read from the folder the conversation works in; goin
 draft and place.
 
 The project is picked from the folder button. The app keeps, for one pairing and on the phone only, the open tab and conversation,
-drafts, the line each file was left at and, per project, the folder, file and terminal. Unpairing removes it. ⌘1 to ⌘4 change the
+drafts, the line each file was left at and, per project, the folder, file and terminal. Unpairing removes it. ⌘ and a number change the
 tab, ⌘N starts a conversation, ⌘R reads again and ⌘↩ sends.
 
 A link leads to a place; it never sends or answers anything:
@@ -33,6 +33,103 @@ its own. Paths are relative and may not leave that folder, by `..` or through a 
 three run off the interface thread. `terminals` and `screen` show the open terminals of a listed project or of the home folder (an
 empty name): the last 500 lines, with what looks like a secret replaced, which cannot promise to find every one. Files are sent as
 they are, so a paired phone can read every file of a listed project.
+
+## Automations
+
+The **Automations** tab lists the computer's scheduled tasks while its Automations extension is on. A new one is written blank or from
+a ready-made task; its words, project, agent and schedule can be changed; it can be paused, resumed and run now. Its runs are listed
+with their try, duration and failure, and each leads to its conversation, which is the run's log. Models and reasoning are chosen on
+the computer, and deleting stays there.
+
+The computer keeps the schedule and starts every run (`ws_ui`, `remote_automations.rs`, with `workspace/automations.rs`), so nothing
+depends on the phone being connected; the phone reads what happened when it next asks, every five seconds while the tab is open. The
+usual rules of a run hold: a project that is not trusted, or full access that was never confirmed, is refused and written into the
+history. A phone names only listed projects and agents that can talk. With the extension switched off the computer still lists the
+automations (`automations` says `"on": false`) and refuses to change or start them.
+
+A schedule's time of day is meant in its **time zone**: an IANA name, or empty for the computer's own clock, whatever zone the phone
+is in. Daily and weekly runs keep that time across clock changes; hourly ones count real hours from when they were saved. Changing the
+zone moves the next run to the written time there.
+
+## Usage and settings of the computer
+
+The app's own settings hold what is this device's: its appearance and a list of its keyboard shortcuts. Under **On your computer** are
+two read-only screens, for one profile at a time.
+
+- **Usage and limits** (`usage`): the limit windows of each account with the time they start again, and the tokens and estimated cost
+  of the last 24 hours or 7, 30 or 90 days, in all, per assistant and per account. The computer adds them up with the function its own
+  Usage page uses (`period_report`), from the same session logs, so both show the same figures for a period. Costs are estimates at
+  list prices. A figure the computer does not have (no session logs, no price, no reset time) is said to be missing, not zero. The
+  logs are the computer's, so the tokens of a period are not those of one profile; the limits follow what its conversations were told.
+- **Settings** (`settings`): what new conversations start with, how the computer behaves and whether each language server is on,
+  installed and running. Only the fields of `host_summary.rs` are sent: no token, path, command line or environment variable.
+
+The profile is picked on the phone and changes nothing on the computer. Only a profile with a window open there can be read, and
+picking another drops what was read at once. Opening the usage screen asks the assistants for their limits, at most once a minute.
+
+## Simulators and emulators
+
+The **Devices** area shows and controls the iOS simulators and Android emulators of the computer while the Simulator extension is
+on there. A device is started (without a window of its own), connected to and turned off; its screen takes touches, and there are
+Home, Android's Back and Recents, rotation, screenshots, recording, deep links, the last lines of the log and installing an app.
+What the computer lacks (Xcode, the Android SDK, AXe for touching a simulator) is listed under the devices.
+
+- The methods are `devices`, `device` (with an `action`), `frame` and `touch`. `ws-remote` holds the connected devices in its
+  `Hub` (`devices.rs`), which uses `ws-devices`; the interface only checks that the extension is on and that a named project is
+  listed.
+- Every request names its device, and the phone's viewer of a screen (`DeviceViewer`) belongs to one device, so switching cannot
+  send input to another. Touches are ten-thousandths of the picture together with the size of the screen it shows, which follows a
+  rotation. A simulator's rotation and its Home without AXe use Apple's menu, which acts on the window in front, so they are refused
+  while several simulators run.
+- Pictures and touches each have a connection of their own, apart from conversations. The phone asks for one picture at a time, so
+  a slow network gets fewer pictures instead of a queue, and asks for smaller ones when they arrive late.
+- Leaving the screen or the app gives the connection to the screen up. The computer also does so after 15 seconds without a request
+  and lifts a finger that stayed down for 10. The device goes on running.
+- A build to install is an `.apk`, or an `.app` below a folder named for `iphonesimulator`, found in a listed project; the phone
+  cannot name another file. A recording is kept in `recordings/` of the data directory, is finished after five minutes at the
+  latest, and is sent to the phone when it is at most 10 MB.
+
+## Extensions and notes
+
+Settings → Extensions on the phone lists the computer's extensions (`extensions`), marks the ones the selected project recommends and
+says what one needs: that it is not available yet, needs a newer app, or applies after a restart. `toggle` switches one as the
+Extensions view does; a paired phone is the authorization. `overview` names the extensions that run, so an extension's tab comes and
+goes with it.
+
+The Notes tab shows the notes of the selected project while Notes is on; switched off, every note request is refused. Each request
+names the project and the note, and the computer serves only a listed project. Search runs on the computer. What is written stays on
+the phone, by project and note, until it is saved.
+
+No side overwrites the other:
+
+- The document is changed under one lock (`Host::update_data`), by the desktop view and the phone's requests alike.
+- `editnote` and `deletenote` name the revision of the words that were on screen. A note that changed since is answered with a
+  conflict and the current note; the phone offers to keep its own text, save it as a new note or discard it.
+- The desktop view does the same: typing over a note that changed elsewhere goes into a "(conflicted copy)".
+- `createnote` carries an id the phone chose, so a request sent again makes no second note.
+
+The rules are in `crates/notebook`. When windows of several profiles list one project, the phone always gets the same profile's notes.
+
+## Previewing a development server
+
+A server is reachable from the phone only while it is switched on under Settings → Mobile → **Shared development servers**, which
+lists the servers started from the app in the listed projects. Shares are kept in memory: they end when the switch is turned off,
+when mobile access is switched off or renewed, and when the app quits.
+
+- The phone asks for the list with `previews` and opens `tunnel` with a port on a connection of its own. From the answer on, that
+  connection carries the bytes of one connection to the server (`preview.rs`), so HTTP, server-sent events and WebSockets, and with
+  them hot reload, work unchanged. An unlisted port is refused, and ending a share closes its tunnels. At most 32 are open; the
+  oldest gives way.
+- On the phone, `PreviewForwarder` listens on its own loopback address, at the same port when that is free, and the web view loads
+  `http://localhost:<port>/`. Other apps on the phone can reach that port too, so a connection is passed on only when its first
+  request carries a cookie made for this web view. The listener is closed when the page is left, the app goes to the back or the
+  share ends.
+- The page itself stays on the shared server; a link elsewhere opens in the phone's browser. A page that calls a server on another
+  port of the computer does not reach it: the cookie is not sent there, so the development server has to proxy such calls.
+- The page reports its console, errors and requests (`diagnostics.js`): addresses, statuses and console text, never headers or
+  bodies. What looks like a secret is replaced before it is kept, which cannot promise to find every one.
+- A screenshot, marked up with a finger, is sent with `attach` to the picked conversation as a JPEG of at most 1,600 pixels on its
+  longer side. The computer takes a JPEG or PNG of up to 2 MB and names the file itself (`picture.rs`).
 
 ## Pairing
 
@@ -65,8 +162,9 @@ line, one request at a time (a subscription, below, has a connection of its own)
 ← {"id":2,"unchanged":true}            or {"id":2,"ok":{…},"revision":"…"}   or {"id":2,"error":"…"}
 ```
 
-Methods: `overview`, `thread`, `watch`, `send`, `start`, `input`, `answer`, `reply`, `stop`, `folder`, `file`, `git`, `terminals`, `screen` (`crates/remote/src/protocol.rs`, and
-`apps/gcode-ios/Core` for the other end). The list of conversations is asked for again every three seconds while the app is in front; an
+Methods: `automations`, `save_automation`, `switch_automation`, `run_automation`, `overview`, `thread`, `watch`, `send`, `start`, `input`, `answer`, `reply`, `stop`, `folder`, `file`, `git`, `terminals`, `screen`, `previews`, `tunnel`, `attach`, `devices`, `device`, `frame`, `touch`, `usage`,
+`settings` (`crates/remote/src/protocol.rs`, and `apps/gcode-ios/Core` for the other end). The list of conversations is asked for
+again every three seconds while the app is in front; an
 unchanged answer costs a few bytes. Connections, line length and waiting times are limited (`server.rs`).
 
 ## Following a conversation
@@ -219,6 +317,8 @@ swift test --package-path apps/gcode-ios/Core
 | What | Where |
 | --- | --- |
 | the computer's encoder and reader, and the phone's, against the same answers and requests | `crates/remote/tests/fixtures/wire.json`, read by `tests/wire.rs`, `tests/server.rs` and `WireTests.swift`: supported values, fields nobody knows, malformed lines |
+| the tunnel: unshared ports, revocation, both directions; pictures that are kept | `tests/preview.rs` |
+| a fixture page updating over WebSocket in a web view, and its marked screenshot reaching a conversation | `PreviewWorkflowTests.swift`, on the Mac against `fixtures/paired_host.rs` |
 | handshakes of old and new peers | `fixtures/handshake.json`, read by both sides |
 | the paired workflow on a clean simulator: pairing, start, streaming, a lost connection, approval, stop, opening again, unpairing | `UITests`, against `fixtures/paired_host.rs` |
 

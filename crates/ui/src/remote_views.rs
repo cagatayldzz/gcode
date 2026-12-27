@@ -6,7 +6,7 @@ use crate::strings::tr;
 use gpui_kit::*;
 use serde_json::{json, Value};
 use std::path::PathBuf;
-use ws_remote::{BrowseError, Method, Place};
+use ws_remote::{BrowseError, DeviceAction, Method, Place};
 
 /// The rows of a terminal sent to the phone, from the end.
 const SCREEN_LINES: usize = 500;
@@ -39,7 +39,7 @@ fn root(place: &Place, cx: &App) -> Result<PathBuf, String> {
 }
 
 /// Refuses a project the computer does not list.
-fn listed(project: &str, cx: &App) -> Result<(), String> {
+pub(crate) fn listed(project: &str, cx: &App) -> Result<(), String> {
   if host::projects(cx).contains_key(project) {
     Ok(())
   } else {
@@ -48,8 +48,11 @@ fn listed(project: &str, cx: &App) -> Result<(), String> {
 }
 
 /// The work for a request that reads the disk; `None` for every other request.
-pub(crate) fn job(method: &Method, cx: &App) -> Option<Result<Job, String>> {
+pub(crate) fn job(method: &Method, cx: &mut App) -> Option<Result<Job, String>> {
   Some(match method {
+    Method::Usage { profile, days } => crate::remote_summary::usage(profile.as_deref(), *days, cx),
+    Method::Settings { profile } => crate::remote_summary::settings(profile.as_deref(), cx),
+    Method::Devices | Method::Device { .. } | Method::Frame { .. } | Method::Touch { .. } => devices(method.clone(), cx),
     Method::Folder { place, path } => root(place, cx).map(|root| {
       let path = path.clone();
       Box::new(move || ws_remote::folder(&root, &path).map_err(words)) as Job
@@ -59,8 +62,55 @@ pub(crate) fn job(method: &Method, cx: &App) -> Option<Result<Job, String>> {
       Box::new(move || ws_remote::file(&root, &path).map_err(words)) as Job
     }),
     Method::Git { place } => root(place, cx).map(|root| Box::new(move || ws_remote::git_state(&root).map_err(words)) as Job),
-    _ => return None,
+    method => match method.hosted_project() {
+      Some(project) => hosting(method.clone(), project, cx),
+      None => return crate::remote_extensions::job(method, cx),
+    },
   })
+}
+
+/// The work for a request about a simulator or emulator. They belong to the Simulator extension, so a phone reaches them only
+/// while that is on.
+fn devices(method: Method, cx: &App) -> Result<Job, String> {
+  let hub = cx.try_global::<crate::remote::RemoteAccess>().and_then(|remote| remote.devices());
+  let hub = hub.filter(|_| crate::extensions::is_active("simulator", cx)).ok_or_else(|| tr("remoteNoDevices").to_string())?;
+  // Builds are looked for in a project, which has to be one the computer lists.
+  if let Method::Device { action: DeviceAction::Builds { project } | DeviceAction::Install { project, .. }, .. } = &method {
+    listed(project, cx)?;
+  }
+  Ok(Box::new(move || match method {
+    Method::Devices => Ok(hub.list()),
+    Method::Frame { device, max, quality } => hub.frame(&device, max, quality),
+    Method::Touch { device, stroke, x, y, width, height } => hub.touch(&device, stroke, x, y, width, height),
+    Method::Device { device, action } => {
+      let logs = action == DeviceAction::Logs;
+      let mut answer = hub.act(&device, action)?;
+      // A log can hold what an app printed by mistake, so what looks like a secret is replaced as on a terminal's screen.
+      if let Some(text) = answer["text"].as_str().filter(|_| logs) {
+        answer["text"] = ws_terminal::redact(text, &[]).into();
+      }
+      Ok(answer)
+    }
+    _ => Err(tr("remoteNoDevices").to_string()),
+  }))
+}
+
+/// The work for a request about the hosting service of a listed project, with the accounts of the window that lists it.
+fn hosting(method: Method, project: &str, cx: &App) -> Result<Job, String> {
+  let gone = || tr("remoteNoProject").to_string();
+  let accounts = host::windows(cx)
+    .into_iter()
+    .map(|(_, workspace)| workspace)
+    .find(|workspace| workspace.read(cx).remote_projects().iter().any(|(path, _)| path == project))
+    .map(|workspace| workspace.read(cx).remote_accounts(cx))
+    .ok_or_else(gone)?;
+  let root = PathBuf::from(project);
+  // The remote, the Keychain and the service are all read off the interface thread.
+  Ok(Box::new(move || {
+    let target = ws_git::remote_url(&root).and_then(|url| accounts.for_remote(&url, &accounts.keychain()));
+    let (connection, repository) = target.ok_or_else(|| tr("commonNoConnected").to_string())?;
+    ws_remote::hosted(&method, &root, &connection, &repository)
+  }))
 }
 
 /// The folder whose terminals a request means: a listed project's, or the home folder for an empty name.

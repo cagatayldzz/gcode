@@ -17,17 +17,22 @@ workspace = true
 doctest = false
 
 [dependencies]
+base64 = "0.23.1"
 rcgen = { version = "0.14.12", default-features = false, features = ["crypto", "ring"] }
 ring = "0.17.14"
 rustls = { version = "0.23.49", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 serde = { version = "1", features = ["derive"] }
 serde_json.workspace = true
 ws-conversation.workspace = true
+ws-devices.workspace = true
 ws-git.workspace = true
+ws-hosting.workspace = true
 ws-product.workspace = true
 ws-storage.workspace = true
 
 [dev-dependencies]
+# Makes and reads the pictures of the device tests.
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
 tempfile = "3.27.0"
 
 # The double of the desktop app that the mobile app's workflow test pairs with (scripts/ci/test-mobile.sh).

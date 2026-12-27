@@ -6,6 +6,15 @@ use crate::assistants::{chosen, default_mode, named, unrestricted, Choice};
 use crate::strings::tr;
 use ws_conversation::Conversation;
 
+/// What a window knows about usage, gathered on the interface thread for the work off it.
+pub(crate) struct RemoteUsage {
+  /// Each sign-in with what is known of its limits, and whether new conversations use it.
+  pub accounts: Vec<(crate::usage_window::Assistant, Option<crate::usage_window::Answer>, bool)>,
+  /// The log folders, each with its added account.
+  pub homes: Vec<(ws_conversation::Agent, Option<String>, PathBuf)>,
+  pub logs: std::sync::Arc<std::sync::Mutex<ws_conversation::Cache>>,
+}
+
 // What a window holds, for the phone.
 impl Workspace {
   /// The name a conversation's project goes by.
@@ -21,6 +30,48 @@ impl Workspace {
   pub(crate) fn remote_projects(&self) -> Vec<(String, String)> {
     let listed = self.projects.projects.iter().filter(|project| project.listed && project.path.is_dir());
     listed.map(|project| (project.path.to_string_lossy().into_owned(), self.remote_project_name(&project.path))).collect()
+  }
+
+  /// Asks the assistants for their limits and reads whose each account is, as opening the Usage page does.
+  pub(crate) fn remote_ask_usage(&mut self, cx: &mut Context<Self>) {
+    self.read_account_names(cx);
+    self.refresh_usage(cx);
+  }
+
+  /// What the phone's usage summary is made of: the sign-ins with their limits, the folders of their logs, and the cache the
+  /// logs are read through, which the Usage page shares.
+  pub(crate) fn remote_usage(&self, cx: &App) -> RemoteUsage {
+    let mut answers = self.usage_answers(cx);
+    let chosen = self.global_account(cx);
+    let accounts = self.usage_assistants(cx).into_iter().map(|assistant| {
+      let key = (assistant.id.clone(), assistant.account.clone());
+      let chosen = chosen.as_ref() == Some(&key);
+      (assistant, answers.remove(&key), chosen)
+    });
+    RemoteUsage { accounts: accounts.collect(), homes: self.usage_homes(cx), logs: self.usage_logs.clone() }
+  }
+
+  /// The hosting accounts connected in this window's profile.
+  pub(crate) fn remote_accounts(&self, cx: &App) -> ws_hosting::Accounts {
+    self.settings.read(cx).accounts.clone()
+  }
+
+  /// The settings in force in this window. They are not all safe to send; the caller picks what is.
+  pub(crate) fn remote_preferences<'a>(&self, cx: &'a App) -> &'a ws_storage::Preferences {
+    &self.settings.read(cx).preferences
+  }
+
+  /// Where extensions keep the data of this window's profile.
+  pub(crate) fn remote_data_root(&self) -> PathBuf {
+    self.profile.dir().join("extension-data")
+  }
+
+  /// Has the view of an extension read its data again after a paired phone changed it.
+  pub(crate) fn remote_refresh_extension(&mut self, extension: &str, cx: &mut Context<Self>) {
+    let prefix = crate::settings::contributed_id(extension, "");
+    for contributed in self.contributed.iter().filter(|contributed| contributed.id.starts_with(&prefix)) {
+      contributed.view.update(cx, |view, cx| view.refresh(cx));
+    }
   }
 
   /// The conversations of the window.

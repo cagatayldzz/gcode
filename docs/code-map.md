@@ -17,7 +17,7 @@ repository/
 │   │   ├── tests/                    headless tests (window render, highlighting, layouts…)
 │   │   ├── src/frame_profile.rs      native frame profile, feature `frame-profile` (see frame-delivery.md)
 │   │   └── benches/performance.rs    benchmark suite
-│   ├── remote/            ws-remote: TLS server, pairing and protocol of mobile access (see mobile.md)
+│   ├── remote/            ws-remote: TLS server, pairing and protocol of mobile access, and the devices a phone controls (see mobile.md)
 │   ├── product/           ws-product: the name, as constants generated from product.toml
 │   ├── debugger/          ws-debugger: debugging through the Debug Adapter Protocol (finding lldb-dap or debugpy, building the test, the session and the breakpoints)
 │   ├── process/           ws-process: how every external program is run and stopped (one invocation, one stop request, bounded output)
@@ -75,7 +75,7 @@ desktop entry point depends on `app` alone, and that no crate is named after the
 
 | Rule | Why |
 | --- | --- |
-| An extension depends only on `ws-extensions`, `ws-storage`, `ws-tracker`, `ws-process` and `ws-product` | an extension reaches the app through the `Host` contract, never through Git, hosting or the interface |
+| An extension depends only on `ws-extensions`, `ws-notebook`, `ws-storage`, `ws-tracker`, `ws-devices`, `ws-process` and `ws-product` | an extension reaches the app through the `Host` contract, never through Git, hosting or the interface |
 | The foundation crates (`ws-product`, `ws-activity`, `ws-process`, `ws-version`) depend on nothing but each other | everything may use them, so they must not pull anything in |
 | Every listed dependency is mentioned in the source of the package that lists it | an unused dependency is removed; a dependency that only switches a feature on is listed in `SILENT` in the test, with the reason (none today) |
 | A package is named `ws-<folder>` | one name for one thing; code that cannot be found by its folder is hard to find |
@@ -130,7 +130,7 @@ compiles every package of the workspace with its tests and benchmarks on each pl
 | `workspace/tool_servers.rs` | the tool servers and instruction files in Project settings, their approval and what an assistant is started with |
 | `chat/checkpoint.rs`, `workspace/checkpoints.rs` | the files are saved before each turn; putting what a conversation changed back to before a message |
 | `project_modal.rs`, `assistants.rs` | the project settings dialog; the assistants, the user's changes to them and the line that starts one |
-| `agent_settings.rs`, `agent_accounts.rs`, `automations_page.rs`, `workspace/automations.rs` | Settings → Agents and Agent accounts, the Automations page; the schedule's runs (stored values in `ws_storage::agents`) |
+| `agent_settings.rs`, `agent_accounts.rs`, `automations_page.rs`, `workspace/automations.rs` | Settings → Agents and Agent accounts, the Automations page; the schedule's runs (stored values in `ws_storage::agents`; `remote_automations.rs` for the phone) |
 | `settings_window/`, `workspace/settings_actions.rs` | the pages of Settings (`profile`, `layout`, `models`, `library` for Skills, Connectors, Storage and Archive, `system`) and what they ask of the window |
 | `account_names.rs` | the person's name behind an agent sign-in and its masked form, for the account choice of a new conversation |
 | `workspace/git_panel.rs` | the Git tab: branch header and actions, commit box, changed files, graph |
@@ -212,6 +212,7 @@ compiles every package of the workspace with its tests and benchmarks on each pl
 | **`ws-storage`** | `data_dir`, `write_atomic`/`write_json`/`read_json`, `Preferences`, `ProjectList`, `ProfileList`, `WindowPlacement` |
 | **`ws-index`** | `ProjectIndex` (every file the ignore rules let through), `fuzzy::{score, rank}`, `highlight::{Language, Role, Highlights}` |
 | **`ws-hosting`** | `Account`, `Accounts`, `TokenStore` (`KeychainStore`, `MemoryStore`), `verify`, `repositories`, `pull_requests`, `create_pull_request`, `RepoRef`, `web_repository` |
+| **`ws-notebook`** | The notes of a project and their revision checks, for the Notes extension and mobile access |
 | **`ws-extensions`** | `Extension`, `Panel`, `Host`, `Event`, `Effect`, `View`/`Node`, `Task`, `Enablement`, `Registry` |
 | **`ws-commitgen`** | `Config` (`commit.json`), `generate`, `split_diff`, `parse_message`, `system_prompt` |
 | **`ws-conversation`** | `Provider` and `Protocol` (one adapter per assistant in `provider/`, see below), `Process` and `Start` (an assistant that talks in lines), `parse`, `Conversation`, `save` and `load_all`, `history` (`scan` and `report` over the assistants' session logs, priced by `prices.json`) |
@@ -250,6 +251,9 @@ that file. The cost shown in a conversation is only what the program reports.
 | a file gCode saves | `crates/storage/src/` and [Persistence](./persistence.md) |
 
 ## Benchmarks and budgets
+
+The baseline of whole workloads (idle cost, memory, first visible text, streaming frames, queue depth, rows read), with thresholds
+from the spread of repeated runs, is in [Performance baseline](./performance-baseline.md).
 
 A conversation draws only what is in sight (`chat.rs`, a `list` with an item for each block of a turn, such as the message, a
 group of steps or the answer; `chat_rows.rs`), so a turn of hundreds of steps costs no more per frame than a short one. The

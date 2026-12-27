@@ -8,6 +8,7 @@ use crate::Signal;
 use serde::Deserialize;
 use serde_json::Value;
 use std::sync::mpsc::Sender;
+use ws_storage::{Every, Schedule};
 
 /// Raised when a change would break a phone that is not updated.
 pub const PROTOCOL_VERSION: u32 = 1;
@@ -17,8 +18,53 @@ pub const OLDEST_PHONE_VERSION: u32 = 1;
 
 /// The methods this computer answers, told to the phone so that it offers only those. A computer that lists none answers the ones
 /// of version 1, so a new method has to be added here to be offered.
-pub const CAPABILITIES: &[&str] =
-  &["overview", "thread", "watch", "send", "start", "input", "answer", "reply", "stop", "folder", "file", "git", "terminals", "screen"];
+pub const CAPABILITIES: &[&str] = &[
+  "overview",
+  "thread",
+  "watch",
+  "send",
+  "start",
+  "input",
+  "answer",
+  "reply",
+  "stop",
+  "folder",
+  "file",
+  "git",
+  "terminals",
+  "screen",
+  "previews",
+  "tunnel",
+  "attach",
+  "usage",
+  "settings",
+  "automations",
+  "save_automation",
+  "switch_automation",
+  "run_automation",
+  "devices",
+  "device",
+  "frame",
+  "touch",
+  "pulls",
+  "pull_draft",
+  "open_pull",
+  "pull",
+  "pull_diff",
+  "pull_review",
+  "runs",
+  "run_jobs",
+  "job_log",
+  "rerun_run",
+  "extensions",
+  "toggle",
+  "notes",
+  "note",
+  "createnote",
+  "editnote",
+  "pinnote",
+  "deletenote",
+];
 
 /// Whose folder a look at files or the repository means: a listed project's, or the one a conversation works in.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
@@ -29,6 +75,57 @@ pub struct Place {
   pub thread: Option<String>,
 }
 
+/// What a finger does on a device's screen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TouchStroke {
+  Down,
+  Move,
+  Up,
+}
+
+/// What can be done with one device.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(tag = "action", rename_all = "lowercase")]
+pub enum DeviceAction {
+  /// Starts the device, or connects to one that runs already, so that its screen can be read.
+  Start,
+  /// Turns the device off.
+  Stop,
+  /// Gives up the connection to the screen; the device goes on running.
+  Release,
+  Home,
+  /// Android's back key.
+  Back,
+  /// Android's list of recent apps.
+  Recents,
+  /// A quarter turn.
+  Rotate,
+  /// Opens a deep link or web address.
+  Link {
+    url: String,
+  },
+  /// The last lines of the device's log.
+  Logs,
+  /// The screen as a PNG.
+  Screenshot,
+  /// Starts recording the screen.
+  Record,
+  /// Stops the recording and keeps its video on the computer.
+  Finish,
+  /// The video that was last recorded.
+  Video,
+  /// The apps a listed project has built for this kind of device.
+  Builds {
+    project: String,
+  },
+  /// Installs one of those builds and opens it.
+  Install {
+    project: String,
+    build: String,
+  },
+}
+
 /// What the user decided about a permission or a plan.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -37,6 +134,57 @@ pub enum Decision {
   /// Allow this tool for the rest of the conversation.
   Always,
   Deny,
+}
+
+/// An automation as the phone's form writes it. What it does not offer, such as the model, stays as it was.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct AutomationDraft {
+  pub name: String,
+  pub prompt: String,
+  /// The path of a listed project.
+  pub project: String,
+  /// The id of an agent that can talk as a conversation.
+  pub agent: String,
+  pub once: bool,
+  pub every: Every,
+  /// `HH:MM` on the clock of the zone; not looked at for an hourly one.
+  pub time: String,
+  /// The day of a weekly one, Monday being 0.
+  pub weekday: i8,
+  /// An IANA time zone name; empty follows the computer's clock.
+  pub zone: String,
+}
+
+// Reading the written schedule.
+impl AutomationDraft {
+  /// When it runs; nothing when a time is needed and the one written is not hours and minutes.
+  pub fn schedule(&self) -> Option<Schedule> {
+    let hourly = !self.once && self.every == Every::Hour;
+    let written = self.time.split_once(':').and_then(|(hour, minute)| Some((hour.parse().ok()?, minute.parse().ok()?)));
+    let (hour, minute) = if hourly { written.unwrap_or_default() } else { written? };
+    Some(Schedule { once: self.once, every: self.every, hour, minute, weekday: self.weekday, zone: self.zone.clone() })
+  }
+}
+
+/// What a review of a pull request says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Verdict {
+  Approve,
+  /// Asks for changes.
+  Changes,
+  Comment,
+}
+
+/// A comment a review puts on one line of the diff.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct LineNote {
+  pub path: String,
+  pub line: u32,
+  /// The comment is about a removed line, numbered as in the old file.
+  #[serde(default)]
+  pub old: bool,
+  pub body: String,
 }
 
 /// One request of a paired phone.
@@ -88,6 +236,150 @@ pub enum Method {
   Terminals { project: String },
   /// What one of those terminals shows.
   Screen { project: String, terminal: String },
+  /// The simulators and emulators of the computer and what is missing for them.
+  Devices,
+  /// Does something with one device.
+  Device {
+    device: String,
+    #[serde(flatten)]
+    action: DeviceAction,
+  },
+  /// The picture of a connected device's screen, its longer side at most `max` pixels.
+  Frame { device: String, max: u32, quality: u8 },
+  /// A finger on a device's screen. `x` and `y` are ten-thousandths across and down the picture of `width` by `height` pixels.
+  Touch { device: String, stroke: TouchStroke, x: u16, y: u16, width: u32, height: u32 },
+  /// The development servers the user shared with the phone. The server answers this itself.
+  Previews,
+  /// Turns the connection into a pipe to one shared server. The server answers this itself.
+  Tunnel { port: u16 },
+  /// A message with a picture, such as an annotated screenshot; `image` is a JPEG or PNG in base64.
+  Attach { thread: String, text: String, image: String },
+  /// What the accounts of a profile have used: their limits now, and the tokens and cost of the last `days` days. Without a
+  /// profile, the one the computer used last.
+  Usage {
+    #[serde(default)]
+    profile: Option<String>,
+    days: u32,
+  },
+  /// The settings of the computer that are in force for a profile. Nothing secret is among them, and nothing can be changed.
+  Settings {
+    #[serde(default)]
+    profile: Option<String>,
+  },
+  /// The scheduled tasks with their runs, and what a new one can be made of.
+  Automations,
+  /// Changes the automation of this id, or makes a new one without it.
+  #[serde(rename = "save_automation")]
+  SaveAutomation {
+    #[serde(default)]
+    automation: Option<String>,
+    draft: AutomationDraft,
+  },
+  /// Pauses or resumes one.
+  #[serde(rename = "switch_automation")]
+  SwitchAutomation { automation: String, enabled: bool },
+  /// Starts one run now, on the computer.
+  #[serde(rename = "run_automation")]
+  RunAutomation { automation: String },
+  /// The open pull requests of a listed project's repository.
+  Pulls { project: String },
+  /// The branches a new pull request of the project would start with.
+  #[serde(rename = "pull_draft")]
+  PullDraft { project: String },
+  /// Opens a pull request. The branch has to be on the service already; the phone cannot push it.
+  #[serde(rename = "open_pull")]
+  OpenPull {
+    project: String,
+    title: String,
+    #[serde(default)]
+    body: String,
+    source: String,
+    target: String,
+    #[serde(default)]
+    draft: bool,
+  },
+  /// The commit, reviews, checks and merge check of one pull request.
+  Pull { project: String, number: u64 },
+  /// Its changes and the comments on their lines.
+  #[serde(rename = "pull_diff")]
+  PullDiff { project: String, number: u64 },
+  /// A review of the commit `head`, which is refused when the pull request has moved past it.
+  #[serde(rename = "pull_review")]
+  PullReview {
+    project: String,
+    number: u64,
+    head: String,
+    verdict: Verdict,
+    #[serde(default)]
+    body: String,
+    #[serde(default)]
+    comments: Vec<LineNote>,
+  },
+  /// The newest workflow runs, `pages` pages of them.
+  Runs { project: String, pages: u32 },
+  /// One run as it is now, with its jobs.
+  #[serde(rename = "run_jobs")]
+  RunJobs { project: String, run: u64 },
+  /// The part of a job's log that ends before the byte `before`, or its end.
+  #[serde(rename = "job_log")]
+  JobLog {
+    project: String,
+    job: u64,
+    #[serde(default)]
+    before: Option<u64>,
+  },
+  /// Starts a finished run again, or one job of it. `attempt` is the one that was confirmed.
+  #[serde(rename = "rerun_run")]
+  RerunRun {
+    project: String,
+    run: u64,
+    attempt: u64,
+    #[serde(default)]
+    job: Option<u64>,
+  },
+  /// The extensions of the computer, with the ones `project` recommends marked.
+  Extensions {
+    #[serde(default)]
+    project: Option<String>,
+  },
+  /// Switches an extension on or off.
+  Toggle { extension: String, enabled: bool },
+  /// The notes of a listed project that have `query`.
+  Notes {
+    project: String,
+    #[serde(default)]
+    query: String,
+  },
+  /// One note of a listed project, with its revision.
+  Note { project: String, note: String },
+  /// A new note. The phone names its id, so that sending the request again does not make a second one.
+  CreateNote { project: String, note: String, title: String, text: String },
+  /// New words for a note that still has this revision.
+  EditNote { project: String, note: String, revision: String, title: String, text: String },
+  /// Pins or unpins a note.
+  PinNote { project: String, note: String, pinned: bool },
+  /// Deletes a note that still has this revision.
+  DeleteNote { project: String, note: String, revision: String },
+}
+
+// Sorting requests.
+impl Method {
+  /// The project whose hosting service a request is about.
+  pub fn hosted_project(&self) -> Option<&str> {
+    match self {
+      Self::Pulls { project }
+      | Self::PullDraft { project }
+      | Self::OpenPull { project, .. }
+      | Self::Pull { project, .. }
+      | Self::PullDiff { project, .. }
+      | Self::PullReview { project, .. }
+      | Self::Runs { project, .. }
+      | Self::RunJobs { project, .. }
+      | Self::JobLog { project, .. }
+      | Self::RerunRun { project, .. } => Some(project),
+      _ => None,
+    }
+  }
 }
 
 /// A request waiting for the application's answer.

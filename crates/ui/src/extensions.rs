@@ -61,6 +61,40 @@ fn with_state<T>(cx: &App, read: impl FnOnce(&Registry, &Enablement) -> T) -> T 
   }
 }
 
+/// The extensions that are running, by id.
+pub(crate) fn active_ids(cx: &App) -> Vec<&'static str> {
+  with_state(cx, |registry, enablement| {
+    registry.all().iter().filter(|extension| enablement.is_active(extension.info())).map(|extension| extension.info().id).collect()
+  })
+}
+
+/// Every extension of the build with the choice of the user.
+pub(crate) fn all_entries(cx: &App) -> Vec<Entry> {
+  with_state(cx, |registry, enablement| {
+    registry
+      .all()
+      .iter()
+      .map(|extension| {
+        let info = *extension.info();
+        Entry { info, enabled: enablement.is_switched_on(&info), restart_due: enablement.restart_due(&info) }
+      })
+      .collect()
+  })
+}
+
+/// Keeps the user's choice for an extension and brings every window in line with it.
+pub(crate) fn switch(id: &str, enabled: bool, cx: &mut App) -> Result<Info, String> {
+  if !cx.has_global::<ExtensionState>() {
+    return Err(tr("extensionsExtensionNot").to_string());
+  }
+  let result = cx.update_global::<ExtensionState, _>(|state, _| {
+    let info = *state.registry.get(id).ok_or_else(|| tr("extensionsExtensionNot").to_string())?.info();
+    state.enablement().set(&info, enabled).map(|()| info).map_err(|error| error.to_string())
+  });
+  cx.refresh_windows();
+  result
+}
+
 /// Whether the extension `id` is running: switched on, and for one that needs a restart, switched on when the app started.
 pub fn is_active(id: &str, cx: &App) -> bool {
   with_state(cx, |registry, enablement| registry.get(id).is_some_and(|extension| enablement.is_active(extension.info())))
@@ -128,20 +162,16 @@ impl ExtensionsPanel {
 
   /// Switches an extension on or off for every window. One that needs a restart says so and waits for it.
   pub(crate) fn set_enabled(&mut self, id: &str, enabled: bool, window: &mut Window, cx: &mut Context<Self>) {
-    let result = cx.update_global::<ExtensionState, _>(|state, _| {
-      let info = *state.registry.get(id).ok_or_else(|| ws_extensions::ExtensionError::new(tr("extensionsExtensionNot")))?.info();
-      state.enablement().set(&info, enabled).map(|()| info)
-    });
+    let result = switch(id, enabled, cx);
     match result {
       Ok(info) if info.restart => {
         let restart = if enabled { "Restart {} to switch {} on." } else { "Restart {} to switch {} off." };
         window.push_notification(Notification::info(trf(restart, &[&ws_product::NAME, &info.name])), cx);
       }
       Ok(_) => {}
-      Err(error) => window.push_notification(crate::failure(error.to_string()), cx),
+      Err(error) => window.push_notification(crate::failure(error), cx),
     }
     cx.emit(ExtensionsChanged);
-    cx.refresh_windows();
     cx.notify();
   }
 
