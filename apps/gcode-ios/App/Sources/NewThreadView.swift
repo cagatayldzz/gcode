@@ -6,7 +6,7 @@ struct NewThreadView: View {
   /// Opens the conversation that was started.
   let started: (String) -> Void
 
-  @Environment(AppModel.self) private var model
+  @Environment(Session.self) private var session
   @Environment(\.dismiss) private var dismiss
   @State private var project = ""
   @State private var text = ""
@@ -16,7 +16,7 @@ struct NewThreadView: View {
     NavigationStack {
       Form {
         Picker("Project", selection: $project) {
-          ForEach(model.overview?.projects ?? []) { Text($0.name).tag($0.path) }
+          ForEach(session.overview?.projects ?? []) { Text($0.name).tag($0.path) }
         }
         TextField("What should be done?", text: $text, axis: .vertical)
           .lineLimit(4...12)
@@ -34,7 +34,7 @@ struct NewThreadView: View {
       }
       .failureAlert()
       .onAppear {
-        if project.isEmpty { project = model.overview?.projects.first?.path ?? "" }
+        if project.isEmpty { project = session.overview?.projects.first?.path ?? "" }
       }
     }
   }
@@ -42,7 +42,7 @@ struct NewThreadView: View {
   private func start() {
     sending = true
     Task {
-      if let thread = await model.start(project: project, text: text) {
+      if let thread = await session.start(project: project, text: text) {
         dismiss()
         started(thread)
       }

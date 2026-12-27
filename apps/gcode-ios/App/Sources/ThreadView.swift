@@ -5,7 +5,7 @@ import SwiftUI
 struct ThreadView: View {
   let thread: String
 
-  @Environment(AppModel.self) private var model
+  @Environment(Session.self) private var session
   @Environment(\.scenePhase) private var phase
   @State private var detail: ThreadDetail?
   @State private var revision: String?
@@ -20,7 +20,7 @@ struct ThreadView: View {
     ScrollViewReader { proxy in
       ScrollView {
         LazyVStack(alignment: .leading, spacing: 12) {
-          if let problem = model.problem {
+          if let problem = session.problem {
             Label(problem, systemImage: "wifi.exclamationmark").font(.footnote).foregroundStyle(.orange)
           }
           if let detail {
@@ -39,7 +39,7 @@ struct ThreadView: View {
       }
     }
     .overlay {
-      if detail == nil && model.problem == nil { ProgressView() }
+      if detail == nil && session.problem == nil { ProgressView() }
     }
     .safeAreaInset(edge: .bottom) { composer }
     .navigationTitle(detail?.summary.title ?? "")
@@ -89,7 +89,7 @@ struct ThreadView: View {
       if detail?.working == true {
         Button("Stop", systemImage: "stop.circle.fill", role: .destructive) {
           Task {
-            await model.perform(.stop(thread: thread))
+            await session.perform(.stop(thread: thread))
             await look()
           }
         }
@@ -111,7 +111,7 @@ struct ThreadView: View {
     sending = true
     Task {
       // The text stays in the field when it could not be sent.
-      if await model.perform(.send(thread: thread, text: message)) {
+      if await session.perform(.send(thread: thread, text: message)) {
         if text == message { text = "" }
         atEnd = true
       }
@@ -121,7 +121,7 @@ struct ThreadView: View {
   }
 
   private func look() async {
-    if let (value, new) = await model.look(at: thread, known: revision) {
+    if let (value, new) = await session.look(at: thread, known: revision) {
       detail = value
       revision = new
     }

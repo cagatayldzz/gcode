@@ -3,8 +3,16 @@ import Foundation
 import Network
 import Security
 
+/// What a session needs of the connection to a computer, so that tests can stand in for it.
+public protocol RemoteCalling: Sendable {
+  /// Sends a request and reads its answer.
+  func call<Value: Decodable & Sendable>(_ request: Request, as type: Value.Type, known: String?) async throws -> Answer<Value>
+  /// Ends the connection for good: what waits fails and nothing is sent afterwards.
+  func close() async
+}
+
 /// The connection to the paired computer. Requests go one at a time; a broken connection is opened again by the next request.
-public actor Client {
+public actor Client: RemoteCalling {
   /// The longest a host is tried before the next one.
   private static let connectPatience: Duration = .seconds(5)
   /// The longest an answer is waited for, a little more than the computer takes to give up.
@@ -21,6 +29,10 @@ public actor Client {
   private var last: Task<Void, Never>?
   /// The host that answered last, tried first.
   private var preferred: String?
+  /// What the computer said of itself when it was last greeted; kept while the connection is closed.
+  public private(set) var host: HostInfo?
+  /// Set once the pairing is given up, so that a waiting request cannot open the connection again.
+  private var closed = false
 
   public init(pairing: Pairing) {
     self.pairing = pairing
@@ -37,8 +49,14 @@ public actor Client {
     return try await task.value
   }
 
-  /// Closes the connection.
-  public func disconnect() {
+  /// Closes the connection and refuses every later request.
+  public func close() {
+    closed = true
+    disconnect()
+  }
+
+  /// Drops the connection; the next request opens a new one.
+  private func disconnect() {
     connection?.cancel()
     connection = nil
     buffer.removeAll()
@@ -47,6 +65,8 @@ public actor Client {
   /// One exchange over the open connection, opening it first when needed.
   private func perform<Value: Decodable & Sendable>(_ request: Request, as type: Value.Type, known: String?) async throws -> Answer<Value> {
     let connection = try await open()
+    // Checked after the greeting and before anything is written. The connection stays usable.
+    if let needed = request.capability, host?.capabilities.contains(needed) != true { throw RemoteError.unsupported }
     do {
       return try decodeAnswer(await exchange(request, over: connection, known: known), as: type)
     } catch let error as RemoteError {
@@ -70,7 +90,14 @@ public actor Client {
       hosts.insert(preferred, at: 0)
     }
     for host in hosts {
+      // Closing may happen while an earlier host is tried.
+      guard !closed else { break }
       guard let connection = try? await connect(to: host) else { continue }
+      // Or while this one was connecting, when there was nothing to cancel yet.
+      guard !closed else {
+        connection.cancel()
+        break
+      }
       self.connection = connection
       do {
         let line = try await exchange(.hello(token: pairing.token), over: connection, known: nil)

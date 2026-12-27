@@ -11,10 +11,13 @@ struct MobileApp: App {
   var body: some Scene {
     WindowGroup {
       Group {
-        if model.pairing == nil {
-          PairingView()
-        } else {
+        if let session = model.session {
+          // A new pairing rebuilds the screens, so that the path, sheets and loaded text of the old computer are gone.
           ThreadListView()
+            .environment(session)
+            .id(session.id)
+        } else {
+          PairingView()
         }
       }
       .environment(model)

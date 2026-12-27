@@ -3,7 +3,7 @@ import SwiftUI
 
 /// The conversations, grouped by what they ask of the user.
 struct ThreadListView: View {
-  @Environment(AppModel.self) private var model
+  @Environment(Session.self) private var session
   @Environment(\.scenePhase) private var phase
   @State private var path: [String] = []
   @State private var query = ""
@@ -13,7 +13,7 @@ struct ThreadListView: View {
   var body: some View {
     NavigationStack(path: $path) {
       List {
-        if let problem = model.problem {
+        if let problem = session.problem {
           Label(problem, systemImage: "wifi.exclamationmark").foregroundStyle(.orange)
         }
         ForEach(groups, id: \.title) { group in
@@ -25,23 +25,23 @@ struct ThreadListView: View {
         }
       }
       .overlay {
-        if model.overview == nil && model.problem == nil {
+        if session.overview == nil && session.problem == nil {
           ProgressView("Connecting…")
-        } else if model.overview != nil && groups.isEmpty {
+        } else if session.overview != nil && groups.isEmpty {
           ContentUnavailableView(query.isEmpty ? "No conversations" : "Nothing found", systemImage: "bubble.left.and.bubble.right")
         }
       }
       .navigationTitle(appName)
       .navigationDestination(for: String.self) { ThreadView(thread: $0) }
       .searchable(text: $query)
-      .refreshable { await model.refresh() }
+      .refreshable { await session.refresh() }
       .toolbar {
         ToolbarItem(placement: .topBarLeading) {
           Button("Settings", systemImage: "gearshape") { settings = true }
         }
         ToolbarItem(placement: .topBarTrailing) {
           Button("New conversation", systemImage: "square.and.pencil") { composing = true }
-            .disabled(model.overview?.projects.isEmpty ?? true)
+            .disabled(session.overview?.projects.isEmpty ?? true)
         }
       }
       .sheet(isPresented: $settings) { SettingsView() }
@@ -53,7 +53,7 @@ struct ThreadListView: View {
     // Looks again every few seconds, only while the list is on screen and the app is in front.
     .task(id: Watch(phase: phase, shown: path.isEmpty)) {
       while phase == .active && path.isEmpty && !Task.isCancelled {
-        await model.refresh()
+        await session.refresh()
         try? await Task.sleep(for: .seconds(3))
       }
     }
@@ -65,7 +65,7 @@ struct ThreadListView: View {
   }
 
   private var groups: [(title: String, threads: [ThreadSummary])] {
-    let all = (model.overview?.threads ?? []).filter {
+    let all = (session.overview?.threads ?? []).filter {
       query.isEmpty || $0.title.localizedCaseInsensitiveContains(query) || $0.project.localizedCaseInsensitiveContains(query)
     }
     let pinned = all.filter { $0.pinned && !$0.status.needsUser }
@@ -138,13 +138,13 @@ extension View {
 }
 
 private struct FailureAlert: ViewModifier {
-  @Environment(AppModel.self) private var model
+  @Environment(Session.self) private var session
 
   func body(content: Content) -> some View {
-    content.alert("That did not work", isPresented: Binding(get: { model.failure != nil }, set: { if !$0 { model.failure = nil } })) {
+    content.alert("That did not work", isPresented: Binding(get: { session.failure != nil }, set: { if !$0 { session.failure = nil } })) {
       Button("OK", role: .cancel) {}
     } message: {
-      Text(model.failure ?? "")
+      Text(session.failure ?? "")
     }
   }
 }
