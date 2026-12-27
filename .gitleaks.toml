@@ -1,0 +1,12 @@
+# Settings of the secret scan (the Secrets job of security.yml), on top of the default rules.
+[extend]
+useDefault = true
+
+# The Chrome extension's manifest holds its public key, which fixes the extension's id. It is not a secret, but it looks like an
+# API key to the generic rule. Only that line of that file is allowed.
+[allowlist]
+description = "Public key of the Chrome extension"
+condition = "AND"
+regexTarget = "line"
+paths = ['''^apps/[^/]+-chrome/manifest\.json$''']
+regexes = ['''"key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8A''']
