@@ -90,8 +90,9 @@ pub(crate) enum ChatEvent {
   Branch,
   /// The user asked to change the name of the conversation's branch.
   RenameBranch,
-  /// The user asked to see the changes of the folder the conversation works in.
-  Review,
+  /// The user asked to see the changes of the folder the conversation works in. From the card of a turn it names that turn, whose
+  /// files are listed also once they are committed.
+  Review(Option<u64>),
   /// The user asked to read a file named in the summary.
   Open(PathBuf),
   /// A message came while the work of the conversation is out of the folder; it is sent once the work is back.
@@ -125,6 +126,8 @@ pub(crate) enum ChatEvent {
   ShowChange {
     root: PathBuf,
     path: PathBuf,
+    /// The turn whose card listed it, as in [`ChatEvent::Review`].
+    turn: Option<u64>,
   },
   /// The user asked to put the files back to how they were before the message at this position.
   Restore(usize),

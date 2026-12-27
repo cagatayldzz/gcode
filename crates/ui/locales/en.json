@@ -2480,6 +2480,7 @@
   "branchesCommitBranch": "Commit to branch",
   "branchesAlreadyBranch": " {} already on {branch} will be pushed too.",
   "branchesCommitPushWork": "Commit and push this work to {branch}?",
+  "branchesSelectedFiles": "{} of {} selected",
   "branchesTickedFilesCommitted": "The ticked files are committed to {branch} {sent} Then {branch} is pushed to origin.{along} {base} gets no commit.",
   "branchesPushOpenRequest": "{branch} is pushed to origin and a pull request into {base} is opened.",
   "branchesPushCheckedOut": "{branch} is pushed to origin.",

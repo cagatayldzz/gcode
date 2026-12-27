@@ -114,7 +114,7 @@ impl Chat {
           .child(div().text_color(palette.new).child(format!("+{added}")))
           .child(div().text_color(palette.deleted).child(format!("-{removed}")))
       }))
-      .on_click(cx.listener(|_, _, _, cx| cx.emit(ChatEvent::Review)))
+      .on_click(cx.listener(|_, _, _, cx| cx.emit(ChatEvent::Review(None))))
   }
 
   /// The button of the changes and the switches of the terminal drawer and the panel at the right, which the window shows at the

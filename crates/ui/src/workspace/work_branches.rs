@@ -9,7 +9,7 @@ use super::commit_agent::Generator;
 use super::commit_box::commit_key_store;
 use super::*;
 use crate::strings::{tr, trf, trn};
-use crate::{chat::Chat, connections::credentials_for_repository};
+use crate::{chat::Chat, components::PICKER_WIDTH, connections::credentials_for_repository};
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
 use ws_conversation::{Status, WorkBranch};
@@ -121,9 +121,75 @@ enum After {
   Direct,
 }
 
+/// How many files the dialog shows before its list scrolls.
+const SHOWN_OFFERS: usize = 10;
+
 /// The list of changed files in the dialog, with a box to tick for each.
 struct FileChoice {
   offers: Vec<Offer>,
+  scroll: UniformListScrollHandle,
+}
+
+// The ticks are the only state of the list.
+impl FileChoice {
+  /// A list with the files that carry a warning first, so that they are seen without scrolling.
+  fn new(mut offers: Vec<Offer>) -> Self {
+    // The sort is stable: otherwise the files keep the order Git gave them.
+    offers.sort_by_key(|offer| offer.notes.is_empty());
+    Self { offers, scroll: UniformListScrollHandle::new() }
+  }
+
+  /// Ticks or unticks the file at `path`.
+  fn toggle(&mut self, path: &Path, cx: &mut Context<Self>) {
+    if let Some(offer) = self.offers.iter_mut().find(|offer| offer.path == path) {
+      offer.chosen = !offer.chosen;
+    }
+    cx.notify();
+  }
+
+  /// Ticks every file, or none when all are ticked already.
+  fn toggle_all(&mut self, cx: &mut Context<Self>) {
+    let chosen = !self.offers.iter().all(|offer| offer.chosen);
+    for offer in &mut self.offers {
+      offer.chosen = chosen;
+    }
+    cx.notify();
+  }
+
+  /// One file on one line: its box, icon and name, then its folder, which gives way first. The whole row ticks it.
+  fn row(offer: &Offer, cx: &mut Context<Self>) -> AnyElement {
+    let palette = colors(cx);
+    let muted = cx.theme().muted_foreground;
+    let warning = cx.theme().warning;
+    let whole = SharedString::from(offer.path.display().to_string());
+    let name = offer.path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+    let folder = offer.path.parent().map(|parent| parent.display().to_string()).unwrap_or_default();
+    let (boxed, clicked) = (offer.path.clone(), offer.path.clone());
+    h_flex()
+      .id(SharedString::from(format!("branch-row-{whole}")))
+      .w_full()
+      .h_8()
+      .px_3()
+      .gap_2()
+      .items_center()
+      .cursor_pointer()
+      .hover(|row| row.bg(palette.hover))
+      .child(Checkbox::new(SharedString::from(format!("branch-file-{whole}"))).checked(offer.chosen).accessibility_label(whole.clone()).on_click(
+        cx.listener(move |this, _: &bool, _, cx| {
+          // The row under the box would untick it again.
+          cx.stop_propagation();
+          this.toggle(&boxed, cx);
+        }),
+      ))
+      .child(crate::file_icons::render(&offer.path, cx))
+      .child(div().min_w_0().truncate().font_weight(FontWeight::MEDIUM).child(name))
+      // The end of a folder tells files apart, so a long one loses its start.
+      .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis_start().text_color(muted).child(folder))
+      .children((!offer.notes.is_empty()).then(|| Icon::new(IconName::TriangleAlert).size_3p5().flex_none().text_color(warning)))
+      .tooltip(move |window, cx| Tooltip::new(whole.clone()).build(window, cx))
+      .on_click(cx.listener(move |this, _, _, cx| this.toggle(&clicked, cx)))
+      .into_any_element()
+  }
 }
 
 /// What the ticked files of a plan put on the branch.
@@ -139,39 +205,56 @@ fn chosen_of(offers: &[Offer], files: &[PathBuf], parts: &[Part], root: &Path) -
 }
 
 impl Render for FileChoice {
-  /// A row for each file: its box and path, and under them what to look out for.
+  /// The count with the box for all files, the rows, and under them what to look out for.
   fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let (warning, border) = (cx.theme().warning, cx.theme().border);
-    let rows = self.offers.iter().map(|offer| {
-      let path = offer.path.clone();
-      v_flex()
-        .gap_0p5()
-        .child(
-          Checkbox::new(SharedString::from(format!("branch-file-{}", path.display())))
-            .label(path.display().to_string())
-            .checked(offer.chosen)
-            .on_click(cx.listener(move |this, checked: &bool, _, cx| {
-              if let Some(offer) = this.offers.iter_mut().find(|offer| offer.path == path) {
-                offer.chosen = *checked;
-              }
-              cx.notify();
-            })),
-        )
-        .children(
-          (!offer.notes.is_empty())
-            .then(|| div().pl_6().text_xs().text_color(warning).child(offer.notes.iter().map(|note| tr(note)).collect::<Vec<_>>().join(" · "))),
-        )
-    });
-    v_flex()
-      .id("branch-files")
-      .max_h_64()
-      .overflow_y_scrollbar()
+    let count = self.offers.len();
+    let chosen = self.offers.iter().filter(|offer| offer.chosen).count();
+    let heading = h_flex()
+      .h_8()
+      .px_3()
       .gap_2()
-      .p_2()
-      .border_1()
+      .items_center()
+      .border_b_1()
       .border_color(border)
-      .rounded_md()
-      .children(rows.collect::<Vec<_>>())
+      .child(
+        Checkbox::new("branch-files-all")
+          .checked(chosen == count)
+          .accessibility_label(tr("sideDiffIncludeAll"))
+          .on_click(cx.listener(|this, _: &bool, _, cx| this.toggle_all(cx))),
+      )
+      .child(div().font_weight(FontWeight::SEMIBOLD).child(trf("branchesSelectedFiles", &[&chosen, &count])));
+    // Only the rows in sight are built, since a command can change thousands of files. Rows are `h_8`, two rems.
+    let rows = uniform_list(
+      "branch-files",
+      count,
+      cx.processor(|this, range: std::ops::Range<usize>, _, cx| {
+        this.offers.get(range).unwrap_or_default().iter().map(|offer| Self::row(offer, cx)).collect()
+      }),
+    )
+    .track_scroll(&self.scroll)
+    .size_full();
+    let scrollbar =
+      Scrollbar::new(&self.scroll).id("branch-files-scrollbar").axis(ScrollbarAxis::Vertical).mode(ScrollbarMode::Scrolling).viewport_from_layout();
+    let list = div().relative().w_full().h(rems(2. * count.min(SHOWN_OFFERS) as f32)).child(rows).child(div().absolute().inset_0().child(scrollbar));
+    // Each warning is said once, with how many files it is about; their rows carry its sign.
+    let mut notes: Vec<(&'static str, usize)> = Vec::new();
+    for note in self.offers.iter().flat_map(|offer| &offer.notes) {
+      match notes.iter_mut().find(|(said, _)| said == note) {
+        Some((_, files)) => *files += 1,
+        None => notes.push((note, 1)),
+      }
+    }
+    let notes = notes.into_iter().map(|(note, files)| {
+      h_flex()
+        .gap_2()
+        .items_start()
+        .text_xs()
+        .text_color(warning)
+        .child(Icon::new(IconName::TriangleAlert).size_3p5().flex_none())
+        .child(div().flex_1().min_w_0().child(format!("{} · {}", tr(note), trn(files, "commonFile2", "commonFiles"))))
+    });
+    v_flex().gap_2().child(v_flex().border_1().border_color(border).rounded_md().overflow_hidden().child(heading).child(list)).children(notes)
   }
 }
 
@@ -655,13 +738,15 @@ impl Workspace {
     let (title, description) = (SharedString::from(title), SharedString::from(description));
     // Without files the dialog only confirms the push, so it draws no empty list.
     let listed = !offers.is_empty();
-    let files = cx.new(|_| FileChoice { offers });
+    let files = cx.new(|_| FileChoice::new(offers));
     let workspace = cx.entity();
     window.open_alert_dialog(cx, move |alert, _, _| {
       let (workspace, chat, files, branch, base) = (workspace.clone(), chat.clone(), files.clone(), branch.clone(), base.clone());
       let (asked, parts, root) = (asked.clone(), parts.clone(), root.clone());
       alert
         .centered_modal()
+        // Paths need more room than a question does.
+        .when(listed, |alert| alert.width(PICKER_WIDTH))
         .title(title.clone())
         .description(description.clone())
         .children(listed.then(|| files.clone()))

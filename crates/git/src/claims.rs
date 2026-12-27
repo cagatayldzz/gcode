@@ -169,6 +169,24 @@ pub fn version_line_counts(root: &Path, before: Option<&str>, after: Option<&str
   Ok((added, removed))
 }
 
+/// The unified diff of one file between two versions, named by their object ids in the repository at `root`, with the whole file as
+/// context. `file` is relative to the repository and a missing version is a file that is not there. It reads neither the folder nor
+/// a commit, so it still shows a change after that was committed.
+pub fn version_diff(root: &Path, file: &Path, before: Option<&str>, after: Option<&str>) -> Result<String, String> {
+  let repository = Repository::open(root).map_err(message)?;
+  let empty = repository.treebuilder(None).and_then(|builder| builder.write()).and_then(|id| repository.find_tree(id)).map_err(message)?;
+  // Each side is a tree of this one file, so that Git writes the headers of a new or a deleted file itself.
+  let side = |id: Option<&str>| -> Result<Tree, String> {
+    let version = id.map(|id| Oid::from_str(id).map(|id| (id, 0o100644))).transpose().map_err(message)?;
+    let tree = updated(&repository, &empty, std::iter::once((file, version)))?;
+    repository.find_tree(tree).map_err(message)
+  };
+  let mut options = git2::DiffOptions::new();
+  options.context_lines(crate::WHOLE_FILE);
+  let diff = repository.diff_tree_to_tree(Some(&side(before)?), Some(&side(after)?), Some(&mut options)).map_err(message)?;
+  crate::patch_text(&diff)
+}
+
 /// How many lines the changes in `parts` still add to and remove from the current commit, file by file, so that what others left in
 /// the same files is not counted. The parts of a file are taken in their order; their modes are not looked at. `None` is a file whose
 /// changes cannot be told apart from lines the commit lacks, or whose versions can no longer be read.

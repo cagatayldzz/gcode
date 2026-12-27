@@ -1,6 +1,7 @@
 //! The changes of the panel at the right: the branch, a box to commit and push, and the changed files under their filter, each
 //! ticked while the commit takes it. The diff of the file chosen among them opens in a column of its own at the right of the list. Beside a conversation only that conversation's own files are
-//! listed, and once its work left the folder those its branch changes. It is apart from the diffs of the main area, so choosing a
+//! listed, and once its work left the folder those its branch changes. The files of a turn under review stay listed after
+//! they are committed, though no commit takes them again. It is apart from the diffs of the main area, so choosing a
 //! file here moves nothing there.
 
 use crate::strings::{tr, trn};
@@ -37,6 +38,7 @@ use std::{
   path::{Path, PathBuf},
   rc::Rc,
 };
+use ws_conversation::TurnChanges;
 use ws_git::{Change, ChangeKind};
 
 /// How tall one row of the file list is, in `rem`.
@@ -63,6 +65,8 @@ struct Listing {
   found: Option<PathBuf>,
   /// The branch checked out, shown over the list.
   head: SharedString,
+  /// The files of the reviewed turn that have nothing left to commit, by their path in the repository.
+  settled: HashSet<PathBuf>,
 }
 
 /// The files that changed in one project and the diff of the one chosen among them.
@@ -86,6 +90,8 @@ pub(crate) struct SideDiff {
   own: Option<Vec<PathBuf>>,
   /// The branch and its base to list instead of the folder's changes, for work that was taken out of the folder.
   branch: Option<(String, String)>,
+  /// The turn whose card asked for the review.
+  reviewed: Option<TurnChanges>,
   scroll: UniformListScrollHandle,
   /// The message of the next commit; empty leaves it to the generator.
   message: Entity<InputState>,
@@ -149,6 +155,7 @@ impl SideDiff {
       wanted: None,
       own: None,
       branch: None,
+      reviewed: None,
       scroll: UniformListScrollHandle::new(),
     }
   }
@@ -163,6 +170,38 @@ impl SideDiff {
       self.chosen = None;
       self.forget_diff();
     }
+  }
+
+  /// Lists the files of `turn` beside the uncommitted ones, or only the latter with `None`.
+  pub fn review(&mut self, turn: Option<TurnChanges>, cx: &mut Context<Self>) {
+    self.reviewed = turn;
+    self.reload(cx);
+  }
+
+  /// Adds the files of the reviewed turn that are not among the uncommitted `changes`, such as ones committed since, so that the
+  /// review shows as many files as the turn's card. Returns their paths. A turn of another repository adds none.
+  fn add_settled(root: &Path, turn: &TurnChanges, changes: &mut Vec<Change>, counts: &mut HashMap<PathBuf, (usize, usize)>) -> HashSet<PathBuf> {
+    let same = ws_git::repository_root(root).is_ok_and(|top| top.canonicalize().ok() == turn.root.canonicalize().ok());
+    if !same {
+      return HashSet::new();
+    }
+    let mut settled = HashSet::new();
+    for file in &turn.files {
+      if changes.iter().any(|change| change.path == file.path || change.from.as_ref() == Some(&file.path)) {
+        continue;
+      }
+      let kind = match (&file.before, &file.after) {
+        (None, _) => ChangeKind::New,
+        (_, None) => ChangeKind::Deleted,
+        _ => ChangeKind::Modified,
+      };
+      // Marked as staged, so that a new file is not shown as untracked.
+      changes.push(Change { path: file.path.clone(), kind, staged: true, unstaged: false, from: None });
+      counts.insert(file.path.clone(), (file.added, file.removed));
+      settled.insert(file.path.clone());
+    }
+    changes.sort_by(|a, b| a.path.cmp(&b.path));
+    settled
   }
 
   /// The changes among the `own` files. Changes are named from the top of the repository, which a project may be a folder of.
@@ -182,26 +221,29 @@ impl SideDiff {
     }
     let (root, wanted) = (self.root.clone(), self.wanted.clone());
     let (asked, own, branch) = (wanted.clone(), self.own.clone(), self.branch.clone());
+    // A turn is reviewed beside its conversation only, which is when the list has files of its own.
+    let reviewed = self.reviewed.clone().filter(|_| own.is_some());
     let work = cx.background_executor().spawn(async move {
       if let Some((branch, base)) = branch {
         let files = ws_git::branch_changes(&root, &branch, &base)?;
         let counts = files.iter().map(|file| (file.change.path.clone(), (file.added, file.removed))).collect();
         let changes: Vec<Change> = files.into_iter().map(|file| file.change).collect();
         let found = asked.and_then(|file| Self::find(&root, &file, &changes));
-        return Ok(Listing { changes, counts, found, head: branch.into() });
+        return Ok(Listing { changes, counts, found, head: branch.into(), settled: HashSet::new() });
       }
       let summary = ws_git::summary(&root).ok_or_else(|| tr("sideDiffNotGit").to_string())?;
       if let Some(error) = summary.status_error {
         return Err(error);
       }
       // What others changed in the folder is left out before anything is looked up, counted or staged from the list.
-      let changes = match &own {
+      let mut changes = match &own {
         Some(own) => Self::owned(&root, own, summary.changes)?,
         None => summary.changes,
       };
+      let mut counts = ws_git::line_counts(&root);
+      let settled = reviewed.map(|turn| Self::add_settled(&root, &turn, &mut changes, &mut counts)).unwrap_or_default();
       let found = asked.and_then(|file| Self::find(&root, &file, &changes));
-      let counts = ws_git::line_counts(&root);
-      Ok(Listing { changes, counts, found, head: summary.branch.clone().into() })
+      Ok(Listing { changes, counts, found, head: summary.branch.clone().into(), settled })
     });
     self.list_task = Some(cx.spawn(async move |this, cx| {
       let result = work.await;
@@ -298,7 +340,23 @@ impl SideDiff {
     let previous = matches!(self.diff, Load::Ready(_)).then(|| self.patch.clone());
     let (root, theme) = (self.root.clone(), crate::diff_view::highlight_theme(cx));
     let branch = self.branch.clone();
+    // A file with nothing left to commit is compared as the reviewed turn found and left it.
+    let settled = match (&self.listing, &self.reviewed) {
+      (Load::Ready(listing), Some(turn)) if listing.settled.contains(&file) => {
+        turn.files.iter().find(|held| held.path == file).map(|held| (turn.root.clone(), held.clone()))
+      }
+      _ => None,
+    };
     let work = cx.background_executor().spawn(async move {
+      if let Some((top, held)) = settled {
+        let patch = ws_git::version_diff(&top, &file, held.before.as_deref(), held.after.as_deref())?;
+        if previous.as_deref() == Some(patch.as_str()) {
+          return Ok(None);
+        }
+        crate::diff_view::warm(&theme, &patch);
+        let prepared = prepare(&theme, &patch, &file)?;
+        return Ok(Some((patch, prepared)));
+      }
       let patch = match (&branch, &from) {
         (Some((branch, base)), _) => ws_git::branch_file_diff(&root, branch, base, &file)?,
         (None, Some(from)) => ws_git::renamed_file_diff(&root, &file, from)?,
@@ -332,9 +390,15 @@ impl SideDiff {
     }));
   }
 
-  /// Whether a commit takes this file: every one the user did not untick. A conflicted file is settled first.
+  /// Whether a commit can take this file: a conflicted one is resolved first, and a settled one has nothing left to commit.
+  fn committable(&self, change: &Change) -> bool {
+    let settled = matches!(&self.listing, Load::Ready(listing) if listing.settled.contains(&change.path));
+    change.kind != ChangeKind::Conflicted && !settled
+  }
+
+  /// Whether a commit takes this file: every one it can that the user did not untick.
   fn included(&self, change: &Change) -> bool {
-    change.kind != ChangeKind::Conflicted && !self.excluded.contains(&change.path)
+    self.committable(change) && !self.excluded.contains(&change.path)
   }
 
   /// How many files a commit from the box takes.
@@ -396,7 +460,9 @@ impl SideDiff {
   /// The line over the list: the box that ticks every file or none, how many files changed, and the button that reads them again.
   fn heading(&self, listing: &Listing, cx: &mut Context<Self>) -> Stateful<Div> {
     let count = listing.changes.len();
-    let ticked = count > 0 && listing.changes.iter().all(|change| change.kind == ChangeKind::Conflicted || self.included(change));
+    let ticked = count > 0
+      && listing.changes.iter().all(|change| !self.committable(change) || self.included(change))
+      && listing.changes.iter().any(|change| self.committable(change));
     let every = self.branch.is_none().then(|| {
       Checkbox::new("side-diff-include-all").checked(ticked).accessibility_label(tr("sideDiffIncludeAll")).on_click(cx.listener(
         |this, ticked: &bool, _, cx| {
@@ -440,7 +506,7 @@ impl SideDiff {
       let path = change.path.clone();
       Checkbox::new(SharedString::from(format!("side-diff-include-{id}")))
         .checked(self.included(change))
-        .disabled(change.kind == ChangeKind::Conflicted)
+        .disabled(!self.committable(change))
         .accessibility_label(tr("sideDiffInclude"))
         .on_click(cx.listener(move |this, ticked: &bool, _, cx| {
           // The row under the box opens the diff, which ticking must not do.

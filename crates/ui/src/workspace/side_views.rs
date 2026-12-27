@@ -244,6 +244,14 @@ impl Workspace {
     }
   }
 
+  /// Tells the panel's diff which turn is reviewed, or that none is, and reads the changes again.
+  pub(super) fn review_side_turn(&mut self, turn: Option<ws_conversation::TurnChanges>, cx: &mut Context<Self>) {
+    let Some(key) = self.view_key(cx) else { return };
+    if let Some((diff, _)) = self.side_views.diffs.get(&key) {
+      diff.update(cx, |diff, cx| diff.review(turn, cx));
+    }
+  }
+
   /// Brings the code view of the project in view into the panel; a new one starts with the project's folder tree.
   pub(super) fn open_side_code(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     let Some(root) = self.side_root(window, cx) else { return };
