@@ -13,7 +13,7 @@ fn reading_a_conversation_counts_its_rows() {
   let before = rows_read();
   let loaded = ws_conversation::load_all(folder.path());
   assert_eq!(loaded.len(), 1);
-  assert!(rows_read() - before >= 1 + loaded[0].items.len() as u64);
+  assert!(rows_read() - before > loaded[0].items.len() as u64);
 }
 
 /// What waited in a queue is remembered after it was taken.
