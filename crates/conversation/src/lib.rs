@@ -25,8 +25,8 @@ pub use history::{claude_entries, codex_entries, cost, parse_time, report, scan,
 pub use issue_check::IssueCheck;
 pub use process::{Handoff, Process, Relayed, Start};
 pub use protocol::{
-  allow_always_line, allow_line, answers_line, deny_line, initialize_line, interrupt_line, is_heartbeat, parse, proceed_line, questions_of,
-  reread_line, user_line, BackgroundTask, Command, Event, Limit, Limits, Question, Request, PLAN_TOOL, QUESTION_TOOL,
+  allow_always_line, allow_line, answers_line, deny_line, initialize_line, interrupt_line, is_heartbeat, limit_reached, parse, proceed_line,
+  questions_of, reread_line, user_line, BackgroundTask, Command, Event, Limit, Limits, Question, Request, PLAN_TOOL, QUESTION_TOOL,
 };
 pub use provider::{provider, AppServerProtocol, Found, Logs, Opening, Protocol, Provider, StreamJsonProtocol, PROVIDERS};
 pub use queue::{event_queue, EventSender, Events, COALESCE_LIMIT, QUEUE_LIMIT};

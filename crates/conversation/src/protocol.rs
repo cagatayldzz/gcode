@@ -170,6 +170,12 @@ fn limit(windows: &Value, key: &str) -> Option<Limit> {
   Some(Limit { used: window.get("utilization")?.as_f64()?, resets_at: window.get("resetsAt").and_then(Value::as_u64).unwrap_or_default() })
 }
 
+/// Whether a turn's error says that the account has used up one of its limits, as the programs word it.
+pub fn limit_reached(error: &str) -> bool {
+  let error = error.to_lowercase();
+  ["usage limit", "hit your limit", "hit your session limit", "hit your weekly limit"].iter().any(|said| error.contains(said))
+}
+
 /// The events one line carries. Lines that are not JSON (a shell profile may print) and kinds nothing is shown for give none.
 pub fn parse(line: &str) -> Vec<Event> {
   let Ok(value) = serde_json::from_str::<Value>(line) else { return Vec::new() };

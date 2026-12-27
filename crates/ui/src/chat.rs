@@ -60,8 +60,8 @@ use std::{
   time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use ws_conversation::{
-  busy_elsewhere, provider, questions_of, save, set_busy, with_references, written_in, Command, Conversation, EditLocks, Event, Events, Handoff,
-  Item, Process, Protocol, Request, Start, StreamJsonProtocol, PLAN_TOOL, QUESTION_TOOL,
+  busy_elsewhere, limit_reached, provider, questions_of, save, set_busy, with_references, written_in, Command, Conversation, EditLocks, Event,
+  Events, Handoff, Item, Process, Protocol, Request, Start, StreamJsonProtocol, PLAN_TOOL, QUESTION_TOOL,
 };
 
 /// What was picked in the card while it could not be applied yet; it is taken up with the next message.
@@ -109,6 +109,8 @@ pub(crate) enum ChatEvent {
   Stalled(String),
   /// The assistant told how much of its account's limits is used.
   LimitsReported,
+  /// A turn ended because its account had used up a limit, with its work left unfinished.
+  LimitReached,
   /// The switch of the terminal drawer was pressed. The workspace holds the drawer, which all conversations share.
   ToggleDrawer,
   /// The switch of the panel at the right was pressed; that panel is shared the same way.

@@ -64,7 +64,48 @@ impl Chat {
     self.stop(cx);
     // Unlike a plain stop, the queue goes on after this one.
     self.stop = Stop::ToContinue;
-    // An assistant that is stuck itself does not answer. Its process is then ended, and the next message resumes the session.
+    self.end_if_unanswered(cx);
+  }
+
+  /// Stops the running turn because its account is nearly used up, keeping what is queued. `false` when no turn of this app
+  /// is under way, or its message has not left yet: stopping that one would drop the message.
+  pub(crate) fn pause_for_limit(&mut self, cx: &mut Context<Self>) -> bool {
+    let running = self.conversation.working && self.process.is_some() && self.checkpoint.is_none() && self.queued.is_empty();
+    if running {
+      self.stop(cx);
+      self.limit_paused = true;
+      self.end_if_unanswered(cx);
+    }
+    running
+  }
+
+  /// Whether this conversation waits to be resumed after its account's limit.
+  pub(crate) fn waits_for_limit(&self) -> bool {
+    self.limit_paused
+  }
+
+  /// Has a turn stopped for its account's limit go on, on whatever is chosen for the app by now. What was queued follows it.
+  pub(crate) fn resume_after_limit(&mut self, cx: &mut Context<Self>) {
+    // Not one of those stopped, or the user has already written to it since.
+    if !std::mem::take(&mut self.limit_paused) {
+      return;
+    }
+    let message = "The last turn was cut off because of the account's usage limit. Look at what is already there, then go on where you left off \
+       and finish the work."
+      .to_string();
+    if self.conversation.working {
+      // The stop has not been answered yet, so the message follows it.
+      self.later.insert(0, message);
+      self.stop = Stop::ToContinue;
+    } else {
+      self.take_up_choices(cx);
+      self.send(message, cx);
+    }
+    cx.notify();
+  }
+
+  /// Ends the process of an assistant that does not answer the request to stop; the next message resumes the session.
+  fn end_if_unanswered(&mut self, cx: &mut Context<Self>) {
     let generation = self.generation;
     self._stopping = Some(cx.spawn(async move |this, cx| {
       cx.background_executor().timer(STOP_LIMIT).await;

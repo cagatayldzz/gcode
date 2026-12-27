@@ -1425,7 +1425,57 @@ fn an_account_near_its_limit_stops_the_turn_and_offers_another(cx: &mut TestAppC
   wait_until(cx, "the other account is offered", &|cx| cx.update_window(handle, |_, window, _| window.try_find(choice).is_some()).unwrap());
   cx.update_window(handle, |_, window, cx| window.click(choice, cx)).unwrap();
   let sent = project.join("sent.log");
-  wait_until(cx, "the turn goes on", &|_| fs::read_to_string(&sent).is_ok_and(|text| text.contains("Go on where you left off")));
+  wait_until(cx, "the turn goes on", &|_| fs::read_to_string(&sent).is_ok_and(|text| text.contains("go on where you left off")));
+}
+
+/// A turn that fails on a used up limit is offered to another account, which finishes its work.
+#[gpui_kit::test]
+fn a_turn_cut_off_by_the_limit_is_finished_on_another_account(cx: &mut TestAppContext) {
+  let data = scratch_data_dir();
+  let project = data.path().join("project");
+  fs::create_dir_all(&project).unwrap();
+  fs::write(data.path().join("projects.json"), serde_json::json!({ "projects": [{ "path": project }], "active": project }).to_string()).unwrap();
+  let program = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/claude_turns.sh");
+  // Without the update check nothing is asked of a program, so the figure is the one the conversation reports.
+  let mut preferences = ws_storage::Preferences { welcome_shown: true, check_updates: false, ..Default::default() };
+  preferences.agents.default_agent = "claude".into();
+  preferences.agents.accounts.push(ws_storage::AgentAccount { id: "2".into(), agent: "claude".into(), name: "Account 2".into() });
+  let claude = ws_storage::AgentProvider { command: program.display().to_string(), ..Default::default() };
+  preferences.agents.providers.insert("claude".into(), claude);
+  preferences.agents.providers.insert("codex".into(), ws_storage::AgentProvider { disabled: true, ..Default::default() });
+  preferences.save(&data.path().join("preferences.json")).unwrap();
+  trust(&data, &project);
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  draw_every_window(cx);
+  let handle = cx.windows()[0];
+  cx.dispatch_action(handle, ws_ui::NewThread);
+  draw_every_window(cx);
+  cx.simulate_input(handle, "fail");
+  draw_every_window(cx);
+  cx.simulate_keystrokes(handle, "enter");
+
+  // The assistant is a real process, so its report and its end are waited for.
+  let wait_until = |cx: &mut TestAppContext, what: &str, ready: &dyn Fn(&mut TestAppContext) -> bool| {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    loop {
+      draw_every_window(cx);
+      if ready(cx) {
+        return;
+      }
+      assert!(std::time::Instant::now() < deadline, "{what}");
+      std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+  };
+  let choice = "limit-switch-claude-2";
+  wait_until(cx, "the other account is offered", &|cx| cx.update_window(handle, |_, window, _| window.try_find(choice).is_some()).unwrap());
+  cx.update_window(handle, |_, window, cx| window.click(choice, cx)).unwrap();
+  let sent = project.join("sent.log");
+  wait_until(cx, "the turn goes on", &|_| fs::read_to_string(&sent).is_ok_and(|text| text.contains("go on where you left off")));
 }
 
 /// Deleting the conversation on screen leads to the window of a new one.

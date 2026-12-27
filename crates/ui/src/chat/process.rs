@@ -240,6 +240,7 @@ impl Chat {
       self.process = None;
     }
     let completed = matches!(event, Event::Finished { error: None, .. });
+    let out_of_limit = matches!(&event, Event::Finished { error: Some(error), .. } | Event::Closed(error) if limit_reached(error));
     // A session the program no longer keeps would fail every further message the same way.
     let lost = self.conversation.session.is_some()
       && matches!(&event, Event::Finished { error: Some(error), .. } | Event::Closed(error) if self.protocol().session_lost(error));
@@ -299,6 +300,12 @@ impl Chat {
       self._stopping = None;
       self.mark_busy(false);
       cx.emit(ChatEvent::TurnEnded);
+      // The work is left half done, so it is kept to be handed to an account with room. A stop the user asked for stays one.
+      let used_up = !completed && self.conversation.limits.five_hours.is_some_and(|limit| limit.used >= 1.);
+      if self.stop == Stop::No && (out_of_limit || used_up) {
+        self.limit_paused = true;
+        cx.emit(ChatEvent::LimitReached);
+      }
       // Before the next message is sent, which calls the rest off again.
       if !ended {
         self.rest(cx);

@@ -2852,6 +2852,8 @@
   "limitAlertMessage": "{} has used {}% of its 5-hour limit. Conversations stopped: {}.",
   "limitAlertSwitch": "Switch to {}",
   "limitAlertContinue": "Continue on this account",
+  "limitAlertReached": "{} reached its usage limit. Conversations left unfinished: {}.",
+  "limitAlertRetry": "Try again on this account",
   "footerManageAccounts": "Manage accounts…",
   "footerAction": "Action",
   "footerEditAction": "Edit action",
