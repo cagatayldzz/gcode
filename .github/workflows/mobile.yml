@@ -11,7 +11,10 @@ on:
       - apps/gcode-ios/**
       - apps/gcode-desktop/resources/icon.png
       - crates/remote/**
+      - crates/activity/**
       - crates/conversation/**
+      - crates/git/**
+      - crates/process/**
       - crates/storage/**
       - crates/product/**
       - Cargo.lock

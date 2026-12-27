@@ -8,4 +8,5 @@ it are in [`docs/mobile.md`](../../docs/mobile.md).
 | --- | --- |
 | `App/Sources` | the screens, the current pairing, the system's notifications and background looks, and the Keychain |
 | `Core` | pairing link, protocol, pinned TLS connection, the session of a pairing and what to notify, with tests that run on macOS |
+| `UITests` | the paired workflow in a simulator, run by `scripts/ci/test-mobile.sh` |
 | `project.yml`, `generate.sh` | the Xcode project, generated so that the product's name stays in `product.toml` |

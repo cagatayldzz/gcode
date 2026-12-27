@@ -181,7 +181,8 @@ handshakes in `crates/remote/tests/fixtures/handshake.json`.
 ## In the desktop app
 
 `ws-remote` knows nothing about the interface. `ws_ui` (`remote.rs`) runs each request on the interface thread against the windows:
-`chat/remote.rs` acts on a conversation as its controls would, and `workspace/remote.rs` turns conversations into data. Nothing the
+`chat/remote.rs` acts on a conversation as its controls would, and `ws-remote` (`wire.rs`) turns conversations into what is sent.
+Nothing the
 phone does opens a dialog on the computer: what would need one (trusting a project, full access) is refused and said on the phone.
 
 ## Availability
@@ -212,6 +213,24 @@ apps/gcode-ios/generate.sh            # writes Mobile.xcodeproj from project.yml
 open apps/gcode-ios/Mobile.xcodeproj  # choose your team under Signing, then run on a device or simulator
 swift test --package-path apps/gcode-ios/Core
 ```
+
+## Tests
+
+| What | Where |
+| --- | --- |
+| the computer's encoder and reader, and the phone's, against the same answers and requests | `crates/remote/tests/fixtures/wire.json`, read by `tests/wire.rs`, `tests/server.rs` and `WireTests.swift`: supported values, fields nobody knows, malformed lines |
+| handshakes of old and new peers | `fixtures/handshake.json`, read by both sides |
+| the paired workflow on a clean simulator: pairing, start, streaming, a lost connection, approval, stop, opening again, unpairing | `UITests`, against `fixtures/paired_host.rs` |
+
+The paired host is the real server, protocol and encoder with a scripted conversation in place of the windows and the assistant.
+Its secret and certificate are made for the run.
+
+```bash
+bash scripts/ci/test-mobile.sh   # the package tests, then the workflow in a simulator it creates and deletes
+```
+
+The **Mobile** workflow runs that on macOS for changes that can break the app or what it talks to. It needs no account, signing
+team or secret.
 
 ## TestFlight
 
