@@ -98,6 +98,8 @@ const AUTOMATION_FIELDS: Shape = Shape::Fields(&[
   ("effort", Shape::Value),
   ("same_conversation", Shape::Value),
   ("conversation", Shape::Value),
+  ("zone", Shape::Value),
+  ("at", Shape::Value),
 ]);
 const AGENT_FIELDS: Shape = Shape::Fields(&[
   ("default_agent", Shape::Value),

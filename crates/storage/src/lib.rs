@@ -41,7 +41,7 @@ mod tool_servers;
 mod trust;
 mod window;
 
-pub use agents::{AgentAccount, AgentPreferences, AgentProvider, Automation, AutomationRun, Every, RunOutcome};
+pub use agents::{AgentAccount, AgentPreferences, AgentProvider, Automation, AutomationRun, Every, RunOutcome, Schedule, ScheduleError};
 pub use attachments::{attachments_named_in, remove_old_attachments, remove_unreferenced_attachments, unused_attachments, UNUSED_ATTACHMENT_AGE};
 pub use backup::{
   is_valid_name as is_backup_section_name, split_name, Archive, Manifest, ProfileEntry, SectionInfo, Verification,

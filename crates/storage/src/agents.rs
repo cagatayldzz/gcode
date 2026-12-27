@@ -2,6 +2,7 @@
 //! prompts that run on a schedule. Everything but the schedule is the same in every profile; the default profile's preferences
 //! keep it for profiles that open later.
 
+use jiff::{tz::TimeZone, Timestamp, ToSpan as _, ZonedDateTime};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, path::PathBuf};
 
@@ -194,6 +195,46 @@ pub struct AutomationRun {
   pub conversation: String,
   /// Which try for its due time it is, counted from 1.
   pub attempt: u32,
+  /// When it ended, in seconds since the epoch; zero while it runs, or when nobody saw it end.
+  pub ended: u64,
+}
+
+/// When an automation runs, as it is written in a form on the desktop or the phone.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Schedule {
+  /// A single run; `every` is not looked at then.
+  pub once: bool,
+  pub every: Every,
+  /// The time of day on the zone's clock; an hourly schedule counts from now instead.
+  pub hour: i8,
+  pub minute: i8,
+  /// The day of a weekly schedule, Monday being 0.
+  pub weekday: i8,
+  /// An IANA time zone name; empty follows the computer's clock.
+  pub zone: String,
+}
+
+/// Why a written schedule cannot be used.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScheduleError {
+  /// The computer does not know the time zone.
+  Zone,
+  /// The time of day or the weekday is out of range, or no first run follows from them.
+  Time,
+}
+
+/// The zone of a name, the computer's own for an empty one.
+fn named_zone(name: &str) -> Option<TimeZone> {
+  if name.is_empty() {
+    Some(TimeZone::system())
+  } else {
+    TimeZone::get(name).ok()
+  }
+}
+
+/// A moment on the clock of a zone.
+fn zoned(seconds: u64, zone: &TimeZone) -> Option<ZonedDateTime> {
+  Some(Timestamp::from_second(i64::try_from(seconds).ok()?).ok()?.to_zoned_datetime(zone.clone()))
 }
 
 /// A prompt an agent is given again and again, or once, while the app is open.
@@ -224,6 +265,11 @@ pub struct Automation {
   pub runs: Vec<AutomationRun>,
   /// When a failed run is tried again, in seconds since the epoch; zero when none is waiting.
   pub retry_at: u64,
+  /// The IANA time zone its time of day is meant in; empty follows the computer's clock.
+  pub zone: String,
+  /// The written time of a daily or weekly run, in minutes of the day. It brings the time back after a day that skips it when
+  /// clocks are put forward. Automations saved without it keep the time of their last period.
+  pub at: Option<u16>,
 }
 
 impl Automation {
@@ -266,13 +312,14 @@ impl Automation {
     let waiting = self.runs.last().filter(|run| self.retry_at != 0 && matches!(run.outcome, RunOutcome::Failed(_)));
     let attempt = waiting.map_or(1, |run| run.attempt + 1);
     self.retry_at = 0;
-    self.push_run(AutomationRun { started: now, outcome: RunOutcome::Running, conversation: conversation.into(), attempt });
+    self.push_run(AutomationRun { started: now, outcome: RunOutcome::Running, conversation: conversation.into(), attempt, ended: 0 });
   }
 
   /// Notes a run that could not start at all. It is not tried again: what stops it does not pass by itself.
   pub fn refused_run(&mut self, now: u64, reason: impl Into<String>) {
     self.retry_at = 0;
-    self.push_run(AutomationRun { started: now, outcome: RunOutcome::Failed(reason.into()), conversation: String::new(), attempt: 1 });
+    let outcome = RunOutcome::Failed(reason.into());
+    self.push_run(AutomationRun { started: now, outcome, conversation: String::new(), attempt: 1, ended: now });
   }
 
   /// Notes how the run in `conversation` ended, and plans the next try of a failed one. Returns whether such a run was going.
@@ -281,6 +328,7 @@ impl Automation {
       return false;
     };
     let attempt = run.attempt;
+    run.ended = now;
     match failure {
       None => run.outcome = RunOutcome::Succeeded,
       Some(reason) => {
@@ -297,6 +345,7 @@ impl Automation {
   pub fn interrupt_runs(&mut self, since: u64) -> bool {
     let mut any = false;
     for run in self.runs.iter_mut().filter(|run| run.outcome == RunOutcome::Running && run.started < since) {
+      // Nobody saw it end, so no end is noted.
       run.outcome = RunOutcome::Failed("The app closed during the run.".into());
       any = true;
     }
@@ -310,9 +359,84 @@ impl Automation {
     self.runs.drain(..beyond);
   }
 
+  /// The zone its time of day is meant in. A name this computer does not know falls back to its own clock.
+  pub fn time_zone(&self) -> TimeZone {
+    named_zone(&self.zone).unwrap_or_else(TimeZone::system)
+  }
+
   /// When it starts next, in seconds since the epoch.
   pub fn next_run(&self) -> u64 {
-    self.last_run.saturating_add(self.every.seconds())
+    // Days are counted on the calendar, so that 09:00 stays 09:00 when the clocks change. Hours are real hours.
+    let calendar = (self.every != Every::Hour).then(|| self.periods_from(self.last_run, 1)).flatten();
+    calendar.unwrap_or_else(|| self.last_run.saturating_add(self.every.seconds()))
+  }
+
+  /// The hour, minute and weekday (Monday is 0) of the next run on the clock of its zone.
+  pub fn wall(&self) -> Option<(i8, i8, i8)> {
+    let next = zoned(self.next_run(), &self.time_zone())?;
+    Some((next.hour(), next.minute(), next.weekday().to_monday_zero_offset()))
+  }
+
+  /// The run `periods` days or weeks away from the day of `from`, at the written time on the clock of the zone.
+  fn periods_from(&self, from: u64, periods: i64) -> Option<u64> {
+    let zone = self.time_zone();
+    let start = zoned(from, &zone)?;
+    let days = periods.checked_mul(i64::try_from(self.every.seconds() / Every::Day.seconds()).ok()?)?;
+    let date = start.date().checked_add(days.days()).ok()?;
+    let time = match self.at {
+      Some(at) => jiff::civil::Time::new(i8::try_from(at / 60).ok()?, i8::try_from(at % 60).ok()?, 0, 0).ok()?,
+      None => start.time(),
+    };
+    u64::try_from(date.to_datetime(time).to_zoned_datetime(zone).ok()?.timestamp().as_second()).ok()
+  }
+
+  /// Sets when it runs. A schedule that did not change leaves the next run where it was, so that an edit of the words does not
+  /// move it; a changed one, or a finished single run, starts over from `now` and is switched back on if it was finished.
+  pub fn set_schedule(&mut self, now: u64, schedule: &Schedule) -> Result<(), ScheduleError> {
+    let zone = named_zone(&schedule.zone).ok_or(ScheduleError::Zone)?;
+    let every = if schedule.once { Every::Day } else { schedule.every };
+    let hourly = every == Every::Hour;
+    let weekly = every == Every::Week;
+    if (!hourly && !((0..24).contains(&schedule.hour) && (0..60).contains(&schedule.minute))) || (weekly && !(0..7).contains(&schedule.weekday)) {
+      return Err(ScheduleError::Time);
+    }
+    let same_time =
+      |(hour, minute, day): (i8, i8, i8)| (hourly || (hour, minute) == (schedule.hour, schedule.minute)) && (!weekly || day == schedule.weekday);
+    let unchanged = self.last_run != 0
+      && !self.completed
+      && self.once == schedule.once
+      && self.every == every
+      && self.time_zone() == zone
+      && self.wall().is_some_and(same_time);
+    self.zone.clone_from(&schedule.zone);
+    if unchanged {
+      return Ok(());
+    }
+    (self.once, self.every) = (schedule.once, every);
+    if hourly {
+      (self.at, self.last_run) = (None, now);
+    } else {
+      self.at = u16::try_from(i16::from(schedule.hour) * 60 + i16::from(schedule.minute)).ok();
+      let weekday = weekly.then_some(schedule.weekday);
+      let first = Self::first_run(now, schedule.hour, schedule.minute, weekday, &zone).ok_or(ScheduleError::Time)?;
+      self.last_run = self.periods_from(first, -1).ok_or(ScheduleError::Time)?;
+    }
+    if self.completed {
+      (self.completed, self.enabled) = (false, true);
+    }
+    Ok(())
+  }
+
+  /// Pauses it or lets it run again. A finished single run stays as it is until it is given a new time.
+  pub fn switch(&mut self, enabled: bool, now: u64) {
+    if self.completed {
+      return;
+    }
+    self.enabled = enabled;
+    // Switching on does not make up for the time it was paused.
+    if enabled {
+      self.skip_missed(now);
+    }
   }
 
   /// Notes that the run due at `now` is being started. Whole periods are skipped, so that the time of day stays where it was set.
@@ -326,8 +450,28 @@ impl Automation {
 
   /// Moves the schedule past the times that have gone by without starting a run, keeping the time of day.
   pub fn skip_missed(&mut self, now: u64) {
-    let period = self.every.seconds();
-    self.last_run += now.saturating_sub(self.last_run) / period * period;
+    if self.every == Every::Hour {
+      let period = self.every.seconds();
+      self.last_run += now.saturating_sub(self.last_run) / period * period;
+      return;
+    }
+    if self.next_run() > now {
+      return;
+    }
+    let zone = self.time_zone();
+    let (Some(last), Some(today)) = (zoned(self.last_run, &zone), zoned(now, &zone)) else { return };
+    let Ok(days) = last.date().until((jiff::Unit::Day, today.date())) else { return };
+    let mut periods = i64::from(days.get_days()) / i64::try_from(self.every.seconds() / Every::Day.seconds()).unwrap_or(1);
+    // The run of the last of these days may still be ahead today.
+    while periods > 0 {
+      match self.periods_from(self.last_run, periods) {
+        Some(at) if at <= now => {
+          self.last_run = at;
+          return;
+        }
+        _ => periods -= 1,
+      }
+    }
   }
 
   /// The first start of a run at `hour`:`minute` of the zone's clock after `now`, on `weekday` when one is given (Monday is 0).

@@ -11,6 +11,10 @@ public protocol RemoteCalling: Sendable {
   func close() async
   /// What the computer said of itself; nil before it was greeted.
   var host: HostInfo? { get async }
+  /// A further connection to the same computer, for requests that must not wait behind others. Closing this one closes it.
+  func dedicated() async -> any RemoteCalling
+  /// Opens a pipe to a shared server of the computer, on a connection of its own.
+  func openTunnel(port: Int) async throws -> Tunnel
   /// Subscribes to a conversation. `known` is the cursor to resume from. Throws `unsupported` for a computer that cannot.
   func watch(thread: String, known: String?) async throws -> any ThreadStream
 }
@@ -20,6 +24,12 @@ extension RemoteCalling {
   public var host: HostInfo? {
     get async { nil }
   }
+
+  /// A stand-in cannot pipe.
+  public func openTunnel(port: Int) async throws -> Tunnel { throw RemoteError.unsupported }
+
+  /// A stand-in has one connection only.
+  public func dedicated() async -> any RemoteCalling { self }
 
   /// A connection that cannot subscribe, which leaves asking again and again.
   public func watch(thread: String, known: String?) async throws -> any ThreadStream { throw RemoteError.unsupported }
@@ -79,6 +89,50 @@ public actor Client: RemoteCalling, ThreadStream {
     let open = streams
     streams = []
     for stream in open { await stream.close() }
+  }
+
+  /// A client of its own for the same computer. One made after closing is closed already.
+  public func dedicated() async -> any RemoteCalling {
+    let other = Client(pairing: pairing)
+    await other.prefer(preferred)
+    if closed { await other.close() }
+    // Those that ended are forgotten here, as for subscriptions.
+    var open: [Client] = []
+    for stream in streams where await !stream.closed { open.append(stream) }
+    streams = open + [other]
+    return other
+  }
+
+  /// Opens a connection of its own and hands it over as a pipe. The host that answered last is tried first, since a browser
+  /// opens many of these.
+  public func openTunnel(port: Int) async throws -> Tunnel {
+    guard !closed else { throw RemoteError.unreachable }
+    let other = Client(pairing: pairing)
+    await other.prefer(preferred)
+    do {
+      let tunnel = try await other.handOver(to: port)
+      preferred = await other.preferred
+      // The pairing may have been given up while it connected.
+      guard !closed else {
+        tunnel.connection.cancel()
+        throw RemoteError.unreachable
+      }
+      return tunnel
+    } catch {
+      await other.close()
+      throw error
+    }
+  }
+
+  /// Turns this client's connection into a pipe and forgets it, so that closing the client leaves the pipe to its owner.
+  private func handOver(to port: Int) async throws -> Tunnel {
+    let connection = try await open()
+    guard host?.capabilities.contains(.tunnel) == true else { throw RemoteError.unsupported }
+    _ = try decodeAnswer(await exchange(.tunnel(port: port), over: connection, known: nil), as: Nothing.self)
+    let early = buffer
+    self.connection = nil
+    buffer = Data()
+    return Tunnel(connection: connection, early: early)
   }
 
   /// Opens a connection of its own for the subscription, so that requests are not held up behind it.
@@ -163,7 +217,7 @@ public actor Client: RemoteCalling, ThreadStream {
   /// Whether sending the request twice does nothing more than sending it once.
   private static func onlyReads(_ request: Request) -> Bool {
     switch request {
-    case .overview, .thread, .input: true
+    case .overview, .thread, .input, .previews, .extensions, .notes, .note, .devices, .frame: true
     default: false
     }
   }

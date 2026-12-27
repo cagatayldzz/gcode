@@ -8,7 +8,7 @@ let package = Package(
   platforms: [.iOS(.v17), .macOS(.v14)],
   products: [.library(name: "RemoteCore", targets: ["RemoteCore"])],
   targets: [
-    .target(name: "RemoteCore"),
+    .target(name: "RemoteCore", resources: [.copy("Resources/diagnostics.js")]),
     .testTarget(name: "RemoteCoreTests", dependencies: ["RemoteCore"]),
   ]
 )
