@@ -256,16 +256,27 @@ impl Workspace {
     sessions
   }
 
-  /// The sessions the list shows, in its order: those with one of the chosen statuses; pinned ones first, then the running,
-  /// then the other unfinished ones, then the done ones, each with the latest begun on top.
+  /// The sessions the list shows, in its order: those with one of the chosen statuses; pinned ones first, then the unfinished
+  /// ones at rest (Recent), then the running ones, then the done ones, each with the latest begun on top.
   pub(super) fn listed_sessions(&self, cx: &App) -> Vec<Session> {
     let mut sessions = self.navigator_sessions(cx);
     // No chosen status limits nothing.
     sessions.retain(|session| self.navigator_statuses.is_empty() || self.navigator_statuses.contains(&session.status.shown()));
     // By when a session began, not by its last activity, so that rows of one group do not trade places while their assistants
     // work: a row only moves when its turn starts or ends. Pinned rows never move for that.
+    // The groups follow the headings of the cards: what waits for the user's next step stands above what still runs. Within the
+    // pinned group the done ones stay last.
     sessions.sort_by_key(|session| {
-      (!session.pinned, session.status.finished(), !(running(session) && !session.pinned), std::cmp::Reverse(session.started))
+      let group = if session.pinned {
+        0
+      } else if running(session) {
+        2
+      } else if !session.status.finished() {
+        1
+      } else {
+        3
+      };
+      (group, session.pinned && session.status.finished(), std::cmp::Reverse(session.started))
     });
     sessions
   }

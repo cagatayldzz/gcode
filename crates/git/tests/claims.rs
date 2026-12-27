@@ -7,7 +7,7 @@ use std::{
   path::{Path, PathBuf},
   process::Command,
 };
-use ws_git::{merge_work_branch, part_line_counts, prepare_work_commit, FolderWatch, Part};
+use ws_git::{merge_work_branch, part_line_counts, prepare_work_commit, version_diff, FolderWatch, Part};
 
 /// Ten lines, so that changes at both ends do not touch each other.
 const LINES: &str = "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n";
@@ -202,4 +202,20 @@ fn a_file_removed_and_written_again_is_nobodys_change() {
   std::fs::write(&file, "another\n").unwrap();
   assert_eq!(watch.claim(None).unwrap().len(), 1);
   assert!(watch.take_restored().is_empty());
+}
+
+/// The diff of two versions shows a change that is committed by now, with the whole file around it, and names a new file as new.
+#[test]
+fn two_versions_still_have_a_diff_after_the_commit() {
+  let dir = repository();
+  let root = dir.path();
+  let before = git(root, &["rev-parse", "HEAD:shared.txt"]);
+  edit(root, "shared.txt", "5\n", "five\n");
+  git(root, &["commit", "-am", "Change"]);
+  let after = git(root, &["rev-parse", "HEAD:shared.txt"]);
+  let changed = version_diff(root, Path::new("shared.txt"), Some(&before), Some(&after)).unwrap();
+  assert!(changed.contains("\n-5\n+five\n"), "{changed}");
+  assert!(changed.contains("\n 1\n") && changed.contains("\n 10\n"), "{changed}");
+  let added = version_diff(root, Path::new("folder/new.txt"), None, Some(&after)).unwrap();
+  assert!(added.contains("new file mode") && added.contains("+++ b/folder/new.txt"), "{added}");
 }

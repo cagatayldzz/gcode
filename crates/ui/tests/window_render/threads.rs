@@ -1665,6 +1665,18 @@ fn a_file_changed_by_a_command_opens_its_diff_from_the_turn(cx: &mut TestAppCont
     assert!(listed("side-diff-file-notes.txt") && !listed("side-diff-file-other.txt"));
   })
   .unwrap();
+
+  // Committed from elsewhere, the file has nothing left to commit, but the turn that changed it still shows it.
+  for arguments in [&["add", "notes.txt"][..], &["-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-qm", "Notes"]] {
+    assert!(std::process::Command::new("git").arg("-C").arg(&project).args(arguments).status().unwrap().success());
+  }
+  cx.update_window(handle, |_, window, cx| window.click("chat-review-0", cx)).unwrap();
+  // Reading the changes takes a moment, so the list is looked at until it settles on the committed file.
+  wait_until(cx, "the committed file stays in the review", &|cx| {
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, _| window.try_find("side-diff-file-notes.txt").is_some() && window.try_find("side-diff-open").is_some())
+      .unwrap()
+  });
 }
 
 /// A file that a command removes and a later one writes again is not listed, and the unfolded list builds only the rows in sight.
@@ -1823,6 +1835,43 @@ fn the_inbox_filter_stays_open_after_a_choice(cx: &mut TestAppContext) {
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
     assert!(window.try_find("inbox-filter-pulls").is_some());
+  })
+  .unwrap();
+}
+
+/// Activating the system's notification about a conversation shows that conversation.
+#[gpui_kit::test]
+fn an_activated_notification_opens_its_conversation(cx: &mut TestAppContext) {
+  use gpui_kit::test::TestQueryExt as _;
+
+  let data = scratch_data_dir();
+  let project = data.path().join("project");
+  fs::create_dir(&project).unwrap();
+  let mut projects = ws_storage::ProjectList::default();
+  projects.add(project.clone());
+  projects.save(&data.path().join("projects.json")).unwrap();
+  let conversation = ws_conversation::Conversation::new(project.clone(), project.clone(), "claude");
+  ws_conversation::save(&data.path().join("conversations"), &conversation).unwrap();
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  draw_every_window(cx);
+  let handle = cx.windows()[0];
+  let shows_chat = |window: &mut gpui_kit::Window| window.elements().iter().any(|element| format!("{:?}", element.path()).contains("chat-view"));
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(!shows_chat(window), "no conversation is shown yet");
+  })
+  .unwrap();
+  let tag = format!("chat/{}", conversation.id).into();
+  cx.simulate_system_notification_response(gpui_kit::SystemNotificationResponse { tag, action_id: None });
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(shows_chat(window), "the conversation is shown");
   })
   .unwrap();
 }
