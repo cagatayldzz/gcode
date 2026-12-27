@@ -1,7 +1,9 @@
 //! How attachments are shown: the tiles above a message box and under a sent message, the underlined marks in the text, and the
 //! small preview over a mark. A conversation and the window of a new one share all of it.
 
-use crate::attachment_marks::{drop_unmarked, find, insertion, Kind};
+use crate::attachment_marks::{find, insertion, Kind};
+// Re-exported so that the views of attachments keep one place to take these from.
+pub(crate) use crate::attachment_tokens::{drop_deleted, sync_tokens};
 use crate::strings::tr;
 use crate::theme::colors;
 // Two globs below export the derive of `IntoElement`, so it is named here.
@@ -10,7 +12,7 @@ use gpui_kit::{
   base::SelectableText,
   component::{
     button::Button,
-    input::{InlineToken, InlineTokenContext, InlineTokenHoverEvent, InputContent, TextareaState},
+    input::{InlineTokenContext, InlineTokenHoverEvent, TextareaState},
     v_flex, ActiveTheme as _, Icon, IconName, Sizable as _,
   },
   prelude::*,
@@ -384,50 +386,6 @@ pub(crate) fn mark_token(context: &InlineTokenContext, _: &mut Window, cx: &mut 
     .text_color(cx.theme().link)
     .underline()
     .child(context.token().label().clone())
-}
-
-/// Takes away the attachments whose mark was deleted from the box and renumbers the other marks, leaving the cursor where it is.
-/// Called after every change of the box, before the tokens are made.
-pub(crate) fn drop_deleted(
-  input: &Entity<TextareaState>,
-  attachments: &mut Vec<PathBuf>,
-  marked: &mut Vec<PathBuf>,
-  window: &mut Window,
-  cx: &mut App,
-) {
-  input.update(cx, |input, cx| {
-    let Some(text) = drop_unmarked(&input.value(), attachments, marked) else { return };
-    // Writing the same text again would only move the cursor and forget what can be undone.
-    if text != input.value().as_ref() {
-      // Renumbering never makes a mark longer, so the old place is still inside the text or at its end.
-      let mut cursor = input.cursor().min(text.len());
-      while !text.is_char_boundary(cursor) {
-        cursor -= 1;
-      }
-      input.set_value(text, window, cx);
-      input.set_selected_range(cursor..cursor, cx);
-    }
-    cx.notify();
-  });
-}
-
-/// Turns the marks of the text that name an attachment into tokens of the box. Called after every change of the box, as the tokens
-/// follow from the text.
-pub(crate) fn sync_tokens(input: &Entity<TextareaState>, attachments: &[PathBuf], cx: &mut App) {
-  input.update(cx, |input, cx| {
-    let text = input.value();
-    let mut content = InputContent::new(text.clone());
-    for mark in find(&text) {
-      // A number typed by hand that names nothing, or something else, stays plain text.
-      let Some(path) = attachments.get(mark.number - 1).filter(|path| Kind::drawn(path) == mark.kind) else { continue };
-      let token = InlineToken::new(path.display().to_string(), text[mark.range.clone()].to_string());
-      if let Ok(with) = content.clone().with_token(mark.range, token) {
-        content = with;
-      }
-    }
-    // Refused while a selection ends inside a new mark; the next change of the box tries again.
-    let _ = input.set_tokens(content, cx);
-  });
 }
 
 /// Types the mark of the attachment with this number where the cursor is.

@@ -3,6 +3,7 @@
 use super::preview_types::{ImagePreview, PreviewFormat};
 use super::{is_markdown, EditorPanel};
 use crate::markdown_safety;
+use crate::preview_text::PreviewText;
 use crate::strings::{tr, trf, trn};
 use crate::structured_view::StructuredView;
 use crate::syntax::language_for;
@@ -101,7 +102,14 @@ impl EditorPanel {
   }
 
   /// The Markdown editor with the formatted text beside the source while the Preview switch is on. The switch itself goes on the breadcrumb row.
-  pub(super) fn with_markdown_preview(&self, path: PathBuf, source: AnyElement, cx: &mut Context<Self>) -> (AnyElement, AnyElement) {
+  /// `cached` is the text the last frame drew; it is kept only if this frame draws a preview.
+  pub(super) fn with_markdown_preview(
+    &mut self,
+    path: PathBuf,
+    source: AnyElement,
+    mut cached: Option<PreviewText>,
+    cx: &mut Context<Self>,
+  ) -> (AnyElement, AnyElement) {
     let shown = self.markdown_preview.contains(&path);
     let preview = self.files.get(&path).filter(|_| shown).map(|file| {
       let text = file.state.read(cx).text();
@@ -109,9 +117,11 @@ impl EditorPanel {
         let note = tr("viewDocumentTooLarge");
         return Empty::new().size_full().header(EmptyHeader::new().title(EmptyTitle::new().child(note))).into_any_element();
       }
+      // Copied only when the buffer changed: a redraw or a scroll hands the renderer the same string again.
+      let text = PreviewText::read(&mut cached, text);
       let folder = path.parent().map(Path::to_path_buf).unwrap_or_default();
       let opened = self.markdown_previews_opened;
-      TextView::markdown(SharedString::from(format!("markdown-preview-{}", path.display())), text.to_string())
+      TextView::markdown(SharedString::from(format!("markdown-preview-{}", path.display())), text)
         .selectable(true)
         .scrollable(true)
         .style(TextViewStyle::default().code_block(crate::components::code_block_room()))
@@ -125,6 +135,7 @@ impl EditorPanel {
         })
         .into_any_element()
     });
+    self.markdown_text = cached;
     let toggle =
       Button::new("toggle-markdown-preview").ghost().small().label(if shown { tr("viewHidePreview") } else { tr("commonPreview") }).on_click(
         cx.listener(move |this, _, _, cx| {
@@ -231,6 +242,8 @@ impl Render for EditorPanel {
     if let Some(path) = self.tabs.current().filter(|path| self.evicted.contains_key(*path)).cloned() {
       cx.defer_in(window, move |this, window, cx| this.restore_evicted(path, window, cx));
     }
+    // Taken out so that every frame without a Markdown preview (closed, another tab, too large) releases the copy.
+    let markdown_text = self.markdown_text.take();
     // The switch of a preview (Markdown, SVG, tree or table) sits at the end of the breadcrumb row, not on a row of its own.
     let mut toggle: Option<AnyElement> = None;
     let content = if let Some((_, editor)) = self.search_report.as_ref().filter(|_| self.report_active) {
@@ -349,7 +362,7 @@ impl Render for EditorPanel {
             );
             div().relative().size_full().child(body).into_any_element()
           } else if is_markdown(path) && self.files.contains_key(path) {
-            let (view, switch) = self.with_markdown_preview(path.clone(), body, cx);
+            let (view, switch) = self.with_markdown_preview(path.clone(), body, markdown_text, cx);
             toggle = Some(switch);
             view
           } else if let Some(format) = ws_index::structured::Format::for_path(path).filter(|_| self.files.contains_key(path)) {

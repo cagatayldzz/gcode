@@ -357,8 +357,9 @@ impl Workspace {
 
   /// Shows an extension's view in the side panel.
   pub(super) fn open_contributed(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
-    // The view is drawn where Settings are.
-    self.app_settings = None;
+    // The view is drawn where Settings, a page or a conversation are, so all of them give way first. Left to `hide_terminal`, an
+    // open terminal drawer would be all that the first click closed.
+    self.leave_settings();
     self.sidebar_visible = true;
     self.sidebar_tab = SidebarTab::Contributed;
     self.contributed_tab = Some(id);
@@ -461,8 +462,9 @@ impl Workspace {
   /// when the terminals or the AI view were taking the main area.
   pub(super) fn select_sidebar_tab(&mut self, tab: SidebarTab, window: &mut Window, cx: &mut Context<Self>) {
     let entering_explorer = tab == SidebarTab::Explorer && self.sidebar_tab != tab;
-    // The view is drawn where Settings are.
-    self.app_settings = None;
+    // The view is drawn where Settings, a page or a conversation are, so all of them give way first. Left to `hide_terminal`, an
+    // open terminal drawer would be all that the first click closed.
+    self.leave_settings();
     // Selecting a view from the rail also reveals a collapsed sidebar.
     self.sidebar_visible = true;
     self.remember_layout(cx);
@@ -541,6 +543,8 @@ impl Workspace {
       &palette,
       move |_, window, cx| workspace.update(cx, |this, cx| this.select_sidebar_tab(SidebarTab::Extensions, window, cx)),
     ));
+    // Git's command starts at the window's own focus handle, like the terminal's, so it arrives wherever the keyboard is.
+    let git_focus = self.focus_handle.clone();
     // Git carries the number of changed files; Code only shows a blue dot that says something changed, as the Explorer did.
     let changed = self.git.as_ref().map_or(0, ws_git::Summary::changed);
     let frame = || div().relative().size_9().flex_none();
@@ -571,7 +575,7 @@ impl Workspace {
           !self.full_area_open() && self.sidebar_tab == SidebarTab::Git,
           true,
           &palette,
-          |_, window, cx| window.dispatch_action(Box::new(crate::ShowChangesPane), cx),
+          move |_, window, cx| git_focus.dispatch_action(&crate::ShowChangesPane, window, cx),
         ))
         .children((changed > 0).then(|| activity_corner_count(changed, cx).top_neg_1().right_neg_1())),
     );
@@ -598,10 +602,11 @@ impl Workspace {
 
   /// Shows the Explorer beside the editor. Terminals that fill the window give way; docked ones stay.
   pub(super) fn show_code(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    // Pages and conversations give way before the terminals, so that an open drawer does not take the click for itself.
+    self.leave_settings();
     if self.terminal_visible() && self.shown_terminal_place() == TerminalPlace::Full {
       self.hide_terminal(window, cx);
     } else {
-      self.leave_settings();
       self.focus_handle.focus(window, cx);
     }
     self.sidebar_visible = true;

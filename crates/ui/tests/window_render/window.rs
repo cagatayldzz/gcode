@@ -539,3 +539,106 @@ fn the_split_button_works_without_an_open_file(cx: &mut TestAppContext) {
   })
   .unwrap();
 }
+
+/// The focused element can leave the screen with its view. The rail and the shortcuts must go on working after that.
+#[gpui_kit::test]
+fn the_rail_works_after_the_focused_element_left_the_screen(cx: &mut TestAppContext) {
+  let (_data, handle) = open_window_with_project_trust(cx, true);
+  draw_every_window(cx);
+  // A handle that no element tracks stands for the field of a view that is not drawn any more.
+  cx.update_window(handle, |_, window, cx| {
+    let gone = cx.focus_handle();
+    window.focus(&gone, cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("inbox-view", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("inbox-add-connection").is_some(), "the Inbox opened");
+  })
+  .unwrap();
+}
+
+/// One click leaves a conversation for a view of the side panel, also while the terminal drawer is open under it.
+#[gpui_kit::test]
+fn the_rail_leaves_a_conversation_with_an_open_drawer_in_one_click(cx: &mut TestAppContext) {
+  use gpui_kit::test::TestQueryExt as _;
+
+  let shows_chat = |window: &mut gpui_kit::Window| window.elements().iter().any(|element| format!("{:?}", element.path()).contains("chat-view"));
+  for button in ["code-view", "extensions-toggle"] {
+    let data = scratch_data_dir();
+    let project = data.path().join("project");
+    fs::create_dir(&project).unwrap();
+    let mut projects = ws_storage::ProjectList::default();
+    projects.add(project.clone());
+    projects.save(&data.path().join("projects.json")).unwrap();
+    let mut conversation = ws_conversation::Conversation::new(project.clone(), project.clone(), "claude");
+    conversation.items.push(ws_conversation::Item::User { text: "hello".to_string(), at: 0 });
+    ws_conversation::save(&data.path().join("conversations"), &conversation).unwrap();
+    allow_shell_threads(cx);
+    cx.update(|cx| {
+      gpui_kit::init(cx);
+      ws_ui::init(cx);
+      ws_ui::open_window(Profile::default_profile(), cx);
+    });
+    let handle = open_saved_conversation(cx);
+    cx.update_window(handle, |_, window, cx| {
+      window.render_frame(cx);
+      window.click("chat-terminal-button", cx);
+    })
+    .unwrap();
+    draw_every_window(cx);
+    cx.update_window(handle, |_, window, cx| {
+      window.render_frame(cx);
+      assert!(shows_chat(window), "{button}: the conversation is shown");
+      assert!(has_terminal_pane(window), "the drawer is open under the conversation");
+      window.click(button, cx);
+    })
+    .unwrap();
+    draw_every_window(cx);
+    cx.update_window(handle, |_, window, cx| {
+      window.render_frame(cx);
+      assert!(!shows_chat(window), "{button} left the conversation");
+      window.remove_window();
+    })
+    .unwrap();
+    draw_every_window(cx);
+  }
+}
+
+#[gpui_kit::test]
+fn typing_before_the_background_reads_finish_is_kept_beside_the_restored_drafts(cx: &mut TestAppContext) {
+  let data = scratch_data_dir();
+  let project = data.path().join("project");
+  fs::create_dir_all(&project).unwrap();
+  fs::write(data.path().join("projects.json"), serde_json::json!({ "projects": [{ "path": project }], "active": project }).to_string()).unwrap();
+  let drafts = data.path().join("drafts");
+  let mut saved = ws_conversation::ThreadDraft::new();
+  saved.project = project.clone();
+  saved.text = "written in the last run".to_string();
+  ws_conversation::save_draft(&drafts, &saved).unwrap();
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+    // Nothing has run in the background yet: the keys below come before the saved drafts are read.
+  });
+  let handle = cx.windows()[0];
+  cx.dispatch_action(handle, ws_ui::NewThread);
+  cx.update_window(handle, |_, window, cx| drop(window.draw(cx))).unwrap();
+  cx.simulate_input(handle, "typed at once");
+  draw_every_window(cx);
+  // Past the pause after which a draft is written.
+  cx.executor().advance_clock(std::time::Duration::from_secs(1));
+  draw_every_window(cx);
+  let mut texts: Vec<String> = ws_conversation::load_drafts(&drafts).into_iter().map(|draft| draft.text).collect();
+  texts.sort();
+  assert_eq!(texts, ["typed at once", "written in the last run"]);
+}

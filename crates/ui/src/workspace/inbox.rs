@@ -99,8 +99,10 @@ impl Workspace {
   pub(super) fn render_inbox_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let palette = colors(cx);
     let chosen = self.inbox_open && self.composer.is_none() && self.shown_chat.is_none();
-    let button = activity_tab("inbox-view", Icon::empty().path("icons/inbox.svg"), tr("inboxTitle"), chosen, &palette, |_, window, cx| {
-      window.dispatch_action(Box::new(crate::ShowInbox), cx)
+    // The command starts at the window's own focus handle, so it arrives wherever the keyboard is.
+    let focus = self.focus_handle.clone();
+    let button = activity_tab("inbox-view", Icon::empty().path("icons/inbox.svg"), tr("inboxTitle"), chosen, &palette, move |_, window, cx| {
+      focus.dispatch_action(&crate::ShowInbox, window, cx)
     });
     let unread = self.inbox_page.as_ref().is_some_and(|page| page.read(cx).unread());
     div().relative().size_9().flex_none().child(button).children(unread.then(|| activity_corner_dot(cx.theme().primary, cx)))

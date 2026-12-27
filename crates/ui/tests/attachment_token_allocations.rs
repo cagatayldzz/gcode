@@ -4,7 +4,7 @@
 use gpui_kit::component::input::TextareaState;
 use gpui_kit::{AppContext, TestAppContext};
 use stats_alloc::{Region, StatsAlloc, INSTRUMENTED_SYSTEM};
-use std::{alloc::System, path::PathBuf};
+use std::{alloc::System, borrow::Cow, path::PathBuf};
 use ws_ui::attachment_tokens::{drop_deleted, sync_tokens};
 
 /// Counts every allocation of this test binary.
@@ -48,14 +48,21 @@ fn observing_an_unchanged_box_stays_within_its_allocations(cx: &mut TestAppConte
       // The bounds keep the gain: plain text costs nothing, and tokens that stand are not built again.
       let most = if attachments.is_empty() { 0 } else { 10 };
       assert!(change.allocations + change.reallocations <= most, "{name}: {change:?}");
-      // What saving the unsent message compares with: a copy of the text before, the text where it is now.
+      // What saving the unsent message compares with: a copy of the text before, the text borrowed from the box now.
       let region = Region::new(ALLOCATOR);
       let copied = input.read(cx).value();
       let copy = region.change();
       let region = Region::new(ALLOCATOR);
-      assert!(*input.read(cx).text() == text.as_str());
+      let borrowed = Cow::from(input.read(cx).text().slice(..));
+      assert!(borrowed == text.as_str());
       let compared = region.change();
-      println!("{name}: copy of the text {} allocations, {} bytes; compared in place {} allocations", copy.allocations + copy.reallocations, copy.bytes_allocated, compared.allocations + compared.reallocations);
+      println!(
+        "{name}: copy of the text {} allocations, {} bytes; borrowed {} allocations",
+        copy.allocations + copy.reallocations,
+        copy.bytes_allocated,
+        compared.allocations + compared.reallocations
+      );
+      assert_eq!(compared.allocations + compared.reallocations, 0, "{name}: {compared:?}");
       drop(copied);
       // Taking one mark out of the box: its attachment goes and the later marks are numbered anew.
       if !attachments.is_empty() {
