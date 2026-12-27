@@ -5,9 +5,7 @@ cd "$(dirname "$0")/../.."
 source scripts/tests/lib.sh
 
 ci="$(cat .github/workflows/ci.yml)"
-release="$(cat .github/workflows/release-desktop.yml)"
-ios="$(cat .github/workflows/release-ios.yml)"
-chrome="$(cat .github/workflows/release-chrome.yml)"
+release="$(cat .github/workflows/release.yml)"
 action="$(cat .github/actions/build-release/action.yml)"
 tests="$(cat .github/actions/test/action.yml)"
 
@@ -46,7 +44,7 @@ for target in linux windows core; do
   assert_contains "target: $target," "$test_job" "the release tests $target"
 done
 assert_contains "uses: ./.github/actions/test" "$test_job" "the release runs the shared test steps"
-assert_contains "workflows: [CI, Release - Desktop, Release - iOS, Release - Chrome]" "$(cat .github/workflows/retry.yml)" "jobs that got no runner are run again"
+assert_contains "workflows: [CI, Release]" "$(cat .github/workflows/retry.yml)" "jobs that got no runner are run again"
 assert_contains "types: [requested, completed]" "$(cat .github/workflows/retry.yml)" "a run is watched from its start"
 assert_contains "bash scripts/release/release.sh watch" "$(cat .github/workflows/retry.yml)" "jobs that wait too long for a runner are queued again"
 assert_contains "scripts/ci/test-workspace.sh core" "$tests" "release and CI share Rust test selection"
@@ -84,21 +82,22 @@ for variable in APPLE_CERTIFICATE_BASE64 APPLE_CERTIFICATE_PASSWORD APPLE_ID APP
   assert_contains "secrets.$variable" "$release" "release reads $variable"
 done
 
-# The three products are released on their own.
-assert_not_contains "testflight" "$release" "a desktop release uploads no iOS app"
-for product in desktop ios chrome; do
-  workflow="$(cat ".github/workflows/release-$product.yml")"
-  assert_contains "RELEASE_PRODUCT: $product" "$workflow" "the $product workflow releases $product"
-  assert_contains "group: release-$product" "$workflow" "the $product release waits for none of the others"
-  assert_contains "workflow_dispatch:" "$workflow" "the $product release is started by hand"
-  assert_contains "bash scripts/release/release.sh gate" "$workflow" "the $product release requires a checked commit"
-  assert_contains "bash scripts/release/release.sh publish" "$workflow" "the $product release is tagged and published"
+# The three products are released by one workflow, one at a time.
+assert_contains "options: [desktop, ios, chrome]" "$release" "the product is chosen when the release is started"
+assert_contains "RELEASE_PRODUCT: \${{ inputs.product }}" "$release" "the scripts release the chosen product"
+assert_contains "group: release-\${{ inputs.product }}" "$release" "a product's release waits for none of the others"
+# The lines of one job: from its name to the next job's.
+job() { awk -v name="  $1:" '$0 == name { inside = 1; print; next } /^  [a-z-]+:$/ { inside = 0 } inside' <<<"$release"; }
+for name in priority test release; do
+  assert_contains "inputs.product == 'desktop'" "$(job "$name")" "the $name job runs for the desktop app only"
 done
-testflight_job="$(sed -n '/^  testflight:$/,/^  publish:$/p' <<<"$ios")"
+testflight_job="$(job testflight)"
+assert_contains "inputs.product == 'ios'" "$testflight_job" "only an iOS release uploads to TestFlight"
 assert_contains "RELEASE_TAG: \${{ needs.prepare.outputs.tag }}" "$testflight_job" "the iOS app carries the version of its release"
 assert_contains "bash scripts/release/testflight.sh" "$testflight_job" "the upload goes through its script"
-assert_contains "needs: [prepare, testflight]" "$ios" "only an accepted upload is tagged"
-assert_contains "bash scripts/release/release.sh package" "$chrome" "the extension is archived by the release script"
+assert_contains "needs: [prepare, testflight]" "$(job publish-ios)" "only an accepted upload is tagged"
+assert_contains "inputs.product == 'chrome'" "$(job publish-chrome)" "only a Chrome release publishes the extension"
+assert_contains "bash scripts/release/release.sh package" "$(job publish-chrome)" "the extension is archived by the release script"
 
 # Succeeds when the text (read from stdin) invokes a runtime other than shell and Rust. Whole-line and trailing shell or YAML
 # comments are removed first, so documentation that merely mentions a runtime is not mistaken for an invocation.

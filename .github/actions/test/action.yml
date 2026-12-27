@@ -1,4 +1,4 @@
-# The tests of one system, run by the test matrix of the desktop release. The calling job checks out the repository,
+# The tests of one system, run by the test matrix of the release. The calling job checks out the repository,
 # sets the time limit (a composite action cannot limit its steps) and the Cargo variables.
 
 name: Test one target

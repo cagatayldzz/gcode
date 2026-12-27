@@ -1,7 +1,7 @@
 #!/bin/bash
 # Usage:
 #   scripts/release/release.sh [desktop|ios|chrome]
-#                                          request a release of one product (desktop when none is named): dispatches its
+#                                          request a release of one product (desktop when none is named): dispatches the
 #                                          Release workflow for the default branch
 #   scripts/release/release.sh prepare    (CI) choose the next version from commits and stamp the build inputs
 #   scripts/release/release.sh notes      (CI) write dist/RELEASE_NOTES.md from commit titles
@@ -17,7 +17,7 @@
 #   scripts/release/release.sh publish    (CI) publish the release; safe to run again after a failure
 #
 # The three products are released on their own, each with its own tags (`desktop-v*`, `ios-v*`, `chrome-v*`); in CI
-# RELEASE_PRODUCT names the one a workflow releases. The first version of each is 0.1.0; after that it follows Conventional
+# RELEASE_PRODUCT names the one a run releases. The first version of each is 0.1.0; after that it follows Conventional
 # Commits: a breaking change is major, `feat` is minor, anything else is patch.
 # The script can be sourced (the tests do) without running anything.
 
@@ -484,9 +484,9 @@ request_release() {
   git fetch --tags
   previous="$(stable_tags | head -n 1)"
   tag="$(next_release_tag "$previous")"
-  gh workflow run "release-$release_product.yml" --repo "$repository" --ref "$branch"
+  gh workflow run release.yml --repo "$repository" --ref "$branch" -f product="$release_product"
   echo "Release $tag requested from $branch."
-  echo "Follow progress: https://github.com/$repository/actions/workflows/release-$release_product.yml"
+  echo "Follow progress: https://github.com/$repository/actions/workflows/release.yml"
 }
 
 # Calculate the next release tag from the same commit history for the CLI and CI.

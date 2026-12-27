@@ -91,7 +91,7 @@ Spotify, YouTube Music, Actions and Scanning are announced as `planned` entries 
    implements `Extension`, and a `pub fn extension() -> Arc<dyn Extension>`.
 2. Add it to the workspace dependencies in `Cargo.toml` and to `extensions()` in `crates/app/src/lib.rs`.
 3. Put its tests in `extensions/<id>/tests/`. A fake `Host` is enough: no window is needed.
-4. Add the package to the `cargo clippy` and `cargo test` lists in `.github/workflows/ci.yml` and `release-desktop.yml`.
+4. Add the package to the `cargo clippy` and `cargo test` lists in `.github/workflows/ci.yml` and `release.yml`.
 
 Everything else (the view, the page, the data, the notifications) comes from the contract.
 

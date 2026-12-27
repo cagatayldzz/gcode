@@ -121,20 +121,21 @@ The simulated update uses an in-memory timer and never fetches or installs an ar
 A release goes first: its **Free runners** job (`release.sh priority`) cancels the queued and running **CI** and
 **Quality** runs of other commits, pull requests included. A cancelled run can be started again by hand.
 
-The repository releases three products on their own, each with its own workflow, tags and versions, which start at 0.1.0:
+The repository releases three products on their own, each with its own tags and versions, which start at 0.1.0. One workflow,
+**Release** (`release.yml`), releases them; **Run workflow** asks which one.
 
-| Product | Workflow | Tag | Delivered as |
+| Product | Choice | Tag | Delivered as |
 | --- | --- | --- | --- |
-| Desktop app | **Release - Desktop** (`release-desktop.yml`) | `desktop-v0.1.0` | the release marked *latest* |
-| iOS app | **Release - iOS** (`release-ios.yml`) | `ios-v0.1.0` | TestFlight; the GitHub release holds the notes |
-| Chrome extension | **Release - Chrome** (`release-chrome.yml`) | `chrome-v0.1.0` | a zip of the extension |
+| Desktop app | `desktop` | `desktop-v0.1.0` | the release marked *latest* |
+| iOS app | `ios` | `ios-v0.1.0` | TestFlight; the GitHub release holds the notes |
+| Chrome extension | `chrome` | `chrome-v0.1.0` | a zip of the extension |
 
 `bash scripts/release/release.sh [desktop|ios|chrome]` requests one (desktop when none is named). A product's version and notes come
 from the commits that touched it since its last tag: the iOS app and the extension their own folders (the iOS app also
 `product.toml` and the icon), the desktop app everything else. Only a desktop release may be *latest*, which is what the updater
 reads. The updater accepts `desktop-v` tags only, so a copy from the older shared `v*` releases has to be replaced by hand once.
 
-The rest of this section describes the desktop workflow. It is started by hand from the default branch. **Prepare** first requires that the **CI** and **Security** workflows succeeded
+The rest of this section describes a desktop release. It is started by hand from the default branch. **Prepare** first requires that the **CI** and **Security** workflows succeeded
 for the very commit that is released (`release.sh gate`), then chooses the version and writes the notes. The **Tests** matrix (*macOS*: the full workspace,
 interface included; *Linux* and *Windows*: the parts that differ between systems; *core*) and the **Build** matrix run beside and
 after it; publication waits for all of them. **CI** runs on Linux only and compiles the interface without running its tests. **Verify and publish** compares every archive with the checksum its build recorded, writes `SHA256SUMS.txt` and a
@@ -153,7 +154,7 @@ lists succeeded there. A run opens at most 20 issues, and a failure of this job 
 
 ### Jobs that get no runner
 
-Hosted macOS runners are short at times. `retry.yml` handles this for **CI** and the three release workflows in two ways:
+Hosted macOS runners are short at times. `retry.yml` handles this for **CI** and **Release** in two ways:
 
 - **Watch** (`release.sh watch`) follows each run from its start. When a job has waited more than six minutes for a runner, it cancels the
   run and starts the unfinished jobs again, at most ten times; jobs that passed are kept. The limit is six minutes, not five, because

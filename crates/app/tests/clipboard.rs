@@ -1,5 +1,5 @@
 //! Writes to and reads from the real clipboard of the system, through the toolkit the app uses. It replaces what the clipboard holds,
-//! so it only runs where `REQUIRE_SYSTEM_CLIPBOARD` says that this is wanted (the Windows runner of the desktop release).
+//! so it only runs where `REQUIRE_SYSTEM_CLIPBOARD` says that this is wanted (the Windows runner of the release).
 
 use gpui_kit::*;
 use std::time::Duration;

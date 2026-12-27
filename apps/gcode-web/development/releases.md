@@ -2,8 +2,8 @@
 
 ## Releasing
 
-The desktop app, the iOS app and the Chrome extension are released on their own, with the **Release - Desktop**, **Release - iOS**
-and **Release - Chrome** workflows. `bun run release`, `bun run release ios` and `bun run release chrome` request them for the
+The desktop app, the iOS app and the Chrome extension are released on their own by the **Release** workflow: **Run workflow** asks
+for `desktop`, `ios` or `chrome`. `bun run release`, `bun run release ios` and `bun run release chrome` request the same for the
 **pushed default branch**.
 
 Each product has its own tags (`desktop-v*`, `ios-v*`, `chrome-v*`) and starts at 0.1.0. After that the version comes from the
@@ -16,7 +16,7 @@ Conventional Commits that touched the product since its latest tag:
 | everything else | **patch** |
 
 ```text
- desktop release workflow
+ a desktop release
    1 Tests      scripts, formatting, Clippy, and workspace tests
    2 Prepare    check signing secrets · choose and stamp the version in CI · write release notes
    3 Build      macOS arm64, Linux x86_64 and aarch64, and Windows x86_64

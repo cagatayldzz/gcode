@@ -1,27 +1,39 @@
-# Desktop app: run tests, prepare the version, then build each platform, verify the packages and publish one release. It is the
-# only release marked as latest, which the updater and the download links read.
+# One release at a time of the product chosen in "Run workflow": the desktop app, the iOS app or the Chrome extension. Each has
+# its own tags and versions, and only the jobs of the chosen product run.
+#   desktop  run tests, build each platform, verify the packages and publish. The only release marked as latest, which the updater
+#            and the download links read.
+#   ios      upload to TestFlight, then record the release with its tag and notes.
+#   chrome   archive the extension's folder and publish it.
 
-name: Release - Desktop
+name: Release
+run-name: Release - ${{ inputs.product }}
 
 on:
   workflow_dispatch:
+    inputs:
+      product:
+        description: What to release
+        type: choice
+        options: [desktop, ios, chrome]
+        default: desktop
+        required: true
 
 permissions:
   contents: read
 
 concurrency:
-  group: release-desktop
+  group: release-${{ inputs.product }}
   cancel-in-progress: false
 
 env:
-  RELEASE_PRODUCT: desktop
+  RELEASE_PRODUCT: ${{ inputs.product }}
 
 jobs:
   # A release goes first: whatever else is queued or running for other commits is cancelled. It runs beside the other jobs, and
   # nothing waits for it.
   priority:
     name: Free runners
-    if: github.ref_name == github.event.repository.default_branch
+    if: inputs.product == 'desktop' && github.ref_name == github.event.repository.default_branch
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -40,7 +52,7 @@ jobs:
   # passes. The steps of each target are in .github/actions/test.
   test:
     name: Tests / ${{ matrix.label }}
-    if: github.ref_name == github.event.repository.default_branch
+    if: inputs.product == 'desktop' && github.ref_name == github.event.repository.default_branch
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     strategy:
@@ -78,6 +90,7 @@ jobs:
     steps:
       # Check signing secrets before fetching the repository history.
       - name: Validate release requirements
+        if: inputs.product == 'desktop'
         env:
           APPLE_CERTIFICATE_BASE64: ${{ secrets.APPLE_CERTIFICATE_BASE64 }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
@@ -117,17 +130,21 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: release-inputs
+          # The paths a product does not stamp are unchanged or absent; the workspace manifest is always there, so the artifact keeps
+          # its folders.
           path: |
             Cargo.toml
             Cargo.lock
             package.json
             apps/gcode-desktop/resources/Info.plist
+            apps/*-chrome/manifest.json
             dist/RELEASE_NOTES.md
 
   # Build and package every platform in parallel; nothing is published until all of them succeed.
   release:
     name: Build / ${{ matrix.label }}
     needs: prepare
+    if: inputs.product == 'desktop'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
     strategy:
@@ -205,10 +222,83 @@ jobs:
       - name: Publish GitHub release
         run: bash scripts/release/release.sh publish
 
+  # The iOS app goes to TestFlight only.
+  testflight:
+    name: TestFlight
+    needs: prepare
+    if: inputs.product == 'ios'
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - name: Select Xcode 26
+        run: |
+          xcode="$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -n 1)"
+          if [[ -n "$xcode" ]]; then sudo xcode-select -s "$xcode"; fi
+          xcodebuild -version
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Build and upload to TestFlight
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APP_STORE_CONNECT_KEY_BASE64: ${{ secrets.APP_STORE_CONNECT_KEY_BASE64 }}
+          APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+          APP_BUILD: ${{ github.run_number }}
+        run: bash scripts/release/testflight.sh
+
+  # Only an accepted upload gets a tag, so a refused one is simply requested again.
+  publish-ios:
+    name: Publish iOS
+    needs: [prepare, testflight]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+      RELEASE_SHA: ${{ needs.prepare.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-inputs
+          path: .
+      - name: Publish GitHub release
+        run: bash scripts/release/release.sh publish
+
+  # The stamped manifest comes back into the checkout before the folder is archived.
+  publish-chrome:
+    name: Package and publish Chrome
+    needs: prepare
+    if: inputs.product == 'chrome'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+      RELEASE_SHA: ${{ needs.prepare.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-inputs
+          path: .
+      - name: Archive the extension
+        run: bash scripts/release/release.sh package
+      - name: Publish GitHub release
+        run: bash scripts/release/release.sh publish
+
   # Turn the warnings of a published release into issues. The release is out by then, so a failure here does not fail the run.
   report:
     name: Report warnings
-    needs: publish
+    needs: [publish, publish-ios]
+    # The job of the other product was skipped, which would skip this one too without a condition of its own.
+    if: ${{ !cancelled() && (needs.publish.result == 'success' || needs.publish-ios.result == 'success') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     continue-on-error: true
