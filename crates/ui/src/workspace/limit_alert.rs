@@ -2,7 +2,10 @@
 //! the user chooses between going on with it and moving them to another account, or to another assistant where there is no
 //! other account.
 
-use super::*;
+use super::{
+  system_alert::{chat_tag, notify_system},
+  *,
+};
 use crate::{
   account_names,
   agent_accounts::Key,
@@ -10,6 +13,7 @@ use crate::{
   chat::Chat,
   strings::trf,
 };
+use std::time::{SystemTime, UNIX_EPOCH};
 
 /// The share of the 5-hour limit from which the user is asked.
 const WARN_AT: f64 = 0.9;
@@ -59,14 +63,21 @@ impl Workspace {
       .count();
     let percent = (used * 100.).round();
     let message = trf("limitAlertMessage", &[&self.account_title(&key, cx), &percent, &stopped]);
+    // The warning is about the account, not one conversation, and comes once per filling up already.
+    if !window.is_window_active() {
+      notify_system(format!("limit/{}", account_slug(&key)), message.clone(), cx);
+    }
     self.ask_about_limit(key, message.into(), "limitAlertContinue", window, cx);
   }
 
-  /// A turn of `chat` ended on a used up limit: asks where its unfinished work goes on. Every such turn asks, also after the
-  /// user chose to stay at the warning; the conversations of one account share one question.
+  /// A turn of `chat` ended on a used up limit: asks where its unfinished work goes on. Every such turn asks in the window, also
+  /// after the user chose to stay at the warning; the conversations of one account share one question. The system is told only
+  /// once until the limit starts over, so that each retry does not raise another banner.
   pub(super) fn tell_limit_reached(&mut self, chat: &Entity<Chat>, window: &mut Window, cx: &mut Context<Self>) {
     let conversation = &chat.read(cx).conversation;
     let key: Key = (conversation.assistant.clone(), conversation.account.clone());
+    let tag = chat_tag(&conversation.id);
+    let resets_at = conversation.limits.five_hours.map(|limit| limit.resets_at);
     let waiting = self
       .chats
       .iter()
@@ -76,6 +87,12 @@ impl Workspace {
       })
       .count();
     let message = trf("limitAlertReached", &[&self.account_title(&key, cx), &waiting]);
+    if !window.is_window_active() {
+      let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_secs());
+      if self.limit_quiet.announce(key.clone(), resets_at, now) {
+        notify_system(tag, message.clone(), cx);
+      }
+    }
     self.ask_about_limit(key, message.into(), "limitAlertRetry", window, cx);
   }
 
@@ -84,11 +101,8 @@ impl Workspace {
     // The choices are shown with their names and figures.
     self.read_account_names(cx);
     self.refresh_usage(cx);
-    if !window.is_window_active() {
-      super::stall_alert::notify_system(message.to_string(), cx);
-    }
     let workspace = cx.entity();
-    let id = SharedString::from(format!("{}/{}", key.0, key.1.as_deref().unwrap_or_default()));
+    let id = SharedString::from(account_slug(&key));
     let notification = Notification::warning(message)
       .id1::<LimitAlert>(id)
       // It waits for an answer.
@@ -156,6 +170,11 @@ impl Workspace {
       chat.update(cx, |chat, cx| chat.resume_after_limit(cx));
     }
   }
+}
+
+/// An account as one piece of text, for the identity of what is shown about it.
+fn account_slug(key: &Key) -> String {
+  format!("{}/{}", key.0, key.1.as_deref().unwrap_or_default())
 }
 
 /// The buttons of the question: one for each account to move to, and one to stay.

@@ -83,6 +83,7 @@ mod branches;
 mod browser_agent;
 #[cfg(target_os = "macos")]
 pub(crate) use browser_agent::run_browser_call;
+pub(crate) use system_alert::init as init_system_alerts;
 // What the paired phone is shown. Mobile access runs on every system, so this is never limited to one.
 pub(crate) use remote::{detail as remote_detail, review_of as remote_review, summary as remote_summary};
 mod browser_pane;
@@ -177,6 +178,7 @@ mod side_panel;
 mod side_views;
 mod snippets;
 mod stall_alert;
+mod system_alert;
 mod terminals;
 mod thread_selection;
 // The card under the list of sessions that offers newer assistant programs.
@@ -479,6 +481,8 @@ pub struct Workspace {
   _usage_now: Task<()>,
   /// The accounts the user was asked about for being close to their 5-hour limit, so that each filling up asks once.
   limit_warned: std::collections::HashSet<crate::agent_accounts::Key>,
+  /// The accounts whose used up limit the system was already told about.
+  limit_quiet: crate::limit_quiet::LimitQuiet<crate::agent_accounts::Key>,
   /// The window of this workspace, for what a new figure has to show in it.
   window_handle: gpui_kit::AnyWindowHandle,
   /// Reads the names again; a newer reading replaces it.
