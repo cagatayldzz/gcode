@@ -23,6 +23,12 @@ fi
 executable="${1:-/Applications/$name.app/Contents/MacOS/$name}"
 [[ -x "$executable" ]] || { echo "No executable at $executable" >&2; exit 1; }
 executable="$(cd "$(dirname "$executable")" && pwd)/$(basename "$executable")"
+# A build without the host ignores the extension's argument and opens a whole second app every time Chrome starts it. A build
+# with the host carries the extension's id, so its absence means the build is too old.
+LC_ALL=C grep -a -q -e "$extension" "$executable" || {
+  echo "$executable has no Chrome host; update or rebuild the app first." >&2
+  exit 1
+}
 
 mkdir -p "$folder" "$sockets"
 # Only this user may reach the sockets; the folder's presence is also what makes the app offer the tools.
