@@ -227,15 +227,14 @@ jobs:
     name: TestFlight
     needs: prepare
     if: inputs.product == 'ios'
-    runs-on: macos-15
+    # App Store Connect wants the iOS 27 SDK, and GitHub has Xcode 27 on this image only.
+    runs-on: xcode-27
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
-      - name: Select Xcode 26
-        run: |
-          xcode="$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -n 1)"
-          if [[ -n "$xcode" ]]; then sudo xcode-select -s "$xcode"; fi
-          xcodebuild -version
+      # The image's default Xcode is a released one; it may hold a newer release candidate beside it.
+      - name: Show the Xcode version
+        run: xcodebuild -version
       - name: Install XcodeGen
         run: brew install xcodegen
       - name: Build and upload to TestFlight

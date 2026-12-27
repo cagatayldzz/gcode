@@ -129,6 +129,9 @@ the number of the iOS release (1, 2, 3, …) as the build number, and tags the v
 App Store Connect API key with the Admin role, which lets Xcode create the signing files), `APP_STORE_CONNECT_KEY_ID` and
 `APP_STORE_CONNECT_ISSUER_ID`.
 
+App Store Connect takes only builds made with the iOS 27 SDK or later from April 2027, so the job runs on GitHub's `xcode-27` runner
+(there is no `macos-27` one). An upload by hand needs Xcode 27 as well.
+
 By hand, the account signed in to Xcode is used instead of a key, and the version is the latest `ios-v*` tag:
 
 ```bash
