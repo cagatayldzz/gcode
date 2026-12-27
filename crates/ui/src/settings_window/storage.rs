@@ -74,12 +74,10 @@ impl Item {
     let paths = match self {
       Self::RunOutput => ws_conversation::finished_runs(&data.join("relays")),
       // Without the text of the conversations nothing can be called unused.
-      Self::Attachments => ws_conversation::saved_texts(&data.join("conversations"))
-        .and_then(|saved| ws_storage::unused_attachments(data, ATTACHMENT_AGE, &saved))
-        .unwrap_or_else(|error| {
-          ws_activity::error("attachments", || format!("unused attachments were not counted: {error}"));
-          Vec::new()
-        }),
+      Self::Attachments => ws_storage::unused_attachments(data, ATTACHMENT_AGE, saved_in(data)).unwrap_or_else(|error| {
+        ws_activity::error("attachments", || format!("unused attachments were not counted: {error}"));
+        Vec::new()
+      }),
       Self::Leftover(kind) => kind.find(data),
     };
     paths.iter().map(|path| size_of(path)).sum()
@@ -89,12 +87,16 @@ impl Item {
   fn remove(self, data: &Path) -> std::io::Result<()> {
     match self {
       Self::RunOutput => ws_conversation::remove_finished_runs(&data.join("relays")),
-      Self::Attachments => ws_conversation::saved_texts(&data.join("conversations"))
-        .and_then(|saved| ws_storage::remove_old_attachments(data, ATTACHMENT_AGE, &saved))
-        .map(drop),
+      Self::Attachments => ws_storage::remove_old_attachments(data, ATTACHMENT_AGE, saved_in(data)).map(drop),
       Self::Leftover(kind) => kind.remove(data),
     }
   }
+}
+
+/// Hands over the text of the conversations of `data`, which the cleanup of attachments has to search.
+fn saved_in(data: &Path) -> impl FnOnce(&mut dyn FnMut(&str)) -> std::io::Result<()> + use<> {
+  let conversations = data.join("conversations");
+  move |visit| ws_conversation::visit_saved_texts(&conversations, visit)
 }
 
 /// What one measurement found.

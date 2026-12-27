@@ -53,7 +53,9 @@ impl Workspace {
         if let Some(message) = unreadable_message(&unreadable) {
           window.push_notification(crate::failure(message), cx);
         }
-        for conversation in saved {
+        for mut conversation in saved {
+          // Saved ones that all read alike are told apart by their item.
+          conversation.name_after_item();
           this.add_chat(conversation, window, cx);
         }
         this.watch_chats(window, cx);
@@ -250,6 +252,8 @@ impl Workspace {
   pub(super) fn show_chat(&mut self, chat: &Entity<Chat>, window: &mut Window, cx: &mut Context<Self>) {
     self.leave_settings();
     self.shown_chat = Some(chat.clone());
+    // Its assistant is now among the last to be ended for the limit on idle ones.
+    crate::warm_sessions::visited(&chat.downgrade(), cx);
     // Reading a conversation leaves the open project alone, unless the drawer is open: it stays open for every conversation, and
     // its shells must be those of the project of the one on screen.
     if self.drawer_open {
@@ -277,6 +281,14 @@ impl Workspace {
     let chat = chat.clone();
     window.defer(cx, move |window, cx| chat.update(cx, |chat, cx| chat.focus(window, cx)));
     cx.notify();
+  }
+
+  /// Tells each conversation whether it is on screen, which decides whether its streaming text is drawn.
+  pub(super) fn mark_shown_chat(&mut self, cx: &mut Context<Self>) {
+    for chat in &self.chats {
+      let shown = self.shown_chat.as_ref() == Some(chat);
+      chat.update(cx, |chat, cx| chat.set_shown(shown, cx));
+    }
   }
 
   /// Marks the conversation on screen as read. One that finished while the window was in the background stays unread until the
@@ -468,8 +480,9 @@ impl Workspace {
       .spawn(async move {
         let data = ws_storage::data_dir();
         let named = ws_storage::attachments_named_in(&data, &saved);
-        let kept = ws_conversation::saved_texts(&conversations_dir());
-        if let Err(error) = kept.and_then(|kept| ws_storage::remove_unreferenced_attachments(&data, named, &kept)) {
+        let removed =
+          ws_storage::remove_unreferenced_attachments(&data, named, |visit| ws_conversation::visit_saved_texts(&conversations_dir(), visit));
+        if let Err(error) = removed {
           ws_activity::error("attachments", || format!("the attachments of the deleted conversation were kept: {error}"));
         }
       })

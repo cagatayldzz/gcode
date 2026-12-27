@@ -295,17 +295,15 @@ pub fn revisions_of(folder: &Path) -> Result<HashMap<String, u64>, String> {
   revisions(folder)
 }
 
-/// Every saved conversation as text, for looking up what they name. A conversation that cannot be read is an error, so that nothing
-/// is taken for unnamed.
-pub fn saved_texts(folder: &Path) -> io::Result<Vec<String>> {
-  let ids = revisions(folder).map_err(io::Error::other)?;
-  ids
-    .keys()
-    .map(|id| {
-      let row = block_on(async { database::read_snapshot(&mut database::connect(folder).await?, id).await }).map_err(io::Error::other)?;
-      Ok(row.map_or_else(String::new, |row| format!("{}\n{}", row.header, row.items.join("\n"))))
-    })
-    .collect()
+/// Hands the text of every saved conversation to `visit`, for looking up what they name. It comes in pieces, each the fields of a
+/// conversation or one of its entries, so that the transcripts are never held all at once; no name is split over two pieces. A
+/// conversation that cannot be read is an error, so that nothing is taken for unnamed.
+pub fn visit_saved_texts(folder: &Path, visit: &mut dyn FnMut(&str)) -> io::Result<()> {
+  // Looking must not make a database where nothing was ever saved.
+  if !folder.exists() {
+    return Ok(());
+  }
+  block_on(async { database::visit_texts(&mut database::connect(folder).await?, visit).await }).map_err(io::Error::other)
 }
 
 /// The saved conversation `id` as one JSON document.

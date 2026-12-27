@@ -11,7 +11,7 @@ use std::{
   thread,
   time::{Duration, Instant},
 };
-use ws_conversation::{between_reads, load, load_all, remove, save, saved_text, saved_texts, Conversation};
+use ws_conversation::{between_reads, load, load_all, remove, save, saved_text, visit_saved_texts, Conversation};
 
 /// How long a paused read waits for the writer. A writer that itself waits for the reader goes on once this has passed.
 const PAUSE: Duration = Duration::from_secs(2);
@@ -97,11 +97,12 @@ fn the_texts_of_the_conversations_keep_one_revision() {
   mark(&mut conversation, "B", 1);
   let path = folder.path().to_path_buf();
   let finished = during_the_next_read(move || save(&path, &conversation).unwrap());
-  let texts = saved_texts(folder.path()).unwrap();
+  let mut texts = String::new();
+  visit_saved_texts(folder.path(), &mut |text| texts.push_str(text)).unwrap();
   finished.recv_timeout(LIMIT).unwrap();
-  assert_eq!(texts.len(), 1);
-  assert_eq!(texts[0].matches("\"A\"").count(), before.matches("\"A\"").count());
-  assert!(!texts[0].contains("\"B\""));
+  // The pause sits between the fields and the entries, which still come from the revision the fields were read in.
+  assert_eq!(texts.matches("\"A\"").count(), before.matches("\"A\"").count());
+  assert!(!texts.contains("\"B\""));
 }
 
 #[test]
