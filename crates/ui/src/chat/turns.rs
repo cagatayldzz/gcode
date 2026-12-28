@@ -6,12 +6,11 @@ use super::{
 };
 use crate::attachment_marks::Kind;
 use crate::components::thinking_dots;
-use crate::components::{icon_tile, working_text, KeyboardStop as _};
+use crate::components::{working_text, KeyboardStop as _};
 use crate::menu::{MenuButton as _, MenuOnRightClick as _};
 use crate::strings::{tr, trf, trn};
 use crate::tool_steps::{self, ToolKind};
 use gpui_kit::base::TextViewState;
-use ws_conversation::TurnFile;
 
 /// Added to the position of a call, for the fold of its row in a list: a group is folded under the position of its first call, which
 /// must not open with that call's row.
@@ -22,12 +21,6 @@ const SHOWN_CALLS: usize = 5;
 
 /// Added to the position of a group, for the fold of its earlier calls; apart from the folds of the group and of its rows.
 const EARLIER_FOLD: usize = usize::MAX / 4;
-
-/// How many changed files the card of a turn lists before the rest is asked for.
-const SHOWN_CHANGES: usize = 3;
-
-/// How many rows the unfolded list of a card shows at once; the others are reached by scrolling it.
-const OPEN_CHANGES_ROWS: usize = 12;
 
 /// How tall the box is in which a long sent message is read whole, in rems.
 const OPEN_MESSAGE_HEIGHT: f32 = 24.;
@@ -190,13 +183,12 @@ impl Chat {
       Part::Writing => Some(Self::markdown(format!("chat-writing-{start}"), &self.conversation.writing, window, cx).into_any_element()),
       Part::Thinking => Some(self.render_thinking(cx)),
       Part::Answer => Some(self.render_answer(start, items, last, window, cx)),
-      Part::Changes => self.render_changes(start, items, last, cx),
       // Built by the list itself, as it is no block of a turn.
       Part::Waiting => None,
     }
   }
 
-  /// What the turn ended with: the last reply, what went wrong, the files it changed and the actions on the answer.
+  /// What the turn ended with: the last reply, what went wrong and the actions on the answer.
   fn render_answer(&self, start: usize, items: &[Item], last: bool, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
     let muted = cx.theme().muted_foreground;
     let working = last && self.conversation.working;
@@ -219,10 +211,6 @@ impl Chat {
         Item::Notice { text } => answer.push(div().text_color(cx.theme().danger).child(text.clone()).into_any_element()),
         _ => {}
       }
-    }
-    // What the turn changed stands between what was said and the actions on it, which therefore end the turn.
-    if !working {
-      answer.extend(self.render_changes(start, items, last, cx));
     }
     if let Some(answered) = answered.filter(|_| !working) {
       // Every reply of the turn is what copying and quoting take.
@@ -933,197 +921,5 @@ impl Chat {
     Some(
       v_flex().gap_px().rounded_md().overflow_hidden().border_1().border_color(palette.border).bg(palette.border).children(rows).into_any_element(),
     )
-  }
-
-  /// What names a turn: the time of the message that began it.
-  fn asked_at(items: &[Item]) -> Option<u64> {
-    items.iter().find_map(|item| match item {
-      Item::User { at, .. } => Some(*at),
-      _ => None,
-    })
-  }
-
-  /// The files a turn changed and the repository or folder their paths start at. What was seen in the repository covers commands
-  /// too; outside a repository only what the writing tools named is known.
-  fn changes_of(&self, items: &[Item]) -> Option<(PathBuf, Vec<TurnFile>)> {
-    if let Some(record) = Self::asked_at(items).and_then(|at| self.conversation.turn_changes.get(&at)) {
-      return (!record.files.is_empty()).then(|| (record.root.clone(), record.files.clone()));
-    }
-    let folder = &self.conversation.folder;
-    // An assistant also writes notes of its own elsewhere, which are not changes of the project.
-    let files: Vec<TurnFile> = written_in(items, folder)
-      .iter()
-      .filter_map(|path| path.strip_prefix(folder).ok())
-      .map(|path| TurnFile { path: path.to_path_buf(), ..Default::default() })
-      .collect();
-    (!files.is_empty()).then(|| (folder.clone(), files))
-  }
-
-  /// The added and removed lines, each in its color.
-  fn line_counts(added: usize, removed: usize, cx: &App) -> Div {
-    let palette = colors(cx);
-    h_flex()
-      .flex_none()
-      .gap_1p5()
-      .child(div().text_color(palette.new).child(format!("+{added}")))
-      .child(div().text_color(palette.deleted).child(format!("-{removed}")))
-  }
-
-  /// The card of a turn that changed files: how much changed, and each file, which opens its diff.
-  fn render_changes(&self, turn: usize, items: &[Item], last: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
-    let (root, files) = self.changes_of(items)?;
-    // The panel is told which turn was asked about, so that it can list what was committed since.
-    let asked = Self::asked_at(items);
-    let palette = colors(cx);
-    let muted = cx.theme().muted_foreground;
-    let heading = trn(files.len(), "turnsFileChanged", "turnsFilesChanged");
-    let (added, removed) = files.iter().fold((0, 0), |(added, removed), file| (added + file.added, removed + file.removed));
-    // Putting files back also takes what came after, so it is only offered where nothing did.
-    let undo = (last && self.conversation.checkpoints.contains(&turn)).then(|| {
-      Button::new(SharedString::from(format!("chat-changes-undo-{turn}")))
-        .ghost()
-        .small()
-        .icon(Icon::empty().path("icons/undo-2.svg"))
-        .label(tr("commonUndo"))
-        .on_click(cx.listener(move |_, _, _, cx| cx.emit(ChatEvent::Restore(turn))))
-    });
-    let head = h_flex()
-      .p_2p5()
-      .gap_2p5()
-      .items_center()
-      .child(icon_tile("icons/file-diff.svg", None, &palette))
-      .child(
-        v_flex()
-          .flex_1()
-          .min_w_0()
-          .child(div().truncate().font_weight(FontWeight::SEMIBOLD).child(heading))
-          .when(added + removed > 0, |column| column.child(Self::line_counts(added, removed, cx))),
-      )
-      .children(undo)
-      .child(
-        Button::new(SharedString::from(format!("chat-review-{turn}")))
-          .outline()
-          .small()
-          .label(tr("commonReviewChanges"))
-          .on_click(cx.listener(move |_, _, _, cx| cx.emit(ChatEvent::Review(asked)))),
-      );
-    let scroll = self.open_changes.get(&turn).cloned();
-    let open = scroll.is_some();
-    let hidden = files.len().saturating_sub(SHOWN_CHANGES);
-    let rows = match scroll {
-      Some(scroll) => Self::all_changes(turn, asked, root, files, scroll, cx),
-      None => v_flex().children(files.iter().take(SHOWN_CHANGES).map(|file| Self::change_row(turn, asked, &root, file, cx))).into_any_element(),
-    };
-    let more = (hidden > 0).then(|| {
-      let words = if open { tr("turnsShowFewerFiles").to_string() } else { trn(hidden, "turnsShowMoreFile", "turnsShowMoreFiles") };
-      h_flex()
-        .id(SharedString::from(format!("chat-changes-more-{turn}")))
-        .test_support()
-        .keyboard_row(cx)
-        .aria_label(SharedString::from(words.clone()))
-        .h_8()
-        .px_3()
-        .gap_1p5()
-        .items_center()
-        .text_color(muted)
-        .cursor_pointer()
-        .hover(|row| row.bg(palette.hover))
-        .child(words)
-        .child(Icon::new(if open { IconName::ChevronUp } else { IconName::ChevronDown }).size_3())
-        .on_click(cx.listener(move |this, _, _, cx| this.toggle_changes(turn, cx)))
-    });
-    Some(
-      v_flex()
-        .rounded_md()
-        .border_1()
-        .border_color(palette.border)
-        .overflow_hidden()
-        .text_size(FONT_SIZE_SM)
-        .child(head)
-        .child(v_flex().border_t_1().border_color(palette.border).py_1().child(rows).children(more))
-        .into_any_element(),
-    )
-  }
-
-  /// One file of a turn's card, which opens its diff.
-  fn change_row(turn: usize, asked: Option<u64>, root: &Path, file: &TurnFile, cx: &mut Context<Self>) -> AnyElement {
-    let palette = colors(cx);
-    let muted = cx.theme().muted_foreground;
-    let name = file.path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-    let folder = file.path.parent().filter(|parent| !parent.as_os_str().is_empty()).map(|parent| format!("{}/", parent.display()));
-    let (root, path) = (root.to_path_buf(), file.path.clone());
-    h_flex()
-      .id(SharedString::from(format!("chat-written-{turn}-{}", file.path.display())))
-      .test_support()
-      .keyboard_row(cx)
-      .aria_label(SharedString::from(file.path.display().to_string()))
-      .w_full()
-      .h_8()
-      .px_3()
-      .gap_2()
-      .items_center()
-      .cursor_pointer()
-      .hover(|row| row.bg(palette.hover))
-      .child(
-        h_flex()
-          .flex_1()
-          .min_w_0()
-          .overflow_hidden()
-          .whitespace_nowrap()
-          .children(folder.map(|folder| div().min_w_0().truncate().text_color(muted).child(folder)))
-          .child(div().flex_none().child(name)),
-      )
-      .when(file.added + file.removed > 0, |row| row.child(Self::line_counts(file.added, file.removed, cx)))
-      .on_click(cx.listener(move |_, _, _, cx| cx.emit(ChatEvent::ShowChange { root: root.clone(), path: path.clone(), turn: asked })))
-      .into_any_element()
-  }
-
-  /// Every file of a turn, in a list of its own height that builds only the rows in sight: a command can change thousands of
-  /// files, and building a row for each would stall the whole window.
-  fn all_changes(
-    turn: usize,
-    asked: Option<u64>,
-    root: PathBuf,
-    files: Vec<TurnFile>,
-    scroll: UniformListScrollHandle,
-    cx: &mut Context<Self>,
-  ) -> AnyElement {
-    // Rows are `h_8`, two rems; a short list is only as tall as its rows.
-    let height = rems(2. * files.len().min(OPEN_CHANGES_ROWS) as f32);
-    let list = uniform_list(
-      SharedString::from(format!("chat-changes-list-{turn}")),
-      files.len(),
-      cx.processor(move |_, range: Range<usize>, _, cx| {
-        files.get(range).unwrap_or_default().iter().map(|file| Self::change_row(turn, asked, &root, file, cx)).collect()
-      }),
-    )
-    .track_scroll(&scroll)
-    .size_full();
-    let scrollbar = Scrollbar::new(&scroll)
-      .id(SharedString::from(format!("chat-changes-scrollbar-{turn}")))
-      .axis(ScrollbarAxis::Vertical)
-      .mode(ScrollbarMode::Scrolling)
-      .viewport_from_layout();
-    div()
-      .id(SharedString::from(format!("chat-changes-all-{turn}")))
-      .test_support()
-      .relative()
-      .w_full()
-      .h(height)
-      // The transcript around the card would scroll along with the list otherwise.
-      .on_scroll(|_, _, cx| cx.stop_propagation())
-      .child(list)
-      .child(div().absolute().inset_0().child(scrollbar))
-      .into_any_element()
-  }
-
-  /// Shows all changed files of the turn at `turn`, or the first few again.
-  fn toggle_changes(&mut self, turn: usize, cx: &mut Context<Self>) {
-    // Unfolding must not push its own line out of sight.
-    self.list.pause_following_tail();
-    if self.open_changes.remove(&turn).is_none() {
-      self.open_changes.insert(turn, UniformListScrollHandle::new());
-    }
-    cx.notify();
   }
 }

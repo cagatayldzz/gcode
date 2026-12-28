@@ -185,23 +185,10 @@ impl Workspace {
         cx.notify();
       }
       // The diff opens in the panel beside the conversation, so that reviewing does not leave it.
-      ChatEvent::Review(turn) => {
-        let conversation = &chat.read(cx).conversation;
-        let project = conversation.project.clone();
-        let reviewed = turn.and_then(|turn| conversation.turn_changes.get(&turn)).cloned();
+      ChatEvent::Review => {
+        let project = chat.read(cx).conversation.project.clone();
         this.open_chat_project(project, window, cx);
         this.open_side_diff(window, cx);
-        this.review_side_turn(reviewed, cx);
-      }
-      ChatEvent::ShowChange { root, path, turn } => {
-        let conversation = &chat.read(cx).conversation;
-        let (project, file) = (conversation.project.clone(), root.join(path));
-        let reviewed = turn.and_then(|turn| conversation.turn_changes.get(&turn)).cloned();
-        this.open_chat_project(project, window, cx);
-        this.open_side_diff(window, cx);
-        // Set before the file is asked for, which may be among those only the turn still lists.
-        this.review_side_turn(reviewed, cx);
-        this.show_side_change(file, window, cx);
       }
       ChatEvent::Aside(message) => this.bring_back(chat.clone(), message.clone(), window, cx),
       ChatEvent::ShowImage(path) => this.show_image(path.clone(), window, cx),

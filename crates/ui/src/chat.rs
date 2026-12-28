@@ -62,8 +62,8 @@ use std::{
   time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use ws_conversation::{
-  busy_elsewhere, limit_reached, provider, questions_of, save, set_busy, with_references, written_in, Command, Conversation, EditLocks, Event,
-  Events, Handoff, Item, Process, Protocol, Request, Start, StreamJsonProtocol, PLAN_TOOL, QUESTION_TOOL,
+  busy_elsewhere, limit_reached, provider, questions_of, save, set_busy, with_references, Command, Conversation, EditLocks, Event, Events, Handoff,
+  Item, Process, Protocol, Request, Start, StreamJsonProtocol, PLAN_TOOL, QUESTION_TOOL,
 };
 
 /// What was picked in the card while it could not be applied yet; it is taken up with the next message.
@@ -90,9 +90,8 @@ pub(crate) enum ChatEvent {
   Branch,
   /// The user asked to change the name of the conversation's branch.
   RenameBranch,
-  /// The user asked to see the changes of the folder the conversation works in. From the card of a turn it names that turn, whose
-  /// files are listed also once they are committed.
-  Review(Option<u64>),
+  /// The user asked to see the changes of the folder the conversation works in.
+  Review,
   /// The user asked to read a file named in the summary.
   Open(PathBuf),
   /// A message came while the work of the conversation is out of the folder; it is sent once the work is back.
@@ -124,13 +123,6 @@ pub(crate) enum ChatEvent {
   Approve,
   /// Another git step was picked in the thread details.
   Git(GitAction),
-  /// A changed file of a turn was chosen; its diff is shown beside the conversation. `path` is relative to `root`.
-  ShowChange {
-    root: PathBuf,
-    path: PathBuf,
-    /// The turn whose card listed it, as in [`ChatEvent::Review`].
-    turn: Option<u64>,
-  },
   /// The user asked to put the files back to how they were before the message at this position.
   Restore(usize),
   /// The user asked to bring this branch of the folder up to `origin`.
@@ -210,8 +202,6 @@ pub(crate) struct Chat {
   glide: Option<Task<()>>,
   /// The turns the user folded or unfolded against the preference, by the position of their first entry.
   open_turns: HashSet<usize>,
-  /// The turns whose whole list of changed files the user asked for, by the position of their first entry.
-  open_changes: HashMap<usize, UniformListScrollHandle>,
   /// The long sent messages that are shown whole, by the position of their item.
   open_messages: HashMap<usize, turns::OpenMessage>,
   /// The thoughts the user unfolded, by their position.

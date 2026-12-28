@@ -20,10 +20,8 @@ pub enum Part {
   Writing,
   /// The assistant is at work with nothing to show for it yet.
   Thinking,
-  /// The answer, the card of the files the turn changed and the actions on the answer.
+  /// The answer, what went wrong and the actions on the answer.
   Answer,
-  /// That card for a turn without an answer to hold it; empty when it changed none.
-  Changes,
   /// After the last turn, the requests and notes that wait on the user.
   Waiting,
 }
@@ -160,8 +158,12 @@ impl RowModel {
         self.rows.partition_point(|row| row.start < turn)
       }
     };
-    // Its first entry is before `from` or at the very start, so a turn still starts there.
-    let mut start = self.rows.get(first).map_or(0, |row| row.start);
+    // Its first entry is before `from` or at the very start, so a turn still starts there. From the first item on, the transcript is
+    // read from its beginning: entries ahead of the first message can make a turn that shows nothing, and so has no item yet.
+    let mut start = match first {
+      0 => 0,
+      _ => self.rows[first].start,
+    };
     self.asked.truncate(self.asked.partition_point(|&at| at < start));
     let mut rows = Vec::new();
     while start < items.len() {
@@ -212,7 +214,7 @@ impl RowModel {
   }
 }
 
-/// Adds the items of the turn at `turn`: the message, the work under its own line, the answer and what changed.
+/// Adds the items of the turn at `turn`: the message, the work under its own line and the answer.
 fn turn_rows(all: &[Item], turn: Range<usize>, state: State, unfolded: bool, rows: &mut Vec<Row>) {
   let Range { start, end } = turn;
   let items = &all[start..end];
@@ -265,11 +267,7 @@ fn turn_rows(all: &[Item], turn: Range<usize>, state: State, unfolded: bool, row
   if open {
     rows.extend(work.into_iter().map(row));
   }
-  // What the turn changed is shown once it is over, within the answer if there is one. Finding the files takes a while, so that is
-  // left to the item, built only in sight.
   if answer_at.is_some() || notices {
     rows.push(row(Part::Answer));
-  } else if !working {
-    rows.push(row(Part::Changes));
   }
 }

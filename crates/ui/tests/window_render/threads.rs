@@ -1587,10 +1587,9 @@ fn a_turn_is_taken_back_from_its_checkpoint(cx: &mut TestAppContext) {
   wait_until(cx, "the file is back", &|_| fs::read_to_string(&notes).is_ok_and(|text| text == "before\n"));
 }
 
-/// A file changed by a command is listed under the turn with its line counts, and choosing it shows its diff at the right.
+/// A file changed by a command is recorded with its line counts, and the changes button lists it at the right.
 #[gpui_kit::test]
-fn a_file_changed_by_a_command_opens_its_diff_from_the_turn(cx: &mut TestAppContext) {
-  use gpui_kit::test::TestQueryExt as _;
+fn a_file_changed_by_a_command_is_listed_in_the_changes(cx: &mut TestAppContext) {
   let data = scratch_data_dir();
   let project = data.path().join("project");
   fs::create_dir_all(&project).unwrap();
@@ -1636,9 +1635,6 @@ fn a_file_changed_by_a_command_opens_its_diff_from_the_turn(cx: &mut TestAppCont
       std::thread::sleep(std::time::Duration::from_millis(20));
     }
   };
-  wait_until(cx, "the changed file is listed", &|cx| {
-    cx.update_window(handle, |_, window, _| window.try_find("chat-written-0-notes.txt").is_some()).unwrap()
-  });
   let saved = || {
     let folder = data.path().join("conversations");
     ws_conversation::load_all(&folder).iter().filter_map(|saved| ws_conversation::saved_text(&folder, &saved.id)).collect::<String>()
@@ -1647,22 +1643,10 @@ fn a_file_changed_by_a_command_opens_its_diff_from_the_turn(cx: &mut TestAppCont
     let text: String = saved().split_whitespace().collect();
     text.contains(r#""added":2,"removed":1"#)
   });
-  // The card belongs to the answer: it stands above the actions on it.
-  wait_until(cx, "the answer has its actions under the card", &|cx| {
-    cx.update_window(handle, |_, window, _| {
-      let card = window.try_find("chat-written-0-notes.txt").map(|card| card.bounds().top());
-      let actions = window
-        .elements()
-        .into_iter()
-        .find(|element| element.path().iter().any(|id| id.to_string().starts_with("chat-reply-to-")))
-        .map(|reply| reply.bounds().top());
-      matches!((card, actions), (Some(card), Some(actions)) if card < actions)
-    })
-    .unwrap()
-  });
-  cx.update_window(handle, |_, window, cx| window.click("chat-written-0-notes.txt", cx)).unwrap();
-  wait_until(cx, "the diff of the file is shown", &|cx| {
-    cx.update_window(handle, |_, window, _| window.try_find("side-diff-open").is_some()).unwrap()
+  cx.update_window(handle, |_, window, cx| window.click("chat-changes", cx)).unwrap();
+  wait_until(cx, "the changed file is listed", &|cx| {
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, _| window.try_find("side-diff-file-notes.txt").is_some()).unwrap()
   });
   // What the conversation did not change itself is not listed beside it.
   cx.update_window(handle, |_, window, _| {
@@ -1670,23 +1654,11 @@ fn a_file_changed_by_a_command_opens_its_diff_from_the_turn(cx: &mut TestAppCont
     assert!(listed("side-diff-file-notes.txt") && !listed("side-diff-file-other.txt"));
   })
   .unwrap();
-
-  // Committed from elsewhere, the file has nothing left to commit, but the turn that changed it still shows it.
-  for arguments in [&["add", "notes.txt"][..], &["-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-qm", "Notes"]] {
-    assert!(std::process::Command::new("git").arg("-C").arg(&project).args(arguments).status().unwrap().success());
-  }
-  cx.update_window(handle, |_, window, cx| window.click("chat-review-0", cx)).unwrap();
-  // Reading the changes takes a moment, so the list is looked at until it settles on the committed file.
-  wait_until(cx, "the committed file stays in the review", &|cx| {
-    cx.run_until_parked();
-    cx.update_window(handle, |_, window, _| window.try_find("side-diff-file-notes.txt").is_some() && window.try_find("side-diff-open").is_some())
-      .unwrap()
-  });
 }
 
-/// A file that a command removes and a later one writes again is not listed, and the unfolded list builds only the rows in sight.
+/// A file that a command removes and a later one writes again is not recorded among the changes of the turn.
 #[gpui_kit::test]
-fn a_long_list_of_changes_leaves_out_a_file_that_came_back(cx: &mut TestAppContext) {
+fn the_recorded_changes_leave_out_a_file_that_came_back(cx: &mut TestAppContext) {
   let data = scratch_data_dir();
   let project = data.path().join("project");
   fs::create_dir_all(&project).unwrap();
@@ -1723,26 +1695,15 @@ fn a_long_list_of_changes_leaves_out_a_file_that_came_back(cx: &mut TestAppConte
   // The turn is over once it can be restored, and every look at the folder was made before that.
   loop {
     draw_every_window(cx);
-    let ended = cx
-      .update_window(handle, |_, window, _| window.try_find("chat-restore-0").is_some() && window.try_find("chat-changes-more-0").is_some())
-      .unwrap();
+    let ended = cx.update_window(handle, |_, window, _| window.try_find("chat-restore-0").is_some()).unwrap();
     let saved = ws_conversation::load_all(&data.path().join("conversations"));
     let listed = saved.first().and_then(|conversation| conversation.turn_changes.values().next()).map(|record| record.files.len());
     if ended && listed == Some(40) {
       break;
     }
-    assert!(std::time::Instant::now() < deadline, "the returned file leaves the card: {listed:?}");
+    assert!(std::time::Instant::now() < deadline, "the returned file leaves the record: {listed:?}");
     std::thread::sleep(std::time::Duration::from_millis(20));
   }
-  cx.update_window(handle, |_, window, cx| window.click("chat-changes-more-0", cx)).unwrap();
-  draw_every_window(cx);
-  cx.update_window(handle, |_, window, cx| {
-    window.render_frame(cx);
-    assert!(window.try_find("chat-changes-all-0").is_some(), "the list is unfolded");
-    assert!(window.try_find("chat-written-0-made-10.txt").is_some(), "its first rows are built");
-    assert!(window.try_find("chat-written-0-made-49.txt").is_none(), "rows out of sight are not");
-  })
-  .unwrap();
 }
 
 /// The band under a new conversation offers the actions and opens the accounts with their limits.

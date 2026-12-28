@@ -100,7 +100,6 @@ impl Chat {
       saves: Default::default(),
       glide: None,
       open_turns: HashSet::new(),
-      open_changes: HashMap::new(),
       open_messages: HashMap::new(),
       open_thoughts: HashSet::new(),
       outline: Default::default(),

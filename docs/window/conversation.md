@@ -69,9 +69,8 @@ Code has written a short title (`workspace/chat_titles.rs`). Each turn has a lin
 "*model* working for…" and then "*model* worked for…", which folds what happened on the way; the last reply stays under it. The steps hang
 from that line, each with a tile that turns into an arrow under the pointer; the running one shows what it was asked under it. The calls
 of the group a turn is at are listed as they come, each with what it is for and marks of the files and program it touches. Tools used one after the other are one group.
-A finished turn that
-changed files ends with a card of them and their line counts, whether a writing tool or a command changed them; a row opens the
-file's diff in the panel at the right, or the file itself once it has no changes left.
+The changed files are not listed in
+the transcript; the changes button of the title band opens them in the panel at the right.
 While a turn runs, only its latest six steps show; a line over them says how many came before and unfolds them.
 
 **Permission requests.** "Always allow" lets that tool run without asking for the rest of the conversation; the choice is saved

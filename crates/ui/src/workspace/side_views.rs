@@ -8,7 +8,7 @@ use crate::components::KeyboardStop as _;
 use crate::components::{surface_column, Surface};
 use crate::explorer;
 use crate::quick_open::{FileChosen, QuickOpen};
-use crate::side_diff::{CommitAsk, NotChanged, SideDiff};
+use crate::side_diff::{CommitAsk, SideDiff};
 use crate::strings::{tr, trf, trn};
 
 /// Which of the panel's own views was chosen. A shell or a page chosen after it takes its place on screen.
@@ -40,7 +40,7 @@ type ViewKey = (SideOwner, PathBuf);
 #[derive(Default)]
 pub(super) struct SideViews {
   /// Each diff view, with the subscriptions that carry its requests to the workspace.
-  diffs: HashMap<ViewKey, (Entity<SideDiff>, [Subscription; 3])>,
+  diffs: HashMap<ViewKey, (Entity<SideDiff>, [Subscription; 2])>,
   code: HashMap<ViewKey, CodeView>,
 }
 
@@ -105,13 +105,7 @@ impl Workspace {
       // The column of the chosen file is drawn by the window, which has to hear of a choice.
       let chosen = cx.observe(&diff, |_, _, cx| cx.notify());
       let commits = cx.subscribe_in(&diff, window, |this, diff, ask: &CommitAsk, window, cx| this.side_commit(diff.clone(), ask, window, cx));
-      // A file without changes, such as one that was committed since, is still worth reading.
-      let project = root.clone();
-      let unchanged = cx.subscribe_in(&diff, window, move |this, _, NotChanged(file): &NotChanged, window, cx| match file.is_file() {
-        true => this.open_side_code_file(project.clone(), file.clone(), window, cx),
-        false => window.push_notification(crate::failure(trf("commonNotAnyMore", &[&file.display()])), cx),
-      });
-      self.side_views.diffs.insert(key, (diff, [unchanged, chosen, commits]));
+      self.side_views.diffs.insert(key, (diff, [chosen, commits]));
     }
     self.select_side_view(SideView::Diff, window, cx);
   }
@@ -235,23 +229,6 @@ impl Workspace {
     .detach();
   }
 
-  /// Opens the panel's diff with `file` (absolute) chosen.
-  pub(super) fn show_side_change(&mut self, file: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-    self.open_side_diff(window, cx);
-    let Some(key) = self.view_key(cx) else { return };
-    if let Some((diff, _)) = self.side_views.diffs.get(&key) {
-      diff.update(cx, |diff, cx| diff.show(file, cx));
-    }
-  }
-
-  /// Tells the panel's diff which turn is reviewed, or that none is, and reads the changes again.
-  pub(super) fn review_side_turn(&mut self, turn: Option<ws_conversation::TurnChanges>, cx: &mut Context<Self>) {
-    let Some(key) = self.view_key(cx) else { return };
-    if let Some((diff, _)) = self.side_views.diffs.get(&key) {
-      diff.update(cx, |diff, cx| diff.review(turn, cx));
-    }
-  }
-
   /// Brings the code view of the project in view into the panel; a new one starts with the project's folder tree.
   pub(super) fn open_side_code(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     let Some(root) = self.side_root(window, cx) else { return };
@@ -296,7 +273,7 @@ impl Workspace {
     }
     let Some(key) = self.view_key(cx) else { return };
     if let Some((diff, _)) = self.side_views.diffs.get(&key) {
-      // Beside a conversation of this project only its own files are listed, as its card counts them; else every change is.
+      // Beside a conversation of this project only its own files are listed; else every change is.
       let own = self.shown_chat.as_ref().map(|chat| &chat.read(cx).conversation);
       let own = own.filter(|conversation| conversation.project == key.1);
       // Work that left the folder is read from its branch instead.
