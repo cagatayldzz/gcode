@@ -18,8 +18,16 @@ doctest = false
 [dependencies]
 ws-process.workspace = true
 serde_json.workspace = true
+# The emulator's own gRPC service, which pushes its screen and takes touches.
+bytes = "1.12"
+h2 = "0.4"
+http = "1.6"
+tokio = { version = "1.55", features = ["net", "rt"] }
 # Makes the smaller JPEG a paired phone is sent.
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
 
 [dev-dependencies]
+# The stand-in for the emulator's service.
+h2 = "0.4"
+tokio = { version = "1.55", features = ["net", "rt"] }
 tempfile = "3.27.0"

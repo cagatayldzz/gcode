@@ -222,7 +222,7 @@ impl Device {
         command.args(["simctl", "spawn", id, "log", "show", "--last", "30s", "--style", "compact"]);
         command
       }
-      Device::Android { tool, serial } => {
+      Device::Android { tool, serial, .. } => {
         let mut command = Command::new(&tool.adb);
         command.args(["-s", serial, "logcat", "-d", "-t", &LOG_LINES.to_string()]);
         command
@@ -238,7 +238,7 @@ impl Device {
   pub fn install(&self, path: &Path) -> Result<String, String> {
     match self {
       Device::Ios { tool, id, .. } => tool.install(id, path),
-      Device::Android { tool, serial } => tool.install(serial, path),
+      Device::Android { tool, serial, .. } => tool.install(serial, path),
     }
   }
 
@@ -246,7 +246,7 @@ impl Device {
   pub fn log_command(&self) -> Result<(String, Vec<String>), String> {
     match self {
       Device::Ios { tool, id, .. } => tool.log_command(id),
-      Device::Android { tool, serial } => Ok(tool.log_command(serial)),
+      Device::Android { tool, serial, .. } => Ok(tool.log_command(serial)),
     }
   }
 
@@ -254,7 +254,7 @@ impl Device {
   pub fn open_link(&self, link: &str) -> Result<(), String> {
     match self {
       Device::Ios { tool, id, .. } => tool.open_link(id, link),
-      Device::Android { tool, serial } => tool.open_link(serial, link),
+      Device::Android { tool, serial, .. } => tool.open_link(serial, link),
     }
   }
 
@@ -263,7 +263,7 @@ impl Device {
     std::fs::create_dir_all(scratch).map_err(|error| format!("Could not start the recording: {error}"))?;
     match self {
       Device::Ios { tool, id, .. } => tool.record(id, scratch),
-      Device::Android { tool, serial } => tool.record(serial, scratch),
+      Device::Android { tool, serial, .. } => tool.record(serial, scratch),
     }
   }
 }

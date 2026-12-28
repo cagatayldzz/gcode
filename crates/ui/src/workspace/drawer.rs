@@ -1,10 +1,11 @@
 //! The drawer under a conversation, with its row of tabs, and the shells of the panel at the right, which are apart from it.
 
+use super::beside::Beside;
 use super::browser_pane::{surface_tab, BrowserPlace};
 use super::side_panel::SideShell;
 use super::*;
 use crate::components::{surface_picker, Surface};
-use crate::menu::{Menu, MenuButton as _};
+use crate::menu::{Menu, MenuButton as _, MenuOnRightClick as _};
 use crate::strings::tr;
 use gpui_kit::component::menu::PopupMenuItem;
 
@@ -21,7 +22,7 @@ impl Workspace {
   }
 
   /// The shells of the panel on screen, for the project in view.
-  fn panel_shells(&self, cx: &App) -> Vec<Entity<Terminal>> {
+  pub(super) fn panel_shells(&self, cx: &App) -> Vec<Entity<Terminal>> {
     let (Some(owner), Some(project)) = (self.side_owner(cx), self.surface_project(cx)) else { return Vec::new() };
     let shells = self.side_shells.iter().filter(|shell| shell.owner == owner && shell.root == project);
     shells.map(|shell| shell.terminal.clone()).collect()
@@ -30,6 +31,10 @@ impl Workspace {
   /// The shell on screen in the panel at the right, if one is.
   pub(super) fn shown_side_shell(&self, cx: &App) -> Option<Entity<Terminal>> {
     let id = self.side(cx)?.shell?;
+    // One in the second panel is not on screen here.
+    if self.beside(cx) == Some(Beside::Shell(id)) {
+      return None;
+    }
     self.panel_shells(cx).into_iter().find(|terminal| terminal.entity_id() == id)
   }
 
@@ -54,8 +59,10 @@ impl Workspace {
   pub(super) fn side_shell_tabs(&self, cx: &mut Context<Self>) -> Vec<(Vec<EntityId>, AnyElement)> {
     let shells = self.panel_shells(cx);
     let on_screen = self.side(cx).and_then(|side| side.shell);
+    let beside = self.beside(cx);
     shells
       .into_iter()
+      .filter(|terminal| beside != Some(Beside::Shell(terminal.entity_id())))
       .map(|terminal| {
         let id = terminal.entity_id();
         let (chosen, closed) = (terminal.clone(), terminal.clone());
@@ -74,7 +81,7 @@ impl Workspace {
             this.focus_pane(&chosen, window, cx);
             cx.notify();
           }))
-          .into_any_element();
+          .native_context_menu(self.beside_menu(Beside::Shell(id), cx), cx);
         (vec![id], tab)
       })
       .collect()

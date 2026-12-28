@@ -799,8 +799,20 @@ impl Workspace {
           .items_center()
           .child(super::device_pane::side_close_button(move |_, _, cx| close.update(cx, |this, cx| this.set_side_open(false, cx)))),
       );
-      // A file chosen in the changes opens at the right of the panel.
-      match self.side_file_column(cx) {
+      // A file chosen in the changes opens at the right of the panel, and a second panel stands before it.
+      let file = self.side_file_column(cx);
+      if let Some(beside) = self.render_beside(cx) {
+        let split = h_resizable("composer-side-beside-split")
+          .child(resizable_panel().size_range(rem * 18.0..Pixels::MAX).child(page))
+          .child(resizable_panel().size(rem * 20.).size_range(rem * 14.0..Pixels::MAX).child(panel))
+          .child(resizable_panel().size(rem * 20.).size_range(rem * 14.0..Pixels::MAX).child(beside));
+        let above = match file {
+          Some(file) => split.child(resizable_panel().size(rem * 24.).size_range(rem * 18.0..Pixels::MAX).child(file)).into_any_element(),
+          None => split.into_any_element(),
+        };
+        return self.with_terminal_drawer(above, drawer, rem, cx);
+      }
+      match file {
         Some(file) => h_resizable("composer-side-file-split")
           .child(resizable_panel().size_range(rem * 18.0..Pixels::MAX).child(page))
           .child(resizable_panel().size(rem * 20.).size_range(rem * 14.0..Pixels::MAX).child(panel))

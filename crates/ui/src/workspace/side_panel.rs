@@ -1,6 +1,7 @@
 //! What the panel at the right holds. Every conversation has a panel of its own, and so has each message being written for a new one:
 //! whether it is open, its tabs and the one on screen never follow the user into another.
 
+use super::beside::Beside;
 use super::side_views::SideView;
 use super::*;
 
@@ -29,6 +30,8 @@ pub(super) struct SidePanel {
   pub devices: bool,
   /// What had a tab when the devices got theirs.
   pub device_before: HashSet<EntityId>,
+  /// The tab moved into a second panel beside this one.
+  pub beside: Option<Beside>,
 }
 
 /// One shell of a panel.

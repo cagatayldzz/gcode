@@ -1,7 +1,7 @@
 //! The part of an Android emulator the window shows and controls itself. The emulator runs without a window of its own; its screen is
 //! read and touched through `adb`, with arguments fixed here.
 
-use super::{lifecycle::Boot, run::within, Appearance, Console, Stroke, TextSize};
+use super::{lifecycle::Boot, run::within, Appearance, Console, Endpoint, Live, Stroke, TextSize};
 use std::{
   path::PathBuf,
   process::Command,
@@ -37,6 +37,8 @@ pub struct Android {
   pub(crate) avd_home: Option<PathBuf>,
   /// The console of the emulator that was used last, kept open and shared by every copy.
   console: Arc<Mutex<Option<Console>>>,
+  /// A second connection for pictures: writing one takes long, and a touch must not wait for it.
+  camera: Arc<Mutex<Option<Console>>>,
 }
 
 impl Android {
@@ -57,7 +59,7 @@ impl Android {
 
   /// The tools at these places, with the virtual devices defined in `avd_home`.
   pub fn at(adb: PathBuf, emulator: PathBuf, avd_home: Option<PathBuf>) -> Android {
-    Android { adb, emulator, avd_home, console: Arc::default() }
+    Android { adb, emulator, avd_home, console: Arc::default(), camera: Arc::default() }
   }
 
   /// Runs `adb` and answers the bytes it printed. It is called many times a second for pictures, so it does not write to the
@@ -78,8 +80,13 @@ impl Android {
 
   /// Runs a command of the emulator's console: over the open connection, and through `adb` where that cannot be made.
   fn console(&self, serial: &str, command: &str) -> Result<(), String> {
+    self.console_on(&self.console, serial, command)
+  }
+
+  /// Like [`Self::console`], over the connection held in `line`.
+  fn console_on(&self, line: &Mutex<Option<Console>>, serial: &str, command: &str) -> Result<(), String> {
     if let Some(port) = serial.strip_prefix("emulator-").and_then(|port| port.parse::<u16>().ok()) {
-      let mut held = self.console.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+      let mut held = line.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
       if held.as_ref().is_none_or(|console| console.port() != port) {
         let token = std::env::var_os("HOME").and_then(|home| std::fs::read_to_string(PathBuf::from(home).join(".emulator_console_auth_token")).ok());
         *held = Console::connect(port, token.as_deref().map_or("", str::trim)).ok();
@@ -133,10 +140,21 @@ impl Android {
 
   /// Makes sure the virtual device runs and has booted, and answers its serial. An emulator that is already running is used as it is.
   pub fn start(&self, name: &str, cancel: &CancelToken, progress: &dyn Fn(&str)) -> Result<String, String> {
-    let arguments = SLIM_ARGUMENTS.iter().map(|argument| (*argument).to_owned()).chain(screen_arguments(self.avd_home.as_deref(), name)).collect();
+    let arguments =
+      SLIM_ARGUMENTS.iter().map(|argument| (*argument).to_owned()).chain(screen_arguments(self.avd_home.as_deref(), name)).collect::<Vec<_>>();
+    let arguments = arguments.into_iter().chain(link_arguments()).collect();
     // Nobody sees an emulator without a window, so one that does not come up is ended.
     let boot = Boot { arguments, limit: BOOT, stop_when_late: true };
     self.boot(name, &boot, cancel, progress)?.ok_or_else(|| "The Android SDK has no adb.".to_owned())
+  }
+
+  /// Opens the live link of a running emulator, with pictures no wider than the panel needs, and the size of its screen in
+  /// pixels, which touches are counted by. `None` where the emulator offers none; its console is used then.
+  pub(crate) fn live(&self, serial: &str) -> Option<(Live, (u32, u32))> {
+    let port = serial.strip_prefix("emulator-")?.parse().ok()?;
+    let screen = screen_size(&self.shell(serial, &["wm", "size"]).ok()?)?;
+    let endpoint = Endpoint::find(&running_folder()?, port)?;
+    Some((Live::start(endpoint, screen.0.min(WIDTH))?, screen))
   }
 
   /// A picture of the screen, as a PNG. The emulator's own console writes it on this computer, which is several times faster than
@@ -145,7 +163,9 @@ impl Android {
     let folder = scratch.join(serial);
     std::fs::create_dir_all(&folder).map_err(|error| format!("Could not take a picture of the screen: {error}"))?;
     let at = folder.to_string_lossy();
-    self.console(serial, &format!("screenrecord screenshot {at}")).map_err(|error| format!("Could not take a picture of the screen: {error}"))?;
+    self
+      .console_on(&self.camera, serial, &format!("screenrecord screenshot {at}"))
+      .map_err(|error| format!("Could not take a picture of the screen: {error}"))?;
     // The console names the file after the time, so what is in the folder is the picture.
     let mut picture = None;
     for entry in std::fs::read_dir(&folder).into_iter().flatten().flatten() {
@@ -232,6 +252,29 @@ fn screen_arguments(avd_home: Option<&std::path::Path>, name: &str) -> Vec<Strin
     arguments.extend(["-skin", &size, "-prop", &density].map(str::to_owned));
   }
   arguments
+}
+
+/// What makes a windowless emulator offer its gRPC service, which it does not do by itself: a port that is free now, and the
+/// demand for its token, so that no other account of this computer can reach it. Nothing where no port can be had.
+fn link_arguments() -> Vec<String> {
+  let free = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).and_then(|listener| listener.local_addr());
+  free.map_or_else(|_| Vec::new(), |address| vec!["-grpc".to_owned(), address.port().to_string(), "-grpc-use-token".to_owned()])
+}
+
+/// Where running emulators tell how they can be reached.
+fn running_folder() -> Option<PathBuf> {
+  let home = PathBuf::from(std::env::var_os("HOME")?);
+  Some(match std::env::var_os("XDG_RUNTIME_DIR") {
+    _ if cfg!(target_os = "macos") => home.join("Library/Caches/TemporaryItems/avd/running"),
+    Some(runtime) => PathBuf::from(runtime).join("avd/running"),
+    None => home.join(".android/avd/running"),
+  })
+}
+
+/// The size of the screen in what `wm size` says; a size set over the screen's own counts instead of it.
+pub fn screen_size(answer: &str) -> Option<(u32, u32)> {
+  let (width, height) = answer.lines().last()?.split_once(':')?.1.trim().split_once('x')?;
+  Some((width.parse().ok()?, height.parse().ok()?))
 }
 
 /// Where the virtual devices are defined, honouring Android's override variable.
