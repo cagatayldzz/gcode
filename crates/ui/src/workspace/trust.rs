@@ -34,6 +34,8 @@ impl Workspace {
   pub(crate) fn revoke_trust_for(&mut self, root: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
     let key = Self::trust_key(&root);
     let result = self.settings.update(cx, |model, cx| model.change_trust(|trust| trust.distrust(&key), cx));
+    // A paired phone's language servers run the project's code too.
+    crate::remote_language::revoke(&key, cx);
     // Extensions lose the capabilities that need trust at once.
     self.sync_contributed(cx);
     // Language servers and formatters run code from the project, so they stop with its trust.

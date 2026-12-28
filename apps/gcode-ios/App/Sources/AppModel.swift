@@ -18,6 +18,8 @@ final class AppModel {
   var navigation = Navigation()
   /// Whether the sheet of a new conversation is open.
   var composing = false
+  /// The editors of the open tabs.
+  @ObservationIgnored let files = OpenFiles()
   /// Raised to read what is on screen again.
   private(set) var reload = 0
 
@@ -33,14 +35,17 @@ final class AppModel {
   }
 
   func pair(_ new: Pairing) {
-    unpair()
+    // Changes not saved yet are still for this computer when it is the same one, paired again.
+    unpair(keepingDrafts: new.pin == session?.pairing.pin)
     let kept = Keychain.save(new, inBackground: notifies)
     session = Self.open(new)
     navigation = Self.kept(for: new.pin)
     if !kept { session?.failure = "The pairing could not be kept and will be gone after the app closes." }
   }
 
-  func unpair() {
+  func unpair(keepingDrafts: Bool = false) {
+    files.closeAll()
+    if !keepingDrafts { DraftStore.removeAll(in: draftsFolder) }
     // What was selected and written belongs to the computer that is left.
     UserDefaults.standard.removeObject(forKey: Self.navigationKey)
     navigation = Navigation()

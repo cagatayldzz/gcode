@@ -5,7 +5,7 @@ use crate::{
   palette::Palette,
   search::{find_in_row, find_regex_in_row, fold_query, Highlight, Match, RowCell},
   shell_integration::{integration_environment, nonce, CommandLog, CommandRecord},
-  snapshot::{spans, BlockMark, Cursor, CursorShape, Glyph, Snapshot},
+  snapshot::{spans, BlockMark, Cursor, CursorShape, Glyph, Snapshot, Span, StyledTail},
 };
 use alacritty_terminal::{
   event::{Event, EventListener, WindowSize},
@@ -13,7 +13,10 @@ use alacritty_terminal::{
   grid::{Dimensions, Scroll},
   index::{Column, Line, Point},
   sync::FairMutex,
-  term::{cell::Flags, Config, Term, TermMode},
+  term::{
+    cell::{Cell, Flags},
+    Config, Term, TermMode,
+  },
   tty::{self, Options, Shell},
   vte::ansi::NamedColor,
 };
@@ -639,6 +642,40 @@ impl Session {
     crate::redact(text.trim_end(), &self.secrets)
   }
 
+  /// The newest `history` rows above the live screen and the screen itself, styled and with secrets removed. Only those rows
+  /// are read, so asking again costs the same however long the history is.
+  pub fn styled_tail(&self, history: usize, palette: &Palette) -> StyledTail {
+    let term = self.term.lock();
+    let grid = term.grid();
+    let (columns, screen) = (term.columns(), term.screen_lines() as i32);
+    let first = -(history.min(grid.history_size()) as i32);
+    let cursor = term.renderable_content().cursor;
+    let cursor =
+      (cursor.shape != alacritty_terminal::vte::ansi::CursorShape::Hidden).then(|| ((cursor.point.line.0 - first) as usize, cursor.point.column.0));
+    let mut rows = Vec::new();
+    let mut wrapped = Vec::new();
+    for line in first..screen {
+      let row = &grid[Line(line)];
+      let mut glyphs: Vec<Glyph> = (0..columns).map(|column| glyph_of(&row[Column(column)], palette)).collect();
+      let wraps = row[Column(columns - 1)].flags.contains(Flags::WRAPLINE);
+      // Blank cells at the end draw nothing, so they are not sent.
+      while !wraps && glyphs.last().is_some_and(|glyph| matches!(glyph.character, ' ' | '\u{200b}') && glyph.background.is_none()) {
+        glyphs.pop();
+      }
+      rows.push(spans(&glyphs));
+      wrapped.push(wraps);
+    }
+    let history_size = grid.history_size();
+    drop(term);
+    redact_rows(&mut rows, &wrapped, &self.secrets, palette);
+    // Empty rows below the cursor are only the unused part of the screen.
+    let keep = cursor.map_or(0, |(row, _)| row + 1);
+    while rows.len() > keep && rows.last().is_some_and(Vec::is_empty) {
+      rows.pop();
+    }
+    StyledTail { rows, cursor, columns, lines: screen as usize, history_size }
+  }
+
   /// Erases the scrollback history and returns to the live screen.
   pub fn clear_history(&self) {
     self.term.lock().grid_mut().clear_history();
@@ -872,22 +909,7 @@ impl Session {
         rows[line as usize][column] = Glyph { character: '\u{200b}', ..Glyph::blank() };
         continue;
       }
-      let background = palette.resolve(cell.bg);
-      let mut glyph = Glyph {
-        character: if cell.flags.contains(Flags::HIDDEN) { ' ' } else { cell.c },
-        foreground: palette.resolve(cell.fg),
-        background: (background != palette.background).then_some(background),
-        bold: cell.flags.contains(Flags::BOLD),
-        italic: cell.flags.contains(Flags::ITALIC),
-        underline: cell.flags.intersects(Flags::ALL_UNDERLINES),
-        strikeout: cell.flags.contains(Flags::STRIKEOUT),
-      };
-      if cell.flags.contains(Flags::INVERSE) {
-        glyph.invert(palette);
-      }
-      if cell.flags.contains(Flags::DIM) {
-        glyph.foreground = glyph.foreground.faint_on(glyph.background.unwrap_or(palette.background));
-      }
+      let glyph = glyph_of(cell, palette);
       rows[line as usize][column] = glyph;
     }
     let cursor = alacritty_terminal::term::point_to_viewport(offset, content.cursor.point)
@@ -986,6 +1008,52 @@ fn child_environment() -> HashMap<String, String> {
     environment.insert("LANG".to_owned(), "en_US.UTF-8".to_owned());
   }
   environment
+}
+
+/// How one cell is drawn with `palette`, before the cursor is put on it.
+fn glyph_of(cell: &Cell, palette: &Palette) -> Glyph {
+  // The wide character before a spacer already fills both cells.
+  if cell.flags.intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER) {
+    return Glyph { character: '\u{200b}', ..Glyph::blank() };
+  }
+  let background = palette.resolve(cell.bg);
+  let mut glyph = Glyph {
+    character: if cell.flags.contains(Flags::HIDDEN) || cell.c == '\t' { ' ' } else { cell.c },
+    foreground: palette.resolve(cell.fg),
+    background: (background != palette.background).then_some(background),
+    bold: cell.flags.contains(Flags::BOLD),
+    italic: cell.flags.contains(Flags::ITALIC),
+    underline: cell.flags.intersects(Flags::ALL_UNDERLINES),
+    strikeout: cell.flags.contains(Flags::STRIKEOUT),
+  };
+  if cell.flags.contains(Flags::INVERSE) {
+    glyph.invert(palette);
+  }
+  if cell.flags.contains(Flags::DIM) {
+    glyph.foreground = glyph.foreground.faint_on(glyph.background.unwrap_or(palette.background));
+  }
+  glyph
+}
+
+/// Removes secrets from styled rows. A wrapped line is checked as one, so a secret cannot hide across the break; a line that
+/// holds one is sent as plain text without it.
+fn redact_rows(rows: &mut [Vec<Span>], wrapped: &[bool], secrets: &[String], palette: &Palette) {
+  let mut start = 0;
+  while start < rows.len() {
+    let mut end = start;
+    while end + 1 < rows.len() && wrapped[end] {
+      end += 1;
+    }
+    let text: String = rows[start..=end].iter().flatten().map(|span| span.text.as_str()).collect();
+    let clean = crate::redact(&text, secrets);
+    if clean != text {
+      let plain =
+        Span { text: clean, foreground: palette.foreground, background: None, bold: false, italic: false, underline: false, strikeout: false };
+      rows[start] = vec![plain];
+      rows[start + 1..=end].iter_mut().for_each(Vec::clear);
+    }
+    start = end + 1;
+  }
 }
 
 /// The characters of one row with the cells they cover; the filler cell after a wide character is left out.

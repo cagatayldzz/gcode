@@ -7,37 +7,43 @@ use crate::strings::tr;
 use ws_storage::ProjectAction;
 use ws_terminal::project_scripts::{add_tasks, discover, Script};
 
+/// The actions of the `tasks.json` in the config folder of the project at `root`.
+pub(crate) fn shared_actions_in(root: &Path) -> Vec<ProjectAction> {
+  let tasks = ws_storage::ProjectConfig::load(root).tasks;
+  tasks.into_iter().map(|task| ProjectAction { name: task.name, command: task.command, ..ProjectAction::default() }).collect()
+}
+
+/// The user's saved actions followed by the project's shared ones. A saved action replaces the file's one of the same name or
+/// command, so that nothing is listed twice.
+pub(crate) fn merged(mut actions: Vec<ProjectAction>, shared: impl IntoIterator<Item = ProjectAction>) -> Vec<ProjectAction> {
+  let saved = actions.len();
+  for shared in shared {
+    if !actions[..saved].iter().any(|own| own.name == shared.name || own.command == shared.command) {
+      actions.push(shared);
+    }
+  }
+  actions
+}
+
 impl Workspace {
   /// The actions the user saved for the project at `root`.
-  fn saved_actions_of(&self, root: &Path) -> &[ProjectAction] {
+  pub(super) fn saved_actions_of(&self, root: &Path) -> &[ProjectAction] {
     self.projects.projects.iter().find(|project| project.path == root).map_or(&[], |project| project.actions.as_slice())
   }
 
   /// The actions the card of the project at `root` lists, and how many of them, from the front, are the user's own. Only those can be
   /// edited or deleted here: the rest belong to the project's `tasks.json`.
   pub(super) fn actions_of(&self, root: &Path) -> (Vec<ProjectAction>, usize) {
-    let mut actions = self.saved_actions_of(root).to_vec();
+    let actions = self.saved_actions_of(root).to_vec();
     let saved = actions.len();
-    for shared in self.shared_actions.get(root).into_iter().flatten() {
-      // A saved action replaces the file's one of the same name or command, so that nothing is listed twice.
-      if !actions[..saved].iter().any(|own| own.name == shared.name || own.command == shared.command) {
-        actions.push(shared.clone());
-      }
-    }
-    (actions, saved)
+    (merged(actions, self.shared_actions.get(root).into_iter().flatten().cloned()), saved)
   }
 
   /// Reads the `tasks.json` of the project at `root` off the interface thread, and renews the card when its commands changed.
   pub(super) fn read_shared_actions(&mut self, root: PathBuf, cx: &mut Context<Self>) {
     cx.spawn(async move |this, cx| {
       let folder = root.clone();
-      let actions: Vec<ProjectAction> = cx
-        .background_executor()
-        .spawn(async move {
-          let tasks = ws_storage::ProjectConfig::load(&folder).tasks;
-          tasks.into_iter().map(|task| ProjectAction { name: task.name, command: task.command, ..ProjectAction::default() }).collect()
-        })
-        .await;
+      let actions: Vec<ProjectAction> = cx.background_executor().spawn(async move { shared_actions_in(&folder) }).await;
       let _ = this.update(cx, |this, cx| {
         // Stopping here when nothing changed also ends the round trip with `sync_card`, which asks for this read.
         if this.shared_actions.get(&root).map_or(actions.is_empty(), |known| *known == actions) {

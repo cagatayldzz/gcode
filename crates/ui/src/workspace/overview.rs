@@ -1,8 +1,9 @@
 //! Opening the dashboard of all projects, and going from it to a project or a match.
 
 use super::*;
+use crate::projects_overview::ProjectsOverview;
 use crate::strings::tr;
-use crate::{project_search::Match, projects_overview::ProjectsOverview};
+use ws_index::search::Match;
 
 impl Workspace {
   /// Shows where every project stands, with a search through all of them.

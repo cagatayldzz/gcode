@@ -130,6 +130,7 @@ fn publish(uri: &str, text: &str) {
   write(json!({ "jsonrpc": "2.0", "method": "textDocument/publishDiagnostics", "params": { "uri": uri, "diagnostics": problems } }));
 }
 
+/// Answers requests until the client closes the input.
 fn main() {
   let mut input = io::stdin().lock();
   let mut project = Project { root: std::env::current_dir().unwrap_or_default(), open: HashMap::new(), canceled: 0 };

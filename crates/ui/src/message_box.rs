@@ -10,7 +10,7 @@ use gpui_kit::{
     h_flex,
     input::{InlineTokenHoverEvent, Textarea, TextareaState},
     menu::PopupMenuItem,
-    v_flex, ActiveTheme as _, Icon, Sizable as _,
+    v_flex, ActiveTheme as _, Icon, Sizable as _, Size,
   },
   prelude::*,
   *,
@@ -100,7 +100,13 @@ pub(crate) fn message_card_with(
     .children(top)
     // A long paste is taken over by the owner of the box before the field would lay all of it out.
     // The marks of attachments are underlined tokens of the field, and resting on one shows what it stands for.
-    .child(Textarea::new(input).appearance(false).on_paste(on_paste).token(crate::attachment_view::mark_token).on_token_hover(on_mark_hover))
+    // The field pads its words by its own size even without a frame. The holder is widened by as much, so that the words start on the
+    // same line as the tiles above and the buttons below.
+    .child(
+      div()
+        .mx(-Size::default().input_px())
+        .child(Textarea::new(input).appearance(false).on_paste(on_paste).token(crate::attachment_view::mark_token).on_token_hover(on_mark_hover)),
+    )
     .child(h_flex().gap_1().items_center().child(left).child(div().flex_1()).child(right))
 }
 

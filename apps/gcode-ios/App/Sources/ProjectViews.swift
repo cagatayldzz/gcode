@@ -64,6 +64,7 @@ struct RemoteContent<Value: Decodable & Sendable, Content: View>: View {
 struct ProjectMenu: ViewModifier {
   @Environment(AppModel.self) private var model
   @Environment(Session.self) private var session
+  @State private var managing = false
 
   func body(content: Content) -> some View {
     @Bindable var model = model
@@ -77,10 +78,14 @@ struct ProjectMenu: ViewModifier {
             Picker("Project", selection: $model.navigation.project) {
               ForEach(projects) { Text($0.name).tag(Optional($0.path)) }
             }
+            if session.supports(.projects) {
+              Button("Manage projects…", systemImage: "folder.badge.gearshape") { managing = true }
+            }
           }
           .accessibilityValue(name ?? "None")
         }
       }
+      .sheet(isPresented: $managing) { ProjectsView() }
   }
 }
 
@@ -121,6 +126,8 @@ struct BranchContext: ViewModifier {
 /// The files of the current project, a folder at a time, beside the one that is open.
 struct CodeView: View {
   @Environment(AppModel.self) private var model
+  /// The rename, deletion or new entry whose sheet is open.
+  @State private var pending: PendingChange?
 
   var body: some View {
     @Bindable var model = model
@@ -137,7 +144,9 @@ struct CodeView: View {
         }
       }
       .modifier(ProjectMenu())
+      .modifier(FileManaging(project: model.navigation.project, folder: model.navigation.selections.folder, pending: $pending))
       .modifier(BranchContext(project: model.navigation.project))
+      .modifier(DraftsButton())
     } detail: { file in
       FileView(file: file)
     }
@@ -153,12 +162,15 @@ struct CodeView: View {
       }
       ForEach(listing.entries, id: \.self) { entry in
         let path = folder.isEmpty ? entry.name : "\(folder)/\(entry.name)"
-        if entry.folder {
-          Button(entry.name, systemImage: "folder") { model.navigation.selections.folder = path }
-            .accessibilityLabel("Folder \(entry.name)")
-        } else {
-          NavigationLink(value: FileRef(place: .project(project), path: path)) { Label(entry.name, systemImage: "doc.text") }
+        Group {
+          if entry.folder {
+            Button(entry.name, systemImage: "folder") { model.navigation.selections.folder = path }
+              .accessibilityLabel("Folder \(entry.name)")
+          } else {
+            NavigationLink(value: FileRef(place: .project(project), path: path)) { Label(entry.name, systemImage: "doc.text") }
+          }
         }
+        .modifier(EntryActions(path: path, pending: $pending))
       }
       if listing.truncated {
         Text("The rest of this folder is on your computer.").font(.footnote).foregroundStyle(.secondary)
@@ -167,8 +179,8 @@ struct CodeView: View {
   }
 }
 
-/// The text of a file, which comes back at the line it was left at.
-struct FileView: View {
+/// The text of a file from a computer that cannot save, which comes back at the line it was left at.
+struct ReadOnlyFileView: View {
   let file: FileRef
 
   var body: some View {
@@ -284,104 +296,5 @@ struct GitView: View {
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(
       "\(change.kindName) \(change.path), \(change.added) lines added, \(change.removed) removed\(change.staged ? ", staged" : "")")
-  }
-}
-
-/// The open terminals of the current project and of the home folder, beside what one shows.
-struct TerminalsView: View {
-  @Environment(AppModel.self) private var model
-  @Environment(Session.self) private var session
-  @Environment(\.scenePhase) private var phase
-  /// The terminals by project; the empty name is the home folder.
-  @State private var lists: [String: [TerminalList.Terminal]] = [:]
-  @State private var problem: String?
-
-  var body: some View {
-    @Bindable var model = model
-    Split(selection: $model.navigation.selections.terminal, empty: "Pick a terminal") {
-      List(selection: $model.navigation.selections.terminal) {
-        if let problem {
-          Label(problem, systemImage: "wifi.exclamationmark").font(.footnote).foregroundStyle(.orange)
-        }
-        if let project = model.navigation.project {
-          section("Project", of: project)
-        }
-        section("Home folder", of: "")
-      }
-      .refreshable { await read() }
-      .modifier(ProjectMenu())
-      .modifier(BranchContext(project: model.navigation.project))
-      // Terminals come and go on the computer, so the lists are read again while on screen.
-      .task(id: Reading(project: model.navigation.project, phase: phase, reload: model.reload)) {
-        while phase == .active && !Task.isCancelled {
-          await read()
-          try? await Task.sleep(for: .seconds(3))
-        }
-      }
-    } detail: { terminal in
-      ScreenView(terminal: terminal)
-    }
-  }
-
-  private struct Reading: Equatable {
-    let project: String?
-    let phase: ScenePhase
-    let reload: Int
-  }
-
-  private func read() async {
-    do {
-      for project in [model.navigation.project, ""].compactMap({ $0 }) {
-        lists[project] = try await session.read(.terminals(project: project), as: TerminalList.self)?.value.terminals
-      }
-      problem = nil
-    } catch {
-      if !Task.isCancelled { problem = error.localizedDescription }
-    }
-  }
-
-  private func section(_ title: String, of project: String) -> some View {
-    Section(title) {
-      if let terminals = lists[project] {
-        if terminals.isEmpty {
-          Text("No open terminals").foregroundStyle(.secondary)
-        }
-        ForEach(terminals) { terminal in
-          NavigationLink(value: TerminalRef(project: project, id: terminal.id)) {
-            VStack(alignment: .leading) {
-              Text(terminal.title)
-              if let program = terminal.program {
-                Text("Running \(program)").font(.caption).foregroundStyle(.secondary)
-              }
-            }
-          }
-        }
-      } else if problem == nil {
-        ProgressView()
-      }
-    }
-  }
-}
-
-/// The end of what a terminal shows, following new output. Nothing can be typed from here.
-private struct ScreenView: View {
-  let terminal: TerminalRef
-
-  var body: some View {
-    RemoteContent(request: .screen(project: terminal.project, terminal: terminal.id), every: .seconds(2)) { (screen: TerminalScreen) in
-      ScrollView {
-        LazyVStack(alignment: .leading, spacing: 0) {
-          ForEach(Array(rows(of: screen.text).enumerated()), id: \.offset) { _, row in
-            Text(row.text.isEmpty ? " " : row.text).frame(maxWidth: .infinity, alignment: .leading)
-          }
-        }
-        .font(.caption2.monospaced())
-        .textSelection(.enabled)
-        .padding(.horizontal)
-      }
-      .defaultScrollAnchor(.bottom)
-    }
-    .navigationTitle("Terminal")
-    .navigationBarTitleDisplayMode(.inline)
   }
 }

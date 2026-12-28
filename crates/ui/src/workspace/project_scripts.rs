@@ -3,7 +3,32 @@
 use super::*;
 use crate::strings::{tr, trf};
 use gpui_kit::component::dialog::DialogFooter;
+use serde_json::{json, Value};
+use std::collections::BTreeMap;
+use ws_storage::ProjectAction;
 use ws_terminal::project_scripts::{add_tasks, discover, Script};
+
+/// The source a project's actions run under, which tells them apart from the scripts of its manifests.
+const ACTIONS: &str = "actions";
+
+/// The rows of an action's terminal sent to the phone, from the end.
+const PHONE_LINES: usize = 40;
+
+/// The commands of the project at `root`: its own list (`tasks.json` in its config folder) with the ones found in its
+/// manifests, each once. Reads files, so it belongs off the interface thread.
+pub(crate) fn listed_scripts(root: &Path) -> Result<Vec<Script>, String> {
+  let config = ws_storage::ProjectConfig::load(root);
+  discover(root).map(|mut scripts| {
+    add_tasks(&mut scripts, config.tasks.into_iter().map(|task| (task.name, task.command)));
+    scripts.sort_by(|left, right| (left.source, &left.name).cmp(&(right.source, &right.name)));
+    scripts
+  })
+}
+
+/// The name a task goes by for the phone.
+pub(crate) fn task_id(script: &Script) -> String {
+  format!("{}:{}", script.source, script.name)
+}
 
 /// Identifies a script within the project that discovered it.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -88,15 +113,7 @@ impl Workspace {
     };
     let work = cx.background_executor().spawn({
       let root = root.clone();
-      async move {
-        // The commands of the project's own list (`tasks.json` in its config folder) come with the ones found in its manifests, each once.
-        let config = ws_storage::ProjectConfig::load(&root);
-        discover(&root).map(|mut scripts| {
-          add_tasks(&mut scripts, config.tasks.into_iter().map(|task| (task.name, task.command)));
-          scripts.sort_by(|left, right| (left.source, &left.name).cmp(&(right.source, &right.name)));
-          scripts
-        })
-      }
+      async move { listed_scripts(&root) }
     });
     self.scripts_discovery = Some(cx.spawn_in(window, async move |this, cx| {
       let result = work.await;
@@ -214,8 +231,105 @@ impl Workspace {
     if self.script_runs.get(&key).is_some_and(|run| matches!(run.status, ScriptStatus::Running | ScriptStatus::Stopping)) {
       self.show_script_terminal(&key, window, cx);
     } else {
-      self.start_script(key, script, right, window, cx);
+      self.start_script(key, script, right, true, window, cx);
     }
+  }
+
+  /// How the actions of the project at `root` that were run in this window stand, by name, with the end of what each printed.
+  pub(crate) fn remote_action_runs(&self, root: &Path, cx: &App) -> BTreeMap<String, Value> {
+    let runs = self.script_runs.iter().filter(|(key, _)| key.root == root && key.source == ACTIONS);
+    runs
+      .map(|(key, run)| {
+        let (state, code) = match run.status {
+          ScriptStatus::Running => ("running", None),
+          ScriptStatus::Stopping => ("stopping", None),
+          ScriptStatus::Stopped => ("stopped", None),
+          ScriptStatus::Exited(code) => ("exited", code),
+        };
+        let terminal = run.terminal.as_ref();
+        let output = terminal.map(|terminal| terminal.read(cx).redacted_tail(PHONE_LINES));
+        (key.name.clone(), json!({ "state": state, "code": code, "output": output }))
+      })
+      .collect()
+  }
+
+  /// Runs an action for a paired phone, without changing what the window shows and without asking anything: a project that is
+  /// not trusted is refused. An action that runs already is left running.
+  pub(crate) fn remote_run_action(
+    &mut self,
+    root: PathBuf,
+    action: ProjectAction,
+    window: &mut Window,
+    cx: &mut Context<Self>,
+  ) -> Result<(), String> {
+    if !self.project_trusted(&root, cx) {
+      return Err(tr("remoteNeedsPermission").to_string());
+    }
+    let script = Script::shell_command(ACTIONS, action.name, action.command);
+    let key = ScriptKey::new(root, &script);
+    let running = |this: &Self| this.script_runs.get(&key).is_some_and(|run| run.status == ScriptStatus::Running);
+    if !running(self) {
+      // The shell the user has in front stays there; the action's tab is added behind it.
+      let shown = self.terminal_tabs.get(&key.root).and_then(|tabs| tabs.tabs.get(tabs.active)).and_then(|tab| tab.panes().first().cloned().cloned());
+      self.start_script(key.clone(), script, false, false, window, cx);
+      if let (Some(shown), Some(tabs)) = (shown, self.terminal_tabs.get_mut(&key.root)) {
+        if let Some(at) = tabs.tabs.iter().position(|tab| tab.contains(&shown)) {
+          tabs.select(at);
+        }
+      }
+    }
+    if running(self) {
+      Ok(())
+    } else {
+      Err(tr("remoteActionNotStarted").to_string())
+    }
+  }
+
+  /// Stops an action a paired phone names. False when it does not run here.
+  pub(crate) fn remote_stop_action(&mut self, root: &Path, name: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    let key = ScriptKey { root: root.to_path_buf(), source: ACTIONS, name: name.to_string() };
+    if !self.script_runs.get(&key).is_some_and(|run| run.status == ScriptStatus::Running) {
+      return false;
+    }
+    self.stop_script(&key, None, window, cx);
+    true
+  }
+
+  /// How each task that ran in the project at `root` stands: its id, its state and the status it exited with.
+  pub(crate) fn remote_task_statuses(&self, root: &Path) -> Vec<(String, &'static str, Option<i32>)> {
+    let runs = self.script_runs.iter().filter(|(key, _)| key.root == root && key.source != ACTIONS);
+    runs
+      .map(|(key, run)| {
+        let (state, code) = match run.status {
+          ScriptStatus::Running => ("running", None),
+          ScriptStatus::Stopping => ("stopping", None),
+          ScriptStatus::Stopped => ("stopped", None),
+          ScriptStatus::Exited(code) => ("exited", code),
+        };
+        (format!("{}:{}", key.source, key.name), state, code)
+      })
+      .collect()
+  }
+
+  /// Runs a listed task for a phone, or finds the terminal it already runs in. Only in a trusted project, since the phone
+  /// cannot be asked to trust one. The tab in use stays in use.
+  pub(super) fn remote_run_task(&mut self, root: PathBuf, task: &str, window: &mut Window, cx: &mut Context<Self>) -> Result<EntityId, String> {
+    if !self.project_trusted(&root, cx) {
+      return Err(tr("remoteNeedsPermission").to_string());
+    }
+    let script = listed_scripts(&root)?.into_iter().find(|script| task_id(script) == task).ok_or_else(|| tr("remoteNoTask").to_string())?;
+    let key = ScriptKey::new(root.clone(), &script);
+    let running = self.script_runs.get(&key).is_some_and(|run| matches!(run.status, ScriptStatus::Running | ScriptStatus::Stopping));
+    if !running {
+      let shown = self.terminal_tabs.get(&root).map(|tabs| tabs.active);
+      self.start_script(key.clone(), script, false, false, window, cx);
+      if let (Some(shown), Some(tabs)) = (shown, self.terminal_tabs.get_mut(&root)) {
+        tabs.select(shown);
+      }
+    }
+    // A run that could not start leaves no terminal; one that ended earlier and could not start again is not running.
+    let run = self.script_runs.get(&key).filter(|run| run.status == ScriptStatus::Running || running);
+    run.and_then(|run| run.terminal.as_ref()).map(|terminal| terminal.entity_id()).ok_or_else(|| tr("remoteTerminalFailed").to_string())
   }
 
   /// Dispatch the requested script operation for the project that owns it.
@@ -227,7 +341,7 @@ impl Workspace {
     match action.control {
       Control::Run => {
         let right = self.script_runs.get(key).is_some_and(|run| run.right);
-        self.start_script(key.clone(), action.script.clone(), right, window, cx)
+        self.start_script(key.clone(), action.script.clone(), right, true, window, cx)
       }
       Control::Output => self.show_script_terminal(key, window, cx),
       Control::Stop => self.stop_script(key, None, window, cx),
@@ -235,8 +349,8 @@ impl Workspace {
     }
   }
 
-  /// Create a terminal to run the selected project script.
-  fn start_script(&mut self, key: ScriptKey, script: Script, right: bool, window: &mut Window, cx: &mut Context<Self>) {
+  /// Create a terminal to run the selected project script. With `reveal` the window shows it when its project is the open one.
+  fn start_script(&mut self, key: ScriptKey, script: Script, right: bool, reveal: bool, window: &mut Window, cx: &mut Context<Self>) {
     if self.script_runs.get(&key).is_some_and(|run| matches!(run.status, ScriptStatus::Running | ScriptStatus::Stopping)) {
       return;
     }
@@ -249,7 +363,7 @@ impl Workspace {
         move |this, window, cx| {
           // A script is shown with its project, so it does not start after the user went elsewhere.
           if this.projects.active.as_ref() == Some(&key.root) {
-            this.start_script(key.clone(), script.clone(), right, window, cx)
+            this.start_script(key.clone(), script.clone(), right, reveal, window, cx)
           }
         },
         window,
@@ -301,7 +415,7 @@ impl Workspace {
     }
     let run = ScriptRun { terminal: Some(terminal), status: ScriptStatus::Running, restart: None, right, stop_task: None };
     self.script_runs.insert(key.clone(), run);
-    if self.projects.active.as_ref() == Some(&key.root) {
+    if reveal && self.projects.active.as_ref() == Some(&key.root) {
       self.show_script_terminal(&key, window, cx);
     }
     cx.notify();
@@ -379,7 +493,7 @@ impl Workspace {
     run.stop_task = None;
     let right = run.right;
     if let Some(script) = run.restart.take() {
-      self.start_script(key, script, right, window, cx);
+      self.start_script(key, script, right, true, window, cx);
     }
     cx.notify();
     true

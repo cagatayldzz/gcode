@@ -7,6 +7,8 @@ use crate::host;
 use crate::mentions::readable_title;
 use crate::remote_automations;
 use crate::remote_extensions;
+use crate::remote_projects;
+use crate::remote_terminals;
 use crate::remote_views;
 use crate::strings::{tr, trf};
 use futures::{
@@ -50,6 +52,58 @@ pub(crate) struct RemoteAccess {
   watches: Vec<(Weak<()>, Vec<Subscription>)>,
   /// The simulators and emulators phones are connected to, while listening.
   devices: Option<Arc<ws_remote::Hub>>,
+  /// The terminals phones opened lately, by the id of the request that opened each.
+  opened: std::collections::VecDeque<(String, String)>,
+}
+
+/// What follows one terminal for one connection.
+pub(crate) struct TerminalWatch {
+  pub watching: Weak<()>,
+  pub subscriptions: Vec<Subscription>,
+}
+
+// What phones do with terminals.
+impl RemoteAccess {
+  /// Whether the user lets phones type into terminals and open them.
+  pub(crate) fn terminals_allowed(&self) -> bool {
+    self.identity.as_ref().is_some_and(|identity| identity.terminals)
+  }
+
+  /// The terminal an earlier request with this id opened.
+  pub(crate) fn opened(&self, request: &str) -> Option<String> {
+    self.opened.iter().find(|(known, _)| known == request).map(|(_, terminal)| terminal.clone())
+  }
+
+  /// Keeps which terminal a request opened, the oldest giving way after `limit`.
+  pub(crate) fn remember_opened(&mut self, request: String, terminal: String, limit: usize) {
+    self.opened.push_back((request, terminal));
+    while self.opened.len() > limit {
+      self.opened.pop_front();
+    }
+  }
+
+  /// Keeps what follows a terminal until its connection ends.
+  pub(crate) fn add_watch(&mut self, watch: TerminalWatch) {
+    self.watches.retain(|(watching, _)| watching.strong_count() > 0);
+    self.watches.push((watch.watching, watch.subscriptions));
+  }
+}
+
+/// Lets paired phones type into terminals and open them, or stops them, and saves the choice. Connections stay; the next
+/// request is judged by the new answer.
+pub(crate) fn set_remote_terminals(on: bool, cx: &mut App) {
+  if !cx.has_global::<RemoteAccess>() {
+    return;
+  }
+  let remote = cx.global_mut::<RemoteAccess>();
+  let Some(mut next) = remote.identity.clone() else { return };
+  next.terminals = on;
+  if let Err(error) = next.save(&remote.path) {
+    crate::failures::save_failed(tr("remoteTheSettings"), error, cx);
+    return;
+  }
+  remote.identity = Some(next);
+  cx.refresh_windows();
 }
 
 impl Global for RemoteAccess {}
@@ -101,14 +155,26 @@ pub fn enable_remote_access(cx: &mut App) {
   // Nothing is made before the user switches it on.
   let identity = if path.exists() { Identity::load_or_create(&path, port).ok() } else { None };
   let (calls, mut received) = unbounded::<Call>();
-  cx.set_global(RemoteAccess { path, identity, server: None, pairing: None, error: None, calls, watches: Vec::new(), devices: None });
+  cx.set_global(RemoteAccess {
+    path,
+    identity,
+    server: None,
+    pairing: None,
+    error: None,
+    calls,
+    watches: Vec::new(),
+    devices: None,
+    opened: Default::default(),
+  });
   cx.spawn(async move |cx| {
     while let Some(call) = received.next().await {
       let mut writes_notes = false;
       let outcome = cx.update(|cx| {
         // Observed before the conversation is read, so that no change is missed.
-        if let (Method::Watch { thread }, Some(changes)) = (&call.method, call.changes) {
-          watch(thread, changes, cx);
+        match (&call.method, call.changes) {
+          (Method::Watch { thread }, Some(changes)) => watch(thread, changes, cx),
+          (method @ Method::Console { .. }, Some(changes)) => remote_terminals::follow(method, changes, cx),
+          _ => {}
         }
         // A picture is written off the interface thread and delivered afterwards, which answers the call itself.
         if let Method::Attach { thread, text, image } = call.method {
@@ -117,7 +183,7 @@ pub fn enable_remote_access(cx: &mut App) {
         }
         writes_notes = remote_extensions::writes_notes(&call.method);
         // Reading the disk can take long, so it is only prepared here and done off the interface thread.
-        Some(match remote_views::job(&call.method, cx) {
+        Some(match crate::remote_language::job(&call.method, &call.cancel, cx).or_else(|| remote_views::job(&call.method, cx)) {
           Some(job) => Outcome::Later(job),
           None => Outcome::Now(run(call.method, cx)),
         })
@@ -151,7 +217,8 @@ pub fn enable_remote_access(cx: &mut App) {
 pub fn answer_remote(method: Method, cx: &mut App) -> Result<Value, String> {
   // Work that a connection would take off the interface thread is done at once, so that the caller has its answer.
   let writes_notes = remote_extensions::writes_notes(&method);
-  let Some(job) = remote_views::job(&method, cx) else { return run(method, cx) };
+  let language = crate::remote_language::job(&method, &ws_remote::Cancel::default(), cx);
+  let Some(job) = language.or_else(|| remote_views::job(&method, cx)) else { return run(method, cx) };
   let answer = job.and_then(|job| job());
   if writes_notes {
     remote_extensions::notes_changed(cx);
@@ -206,6 +273,11 @@ fn restart(cx: &mut App) {
   remote.pairing = None;
   remote.error = None;
   remote.watches.clear();
+  // Clones a phone started stop with the service that started them.
+  remote_projects::cancel_all(cx);
+  // So do the language servers of phones.
+  crate::remote_language::stop(cx);
+  let remote = cx.global_mut::<RemoteAccess>();
   // Switching off or renewing the secret also gives up the screens and recordings of phones.
   remote.devices = None;
   let Some(identity) = remote.identity.clone().filter(|identity| identity.enabled) else { return };
@@ -337,6 +409,20 @@ fn run(method: Method, cx: &mut App) -> Result<Value, String> {
       host::find(&thread, cx)?.0.update(cx, |chat, cx| chat.remote_reply(&request, &answers, cx)).map(|()| done)
     }
     Method::Stop { thread } => host::find(&thread, cx)?.0.update(cx, |chat, cx| chat.remote_stop(cx)).map(|()| done),
+    Method::Favorite { project, favorite } => remote_projects::favorite(&project, favorite, cx).map(|()| done),
+    Method::OpenProject { project } => remote_projects::open(&project, cx).map(|()| done),
+    Method::CloneProject { destination, url, task } => remote_projects::clone(&destination, &url, task, cx),
+    Method::CreateProject { destination, name, task, template } => remote_projects::create(&destination, name, template, task, cx),
+    Method::ImportProject { path } => remote_projects::import(&path, cx),
+    Method::CancelTask { task } => remote_projects::cancel(&task, cx).map(|()| done),
+    Method::RunAction { project, name, command } => remote_projects::run_action(&project, &name, &command, cx).map(|()| done),
+    Method::StopAction { project, name } => remote_projects::stop_action(&project, &name, cx).map(|()| done),
+    // Taken by `remote_views::job`, since both read the disk.
+    Method::Projects | Method::Actions { .. } => Err(tr("remoteNoProject").to_string()),
+    // Taken by `remote_views::job` too; one of them reads a project's tasks.
+    Method::Shells { .. } | Method::OpenShell { .. } | Method::CloseShell { .. } | Method::ShellInput { .. } | Method::Console { .. } => {
+      Err(tr("remoteNoTerminal").to_string())
+    }
     Method::Terminals { project } => remote_views::terminals(&project, cx),
     Method::Screen { project, terminal } => remote_views::screen(&project, &terminal, cx),
     Method::Automations => Ok(remote_automations::list(cx)),
@@ -352,9 +438,20 @@ fn run(method: Method, cx: &mut App) -> Result<Value, String> {
     | Method::EditNote { .. }
     | Method::PinNote { .. }
     | Method::DeleteNote { .. } => Err(tr("remoteNoFile").to_string()),
-    Method::Folder { .. } | Method::File { .. } | Method::Git { .. } | Method::Usage { .. } | Method::Settings { .. } => {
-      Err(tr("remoteNoFile").to_string())
-    }
+    Method::Folder { .. }
+    | Method::File { .. }
+    | Method::Buffer { .. }
+    | Method::Save { .. }
+    | Method::History { .. }
+    | Method::Version { .. }
+    | Method::Search { .. }
+    | Method::ReplacePreview { .. }
+    | Method::Replace { .. }
+    | Method::PlanChange { .. }
+    | Method::ChangeFile { .. }
+    | Method::Git { .. }
+    | Method::Usage { .. }
+    | Method::Settings { .. } => Err(tr("remoteNoFile").to_string()),
     Method::Pulls { .. }
     | Method::PullDraft { .. }
     | Method::OpenPull { .. }
@@ -365,6 +462,8 @@ fn run(method: Method, cx: &mut App) -> Result<Value, String> {
     | Method::RunJobs { .. }
     | Method::JobLog { .. }
     | Method::RerunRun { .. } => Err(tr("remoteNoProject").to_string()),
+    // Taken by `remote_language::job`, since a server takes long.
+    Method::Language { .. } | Method::ApplyEdit { .. } => Err(tr("remoteNoFile").to_string()),
     // Taken by `remote_views::job` as well, since the tools of a device take long.
     Method::Devices | Method::Device { .. } | Method::Frame { .. } | Method::Touch { .. } => Err(tr("remoteNoDevices").to_string()),
     // The server answers the first two itself and a picture is taken before this is reached.

@@ -448,7 +448,13 @@
     { "id": 1, "method": "runs", "project": "/sample", "pages": 1 },
     { "id": 1, "method": "run_jobs", "project": "/sample", "run": 9 },
     { "id": 1, "method": "job_log", "project": "/sample", "job": 41, "before": 100 },
-    { "id": 1, "method": "rerun_run", "project": "/sample", "run": 9, "attempt": 1, "job": 41 }
+    { "id": 1, "method": "rerun_run", "project": "/sample", "run": 9, "attempt": 1, "job": 41 },
+    { "id": 1, "method": "buffer", "project": "/sample", "path": "a.txt", "page": 0 },
+    { "id": 1, "method": "save", "project": "/sample", "path": "a.txt", "base": "abc", "unsaved": "def", "encoding": "utf-8", "eol": "crlf", "text": "a\n" },
+    { "id": 1, "method": "history", "thread": "thread-1", "path": "a.txt" },
+    { "id": 1, "method": "version", "project": "/sample", "path": "a.txt", "saved": 1700000000000 },
+    { "id": 1, "method": "language", "project": "/sample", "path": "a.ts", "version": "v", "action": "diagnostics" },
+    { "id": 1, "method": "apply_edit", "plan": "abc" }
   ],
   "usage": {
     "profile": {

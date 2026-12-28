@@ -1,12 +1,12 @@
-//! What the paired phone looks at without changing anything: the files and the repository of a project or a conversation, and
-//! the terminals. Folders are resolved from what the computer lists, so a phone never names a folder of its own.
+//! What the paired phone looks at: the files and the repository of a project or a conversation, and the terminals. A file can
+//! also be saved, which goes through what the desktop's editors know about it. Folders are resolved from what the computer lists, so a phone never names a folder of its own.
 
 use crate::host;
-use crate::strings::tr;
+use crate::strings::{tr, trf};
 use gpui_kit::*;
 use serde_json::{json, Value};
 use std::path::PathBuf;
-use ws_remote::{BrowseError, DeviceAction, Method, Place};
+use ws_remote::{BrowseError, DeviceAction, Method, Place, SaveError};
 
 /// The rows of a terminal sent to the phone, from the end.
 const SCREEN_LINES: usize = 500;
@@ -25,7 +25,7 @@ fn words(error: BrowseError) -> String {
 }
 
 /// The folder a place means: a listed project, or where a conversation works.
-fn root(place: &Place, cx: &App) -> Result<PathBuf, String> {
+pub(crate) fn root(place: &Place, cx: &App) -> Result<PathBuf, String> {
   if let Some(thread) = &place.thread {
     let (chat, _) = host::find(thread, cx)?;
     let conversation = &chat.read(cx).conversation;
@@ -47,12 +47,58 @@ pub(crate) fn listed(project: &str, cx: &App) -> Result<(), String> {
   }
 }
 
+/// The words for why a file was not saved.
+fn save_words(error: SaveError) -> String {
+  match error {
+    SaveError::Browse(error) => words(error),
+    SaveError::TooLarge => tr("remoteTooLarge").to_string(),
+    SaveError::ReadOnly => tr("remoteReadOnly").to_string(),
+    SaveError::Io(error) => trf("remoteSaveFailed", &[&error]),
+  }
+}
+
+/// The work for a request about one file. What the desktop's editors hold is taken now, on the interface thread; the disk is
+/// read and written by the job.
+fn file_job(method: &Method, place: &Place, relative: &str, cx: &App) -> Result<Job, String> {
+  let root = root(place, cx)?;
+  let path = root.join(relative);
+  let windows: Vec<_> = host::windows(cx).into_iter().map(|(_, workspace)| workspace).collect();
+  // The window that lists the project has its settings; any window may hold unsaved text.
+  let listing = windows
+    .iter()
+    .find(|workspace| workspace.read(cx).remote_projects().iter().any(|(project, _)| root.as_path() == std::path::Path::new(project)))
+    .or_else(|| windows.first())
+    .ok_or_else(|| tr("remoteNoProject").to_string())?;
+  let (mut unsaved, settings, history) = listing.read(cx).remote_file(&path, cx);
+  if unsaved.is_none() {
+    unsaved = windows.iter().find_map(|workspace| workspace.read(cx).remote_file(&path, cx).0);
+  }
+  let (method, relative) = (method.clone(), relative.to_string());
+  Ok(Box::new(move || {
+    let settings = crate::editor::indented(&path, settings);
+    let desktop = ws_remote::Desktop { unsaved, endings: settings.line_endings, indent: settings.tab_size, tabs: settings.hard_tabs };
+    let history = || history.ok_or_else(|| tr("remoteNoFile").to_string());
+    match method {
+      Method::Buffer { page, .. } => ws_remote::buffer(&root, &relative, page, &desktop).map_err(words),
+      Method::Save { edit, .. } => ws_remote::save(&root, &relative, &edit, &desktop, history().ok().as_ref()).map_err(save_words),
+      Method::History { .. } => ws_remote::versions(&root, &relative, &history()?).map_err(words),
+      Method::Version { saved, .. } => ws_remote::version(&root, &relative, saved, &history()?).map_err(words),
+      _ => Err(tr("remoteNoFile").to_string()),
+    }
+  }))
+}
+
 /// The work for a request that reads the disk; `None` for every other request.
 pub(crate) fn job(method: &Method, cx: &mut App) -> Option<Result<Job, String>> {
   Some(match method {
     Method::Usage { profile, days } => crate::remote_summary::usage(profile.as_deref(), *days, cx),
     Method::Settings { profile } => crate::remote_summary::settings(profile.as_deref(), cx),
     Method::Devices | Method::Device { .. } | Method::Frame { .. } | Method::Touch { .. } => devices(method.clone(), cx),
+    Method::Projects => crate::remote_projects::overview(cx),
+    Method::Shells { .. } | Method::OpenShell { .. } | Method::CloseShell { .. } | Method::ShellInput { .. } | Method::Console { .. } => {
+      crate::remote_terminals::job(method, cx)
+    }
+    Method::Actions { project } => crate::remote_projects::actions(project, cx),
     Method::Folder { place, path } => root(place, cx).map(|root| {
       let path = path.clone();
       Box::new(move || ws_remote::folder(&root, &path).map_err(words)) as Job
@@ -61,7 +107,15 @@ pub(crate) fn job(method: &Method, cx: &mut App) -> Option<Result<Job, String>> 
       let path = path.clone();
       Box::new(move || ws_remote::file(&root, &path).map_err(words)) as Job
     }),
+    Method::Buffer { place, path, .. } | Method::Save { place, path, .. } | Method::History { place, path } | Method::Version { place, path, .. } => {
+      file_job(method, place, path, cx)
+    }
     Method::Git { place } => root(place, cx).map(|root| Box::new(move || ws_remote::git_state(&root).map_err(words)) as Job),
+    // A search is sent by the server, which only needs to know the folder.
+    Method::Search { place, .. } => root(place, cx).map(|root| Box::new(move || Ok(json!({ "root": root }))) as Job),
+    Method::ReplacePreview { place, .. } | Method::Replace { place, .. } | Method::PlanChange { place, .. } | Method::ChangeFile { place, .. } => {
+      root(place, cx).map(|root| crate::remote_files::job(method.clone(), root, cx))
+    }
     method => match method.hosted_project() {
       Some(project) => hosting(method.clone(), project, cx),
       None => return crate::remote_extensions::job(method, cx),

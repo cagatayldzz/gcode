@@ -61,6 +61,21 @@ impl Workspace {
     &self.settings.read(cx).preferences
   }
 
+  /// What this window's editors know about a file a paired phone opens or saves: unsaved text, the settings that apply to it
+  /// and the history a save adds to.
+  pub(crate) fn remote_file(&self, path: &Path, cx: &App) -> (Option<String>, ws_storage::ProjectEditorSettings, Option<ws_storage::LocalHistory>) {
+    // A link and the file it leads to are one buffer to the phone.
+    let target = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    let unsaved = self.editor_panels().find_map(|panel| panel.read(cx).unsaved_text(&target, cx));
+    let editor = self.editor_panel.read(cx);
+    (unsaved, editor.editor_preferences(path), editor.local_history())
+  }
+
+  /// The first of these files, by their real paths, that an editor of this window has unsaved changes to.
+  pub(crate) fn remote_unsaved_among(&self, targets: &[PathBuf], cx: &App) -> Option<PathBuf> {
+    self.editor_panels().find_map(|panel| panel.read(cx).unsaved_among(targets))
+  }
+
   /// Where extensions keep the data of this window's profile.
   pub(crate) fn remote_data_root(&self) -> PathBuf {
     self.profile.dir().join("extension-data")
@@ -72,6 +87,49 @@ impl Workspace {
     for contributed in self.contributed.iter().filter(|contributed| contributed.id.starts_with(&prefix)) {
       contributed.view.update(cx, |view, cx| view.refresh(cx));
     }
+  }
+
+  /// Lists a project a paired phone added, without leaving what the window shows. With no project open yet, it opens.
+  pub(crate) fn remote_add_project(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+    if self.projects.active.is_none() {
+      self.switch_project(window, cx, move |projects| projects.add(path));
+    } else {
+      // Known already but not shown: it is shown again.
+      if self.projects.add_all([path.clone()]) == 0 {
+        if let Some(project) = self.projects.projects.iter_mut().find(|project| project.path == path) {
+          project.listed = true;
+        }
+      }
+      self.persist_projects(cx);
+    }
+    cx.notify();
+  }
+
+  /// The starred projects, by path.
+  pub(crate) fn remote_favorites(&self) -> Vec<String> {
+    self.projects.favorites().map(|project| project.path.to_string_lossy().into_owned()).collect()
+  }
+
+  /// Stars or unstars a project this window has.
+  pub(crate) fn remote_set_favorite(&mut self, path: &Path, favorite: bool, cx: &mut Context<Self>) {
+    self.projects.set_favorite(path, favorite);
+    self.persist_projects(cx);
+    cx.notify();
+  }
+
+  /// Whether the user trusts the project, which only they can decide, on the computer.
+  pub(crate) fn remote_trusted(&self, path: &Path, cx: &App) -> bool {
+    self.project_trusted(path, cx)
+  }
+
+  /// The id of the profile the window belongs to.
+  pub(crate) fn remote_profile(&self) -> String {
+    self.profile.id.clone()
+  }
+
+  /// The actions the user saved for a project. Those shared in its config folder are read by the caller.
+  pub(crate) fn remote_saved_actions(&self, root: &Path) -> Vec<ws_storage::ProjectAction> {
+    self.saved_actions_of(root).to_vec()
   }
 
   /// The conversations of the window.

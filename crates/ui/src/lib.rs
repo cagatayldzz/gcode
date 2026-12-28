@@ -97,8 +97,14 @@ mod remote;
 mod return_trace;
 // What a paired phone only looks at: files, repositories and terminals.
 mod remote_automations;
+// A phone's file changes and replacements.
 mod remote_extensions;
+mod remote_files;
+mod remote_language;
+mod remote_projects;
 mod remote_summary;
+// The terminals a paired phone views, opens and types into.
+mod remote_terminals;
 mod remote_views;
 // Development servers offered to the paired phone and the pictures it sends.
 mod remote_previews;
@@ -138,9 +144,9 @@ mod panel_view;
 mod paste_image;
 mod pasted;
 mod profiles;
-mod project_search;
 mod project_setup;
 mod project_state;
+// Why a search, a replacement or a file change could not be done, in the user's language.
 mod projects_overview;
 mod pull_request;
 mod quick_open;
@@ -148,6 +154,7 @@ mod recent;
 pub mod refresh_gate;
 mod repository_picker;
 mod running_commands;
+mod search_words;
 mod secrets_list;
 mod selection;
 mod session_host;

@@ -14,7 +14,6 @@ use crate::{
   mention_picker::{MentionChoice, MentionPicker, ProjectsChosen},
   merge_dialog::MergeDialog,
   profiles::ProfileManager,
-  project_search,
   project_setup::{CloneRequested, ProjectReady, ProjectSetup},
   settings::SettingsModel,
   settings_window::SettingsWindow,
@@ -67,6 +66,7 @@ use std::{
 };
 use ws_git::{BranchChoices, BranchRef, CommitInfo, Comparison, Summary};
 use ws_hosting::{Connection, PullRequest, RepoRef, TokenStore as _};
+use ws_index::search as project_search;
 use ws_storage::TerminalDock as TerminalPlace;
 use ws_storage::{ProcessKind, Profile, Project, ProjectList, WindowMode, WindowPlacement};
 
@@ -158,6 +158,7 @@ mod project_config;
 mod project_menu;
 mod project_refresh;
 mod project_scripts;
+pub(crate) use project_scripts::{listed_scripts, task_id};
 mod project_tests;
 mod projects;
 mod pull_request_work;
@@ -167,6 +168,7 @@ mod remote;
 pub(crate) use remote::RemoteUsage;
 // The terminals a paired phone looks at.
 mod remote_terminals;
+pub(crate) use remote_terminals::shell_id;
 mod render_git;
 mod render_history;
 mod render_menus;
@@ -182,6 +184,8 @@ mod stall_alert;
 mod system_alert;
 mod terminals;
 mod thread_selection;
+// The headings of the list of sessions, which fold their groups and act on them.
+mod thread_groups;
 // The card under the list of sessions that offers newer assistant programs.
 mod session_filter;
 mod settings_actions;
@@ -198,6 +202,7 @@ mod window_render;
 pub use census::{resource_census, ResourceCensus};
 use file_actions::FileActions;
 use helpers::*;
+pub(crate) use project_actions::{merged, shared_actions_in};
 use terminals::Launch;
 
 /// Height of the top band: the traffic lights and the title.
@@ -791,6 +796,9 @@ pub struct Workspace {
   branch_menu_open: bool,
   /// Where the branch button is in the window, so that its menu can reach from the button's bottom to the window's.
   branch_trigger_bounds: Rc<Cell<Bounds<Pixels>>>,
+  /// Where the branch button under a new conversation's message box is, and whether the open menu hangs from that one.
+  composer_branch_bounds: Rc<Cell<Bounds<Pixels>>>,
+  branch_menu_at_composer: bool,
   /// The right edge of the side panel as it was last laid out, which the line in the title band follows.
   sidebar_edge: Rc<Cell<Pixels>>,
   /// The left edge of the second editor group, measured while two are shown, where its strip starts in the title band.

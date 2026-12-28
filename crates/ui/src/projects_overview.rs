@@ -3,7 +3,6 @@
 use crate::components::KeyboardStop as _;
 use crate::strings::{tr, trf};
 use crate::{
-  project_search::{self, Match},
   theme::{FONT_SIZE, FONT_SIZE_SM},
   workspace::Workspace,
 };
@@ -26,6 +25,7 @@ use std::{
     Arc,
   },
 };
+use ws_index::search::{self as project_search, Match};
 
 /// The most matches the list shows of one project, so that one busy project does not push the others out of sight.
 const MATCHES_PER_PROJECT: usize = 50;

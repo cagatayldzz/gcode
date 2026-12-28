@@ -74,6 +74,11 @@ impl Workspace {
     self.terminal_root().and_then(|root| self.terminal_tabs.get(&root))
   }
 
+  /// Check whether the project's drawer has a shell, running a command or waiting at its prompt.
+  pub(super) fn project_has_drawer_shell(&self, root: &Path) -> bool {
+    self.terminal_tabs.get(root).is_some_and(|tabs| !tabs.is_empty())
+  }
+
   /// Check whether a terminal in the project has foreground work.
   pub(super) fn project_has_terminal_activity(&self, root: &Path, cx: &App) -> bool {
     let drawer = self.terminal_tabs.get(root).into_iter().flat_map(|tabs| tabs.panes());
@@ -166,6 +171,23 @@ impl Workspace {
     window: &mut Window,
     cx: &mut Context<Self>,
   ) -> Option<Entity<Terminal>> {
+    let owner = self.terminal_root().unwrap_or_else(|| launch.project.clone());
+    self.start_program_for(owner, root, program, launch, what, window, cx)
+  }
+
+  /// [`Workspace::start_program`] for a terminal of `owner`, the folder whose terminals it belongs to, which need not be the
+  /// open one.
+  #[allow(clippy::too_many_arguments)]
+  pub(super) fn start_program_for(
+    &mut self,
+    owner: PathBuf,
+    root: PathBuf,
+    program: Option<(String, Vec<String>)>,
+    launch: Launch,
+    what: &str,
+    window: &mut Window,
+    cx: &mut Context<Self>,
+  ) -> Option<Entity<Terminal>> {
     let (program, environment) = self.launch_parts(program, &launch, cx);
     // The shell reads this file before each command, so it has to be current when the shell starts.
     let chosen = crate::agent_settings::chosen_accounts(&self.settings.read(cx).preferences.agents);
@@ -183,7 +205,7 @@ impl Workspace {
     let owner = match crate::session_host::host_for_new_shells()
       .filter(|_| launch.kind == ProcessKind::Shell && program.is_none() && preferences.persistent_terminals)
     {
-      Some(host) => crate::session_host::Owner::Host { host, project: self.terminal_root().unwrap_or_else(|| launch.project.clone()) },
+      Some(host) => crate::session_host::Owner::Host { host, project: owner },
       None => crate::session_host::Owner::App,
     };
     let started = match Terminal::start(root.clone(), program, environment, scrollback, integration, owner, cx) {
@@ -465,7 +487,7 @@ impl Workspace {
   }
 
   /// The words for a bound that stopped a terminal from opening.
-  fn full_message(full: Full) -> String {
+  pub(super) fn full_message(full: Full) -> String {
     match full {
       Full::Tabs => trf("terminalsProjectKeeps", &[&ws_storage::MAX_TABS]),
       Full::Panes => trf("terminalsProjectKeepsUp", &[&ws_storage::MAX_PANES]),
@@ -569,7 +591,13 @@ impl Workspace {
   }
 
   /// Starts `ssh` with `command` and titles the terminal after the destination, the last argument.
-  fn start_ssh(&mut self, root: PathBuf, command: (String, Vec<String>), window: &mut Window, cx: &mut Context<Self>) -> Option<Entity<Terminal>> {
+  pub(super) fn start_ssh(
+    &mut self,
+    root: PathBuf,
+    command: (String, Vec<String>),
+    window: &mut Window,
+    cx: &mut Context<Self>,
+  ) -> Option<Entity<Terminal>> {
     let launch = Launch { project: root.clone(), kind: ProcessKind::Shell };
     let terminal = self.start_program(root, Some(command.clone()), launch, "ssh", window, cx)?;
     let title = trf("terminalsSsh", &[&(command.1.last().map_or("", String::as_str))]);

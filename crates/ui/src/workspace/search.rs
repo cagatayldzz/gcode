@@ -5,7 +5,6 @@ use crate::components::KeyboardStop as _;
 use crate::strings::{tr, trf, trn};
 use crate::{
   components::CenteredModal as _,
-  project_search,
   theme::{colors, FONT_SIZE_SM},
   OpenSearchResults, SearchProject,
 };
@@ -31,6 +30,7 @@ use std::{
   sync::Arc,
   time::Duration,
 };
+use ws_index::search as project_search;
 
 /// Represents either a file heading or a match in the virtualized result list.
 enum SearchListRow {
@@ -158,8 +158,9 @@ impl Workspace {
     self.search_cancellation = Some(job);
     self.search_task = Some(cx.spawn_in(window, async move |this, cx| {
       cx.background_executor().timer(Duration::from_millis(200)).await;
-      let work =
-        cx.background_executor().spawn(async move { project_search::search_roots(&roots, &options, cancelled.as_atomic(), Some(&index_dir)) });
+      let work = cx.background_executor().spawn(async move {
+        project_search::search_roots(&roots, &options, cancelled.as_atomic(), Some(&index_dir)).map_err(crate::search_words::search)
+      });
       let result = work.await;
       let _ = this.update(cx, |this, cx| {
         if this.search_epoch != epoch {
@@ -215,7 +216,7 @@ impl Workspace {
         let edits = project_search::replacement_plan(&root, &options, &replacement, preserve_case, Some(&index_dir))?;
         plan.extend(edits.into_iter().map(|edit| (root.clone(), edit)));
       }
-      Ok::<_, String>(plan)
+      Ok::<_, project_search::SearchError>(plan)
     });
     self.replacement_task = Some(cx.spawn_in(window, async move |this, cx| {
       let result = work.await;
@@ -231,8 +232,8 @@ impl Workspace {
             window.push_notification(Notification::info(tr("searchReplacementLeave")), cx);
             return;
           }
-          Err(message) => {
-            window.push_notification(crate::failure(message), cx);
+          Err(error) => {
+            window.push_notification(crate::failure(crate::search_words::search(error)), cx);
             return;
           }
         };
@@ -293,7 +294,7 @@ impl Workspace {
               });
             }
             Err(error) => {
-              first_error.get_or_insert_with(|| trf("searchError", &[&edit.path.display(), &error]));
+              first_error.get_or_insert_with(|| trf("searchError", &[&edit.path.display(), &crate::search_words::apply(error)]));
             }
           }
         }
@@ -309,6 +310,12 @@ impl Workspace {
       });
     }));
     cx.notify();
+  }
+
+  /// Every file this window holds unsaved text of or is saving, which a paired phone must not write over.
+  pub(crate) fn remote_unsaved(&self, cx: &App) -> Vec<PathBuf> {
+    let open = self.editor_panels().flat_map(|panel| panel.read(cx).dirty_paths().collect::<Vec<_>>());
+    open.chain(self.editor_saves.keys().cloned()).collect()
   }
 
   /// Leave the Search sidebar and restore the appropriate workspace view.

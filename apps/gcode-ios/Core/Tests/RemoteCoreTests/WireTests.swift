@@ -120,6 +120,10 @@ func appliesTheChangeTheComputerSends(newer: Bool) throws {
         comments: [LineNote(path: "a.rs", line: 2, old: true, body: "Why?")])),
     .hosted(.runs(project: "/sample", pages: 1)), .hosted(.jobs(project: "/sample", run: 9)),
     .hosted(.log(project: "/sample", job: 41, before: 100)), .hosted(.rerun(project: "/sample", run: 9, attempt: 1, job: 41)),
+    .buffer(.project("/sample"), path: "a.txt", page: 0),
+    .save(.project("/sample"), path: "a.txt", edit: SaveEdit(base: "abc", unsaved: "def", encoding: "utf-8", eol: .crlf, text: "a\n")),
+    .history(.thread("thread-1"), path: "a.txt"), .version(.project("/sample"), path: "a.txt", saved: 1_700_000_000_000),
+    .language(.project("/sample"), path: "a.ts", version: "v", .diagnostics), .applyEdit(plan: "abc"),
   ]
   let expected = try #require(try fixtures()["requests"] as? [[String: Any]])
   #expect(requests.count == expected.count)
@@ -127,8 +131,9 @@ func appliesTheChangeTheComputerSends(newer: Bool) throws {
     let sent = try #require(try JSONSerialization.jsonObject(with: try request.line(id: 1)) as? [String: Any])
     #expect(NSDictionary(dictionary: sent) == NSDictionary(dictionary: expected))
   }
-  // Every capability has its line above.
-  #expect(Set(requests.compactMap(\.capability)) == Set(Capability.allCases))
+  // Every capability has its line above, or one among the project requests, which have a fixture of their own.
+  let covered = requests + projectRequests.map(Request.managed) + findRequests.map(Request.find)
+  #expect(Set(covered.compactMap(\.capability)) == Set(Capability.allCases))
 }
 
 @Test func refusesMalformedAnswers() throws {

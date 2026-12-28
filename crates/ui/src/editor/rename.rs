@@ -22,6 +22,17 @@ impl EditorPanel {
   }
 }
 
+impl EditorPanel {
+  /// The first of these files, by their real paths, that has unsaved changes here, however it was opened.
+  pub(crate) fn unsaved_among(&self, targets: &[PathBuf]) -> Option<PathBuf> {
+    // Only changed buffers are resolved, so that asking stays cheap with many files open.
+    self.files.iter().filter(|(_, file)| file.dirty).find_map(|(path, _)| {
+      let real = path.canonicalize().unwrap_or_else(|_| path.clone());
+      targets.contains(&real).then_some(real)
+    })
+  }
+}
+
 /// A rename ready to preview: what each file would look like.
 pub(crate) struct RenamePlan {
   pub previews: Vec<Preview>,
