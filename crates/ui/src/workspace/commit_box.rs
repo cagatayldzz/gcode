@@ -62,7 +62,11 @@ impl Workspace {
         .id("generate-message-area")
         .absolute()
         .right_1()
-        .top_1()
+        // Centered by the box's own edges: a fixed distance from the top leaves unequal room over and under the button.
+        .top_0()
+        .bottom_0()
+        .flex()
+        .items_center()
         .child(
           Button::new("generate-message")
             .ghost()

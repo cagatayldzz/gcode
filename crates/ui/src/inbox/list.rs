@@ -1,6 +1,6 @@
 //! The left column of the inbox: the connected services, the search field with its menus, and one card for each item.
 
-use super::{data::Entry, InboxEvent, InboxPage};
+use super::{data::Entry, InboxEvent, InboxPage, PAGE};
 use crate::{
   chat::Chat,
   components::{avatar_look, soft_input},
@@ -118,7 +118,10 @@ impl InboxPage {
       .children(failures)
       .children(empty)
       .when(!visible.is_empty(), |column| {
-        let count = visible.len();
+        // One row after the last card holds the button, while items are left without a card.
+        let cards_shown = visible.len().min(self.shown);
+        let left = visible.len() - cards_shown;
+        let count = cards_shown + usize::from(left > 0);
         let cards = uniform_list(
           "inbox-list",
           count,
@@ -128,8 +131,11 @@ impl InboxPage {
             // What a right click on a picked card starts: every picked item that still has work to start.
             let picked: Rc<Vec<Arc<Entry>>> =
               Rc::new(visible.iter().filter(|entry| this.picked.contains(&entry.key) && startable(entry, &linked)).cloned().collect());
-            let shown = range.filter_map(|at| visible.get(at));
-            shown.map(|entry| this.render_card(entry, &linked, &picked, cx)).collect::<Vec<_>>()
+            let rows = range.map(|at| match visible.get(at).filter(|_| at < cards_shown) {
+              Some(entry) => this.render_card(entry, &linked, &picked, cx),
+              None => this.render_more(left.min(PAGE), cx),
+            });
+            rows.collect::<Vec<_>>()
           }),
         )
         .track_scroll(&self.scroll)
@@ -164,6 +170,7 @@ impl InboxPage {
         .label(provider.label())
         .on_click(cx.listener(move |this, _, _, cx| {
           this.provider = (this.provider != Some(provider)).then_some(provider);
+          this.first_page();
           cx.notify();
         }))
     });
@@ -226,6 +233,7 @@ impl InboxPage {
   fn choose(&mut self, change: impl FnOnce(&mut Filter), cx: &mut Context<Self>) {
     let closed = self.filter.wants_closed();
     change(&mut self.filter);
+    self.first_page();
     if !closed && self.filter.wants_closed() {
       self.ask_again(cx);
     }
@@ -326,6 +334,18 @@ impl InboxPage {
         .label(tr("viewClearFilters"))
         .on_click(cx.listener(|this, _, _, cx| this.choose(|filter| *filter = Filter::default(), cx))),
     )
+  }
+
+  /// The row under the last card, whose button shows the next `next` items.
+  fn render_more(&self, next: usize, cx: &mut Context<Self>) -> Stateful<Div> {
+    let button = Button::new("inbox-more")
+      .outline()
+      .small()
+      .w_full()
+      .cursor_pointer()
+      .label(trf("inboxLoadMore", &[&next]))
+      .on_click(cx.listener(|this, _, _, cx| this.show_more(cx)));
+    div().id("inbox-more-row").w_full().p_2().child(button)
   }
 
   /// One item of the list.

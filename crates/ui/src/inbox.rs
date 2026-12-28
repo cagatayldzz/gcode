@@ -27,6 +27,9 @@ use ws_storage::{InboxRead, Project};
 /// How long a list is shown again, when the page is opened, before the services are asked once more.
 const FRESH: Duration = Duration::from_secs(60);
 
+/// How many cards the list shows at first, and how many more each press of its last button adds.
+const PAGE: usize = 25;
+
 /// What the page asks of the window.
 pub(crate) enum InboxEvent {
   /// Start a conversation about an item, in its project.
@@ -60,6 +63,8 @@ pub(crate) struct InboxPage {
   picked: HashSet<String>,
   /// Whether the choices of the filter are open.
   filter_open: bool,
+  /// How many of the listed items have a card; the rest wait behind the button under the last one.
+  shown: usize,
   detail: detail::Detail,
   comment: Entity<TextareaState>,
   /// What was written under other items and not sent.
@@ -85,7 +90,13 @@ impl InboxPage {
     let search = cx.new(|cx| InputState::new(window, cx).placeholder(tr("inboxFilter")));
     let comment = cx.new(|cx| TextareaState::new(window, cx).rows(3).placeholder(tr("inboxLeaveComment")));
     let subscriptions = vec![
-      cx.subscribe(&search, |_, _, _: &InputEvent, cx| cx.notify()),
+      cx.subscribe(&search, |this, _, event: &InputEvent, cx| {
+        // Other words list other items, which are read from the top again. Focus changes keep the loaded pages.
+        if matches!(event, InputEvent::Change) {
+          this.first_page();
+        }
+        cx.notify()
+      }),
       cx.subscribe_in(&comment, window, |this, _, event: &InputEvent, window, cx| match event {
         // ⌘↩ sends; a plain return starts a new line.
         InputEvent::PressEnter { secondary: true, .. } => this.send_comment(window, cx),
@@ -105,6 +116,7 @@ impl InboxPage {
       selected: None,
       picked: HashSet::new(),
       filter_open: false,
+      shown: PAGE,
       detail: Default::default(),
       comment,
       drafts: HashMap::new(),
@@ -195,6 +207,18 @@ impl InboxPage {
   /// The conversation of each item that has one, by the item's address.
   fn linked(&self, cx: &App) -> HashMap<String, Entity<Chat>> {
     self.workspace.upgrade().map(|workspace| workspace.read(cx).linked_chats(cx)).unwrap_or_default()
+  }
+
+  /// Goes back to the first page, at the top, after what is listed was narrowed or widened.
+  fn first_page(&mut self) {
+    self.shown = PAGE;
+    self.scroll.scroll_to_item(0, ScrollStrategy::Top);
+  }
+
+  /// Adds the next page of cards. The items were all read already, so nothing is asked of the services.
+  fn show_more(&mut self, cx: &mut Context<Self>) {
+    self.shown += PAGE;
+    cx.notify();
   }
 
   /// Takes a click on a card: ⌘ adds the item to the pick or takes it out, a plain click lets go of the pick and shows the item.
