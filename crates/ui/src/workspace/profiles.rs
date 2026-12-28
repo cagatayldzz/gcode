@@ -7,7 +7,7 @@ use crate::settings::release_settings;
 use crate::strings::{tr, trf};
 use crate::SwitchProfile;
 use ws_hosting::Accounts;
-use ws_storage::delete_profile_files;
+use ws_storage::{delete_profile_files, DEFAULT_PROFILE};
 
 impl Workspace {
   /// The profile this window shows.
@@ -20,8 +20,8 @@ impl Workspace {
     &self.focus_handle
   }
 
-  /// The profile's round mark at the bottom of the rail: the profiles to switch to, how to manage them, Settings and the
-  /// way out. The menu opens over the button.
+  /// The profile's round mark at the bottom of the rail: the profiles to switch to, how to manage them, Settings and, for
+  /// an added profile, the way out. The menu opens over the button.
   pub(super) fn render_profile_avatar(&self, cx: &App) -> impl IntoElement {
     let current = self.profile.id.clone();
     let focus = self.focus_handle.clone();
@@ -153,7 +153,8 @@ impl Workspace {
   }
 }
 
-/// The entries of the profile menu: the profiles with the current one checked, then the way to manage them and logging out.
+/// The entries of the profile menu: the profiles with the current one checked, then the way to manage them and, unless the
+/// current profile is the default one, logging out.
 fn profile_menu(mut menu: crate::menu::Menu, current: &str, focus: &FocusHandle, with_settings: bool, cx: &mut App) -> crate::menu::Menu {
   menu = menu.action_context(focus.clone());
   for profile in profile_list(cx).profiles {
@@ -168,5 +169,9 @@ fn profile_menu(mut menu: crate::menu::Menu, current: &str, focus: &FocusHandle,
   if with_settings {
     menu = menu.menu_with_icon(tr("commonSettings2"), Icon::empty().path("icons/settings.svg"), Box::new(crate::OpenSettings));
   }
-  menu.menu_with_icon(tr("profilesLogOut"), Icon::empty().path("icons/log-out.svg"), Box::new(LogOutProfile))
+  // The default profile is the app's main one: it cannot be removed or left, so only added profiles offer logging out.
+  if current != DEFAULT_PROFILE {
+    menu = menu.menu_with_icon(tr("profilesLogOut"), Icon::empty().path("icons/log-out.svg"), Box::new(LogOutProfile));
+  }
+  menu
 }
