@@ -3,9 +3,6 @@
 use git2::Repository;
 use std::path::Path;
 
-/// How many reflog entries are read.
-pub const REFLOG_LIMIT: usize = 200;
-
 /// One movement of HEAD, newest first.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ReflogEntry {
@@ -19,8 +16,8 @@ pub struct ReflogEntry {
   pub lost: usize,
 }
 
-/// Reads the newest entries of HEAD's reflog. Nothing is changed; recovering is creating a branch at an entry's commit.
-pub fn reflog(path: &Path) -> Result<Vec<ReflogEntry>, String> {
+/// Reads the newest `limit` entries of HEAD's reflog. Nothing is changed; recovering is creating a branch at an entry's commit.
+pub fn reflog(path: &Path, limit: usize) -> Result<Vec<ReflogEntry>, String> {
   let message = |error: git2::Error| error.message().to_owned();
   let repository = Repository::discover(path).map_err(message)?;
   let head = repository.head().ok().and_then(|head| head.target());
@@ -28,7 +25,7 @@ pub fn reflog(path: &Path) -> Result<Vec<ReflogEntry>, String> {
   Ok(
     log
       .iter()
-      .take(REFLOG_LIMIT)
+      .take(limit)
       .map(|entry| {
         let id = entry.id_new();
         let lost = head.and_then(|head| repository.graph_ahead_behind(id, head).ok()).map_or(0, |(ahead, _)| ahead);

@@ -248,12 +248,16 @@ and never prompts. Git does not overwrite a submodule that has local changes.
 
 ## Commit graph, blame and recovery
 
-**Git: Show Commit Graph** (command palette) lists up to 5 000 commits of HEAD and every local and remote branch with their lanes
+**Git: Show Commit Graph** (command palette) lists the commits of HEAD and every local and remote branch with their lanes, 500 at
+first and 500 more with **Load more**, up to 5 000 (**Bookmarked only** reads them all, so an old bookmark is not missed),
 (`ws_git::graph`; `lay_out` places them and is tested alone). Only the rows in view are built. A star bookmarks a commit, also from the
 History menu, and **Bookmarked only** lists just those; bookmarks are `bookmarked_commits` of the project in `projects.json`.
 
 In the reflog, **Preview** lists the commits a branch at that entry would bring back (`ws_git::lost_commits`) before
 anything is made.
+
+The reflog, the recovery preview, a file's timeline and each side of a branch comparison are read 50 entries at a time; a button
+under the list reads the next 50.
 
 ## Stashes, bisect and LFS
 

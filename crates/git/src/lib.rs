@@ -45,7 +45,7 @@ pub use permalink::{permalink_source, permalink_source_for_selection, PermalinkS
 mod graph;
 pub use graph::{graph, lay_out, Edge, GraphRow, GRAPH_LIMIT};
 mod reflog;
-pub use reflog::{lost_commits, reflog, ReflogEntry, REFLOG_LIMIT};
+pub use reflog::{lost_commits, reflog, ReflogEntry};
 // Local tags.
 mod tags;
 pub use tags::{create_annotated_tag, create_tag, delete_tag, tags, Tag};
@@ -106,7 +106,7 @@ pub use merge::{
   MergeSide, MergeState,
 };
 
-pub use compare::{compare, compare_choices, merge_branch, BranchChoices, BranchRef, Comparison, COMPARE_LIMIT};
+pub use compare::{compare, compare_choices, merge_branch, BranchChoices, BranchRef, Comparison};
 
 // The working tree's state: what changed, what waits to be synchronized and what is ignored.
 mod status;

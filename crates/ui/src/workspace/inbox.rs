@@ -95,7 +95,7 @@ impl Workspace {
     cx.notify();
   }
 
-  /// The rail button of the Inbox, at the top, with a dot while something is unread.
+  /// The rail button of the Inbox, under Git, with a dot while something is unread.
   pub(super) fn render_inbox_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let palette = colors(cx);
     let chosen = self.inbox_open && self.composer.is_none() && self.shown_chat.is_none();

@@ -332,13 +332,13 @@ impl Workspace {
   pub(super) fn choose_compare_branch(&mut self, name: String, window: &mut Window, cx: &mut Context<Self>) {
     let Some(root) = self.projects.active.clone() else { return };
     self.close_compare_list(window, cx);
-    self.compare = Some(CompareView { branch: name.clone(), side: CompareSide::Behind, found: None });
+    self.compare = Some(CompareView { branch: name.clone(), side: CompareSide::Behind, found: None, limit: HISTORY_PAGE, loading_more: false });
     // A newer choice makes any comparison that is still being read stale.
     self.compare_epoch += 1;
     let epoch = self.compare_epoch;
     let work = cx.background_executor().spawn({
       let name = name.clone();
-      async move { ws_git::compare(&root, &name) }
+      async move { ws_git::compare(&root, &name, HISTORY_PAGE) }
     });
     cx.spawn_in(window, async move |this, cx| {
       let result = work.await;
@@ -367,6 +367,41 @@ impl Workspace {
             this.show_compare_list_when_needed(cx);
             window.push_notification(crate::failure(message), cx);
           }
+        }
+        cx.notify();
+      });
+    })
+    .detach();
+    cx.notify();
+  }
+
+  /// Reads the next page of the comparison. Only the button at the end of its list calls it, as in History.
+  pub(super) fn load_more_compare(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    let Some(root) = self.projects.active.clone() else { return };
+    // One page at a time: a second press while the first is being read would only repeat the work.
+    let Some(view) = self.compare.as_mut().filter(|view| view.found.is_some() && !view.loading_more) else { return };
+    view.loading_more = true;
+    let (name, limit) = (view.branch.clone(), view.limit + HISTORY_PAGE);
+    // Choosing or clearing a comparison meanwhile moves the epoch on, which drops this page.
+    self.compare_epoch += 1;
+    let epoch = self.compare_epoch;
+    let work = cx.background_executor().spawn(async move { ws_git::compare(&root, &name, limit) });
+    cx.spawn_in(window, async move |this, cx| {
+      let result = work.await;
+      let _ = this.update_in(cx, |this, window, cx| {
+        if this.compare_epoch != epoch {
+          return;
+        }
+        let Some(view) = this.compare.as_mut() else { return };
+        view.loading_more = false;
+        match result {
+          // The shown side and the chosen commit stay; only the lists grow.
+          Ok(found) => {
+            view.limit = limit;
+            view.found = Some(found);
+          }
+          // The commits already listed stay, and the button can be pressed again.
+          Err(message) => window.push_notification(crate::failure(message), cx),
         }
         cx.notify();
       });

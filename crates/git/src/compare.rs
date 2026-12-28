@@ -7,9 +7,6 @@ use std::{
   path::Path,
 };
 
-/// How many commits of each side of a comparison are listed.
-pub const COMPARE_LIMIT: usize = 300;
-
 /// A branch to compare with, and how it stands against the current branch.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BranchRef {
@@ -35,9 +32,9 @@ pub struct BranchChoices {
 /// The two sides of a comparison.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Comparison {
-  /// Commits of the other branch the current one does not have, newest first (at most [`COMPARE_LIMIT`]).
+  /// Commits of the other branch the current one does not have, newest first (at most the limit asked for).
   pub behind: Vec<CommitInfo>,
-  /// Commits of the current branch the other one does not have, newest first (at most [`COMPARE_LIMIT`]).
+  /// Commits of the current branch the other one does not have, newest first (at most the limit asked for).
   pub ahead: Vec<CommitInfo>,
   /// The real numbers, which can be larger than the lists.
   pub behind_count: usize,
@@ -101,8 +98,8 @@ pub fn compare_choices(path: &Path) -> Result<BranchChoices, String> {
   Ok(BranchChoices { default, branches })
 }
 
-/// The commits that differ between the current branch and `branch`, on each side.
-pub fn compare(path: &Path, branch: &str) -> Result<Comparison, String> {
+/// The commits that differ between the current branch and `branch`: the newest `limit` of each side, and the full numbers.
+pub fn compare(path: &Path, branch: &str, limit: usize) -> Result<Comparison, String> {
   let repository = Repository::discover(path).map_err(message)?;
   let head_id = repository.head().map_err(message)?.peel_to_commit().map_err(message)?.id();
   let other_id =
@@ -118,7 +115,7 @@ pub fn compare(path: &Path, branch: &str) -> Result<Comparison, String> {
       walk
         .filter_map(Result::ok)
         .filter_map(|id| repository.find_commit(id).ok())
-        .take(COMPARE_LIMIT)
+        .take(limit)
         .map(|commit| commit_info(&commit, &unpushed, &tags))
         .collect(),
     )

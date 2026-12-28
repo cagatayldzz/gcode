@@ -421,6 +421,10 @@ struct CompareView {
   side: CompareSide,
   /// The commits of both sides; `None` while they are being read.
   found: Option<Comparison>,
+  /// How many commits of each side are asked for.
+  limit: usize,
+  /// A further page is being read; the commits already found stay on screen meanwhile.
+  loading_more: bool,
 }
 
 /// How many commits the History view loads at first, and loads more of each time the button at the end of the list is pressed.

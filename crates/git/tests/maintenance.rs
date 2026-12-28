@@ -61,7 +61,7 @@ fn the_reflog_shows_commits_a_reset_left_behind() {
   git(dir.path(), &["commit", "-qam", "second"]);
   let second = git(dir.path(), &["rev-parse", "HEAD"]);
   git(dir.path(), &["reset", "-q", "--hard", "HEAD~1"]);
-  let entries = reflog(dir.path()).unwrap();
+  let entries = reflog(dir.path(), 100).unwrap();
   assert!(entries[0].message.starts_with("reset"), "{}", entries[0].message);
   assert_eq!(entries[0].lost, 0);
   let lost = entries.iter().find(|entry| entry.id == second).unwrap();
@@ -72,7 +72,7 @@ fn the_reflog_shows_commits_a_reset_left_behind() {
 fn a_detached_head_still_has_a_reflog() {
   let dir = repository();
   git(dir.path(), &["checkout", "-q", "--detach"]);
-  assert!(!reflog(dir.path()).unwrap().is_empty());
+  assert!(!reflog(dir.path(), 100).unwrap().is_empty());
 }
 
 #[test]

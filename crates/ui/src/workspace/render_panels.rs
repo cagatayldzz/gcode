@@ -586,11 +586,12 @@ impl Workspace {
       .w_full()
       // Together with the first row's inset, this matches the space beside its button.
       .pt_2()
-      // What waits from outside comes first, then what runs in every project.
-      .child(cell().child(self.render_inbox_button(cx)))
+      // What runs in every project comes first, then the views of the open one.
       .child(cell().child(self.render_sessions_button(cx)))
       .child(code)
       .child(git)
+      // What waits from outside follows Git, where its issues and pull requests belong.
+      .child(cell().child(self.render_inbox_button(cx)))
       .child(cell().child(terminal))
       // Terminals are apart from the pages that follow.
       .child(gpui_kit::component::separator::Separator::horizontal().w_5().h_px().my_1().flex_none().color(palette.border))

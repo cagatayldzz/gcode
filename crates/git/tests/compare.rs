@@ -45,10 +45,19 @@ fn diverged(name: &str) -> PathBuf {
 #[test]
 fn comparing_lists_what_each_side_has_that_the_other_lacks() {
   let dir = diverged("sides");
-  let found = compare(&dir, "feature").unwrap();
+  let found = compare(&dir, "feature", 100).unwrap();
   assert_eq!((found.behind_count, found.ahead_count), (2, 1));
   assert_eq!(found.behind.iter().map(|commit| commit.summary.as_str()).collect::<Vec<_>>(), ["feat: c", "feat: b"]);
   assert_eq!(found.ahead.iter().map(|commit| commit.summary.as_str()).collect::<Vec<_>>(), ["fix: d"]);
+  fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_comparison_lists_only_as_many_commits_as_asked_and_counts_them_all() {
+  let dir = diverged("limit");
+  let found = compare(&dir, "feature", 1).unwrap();
+  assert_eq!((found.behind_count, found.ahead_count), (2, 1));
+  assert_eq!(found.behind.iter().map(|commit| commit.summary.as_str()).collect::<Vec<_>>(), ["feat: c"]);
   fs::remove_dir_all(dir).unwrap();
 }
 
@@ -83,7 +92,7 @@ fn merging_brings_the_other_branch_in() {
   let dir = diverged("merge");
   merge_branch(&dir, "feature").unwrap();
   assert!(dir.join("b.txt").exists() && dir.join("c.txt").exists() && dir.join("d.txt").exists());
-  let after = compare(&dir, "feature").unwrap();
+  let after = compare(&dir, "feature", 100).unwrap();
   assert_eq!(after.behind_count, 0);
   fs::remove_dir_all(dir).unwrap();
 }
@@ -171,7 +180,7 @@ fn a_pending_add_add_merge_supports_choosing_either_side_and_undo() {
   checkout(&dir, "main");
   commit_file(&dir, "conflict.txt", "ours\n", "main", 3_000);
 
-  assert_eq!(compare(&dir, "other").unwrap().conflict_count, Some(1));
+  assert_eq!(compare(&dir, "other", 100).unwrap().conflict_count, Some(1));
   assert!(!dir.join(".git/MERGE_HEAD").exists());
   let MergeOutcome::Conflicted(state) = start_merge(&dir, "other", "main").unwrap() else { panic!("expected a conflict") };
   assert_eq!(state.files[0].path, "conflict.txt");
