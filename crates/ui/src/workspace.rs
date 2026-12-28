@@ -229,9 +229,12 @@ const MENU_WIDTH: Pixels = px(380.);
 /// How tall the lists of the project menu and of the branch menu get before they scroll.
 const MENU_LIST_MAX_HEIGHT: Pixels = px(320.);
 
-/// How tall the branch list gets before it scrolls. It is taller than the project menu's lists because a repository has many
+/// How tall the branch list gets before it scrolls. It is taller than [`MENU_LIST_MAX_HEIGHT`] because a repository has many
 /// branches; a short window still caps it.
-const BRANCH_LIST_MAX_HEIGHT: Pixels = px(560.);
+const BRANCH_LIST_MAX_HEIGHT: Pixels = px(400.);
+
+/// How tall the project menu's list gets before it scrolls, in a window with room for it.
+const PROJECT_LIST_MAX_HEIGHT: Pixels = px(560.);
 
 /// The line under the Git bar: the branch menu starts below it, so that it does not cover it.
 const BAR_BORDER: Pixels = px(1.);

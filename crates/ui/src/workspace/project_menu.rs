@@ -93,7 +93,7 @@ impl Workspace {
     // Both buttons are near the top of the window, so the menu opens downward and has the room below them.
     let room = viewport.height - slot.bottom() - BAR_BORDER - MENU_GAP * 2.;
     let menu_height = room.max(MENU_LIST_MAX_HEIGHT);
-    let list_height = (menu_height - px(64.)).min(BRANCH_LIST_MAX_HEIGHT);
+    let list_height = (menu_height - px(64.)).min(PROJECT_LIST_MAX_HEIGHT);
     let visible: Vec<&Project> =
       self.navigator_projects().into_iter().filter(|project| query.is_empty() || project.name().to_lowercase().contains(&query)).collect();
     let (favorites, others): (Vec<&Project>, Vec<&Project>) = visible.into_iter().partition(|project| project.favorite);

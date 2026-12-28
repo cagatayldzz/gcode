@@ -205,16 +205,20 @@ impl Workspace {
                 .child(div().flex_1().child(crate::components::soft_input(&filter, cx)))
                 .child(new_branch),
             )
-            // Let the Kit draw the scrollbar inside the list when the rows overflow.
-            .child(
-              div().id("branch-list").max_h(list_height).overflow_y_scrollbar().child(
+            // A strip that stays visible while the rows overflow, so that it is clear there are more branches below.
+            .child(Self::scrolling_list(
+              div().id("branch-list").max_h(list_height).overflow_y_scroll().track_scroll(&self.branch_scroll).child(
                 v_flex()
                   .pb_3()
                   .when(starts_with_row, |list| list.pt_3())
                   .when(rows.is_empty(), |list| list.child(Label::new(tr("commonNoMatching")).px_2().py_1().text_color(theme.muted_foreground)))
                   .children(rows),
               ),
-            )
+              &self.branch_scroll,
+              "branch-list-scrollbar",
+              &workspace,
+              cx,
+            ))
             .into_any_element()
         }
         BranchTab::PullRequests => {
