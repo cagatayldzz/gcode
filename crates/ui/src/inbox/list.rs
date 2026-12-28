@@ -3,7 +3,7 @@
 use super::{data::Entry, InboxEvent, InboxPage, PAGE};
 use crate::{
   chat::Chat,
-  components::{avatar_look, filter_input},
+  components::avatar_look,
   inbox_filter::{Filter, ItemState, Since},
   menu::{Menu, MenuButton as _, MenuOnRightClick as _},
   strings::{tr, trf},
@@ -15,11 +15,12 @@ use gpui_kit::{
     button::{Button, ButtonVariants as _},
     empty::{Empty, EmptyDescription, EmptyHeader},
     h_flex,
+    input::Input,
     menu::PopupMenuItem,
     scroll::ScrollableElement as _,
     spinner::Spinner,
     tab::{Tab, TabBar},
-    v_flex, ActiveTheme as _, Icon, Selectable as _, Sizable as _,
+    v_flex, ActiveTheme as _, Icon, IconName, Sizable as _,
   },
   *,
 };
@@ -157,21 +158,38 @@ impl InboxPage {
       })
   }
 
-  /// The head of the column: the search field with the filter beside it, and under them the services and what acts on the list.
+  /// The head of the column: the search field with the filter at its end, and under it the services and what acts on the list.
   fn render_header(&self, loading: bool, cx: &mut Context<Self>) -> Div {
-    let filtered = self.filter != Filter::default();
+    let muted = cx.theme().muted_foreground;
+    // The funnel is tinted while a choice leaves items out, as that of the thread column is.
+    let tint = if self.filter != Filter::default() { cx.theme().primary } else { muted };
+    let funnel = Button::new("inbox-filter-menu")
+      .ghost()
+      .small()
+      .cursor_pointer()
+      .icon(Icon::empty().path("icons/funnel.svg").text_color(tint))
+      .tooltip(tr("commonFilter"))
+      .accessibility_label(tr("commonFilter"));
     let refresh = match loading {
       true => div().px_2().child(Spinner::new().small()).into_any_element(),
       false => header_button("inbox-refresh", "icons/refresh-cw.svg", tr("commonRefresh"))
         .on_click(cx.listener(|this, _, _, cx| this.ask_again(cx)))
         .into_any_element(),
     };
+    // Laid out like the search row of the thread column: a bare field across the column with a line under it.
     let search = h_flex()
+      .flex_none()
+      .h_10()
+      .px_3()
       .gap_1()
       .items_center()
-      .child(div().flex_1().min_w_0().child(filter_input(&self.search, cx)))
-      .child(self.filter_menu(header_button("inbox-filter-menu", "icons/list-filter.svg", tr("commonFilter")).selected(filtered), cx));
+      .border_b_1()
+      .border_color(colors(cx).border)
+      .child(Icon::new(IconName::Search).size_3p5().flex_none().text_color(muted))
+      .child(div().flex_1().min_w_0().child(Input::new(&self.search).appearance(false)))
+      .child(self.filter_menu(funnel, cx));
     let actions = h_flex()
+      .p_2()
       .gap_1()
       .items_center()
       .child(self.render_services(cx))
@@ -179,7 +197,7 @@ impl InboxPage {
       .child(header_button("inbox-mark-read", "icons/check-check.svg", tr("inboxMarkRead")).on_click(cx.listener(|this, _, _, cx| this.mark_all(cx))))
       .child(refresh)
       .child(self.add_connection(cx));
-    v_flex().flex_none().p_2().gap_2().border_b_1().border_color(colors(cx).border).child(search).child(actions)
+    v_flex().flex_none().border_b_1().border_color(colors(cx).border).child(search).child(actions)
   }
 
   /// The connected services that the page knows, in their fixed order.

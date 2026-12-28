@@ -15,6 +15,7 @@ use crate::{
   components::{kind_color, path_bar},
   diff_view::{set_wraps, wraps},
   menu::MenuButton as _,
+  SelectNextRow, SelectPreviousRow,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -84,6 +85,8 @@ pub(crate) struct SideDiff {
   /// The branch and its base to list instead of the folder's changes, for work that was taken out of the folder.
   branch: Option<(String, String)>,
   scroll: UniformListScrollHandle,
+  /// Held by the file list, so that ↑ and ↓ move through the files while it has the keyboard.
+  focus: FocusHandle,
   /// The message of the next commit; empty leaves it to the generator.
   message: Entity<InputState>,
   /// A commit or the writing of its message runs.
@@ -141,6 +144,7 @@ impl SideDiff {
       own: None,
       branch: None,
       scroll: UniformListScrollHandle::new(),
+      focus: cx.focus_handle(),
     }
   }
 
@@ -234,6 +238,28 @@ impl SideDiff {
     self.forget_diff();
     self.read_diff(cx);
     cx.notify();
+  }
+
+  /// Shows the diff of the file `step` rows from the chosen one and brings its row into view. With none chosen, ↓ takes the first
+  /// file and ↑ the last. Stops at the ends.
+  fn choose_adjacent(&mut self, step: isize, cx: &mut Context<Self>) {
+    let Load::Ready(listing) = &self.listing else { return };
+    // Only the rows the filter leaves on screen are walked.
+    let shown = self.listed(&listing.changes, cx);
+    let Some(last) = shown.len().checked_sub(1) else { return };
+    let current = self.chosen.as_ref().and_then(|chosen| shown.iter().position(|change| change.path == *chosen));
+    let row = match current {
+      Some(row) => row.saturating_add_signed(step).min(last),
+      None if step > 0 => 0,
+      None => last,
+    };
+    let path = shown[row].path.clone();
+    // Nearest leaves the list still while the row is already in view.
+    self.scroll.scroll_to_item(row, ScrollStrategy::Nearest);
+    // Choosing the chosen file again closes its diff, which a key held at either end must not do.
+    if self.chosen.as_ref() != Some(&path) {
+      self.choose(path, cx);
+    }
   }
 
   /// Reads the diff of the chosen file off the interface thread; a later read replaces this one.
@@ -462,7 +488,18 @@ impl SideDiff {
     // The Kit's scrollbar over the right edge of the rows: shown while they scroll, faded out when they rest.
     let scrollbar =
       Scrollbar::new(&self.scroll).id("side-diff-scrollbar").axis(ScrollbarAxis::Vertical).mode(ScrollbarMode::Scrolling).viewport_from_layout();
-    div().relative().flex_1().min_h_0().w_full().child(list).child(div().absolute().inset_0().child(scrollbar))
+    div()
+      .relative()
+      .flex_1()
+      .min_h_0()
+      .w_full()
+      // A click on a row gives the list the keyboard, and Tab reaches it, so that the arrow keys work either way.
+      .key_context("SideDiffList")
+      .track_focus(&self.focus.clone().tab_index(0).tab_stop(true))
+      .on_action(cx.listener(|this, _: &SelectPreviousRow, _, cx| this.choose_adjacent(-1, cx)))
+      .on_action(cx.listener(|this, _: &SelectNextRow, _, cx| this.choose_adjacent(1, cx)))
+      .child(list)
+      .child(div().absolute().inset_0().child(scrollbar))
   }
 
   /// The line between the heading and the files that narrows them. It has no box of its own, so that it reads as a part of the list

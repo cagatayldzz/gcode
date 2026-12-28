@@ -506,6 +506,13 @@ fn the_side_diff_shows_a_file_only_while_it_is_chosen(cx: &mut TestAppContext) {
   assert!(shown(cx));
   click_row(cx);
   assert!(!shown(cx), "clicking the chosen file again closes its diff");
+  // The click left the keyboard in the list.
+  cx.dispatch_action(handle, ws_ui::SelectNextRow);
+  draw_every_window(cx);
+  assert!(shown(cx), "down chooses a file when none is");
+  cx.dispatch_action(handle, ws_ui::SelectNextRow);
+  draw_every_window(cx);
+  assert!(shown(cx), "down on the last file keeps its diff open");
 }
 
 /// The split button of the title band opens the second group while no file is open and nothing holds the keyboard focus.

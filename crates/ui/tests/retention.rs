@@ -125,7 +125,9 @@ fn process(with_heap: bool) -> Process {
 fn draw(cx: &mut TestAppContext) {
   cx.run_until_parked();
   for handle in cx.windows() {
-    cx.update_window(handle, |_, window, cx| drop(window.draw(cx))).expect("draw the window");
+    // The arena is cleared after every draw, as the app's own frames do. Its elements hold the window's views, so without this
+    // a closed window, and the shells of its terminals, would stay alive until some later frame happened to clear it.
+    cx.update_window(handle, |_, window, cx| window.draw(cx).clear(cx)).expect("draw the window");
   }
   cx.run_until_parked();
 }
@@ -297,14 +299,17 @@ fn window_cycle(cx: &mut TestAppContext, profile: &Profile, project: &Path) {
   assert_eq!(cx.windows().len(), 1, "the second window closed");
 }
 
-/// Waits for the shells and threads of what was closed to end, then reads what the process holds.
-fn settled_process(cx: &mut TestAppContext, with_heap: bool) -> Process {
+/// Waits for the shells and threads of what was closed to end, then reads what the process holds. `resting` is the number of
+/// programs that run while only the home terminal is open.
+fn settled_process(cx: &mut TestAppContext, with_heap: bool, resting: usize) -> Process {
   settle(cx);
   let deadline = Instant::now() + Duration::from_secs(10);
   let mut last = (usize::MAX, usize::MAX);
   loop {
     let now = (open_files(), children());
-    if now == last || Instant::now() > deadline {
+    // A shell ends on its own thread and can leave the counts unchanged for a while on a busy machine, so steady counts alone
+    // are not enough. A shell that never ends runs into the deadline and fails the check.
+    if (now == last && now.1 <= resting) || Instant::now() > deadline {
       break;
     }
     last = now;
@@ -417,6 +422,7 @@ fn closing_projects_and_windows_releases_what_they_own(cx: &mut TestAppContext) 
   // The terminal that must outlive every cycle.
   cx.dispatch_action(handle, ws_ui::ToggleTerminal);
   settle(cx);
+  let resting = children();
 
   let second = Profile { id: "second".into(), name: "Second".into() };
   let cycle = |cx: &mut TestAppContext, number: usize| {
@@ -440,20 +446,20 @@ fn closing_projects_and_windows_releases_what_they_own(cx: &mut TestAppContext) 
   let with_heap = cycles >= TREND_CYCLES;
 
   // The control: the same settling, with nothing opened or closed.
-  let mut idle = vec![settled_process(cx, with_heap)];
+  let mut idle = vec![settled_process(cx, with_heap, resting)];
   for _ in 0..cycles {
     settle(cx);
-    idle.push(settled_process(cx, with_heap));
+    idle.push(settled_process(cx, with_heap, resting));
   }
   report("idle control", &idle);
 
   let held = census(cx, handle);
   let entities = cx.update(|cx| cx.leak_detector_snapshot());
-  let mut load = vec![settled_process(cx, with_heap)];
+  let mut load = vec![settled_process(cx, with_heap, resting)];
   let mut held_entities = Vec::new();
   for number in WARMUP..total {
     cycle(cx, number);
-    load.push(settled_process(cx, with_heap));
+    load.push(settled_process(cx, with_heap, resting));
     assert_eq!(census(cx, handle), held, "after cycle {number}");
     if let Some(hosting) = &hosting {
       assert_eq!(hosting.owners(), std::slice::from_ref(&home), "the host holds only the home shell after cycle {number}");

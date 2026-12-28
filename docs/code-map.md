@@ -136,7 +136,7 @@ compiles every package of the workspace with its tests and benchmarks on each pl
 | `remote_language.rs` | a phone's language server requests: trust, switched-on servers and unsaved text before `ws_remote::Languages` works |
 | `settings_window/`, `workspace/settings_actions.rs` | the pages of Settings (`profile`, `layout`, `models`, `library` for Skills, Connectors, Storage and Archive, `system`) and what they ask of the window |
 | `account_names.rs` | the person's name behind an agent sign-in and its masked form, for the account choice of a new conversation |
-| `workspace/git_panel.rs` | the Git tab: branch header and actions, changed files, graph, and the commit bar over the diff |
+| `workspace/git_panel.rs` | the Git tab: branch header and actions, changed files, graph, and the commit box under the files |
 | `workspace/render_git.rs` | a row of the changes list, its menus and keyboard selection |
 | `workspace/render_history.rs` | the commit history list and the compare views |
 | `history_rows.rs` | which commits History lists and under which headings, computed when the history or the search changes |
