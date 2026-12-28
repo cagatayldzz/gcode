@@ -138,8 +138,6 @@ impl EditorPanel {
     });
     // Scroll only the tab list so group controls remain available when many files are open.
     strip(cx)
-      // The same height as the row of tabs of the side panel, so that the lines under the two meet.
-      .when(self.side_column, |row| row.h_10())
       .when(!self.strip_line || self.tabs.items.is_empty(), |row| row.border_b_0())
       .child(
         gpui_kit::component::h_flex()

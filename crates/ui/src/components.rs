@@ -436,8 +436,8 @@ pub(crate) fn tab_close(
 
 /// The strip that holds the tabs, with a line under it.
 pub(crate) fn strip(cx: &App) -> Div {
-  // As tall as the title band, so that the strip fits in it.
-  h_flex().h(crate::workspace::TOOLBAR_HEIGHT).flex_none().px_2().gap_1().items_center().border_b_1().border_color(colors(cx).border)
+  // As tall as the rows of tabs of the devices, pages and side panel, so that the lines under them meet.
+  h_flex().h_10().flex_none().px_2().gap_1().items_center().border_b_1().border_color(colors(cx).border)
 }
 
 /// A bar of a skeleton: a quiet placeholder for text that is being read. `width` is a share of the line, in percent.

@@ -1,6 +1,6 @@
 //! Parts of the window layout: the second group's terminals, the settings window and the tab row.
 
-use super::{Workspace, TOOLBAR_HEIGHT};
+use super::Workspace;
 use crate::components::KeyboardStop as _;
 use crate::strings::tr;
 use crate::theme::colors;
@@ -124,7 +124,7 @@ impl Workspace {
         // Under Changes, choosing a tab goes back to the files.
         .when(reviewing, |row| row.on_click(cx.listener(|this, _, window, cx| this.show_code(window, cx))))
         .into_any_element(),
-      None => div().flex_1().h(TOOLBAR_HEIGHT).border_b_1().border_color(border).into_any_element(),
+      None => div().flex_1().h_10().border_b_1().border_color(border).into_any_element(),
     }
   }
 }
