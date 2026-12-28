@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- Source of icon.png. Full bleed and opaque: iOS rounds the corners itself. The mark is the one of the desktop icon. -->
+  <defs>
+    <linearGradient id="left" x2="72%" y2="100%">
+      <stop stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#c4d4ed"/>
+    </linearGradient>
+    <linearGradient id="right" x1="23%" x2="78%" y2="100%">
+      <stop stop-color="#8cc0ff"/>
+      <stop offset="1" stop-color="#397aff"/>
+    </linearGradient>
+    <clipPath id="upper"><polygon points="0,0 1004,0 0,1004"/></clipPath>
+    <clipPath id="lower"><polygon points="664,380 1500,380 1500,1500 0,1500 0,1044"/></clipPath>
+    <mask id="cut" maskUnits="userSpaceOnUse" x="200" y="200" width="624" height="624">
+      <rect x="200" y="200" width="624" height="624" fill="#fff"/>
+      <circle cx="512" cy="512" r="132" fill="#000"/>
+      <rect x="512" y="380" width="320" height="72" fill="#000"/>
+    </mask>
+  </defs>
+  <rect width="1024" height="1024" fill="#000000"/>
+  <!-- Moved down and left, so the mark and its waves are centred together. -->
+  <g transform="translate(-34 34)">
+  <g transform="translate(512 512) scale(1.1) translate(-512 -512)">
+    <g mask="url(#cut)">
+      <circle cx="512" cy="512" r="280" fill="url(#left)" clip-path="url(#upper)"/>
+      <circle cx="512" cy="512" r="280" fill="url(#right)" clip-path="url(#lower)"/>
+    </g>
+  </g>
+  <!-- Signal waves around the mark, the sign of a remote: two arcs that share its centre. -->
+  <g fill="none" stroke="#5c9dff" stroke-width="34" stroke-linecap="round">
+    <path d="M 610.4 144.8 A 380 380 0 0 1 879.2 413.6"/>
+    <path d="M 628.5 77.3 A 450 450 0 0 1 946.7 395.5" opacity="0.55"/>
+  </g>
+  </g>
+</svg>

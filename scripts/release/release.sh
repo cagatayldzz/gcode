@@ -230,11 +230,11 @@ product_label() {
 }
 
 # The paths whose commits belong to the product being released, one git pathspec per line. The desktop app is everything but
-# the other two, which only ship what is in their own folders (the iOS project also reads the name and the icon).
+# the other two, which only ship what is in their own folders (the iOS project also reads the name).
 product_paths() {
   case "$release_product" in
     desktop) printf '%s\n' . ":(exclude)apps/$product_slug-ios" ":(exclude)apps/$product_slug-chrome" ;;
-    ios) printf '%s\n' "apps/$product_slug-ios" product.toml "apps/$product_slug-desktop/resources/icon.png" ;;
+    ios) printf '%s\n' "apps/$product_slug-ios" product.toml ;;
     chrome) printf '%s\n' "apps/$product_slug-chrome" ;;
     *) fail "Unknown product: $release_product" ;;
   esac

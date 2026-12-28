@@ -1,6 +1,6 @@
 #!/bin/bash
-# Makes the Xcode project of the mobile app: the product's name, bundle identifier and URL scheme come from product.toml, and the
-# icon from the desktop app, so that neither is written or kept twice.
+# Makes the Xcode project of the mobile app: the product's name, bundle identifier and URL scheme come from product.toml, so that
+# they are not written twice. The icon is icon.png, rendered from icon.svg.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -20,11 +20,8 @@ export PRODUCT_DISPLAY_NAME MOBILE_BUNDLE_ID URL_SCHEME APP_VERSION APP_BUILD
 
 icons="$here/Generated/Assets.xcassets/AppIcon.appiconset"
 mkdir -p "$icons"
-# iOS wants an opaque 1024 pixel square: going through JPEG drops the transparency.
-flat="$(mktemp -t icon).jpg"
-trap 'rm -f "$flat"' EXIT
-sips -s format jpeg "$root/apps/gcode-desktop/resources/icon.png" --out "$flat" >/dev/null
-sips -s format png -z 1024 1024 "$flat" --out "$icons/icon.png" >/dev/null
+# The phone has an icon of its own: full bleed and opaque, unlike the desktop one with its margin, corners and shadow.
+cp "$here/icon.png" "$icons/icon.png"
 cp "$here/icon-contents.json" "$icons/Contents.json"
 
 cd "$here"
