@@ -11668,9 +11668,13 @@ dependencies = [
 name = "ws-devices"
 version = "0.1.0"
 dependencies = [
+ "bytes",
+ "h2",
+ "http",
  "image",
  "serde_json",
  "tempfile",
+ "tokio",
  "ws-process",
 ]
 
@@ -11789,7 +11793,6 @@ dependencies = [
  "rustls",
  "serde",
  "serde_json",
- "sha2",
  "tempfile",
  "ws-activity",
  "ws-conversation",
@@ -11959,7 +11962,6 @@ dependencies = [
  "base64 0.23.1",
  "ring",
  "serde_json",
- "sha2",
  "tempfile",
  "ws-activity",
  "ws-process",

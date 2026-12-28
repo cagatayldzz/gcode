@@ -30,10 +30,10 @@ use gpui_kit::{
     label::Label,
     menu::PopupMenuItem,
     scroll::{Scrollbar, ScrollbarAxis, ScrollbarMode},
-    sidebar::{Sidebar, SidebarCollapsible, SidebarGroup, SidebarMenu, SidebarMenuItem},
+    sidebar::{Sidebar, SidebarCollapsible, SidebarGroup, SidebarItem, SidebarMenu, SidebarMenuItem},
     slider::{Slider, SliderEvent, SliderState},
     switch::Switch,
-    v_flex, ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, StyledExt as _,
+    v_flex, ActiveTheme as _, Collapsible, Disableable as _, Icon, IconName, Sizable as _, StyledExt as _,
   },
   *,
 };
@@ -265,6 +265,38 @@ impl Page {
   }
 }
 
+/// A section of the page list that keeps its distance from the one above. The Kit draws each section as its own row of a
+/// virtual list, so the sidebar's own gap does not reach between them and they would touch.
+#[derive(Clone)]
+struct SpacedGroup {
+  /// The Kit's section: its heading and pages.
+  group: SidebarGroup<SidebarMenu>,
+  /// Whether space is added above, which every section but the first one shown needs.
+  spaced: bool,
+}
+
+// Collapsing is passed on to the section, as the sidebar asks it of every child.
+impl Collapsible for SpacedGroup {
+  /// Whether the section is drawn collapsed.
+  fn is_collapsed(&self) -> bool {
+    self.group.is_collapsed()
+  }
+
+  /// Draws the section collapsed or expanded.
+  fn collapsed(mut self, collapsed: bool) -> Self {
+    self.group = self.group.collapsed(collapsed);
+    self
+  }
+}
+
+// Lets the sidebar take the wrapper where it takes a section.
+impl SidebarItem for SpacedGroup {
+  /// The section, below its space.
+  fn render(self, id: impl Into<ElementId>, window: &mut Window, cx: &mut App) -> impl IntoElement {
+    div().when(self.spaced, |this| this.pt_4()).child(self.group.render(id, window, cx))
+  }
+}
+
 /// The Settings view's content.
 pub(crate) struct SettingsWindow {
   page: Page,
@@ -455,16 +487,21 @@ impl SettingsWindow {
   fn sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let palette = colors(cx);
     let query = self.query(cx);
-    let groups: Vec<SidebarGroup<SidebarMenu>> = SECTIONS
+    let mut groups: Vec<SpacedGroup> = SECTIONS
       .iter()
       .filter_map(|(heading, pages)| {
         let shown: Vec<Page> = pages.iter().copied().filter(|page| page.matches(&query)).collect();
         (!shown.is_empty()).then(|| {
           let items: Vec<SidebarMenuItem> = shown.into_iter().map(|page| self.nav_item(page, cx)).collect();
-          SidebarGroup::new(crate::strings::uppercase(tr(heading))).child(SidebarMenu::new().children(items))
+          let group = SidebarGroup::new(crate::strings::uppercase(tr(heading))).child(SidebarMenu::new().children(items));
+          SpacedGroup { group, spaced: true }
         })
       })
       .collect();
+    // The first group already sits below the search field; a search may have removed the first section, so this goes by what is shown.
+    if let Some(first) = groups.first_mut() {
+      first.spaced = false;
+    }
     let search = v_flex()
       .w_full()
       .gap_3()
