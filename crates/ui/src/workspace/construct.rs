@@ -2,8 +2,8 @@
 
 use super::file_actions::FileActions;
 use super::{
-  account_usage, projects, thread_selection, BranchTab, GitView, PullRequests, SidebarTab, Workspace, ACTIVITY_LOG_HEIGHT, BACKGROUND_REFRESH_EVERY,
-  COMMIT_PLACEHOLDER, HISTORY_PAGE, PANEL_REFRESH_EVERY, REFRESH_INTERVAL, RIGHT_PANEL_WIDTH, WATCHED_REFRESH_EVERY,
+  account_usage, projects, thread_selection, GitView, SidebarTab, Workspace, ACTIVITY_LOG_HEIGHT, BACKGROUND_REFRESH_EVERY, COMMIT_PLACEHOLDER,
+  HISTORY_PAGE, PANEL_REFRESH_EVERY, REFRESH_INTERVAL, RIGHT_PANEL_WIDTH, WATCHED_REFRESH_EVERY,
 };
 use crate::project_state::Retained;
 use crate::strings::{tr, trf};
@@ -213,7 +213,6 @@ impl Workspace {
       returned: None,
       settling: None,
       discarding: false,
-      branch_tab: BranchTab::Branches,
       git_view: GitView::Changes,
       history: Vec::new(),
       compare: None,
@@ -238,9 +237,6 @@ impl Workspace {
         |_| AllChanges::new(settings)
       }),
       all_changes_open: false,
-      pull_requests: PullRequests::Idle,
-      pr_epoch: 0,
-      pr_task: None,
       history_epoch: 0,
       history_stamp: None,
       history_loaded: None,

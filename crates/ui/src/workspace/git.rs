@@ -1,7 +1,7 @@
 //! Git state: remotes, history, comparing, branches and project status.
 
 use super::helpers::{progress_fraction, refusal_kind};
-use super::{BranchTab, IssueKind, ProjectStatus, PullRequests, RemoteWork, Workspace, PROGRESS_INTERVAL, REMOTE_FINISH};
+use super::{IssueKind, ProjectStatus, RemoteWork, Workspace, PROGRESS_INTERVAL, REMOTE_FINISH};
 use crate::job_scope::{self};
 use crate::strings::{tr, trf};
 use crate::{
@@ -312,74 +312,6 @@ impl Workspace {
     accounts.items.iter().find_map(|account| RepoRef::for_account(account, &url)).map(|repository| (url, repository))
   }
 
-  /// Shows a tab of the branch menu, with an empty filter.
-  pub(super) fn set_branch_tab(&mut self, tab: BranchTab, window: &mut Window, cx: &mut Context<Self>) {
-    if self.branch_tab == tab {
-      return;
-    }
-    self.branch_tab = tab;
-    // Make it clear that the PR filter searches only the rows already loaded.
-    self.branch_filter.update(cx, |input, cx| {
-      input.set_placeholder(if tab == BranchTab::PullRequests { tr("gitFilterLoadedPull") } else { tr("commonFindOrCreate") }, window, cx);
-      input.set_value("", window, cx);
-    });
-    if tab == BranchTab::PullRequests {
-      self.load_pull_requests(false, cx);
-    }
-    cx.notify();
-  }
-
-  /// Reads the open pull requests of the repository off the interface thread. What was read a minute ago is used again; `fresh` (the
-  /// Refresh button) asks the service, which costs nothing against its limit when nothing changed.
-  pub(super) fn load_pull_requests(&mut self, fresh: bool, cx: &mut Context<Self>) {
-    self.load_pull_request_page(fresh, None, cx);
-  }
-
-  /// Load the current continuation without clearing the filter or existing rows.
-  pub(super) fn load_more_pull_requests(&mut self, cx: &mut Context<Self>) {
-    if let PullRequests::Loaded(listing) = &self.pull_requests {
-      if let Some(next) = listing.next.clone().filter(|_| self.pr_task.is_none()) {
-        self.load_pull_request_page(false, Some(next), cx);
-      }
-    }
-  }
-
-  /// Request the first or a subsequent page on the background executor.
-  fn load_pull_request_page(&mut self, fresh: bool, cursor: Option<ws_hosting::PageCursor>, cx: &mut Context<Self>) {
-    let (Some((url, _)), Some(root)) = (self.hosted_remote(cx), self.projects.active.clone()) else { return };
-    let accounts = self.settings.read(cx).accounts.clone();
-    // Only a first-page request replaces the visible list with a loading indicator.
-    let more = cursor.is_some();
-    if !more {
-      self.pull_requests = PullRequests::Loading;
-    }
-    self.pr_epoch += 1;
-    let epoch = self.pr_epoch;
-    let work = cx.background_executor().spawn(async move {
-      let (connection, repository) = accounts.for_remote(&url, &accounts.keychain()).ok_or(tr("commonTokenAccount"))?;
-      if fresh {
-        connection.expire();
-      }
-      ws_hosting::pull_request_page(&connection, &repository, cursor.as_ref())
-    });
-    self.pr_task = Some(cx.spawn(async move |this, cx| {
-      let result = work.await;
-      let _ = this.update(cx, |this, cx| {
-        if this.pr_epoch == epoch && this.projects.active.as_ref() == Some(&root) {
-          this.pr_task = None;
-          // Keep loaded rows and the continuation available for retry if a later page fails.
-          match (&mut this.pull_requests, result) {
-            (PullRequests::Loaded(listing), Ok(page)) if more => listing.append(page, |item| &item.number),
-            (PullRequests::Loaded(listing), Err(message)) if more => listing.error = Some(message.to_string().into()),
-            (_, Ok(page)) => this.pull_requests = PullRequests::Loaded(page.into()),
-            (_, Err(message)) => this.pull_requests = PullRequests::Failed(message.to_string().into()),
-          }
-          cx.notify();
-        }
-      });
-    }));
-  }
-
   /// Opens the dialog that creates a pull request for the current branch.
   pub(super) fn open_pull_request_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     self.branch_menu_open = false;
@@ -410,7 +342,6 @@ impl Workspace {
         window.close_dialog(cx);
         window.push_notification(Notification::info(trf("gitOpenedPullRequest", &[&opened.number, &opened.title])), cx);
         cx.open_url(&opened.url);
-        this.load_pull_requests(false, cx);
       }
       PullRequestEvent::Refused => {
         let url = form.read(cx).remote_url().to_string();
@@ -431,10 +362,9 @@ impl Workspace {
     self.branch_menu_at_composer = false;
     self.branch_menu_open = open;
     if open {
-      self.branch_tab = BranchTab::Branches;
       // The list read last is shown at once; a newer one replaces it from the background.
       self.reload_branches(cx);
-      // Reopening always returns to the branch tab and its search prompt.
+      // Reopening starts from an empty search with its prompt.
       self.branch_filter.update(cx, |input, cx| {
         input.set_placeholder(tr("commonFindOrCreate"), window, cx);
         input.set_value("", window, cx);

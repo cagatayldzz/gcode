@@ -208,7 +208,8 @@ impl Workspace {
           .gap_2()
           .items_center()
           .child(crate::model_card::agent_icon(assistant.icon.as_deref(), cx).size_3p5())
-          .child(h_flex().w_10().child(five_hours.bar(cx)))
+          // Wide enough for the share taken and the mark of an even pace to be told apart at a glance.
+          .child(h_flex().w_16().child(five_hours.bar(cx)))
           .child(shares),
       );
     let workspace = cx.entity();

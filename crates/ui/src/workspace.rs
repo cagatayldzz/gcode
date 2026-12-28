@@ -65,7 +65,7 @@ use std::{
   time::{Duration, Instant},
 };
 use ws_git::{BranchChoices, BranchRef, CommitInfo, Comparison, Summary};
-use ws_hosting::{Connection, PullRequest, RepoRef, TokenStore as _};
+use ws_hosting::{Connection, RepoRef, TokenStore as _};
 use ws_index::search as project_search;
 use ws_storage::TerminalDock as TerminalPlace;
 use ws_storage::{ProcessKind, Profile, Project, ProjectList, WindowMode, WindowPlacement};
@@ -384,15 +384,6 @@ impl RemoteWork {
   }
 }
 
-/// The open pull requests of the repository, as the toolbar's menu knows them.
-#[derive(Clone)]
-enum PullRequests {
-  Idle,
-  Loading,
-  Loaded(crate::hosting_listing::HostingListing<PullRequest>),
-  Failed(SharedString),
-}
-
 /// What a host refused, for the warning an account shows.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum IssueKind {
@@ -436,13 +427,6 @@ const HISTORY_PAGE: usize = 50;
 
 /// How long the window must rest before its place is written.
 const WINDOW_SAVE_DELAY: Duration = Duration::from_millis(500);
-
-/// The two tabs of the branch menu.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum BranchTab {
-  Branches,
-  PullRequests,
-}
 
 /// One window: the title bar, the sidebar on the left and the open project on the right.
 pub struct Workspace {
@@ -654,9 +638,6 @@ pub struct Workspace {
   /// The refresh epoch that ends the changes-list loader after operations such as switching branches.
   settling: Option<u64>,
   discarding: bool,
-  /// The open pull requests the branch menu lists.
-  /// Which tab of the branch menu is shown.
-  branch_tab: BranchTab,
   /// The view of the Git tab, the commits it lists, the one chosen and the view of it in the main area.
   git_view: GitView,
   history: Vec<CommitInfo>,
@@ -688,11 +669,6 @@ pub struct Workspace {
   change_view: Entity<ChangeView>,
   all_changes: Entity<AllChanges>,
   all_changes_open: bool,
-  pull_requests: PullRequests,
-  /// Which load the listed pull requests belong to, so a slow answer for another project is ignored.
-  pr_epoch: u64,
-  /// Retain the active pull request page while the workspace owns it.
-  pr_task: Option<Task<()>>,
   /// Which read of the history the listed commits belong to.
   history_epoch: u64,
   /// What `ws_git::history_stamp` said at the last refresh: the History list is read again when it changes.
