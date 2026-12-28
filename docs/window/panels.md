@@ -16,6 +16,10 @@ and opening a project starts one only when terminals are on screen. A shell is d
 Whether the drawer is open is the window's: every conversation, also a new one, shows the same. An open drawer follows the
 conversation on screen into its project, so its shells are that project's.
 
+The drawer's switch in the title band carries a dot in the theme's primary color while that project's drawer has a shell, open or
+closed. While a command runs in a shell of a project, the session cards of its conversations and drafts show a slowly pulsing
+terminal icon beside the project's name.
+
 The right panel is each conversation's own (`workspace/side_panel.rs`): whether it is open or maximized, its shells, pages, devices
 tab and views, and the one on screen. So is that of each draft; a new thread starts with it closed, and sending the first message
 hands it to the conversation. It is kept while the window is open and released with its conversation or draft.

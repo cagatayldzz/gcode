@@ -1,7 +1,7 @@
 //! The band over the conversation: its title, status and the switches of the panels.
 
 use super::*;
-use crate::components::{layout_switch, status_about, status_icon, status_mark};
+use crate::components::{layout_switch, status_about, status_icon, status_mark, terminal_switch};
 use crate::menu::MenuButton as _;
 use crate::strings::tr;
 use gpui_kit::component::{menu::PopupMenuItem, separator::Separator, Side};
@@ -119,7 +119,14 @@ impl Chat {
 
   /// The button of the changes and the switches of the terminal drawer and the panel at the right, which the window shows at the
   /// end of its title band.
-  pub(crate) fn layout_buttons(&self, drawer_open: bool, side_open: bool, changes_open: bool, cx: &mut Context<Self>) -> impl IntoElement {
+  pub(crate) fn layout_buttons(
+    &self,
+    drawer_open: bool,
+    has_shell: bool,
+    side_open: bool,
+    changes_open: bool,
+    cx: &mut Context<Self>,
+  ) -> impl IntoElement {
     h_flex()
       .gap_1()
       .items_center()
@@ -127,10 +134,12 @@ impl Chat {
       .children(self.checked_out.is_some().then(|| self.changes_button(changes_open, cx)))
       // A line parts the changes from the switches of the panels, which are about the window rather than the work.
       .children(self.checked_out.is_some().then(|| Separator::vertical().h_4().mx_1().color(colors(cx).border)))
-      .child(
+      .child(terminal_switch(
         layout_switch("chat-terminal-button", "icons/panel-bottom.svg", drawer_open, tr("commonToggleTerminal"))
           .on_click(cx.listener(|_, _, _, cx| cx.emit(ChatEvent::ToggleDrawer))),
-      )
+        has_shell,
+        cx,
+      ))
       .child(
         layout_switch("chat-side-button", "icons/panel-right.svg", side_open, tr("commonToggleRightPanel"))
           .on_click(cx.listener(|_, _, _, cx| cx.emit(ChatEvent::ToggleSide))),

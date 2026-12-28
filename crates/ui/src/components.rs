@@ -845,6 +845,26 @@ pub(crate) fn layout_switch(id: &'static str, icon: &'static str, on: bool, tool
   Button::new(id).cursor_pointer().ghost().small().size_7().rounded_md().icon(Icon::empty().path(icon)).selected(on).tooltip(tooltip)
 }
 
+/// The switch of the terminal drawer, with a dot in the theme's color while the project has a shell there, so that a terminal
+/// left running behind a closed drawer is not forgotten.
+pub(crate) fn terminal_switch(button: Button, has_shell: bool, cx: &App) -> Div {
+  // The dot lies over the button's corner and takes no clicks of its own.
+  let dot = div().id("terminal-switch-dot").test_support().absolute().top_0p5().right_0p5().size_1p5().rounded_full().bg(cx.theme().primary);
+  div().relative().flex_none().child(button).when(has_shell, |switch| switch.child(dot))
+}
+
+/// The steps of one slow pulse, three seconds of [`WORK_STEP`], calm enough to sit in a list without asking for attention.
+const PULSE_STEPS: u32 = 30;
+
+/// A terminal icon that slowly fades out and back in while a command runs in a shell of the project.
+pub(crate) fn running_terminal_mark(color: Hsla) -> impl IntoElement {
+  div().id("session-terminal").test_support().flex_none().child(Icon::empty().path("icons/terminal.svg").size_3p5().text_color(color)).with_animation(
+    "session-terminal-pulse",
+    working_animation(PULSE_STEPS),
+    |mark, delta| mark.opacity(1. - 0.75 * (delta * std::f32::consts::PI).sin()),
+  )
+}
+
 /// What a row of the project card asks for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CardRequest {

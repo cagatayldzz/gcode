@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::chat::box_strip;
-use crate::components::{layout_switch, status_mark};
+use crate::components::{layout_switch, status_mark, terminal_switch};
 use crate::menu::MenuButton as _;
 use crate::message_box::{message_card_with, plus_button};
 use crate::model_card::{options_button, options_card, permissions_button, toggle_favorite, AgentModels, CardAction, CardView, OnAction, Options};
@@ -737,15 +737,17 @@ impl Workspace {
 
   /// The switches of the terminal drawer and the right panel for a new conversation, at the end of the title band.
   pub(super) fn composer_layout_buttons(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-    self.composer.as_ref()?;
+    let has_shell = self.project_has_drawer_shell(&self.composer.as_ref()?.project);
     Some(
       h_flex()
         .gap_1()
         .items_center()
-        .child(
+        .child(terminal_switch(
           layout_switch("composer-terminal-button", "icons/panel-bottom.svg", self.drawer_open, tr("commonToggleTerminal"))
             .on_click(cx.listener(|this, _, window, cx| this.toggle_composer_terminal(window, cx))),
-        )
+          has_shell,
+          cx,
+        ))
         .child(
           layout_switch("composer-side-button", "icons/panel-right.svg", self.side_open(cx), tr("commonToggleRightPanel"))
             .on_click(cx.listener(|this, _, _, cx| this.set_side_open(!this.side_open(cx), cx))),

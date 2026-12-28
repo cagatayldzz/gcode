@@ -571,7 +571,9 @@ impl Render for Workspace {
                 let layout = match self.shown_chat.clone() {
                   Some(chat) => {
                     let (drawer, side, changes) = (self.drawer_open, self.side_open(cx), self.side_diff_shown(cx));
-                    Some(chat.update(cx, |chat, cx| chat.layout_buttons(drawer, side, changes, cx).into_any_element()))
+                    // The drawer under a conversation shows the shells of its own project, so the dot is about that one.
+                    let has_shell = self.project_has_drawer_shell(&chat.read(cx).conversation.project);
+                    Some(chat.update(cx, |chat, cx| chat.layout_buttons(drawer, has_shell, side, changes, cx).into_any_element()))
                   }
                   None if self.composer.is_some() => self.composer_layout_buttons(cx),
                   None => (!self.full_area_open() && self.sidebar_visible && self.sidebar_tab == SidebarTab::Explorer)
