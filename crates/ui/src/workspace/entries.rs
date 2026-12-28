@@ -61,7 +61,7 @@ impl Workspace {
     );
   }
 
-  /// Opens a dialog with one text field. Enter hands the text to `submit`; when that succeeds the dialog closes,
+  /// Opens a dialog with one text field. Enter or the confirm button hands the text to `submit`; when that succeeds the dialog closes,
   /// and when it fails the message shows as a notification and the dialog stays.
   pub(super) fn ask_name(
     &mut self,
@@ -90,27 +90,46 @@ impl Workspace {
   ) {
     let initial = initial.to_owned();
     let input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder).default_value(initial));
+    // Enter and the confirm button share one path, so both close or report a failure the same way.
+    let confirm = Rc::new(move |this: &mut Self, name: String, window: &mut Window, cx: &mut Context<Self>| match submit(this, &name, window, cx) {
+      Ok(()) => window.close_dialog(cx),
+      Err(message) => window.push_notification(crate::failure(message), cx),
+    });
+    let enter = confirm.clone();
     self._dialog_subscription = Some(cx.subscribe_in(&input, window, move |this, input, event: &InputEvent, window, cx| {
       if let InputEvent::PressEnter { .. } = event {
-        let name = input.read(cx).value().to_string();
-        match submit(this, &name, window, cx) {
-          Ok(()) => window.close_dialog(cx),
-          Err(message) => window.push_notification(crate::failure(message), cx),
-        }
+        enter(this, input.read(cx).value().to_string(), window, cx);
       }
     }));
+    let workspace = cx.entity();
     let title = title.into();
     let field = input.clone();
     let muted = cx.theme().muted_foreground;
-    let extra = std::rc::Rc::new(extra);
+    let extra = Rc::new(extra);
     window.open_dialog(cx, move |dialog, window, cx| {
-      dialog.centered_modal().title(title.clone()).p_5().child(
-        v_flex()
-          .gap_2()
-          .child(crate::components::soft_input(&field, cx))
-          .child(Label::new(hint).text_size(FONT_SIZE_SM).text_color(muted))
-          .children(extra(window, cx)),
-      )
+      // The dialog is rebuilt on every render, so each button handler gets its own handles.
+      let (workspace, name, confirm) = (workspace.clone(), field.clone(), confirm.clone());
+      dialog
+        .centered_modal()
+        .title(title.clone())
+        .p_5()
+        .child(
+          v_flex()
+            .gap_2()
+            .child(crate::components::soft_input(&field, cx))
+            .child(Label::new(hint).text_size(FONT_SIZE_SM).text_color(muted))
+            .children(extra(window, cx)),
+        )
+        .footer(
+          h_flex()
+            .gap_2()
+            .justify_end()
+            .child(Button::new("ask-name-cancel").outline().label(tr("commonCancel")).on_click(|_, window, cx| window.close_dialog(cx)))
+            .child(Button::new("ask-name-confirm").primary().label(tr("renderPanelsConfirm")).on_click(move |_, window, cx| {
+              let name = name.read(cx).value().to_string();
+              workspace.update(cx, |this, cx| confirm(this, name, window, cx));
+            })),
+        )
     });
     let focus = input.read(cx).focus_handle(cx);
     window.defer(cx, move |window, cx| focus.focus(window, cx));

@@ -441,7 +441,7 @@ impl Workspace {
     let initial = chat.read(cx).conversation.own_branch().unwrap_or_default().to_owned();
     // The same dialog creates the first branch and renames a later one.
     let title = if initial.is_empty() { tr("commonCreateBranch") } else { tr("workBranchesEditBranch") };
-    self.ask_name(title, tr("commonBranchName"), tr("branchesPressEnterUse"), &initial, window, cx, {
+    self.ask_name(title, tr("commonBranchName"), tr("branchesUsedForThread"), &initial, window, cx, {
       move |this, name, window, cx| this.apply_branch_name(&chat, name.trim(), window, cx)
     });
   }
@@ -543,7 +543,7 @@ impl Workspace {
 
   /// Shows why a conversation's branch job failed. A login the host turned down, or the lack of one, is shown like a failed push
   /// from the Git panel: the account is marked and the notification offers to connect it again.
-  fn branch_job_failure(&mut self, id: &str, error: String, window: &mut Window, cx: &mut Context<Self>) {
+  pub(super) fn branch_job_failure(&mut self, id: &str, error: String, window: &mut Window, cx: &mut Context<Self>) {
     if !needs_reconnect(&error) {
       window.push_notification(crate::failure(error), cx);
       return;
