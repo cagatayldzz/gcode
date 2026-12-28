@@ -56,7 +56,10 @@ struct ThreadView: View {
     .overlay {
       if detail == nil && session.problem == nil { ProgressView() }
     }
-    .safeAreaInset(edge: .bottom) { composer }
+    .safeAreaInset(edge: .bottom) {
+      // A closed conversation is only read; it is reopened on the computer.
+      if detail?.summary.status != .closed { composer }
+    }
     .navigationTitle(detail?.summary.title ?? "")
     .navigationBarTitleDisplayMode(.inline)
     // The draft stays with the conversation. It is handed over when the screen is left, so that typing redraws nothing else.
