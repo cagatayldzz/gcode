@@ -25,11 +25,12 @@ mode leaves it out.
 
 **Git tab** (`workspace/git_panel.rs`). The branch button (the branch menu) with the sync, list/tree and `…` buttons at its right; then
 **Uncommitted**, **Branch** (a comparison with another branch) or **History**. Uncommitted lists the changed files with their added and
-removed lines, each with a box, under a filter (only for a long list); at the foot of the panel are the message and one main button:
+removed lines, each with a box, under a filter (only for a long list); above them, right under the view switch, are the message and one main button:
 **Commit & Push** (**Commit** without a remote) for the ticked files, with the other ways to commit in the menu beside it. Without a message nothing is committed: the button is disabled. With a clean tree the button is the branch's next step: publish, pull or push, and there is no button when none is due.
 **History** lists the
-commits on their lanes, two lines each (message and short hash; author, age and the marks), a search field over them and an always visible
-scrollbar. Commits not pushed yet come first under their own heading, tinted and marked with an arrow. A commit unfolds into its files;
+commits without a graph (*Commit Graph* draws one), each drawn as in **Branch**: the message over the author and age, a merge marked before
+them, then the marks and an arrow that shows whether its files are unfolded. A search field is over them and an always visible
+scrollbar. The commit under the pointer has a card with its short hash and whole message beside its row, level with the row's top. Commits not pushed yet come first under their own heading and are marked with an arrow. A commit unfolds into its files, on a card under it;
 its actions are in the right-click menu. Lists scroll under the Kit's scrollbar (`components::scrolling_row`). A file or a commit chosen
 there fills the editor's place.
 
