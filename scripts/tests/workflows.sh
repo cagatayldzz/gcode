@@ -5,7 +5,6 @@ cd "$(dirname "$0")/../.."
 source scripts/tests/lib.sh
 
 ci="$(cat .github/workflows/ci.yml)"
-chooser="$(cat .github/workflows/release.yml)"
 desktop="$(cat .github/workflows/release-desktop.yml)"
 ios="$(cat .github/workflows/release-ios.yml)"
 chrome="$(cat .github/workflows/release-chrome.yml)"
@@ -34,7 +33,6 @@ assert_contains "cancel-in-progress: \${{ github.event_name == 'pull_request' }}
 assert_contains "bash scripts/ci/test-workspace.sh core test \${{ matrix.shard }}" "$ci" "CI tests the core crates in shards"
 assert_contains "core lint" "$ci" "CI invokes the shared lint rules"
 
-assert_contains "workflow_dispatch:" "$chooser" "release is started by hand"
 assert_not_contains "inputs.release-tag" "$release" "the release asks for no version; it continues from the latest tag"
 assert_contains "github.ref_name == github.event.repository.default_branch" "$release" "release runs from the default branch only"
 assert_contains "cancel-in-progress: false" "$release" "a running release is never cancelled"
@@ -95,10 +93,7 @@ for variable in APPLE_CERTIFICATE_BASE64 APPLE_CERTIFICATE_PASSWORD APPLE_ID APP
   assert_contains "secrets.$variable" "$release" "release reads $variable"
 done
 
-# The three products are chosen in one place and released by their own workflows, so that a run shows one product's jobs only.
-assert_contains "options: [desktop, ios, chrome]" "$chooser" "the product is chosen when the release is started"
-assert_contains 'gh workflow run "release-$PRODUCT.yml"' "$chooser" "the choice starts the product's own workflow"
-assert_contains "actions: write" "$chooser" "the chooser may start a workflow"
+# Each product is started by hand from its own workflow, so that a run shows one product's jobs only.
 for product in desktop ios chrome; do
   workflow="$(cat ".github/workflows/release-$product.yml")"
   assert_contains "workflow_dispatch:" "$workflow" "the $product release can be started"

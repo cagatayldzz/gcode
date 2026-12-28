@@ -500,7 +500,7 @@ request_release() {
   git fetch --tags
   previous="$(published_tag "$repository")"
   tag="$(next_release_tag "$previous")"
-  # Each product has its own workflow; release.yml is only the chooser for requests made by hand.
+  # Each product has its own workflow.
   gh workflow run "release-$release_product.yml" --repo "$repository" --ref "$branch"
   echo "Release $tag requested from $branch."
   echo "Follow progress: https://github.com/$repository/actions/workflows/release-$release_product.yml"

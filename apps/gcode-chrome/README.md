@@ -13,7 +13,7 @@ assistant cannot click, type or navigate.
 
 ## Release
 
-The **Release** workflow with `chrome` chosen (`bun run release chrome`) stamps the version into `manifest.json` and attaches a zip of this
+The **Release Chrome** workflow (`bun run release chrome`) stamps the version into `manifest.json` and attaches a zip of this
 folder to a `chrome-v*` GitHub release. Nothing is sent to the Chrome Web Store.
 
 ## Use

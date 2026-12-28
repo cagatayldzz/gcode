@@ -1,4 +1,4 @@
-# The Chrome extension's release: archive the extension's folder and publish it. Started by release.yml or
+# The Chrome extension's release: archive the extension's folder and publish it. Started by hand or by
 # `release.sh chrome`. The extension has no tests.
 
 name: Release Chrome

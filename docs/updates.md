@@ -123,10 +123,9 @@ A release goes first: its **Free runners** job (`release.sh priority`) cancels t
 
 The repository releases three products on their own, each with its own tags and versions, which start at 0.1.0. Each has its own
 workflow (`release-desktop.yml`, `release-ios.yml`, `release-chrome.yml`), so a run's graph shows the jobs of one product only.
-By hand, start **Release** (`release.yml`): **Run workflow** asks which one and starts that product's workflow, where the run is
-followed. The preparation they share is in `.github/actions/prepare-release`.
+By hand, open **Release desktop**, **Release iOS** or **Release Chrome** under Actions and choose **Run workflow**. The preparation they share is in `.github/actions/prepare-release`.
 
-| Product | Choice | Tag | Delivered as |
+| Product | Name in `release.sh` | Tag | Delivered as |
 | --- | --- | --- | --- |
 | Desktop app | `desktop` | `desktop-v0.1.0` | the release marked *latest* |
 | iOS app | `ios` | `ios-v0.1.0` | TestFlight; the GitHub release holds the notes |

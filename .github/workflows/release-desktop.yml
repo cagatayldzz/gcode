@@ -1,5 +1,5 @@
 # The desktop app's release: run tests, build each platform, verify the packages and publish. The only release marked as latest,
-# which the updater and the download links read. Started by release.yml or `release.sh desktop`. It tests the commit it releases
+# which the updater and the download links read. Started by hand or by `release.sh desktop`. It tests the commit it releases
 # itself and never asks how the CI or Security runs of a push ended.
 
 name: Release desktop
