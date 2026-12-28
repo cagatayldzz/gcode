@@ -422,6 +422,13 @@ impl Workspace {
 
   /// Opens or closes the branch menu; opening reads the local branches again and clears the filter.
   pub(super) fn set_branch_menu(&mut self, open: bool, window: &mut Window, cx: &mut Context<Self>) {
+    // A menu closed over a new conversation gives the keyboard back to its message box.
+    if !open && self.branch_menu_at_composer && self.composer.is_some() {
+      let input = self.composer_input.clone();
+      window.defer(cx, move |window, cx| input.read(cx).focus_handle(cx).focus(window, cx));
+    }
+    // It hangs from the Git bar's button unless the composer says otherwise right after.
+    self.branch_menu_at_composer = false;
     self.branch_menu_open = open;
     if open {
       self.branch_tab = BranchTab::Branches;
@@ -437,6 +444,19 @@ impl Workspace {
       window.defer(cx, move |window, cx| filter.read(cx).focus_handle(cx).focus(window, cx));
     }
     cx.notify();
+  }
+
+  /// Opens the branch menu from under a new conversation's message box. The menu and its actions work on the open project, so
+  /// the composer's project is opened first when it is another one; the message being written stays.
+  pub(super) fn open_composer_branch_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    let Some(project) = self.composer.as_ref().map(|composer| composer.project.clone()) else { return };
+    // A switch to the main branch that is still being prepared must not undo the branch picked here.
+    self.main_branch_task = None;
+    if self.projects.active.as_ref() != Some(&project) {
+      self.select_project_keeping_view(project, window, cx);
+    }
+    self.set_branch_menu(true, window, cx);
+    self.branch_menu_at_composer = true;
   }
 
   /// Asks for a name, creates a branch at the current commit and switches to it. Uncommitted changes come along.

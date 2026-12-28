@@ -263,6 +263,8 @@ impl Workspace {
       let _ = this.update_in(cx, |this, window, cx| {
         this.switching_branch = None;
         let here = this.settle_job(&root, cx);
+        // The window of a new conversation names the branch, which has just changed.
+        this.read_composer_branch(cx);
         match result {
           Ok(()) => {
             // The commits of the old branch are not the ones of this one: they are read again, with the loader, when History is open

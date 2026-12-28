@@ -27,7 +27,7 @@ impl Workspace {
 
   /// The branch menu: the branches in sections (favorites, default, recent, others), and the pull requests when a connected
   /// account serves the repository. It floats over the window like the project menu, rounded, right under the branch button's slot
-  /// in the Git bar; a click outside it, or Escape, closes it. It belongs to no popover, so nothing else decides where it goes: the
+  /// in the Git bar, or by the one under a new conversation's message box, on the side with more room; a click outside it, or Escape, closes it. It belongs to no popover, so nothing else decides where it goes: the
   /// position comes from the slot's measured bounds.
   pub(super) fn render_branch_menu(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
     if !self.branch_menu_open {
@@ -36,7 +36,11 @@ impl Workspace {
     let workspace = cx.entity();
     let current = SharedString::from(self.git.as_ref()?.branch.to_string());
     let root = self.projects.active.as_ref()?;
-    let slot = self.branch_trigger_bounds.get();
+    let slot = if self.branch_menu_at_composer { self.composer_branch_bounds.get() } else { self.branch_trigger_bounds.get() };
+    // The composer's button can sit low in the window, where a menu hanging under it would have no room.
+    let viewport = window.viewport_size().height;
+    let (room_above, room_below) = (slot.top(), viewport - slot.bottom() - BAR_BORDER);
+    let above = self.branch_menu_at_composer && room_above > room_below;
     let theme = cx.theme().clone();
     let panel = {
       let theme = cx.theme().clone();
@@ -55,7 +59,7 @@ impl Workspace {
         )
       };
       // A floating menu like the project menu: it fits its content up to a cap, and never runs past the window's bottom edge.
-      let menu_height = (window.viewport_size().height - slot.bottom() - BAR_BORDER - MENU_GAP * 2.).max(MENU_LIST_MAX_HEIGHT);
+      let menu_height = (if above { room_above } else { room_below } - MENU_GAP * 2.).max(MENU_LIST_MAX_HEIGHT);
       let lowered = query.trim().to_lowercase();
       let tab = if hosted.is_some() { tab } else { BranchTab::Branches };
 
@@ -367,7 +371,10 @@ impl Workspace {
               .occlude()
               .absolute()
               .left(slot.left())
-              .top(slot.bottom() + BAR_BORDER + MENU_GAP)
+              .map(|menu| match above {
+                true => menu.bottom(viewport - slot.top() + MENU_GAP),
+                false => menu.top(slot.bottom() + BAR_BORDER + MENU_GAP),
+              })
               .bg(colors(cx).background)
               .border_1()
               .border_color(theme.border)

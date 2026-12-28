@@ -79,7 +79,8 @@ with the conversation. A conversation's id is a UUID, which "Copy > Thread ID" h
 **New conversation.** A row under the title band names the project and "New thread". The window has the same terminal drawer and
 right panel switches as a conversation. Asking for a new thread also switches the
 project to its main branch (`switch_to_main` in `workspace/branches.rs`): uncommitted changes are asked about first, and the branch
-stays while another conversation works in the same repository.
+stays while another conversation works in the same repository. The branch under the message box opens the branch menu
+(`workspace/render_menus.rs`) to pick another one.
 
 **Refresh buttons** (`components::SpinButton`). Every refresh uses `components::REFRESH_ICON`, which turns once when clicked.
 

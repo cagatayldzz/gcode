@@ -299,6 +299,8 @@ impl Workspace {
       remote_runs: 0,
       branch_menu_open: false,
       branch_trigger_bounds: Rc::default(),
+      composer_branch_bounds: Rc::default(),
+      branch_menu_at_composer: false,
       sidebar_edge: Rc::default(),
       split_edge: Rc::default(),
       branches: Vec::new(),
