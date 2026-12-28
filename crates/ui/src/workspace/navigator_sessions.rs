@@ -316,8 +316,8 @@ impl Workspace {
     cards
   }
 
-  /// One session: the mark of its status and its title, over its project, pull request and branch, each with its icon. On hover a
-  /// card with the details comes up.
+  /// One session on three lines: the mark of its status with its pull request and last update, its title, and its project, branch
+  /// and changed lines. On hover a card with the details comes up.
   fn render_session_card(&self, session: Session, cx: &mut Context<Self>) -> AnyElement {
     let palette = colors(cx);
     let muted = cx.theme().muted_foreground;
@@ -360,7 +360,7 @@ impl Workspace {
     // the dots of a busy assistant while it works and to a warning while a permission is asked. The dots have the color of the Working
     // status, so that they read as that status. Which assistant runs it is told by the card with the details.
     let mark = match state {
-      // Held in the space of the icons it stands in for, so that the title does not move when the work ends.
+      // Held in the space of the icons it stands in for, so that the line does not shift when the work ends.
       // The space has an id of its own, by which the tests tell that the card counts as working.
       SessionState::Working => h_flex()
         .id("session-working")
@@ -375,14 +375,14 @@ impl Workspace {
     // Work that ended and was not looked at yet is marked with a blue dot.
     let unread = state == SessionState::Done;
     let unread_tint = cx.theme().blue;
-    // The end of the title's line says only what asks for attention: that it was not started yet, that its work was discarded, that
-    // it waits for the user, or that its answer is unread. How long ago it did anything ends the second line.
+    // The word on the first line says only what asks for attention: that it was not started yet, that its work was discarded, that
+    // it waits for the user, or that its answer is unread.
     let discarded = matches!(&target, Target::Chat(chat) if chat.read(cx).conversation.discarded);
     let (corner, corner_tint): (Option<SharedString>, Hsla) = match status {
       _ if matches!(target, Target::Draft(_)) => (Some(Status::Draft.title().into()), muted),
       _ if discarded => (Some(tr("navDiscarded").into()), muted),
       // The word takes the color of the status, which tells changed code, a pull request and finished work apart. A permission
-      // question takes that of the warning at the start of the row, since the status's own is the color of plain text.
+      // question takes that of the warning at the start of the card, since the status's own is the color of plain text.
       Status::Approval if awaits => (Some(tr("commonReview").into()), cx.theme().warning),
       // A finished terminal waits to be looked at too, but has nothing to review.
       _ if awaits && !(unread && matches!(target, Target::Terminal { .. })) => {
@@ -391,7 +391,7 @@ impl Workspace {
       _ if unread => (Some(tr("navUnread").into()), unread_tint),
       _ => (None, muted),
     };
-    // The icons of the second line: a folder, or a speech bubble for a conversation without a project.
+    // The icon of the last line: a folder, or a speech bubble for a conversation without a project.
     let project_icon = if look.is_some() { "icons/folder.svg" } else { "icons/message-square.svg" };
     let small_icon = move |path: &'static str, tint: Hsla| Icon::empty().path(path).size_3p5().flex_none().text_color(tint);
     // A merged pull request is told apart from an open one by its icon and color, and a conflicting one by the color of a warning.
@@ -403,7 +403,7 @@ impl Workspace {
       };
       h_flex().flex_none().gap_1().items_center().text_color(tint).child(small_icon(icon, tint)).child(format!("#{number}"))
     });
-    // How long ago it last did anything, which the second line ends with and the card with the details repeats.
+    // How long ago it last did anything, which the first line shows and the card with the details repeats.
     let age = SharedString::from(age);
     // The card with the details, which comes up at the right of the session whichever part of it the pointer is on.
     let detail = {
@@ -587,26 +587,34 @@ impl Workspace {
           .flex_1()
           .min_w_0()
           .gap_1()
-          // The mark and the title first, with what asks for attention after them.
+          // What tells the state at a glance comes first, as on an inbox card: the mark, the pull request and the word that asks
+          // for attention at the left, the pin, the last update and the unread dot at the right edge.
           .child(
             h_flex()
               .gap_2()
               .items_center()
+              .text_xs()
+              .text_color(muted)
               .child(div().size_4().flex().flex_none().items_center().justify_center().child(mark))
-              .child(div().flex_1().min_w_0().truncate().font_weight(FontWeight::MEDIUM).child(title))
+              .children(pull_request)
+              .children(corner.map(|corner| div().min_w_0().truncate().text_color(corner_tint).child(corner)))
+              .child(div().flex_1())
               .when(pinned, |line| line.child(div().id("session-pinned").test_support().flex_none().child(small_icon("icons/pin.svg", muted))))
-              // The dot stands before whichever word the line ends with, so that an unread card to review is told apart as well.
-              .when(unread, |line| line.child(div().id("session-unread").test_support().flex_none().size_2().rounded_full().bg(unread_tint)))
-              .children(corner.map(|corner| div().flex_none().text_xs().text_color(corner_tint).child(corner))),
+              // The times of all cards end near one edge, so that they can be compared down the list.
+              .child(div().id("session-updated").test_support().flex_none().child(age))
+              // The dot closes the line, so that an unread card to review is told apart as well.
+              .when(unread, |line| line.child(div().id("session-unread").test_support().flex_none().size_2().rounded_full().bg(unread_tint))),
           )
-          // Under it the project and the pull request at the left, and the branch, the changed lines and the last update at the right edge.
+          // The title has a line of its own, so that nothing beside it cuts it short.
+          .child(div().w_full().truncate().font_weight(FontWeight::MEDIUM).child(title))
+          // Under it the project and the branch at the left, and the changed lines at the right edge.
           .child(
             h_flex()
               .gap_3()
               .items_center()
               .text_xs()
               .text_color(muted)
-              // The project's icon stands in a box as wide as the mark above it, so that both lines start their text at one edge.
+              // The project's icon stands in a box as wide as the status mark, so that the first and last lines share one edge.
               .child(
                 h_flex()
                   .flex_none()
@@ -615,9 +623,8 @@ impl Workspace {
                   .child(div().size_4().flex().flex_none().items_center().justify_center().child(small_icon(project_icon, muted)))
                   .child(div().max_w_24().truncate().child(project_name)),
               )
-              .children(pull_request)
-              // It takes the room that is left, so that the branch ends at the edge and is what gets cut in a narrow column.
-              .child(h_flex().flex_1().min_w_0().gap_1().items_center().justify_end().children(branch.map(|branch| {
+              // It takes the room that is left, so that the branch is what gets cut in a narrow column.
+              .child(h_flex().flex_1().min_w_0().gap_1().items_center().children(branch.map(|branch| {
                 h_flex()
                   .min_w_0()
                   .gap_1()
@@ -634,9 +641,7 @@ impl Workspace {
                   .gap_1()
                   .child(div().text_color(palette.new).child(format!("+{added}")))
                   .child(div().text_color(palette.deleted).child(format!("-{removed}")))
-              }))
-              // Last, so that the times of all rows line up at one edge and can be compared down the list.
-              .child(div().id("session-updated").test_support().flex_none().child(age)),
+              })),
           ),
       )
       .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| match &open_target {
