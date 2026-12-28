@@ -680,12 +680,14 @@ fn the_drawer_and_the_right_panel_keep_their_own_terminals(cx: &mut TestAppConte
     assert!(window.try_find("drawer-surface-terminal").is_some() && window.try_find("drawer-surface-browser").is_some());
     assert!(window.try_find("drawer-add").is_some() && window.try_find("drawer-maximize").is_some());
     assert!(!has_terminal_pane(window), "opening the drawer starts no shell");
+    assert!(window.try_find("terminal-switch-dot").is_none(), "no shell, no dot on the drawer's switch");
   })
   .unwrap();
   press(cx, "drawer-surface-terminal");
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
     assert!(has_terminal_pane(window) && window.try_find("drawer-surface-terminal").is_none());
+    assert!(window.try_find("terminal-switch-dot").is_some(), "the drawer's switch tells of its shell");
   })
   .unwrap();
   press(cx, "composer-side-button");
@@ -702,6 +704,7 @@ fn the_drawer_and_the_right_panel_keep_their_own_terminals(cx: &mut TestAppConte
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
     assert!(window.try_find("side-shell-close").is_none() && window.try_find("drawer-add").is_none());
+    assert!(window.try_find("terminal-switch-dot").is_some(), "also while the drawer is closed");
   })
   .unwrap();
   press(cx, "composer-side-button");
@@ -1834,4 +1837,26 @@ fn an_activated_notification_opens_its_conversation(cx: &mut TestAppContext) {
     assert!(shows_chat(window), "the conversation is shown");
   })
   .unwrap();
+}
+
+/// A heading of the list folds its group, and the group stays folded after a restart.
+#[gpui_kit::test]
+fn a_folded_thread_group_hides_its_threads_and_is_remembered(cx: &mut TestAppContext) {
+  use gpui_kit::test::TestQueryExt as _;
+  let (data, _repository, handle) = open_project_with_thread(cx, serde_json::json!({ "pinned": true }));
+  cx.update_window(handle, |_, window, cx| window.click("activity-toggle", cx)).unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("thread-group-pinned", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(!window.elements().iter().any(|element| format!("{:?}", element.path()).contains("nav-session-")));
+  })
+  .unwrap();
+  let saved = ws_storage::Preferences::load(&data.path().join("preferences.json"));
+  assert_eq!(saved.collapsed_thread_groups, ["pinned"]);
 }

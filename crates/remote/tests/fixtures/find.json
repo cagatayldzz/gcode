@@ -1,0 +1,7 @@
+[
+  { "id": 1, "method": "search", "project": "/sample", "query": "needle", "case_sensitive": true, "whole_word": false, "regex": false, "include": "src", "exclude": "" },
+  { "id": 1, "method": "replace_preview", "project": "/sample", "query": "a", "case_sensitive": false, "whole_word": false, "regex": false, "include": "", "exclude": "", "replacement": "b", "preserve_case": true },
+  { "id": 1, "method": "replace", "thread": "thread-1", "query": "a", "case_sensitive": false, "whole_word": false, "regex": false, "include": "", "exclude": "", "replacement": "b", "preserve_case": false, "files": [{ "path": "a.txt", "revision": "abc" }] },
+  { "id": 1, "method": "plan_change", "project": "/sample", "change": { "kind": "move", "path": "a.txt", "to": "b.txt" } },
+  { "id": 1, "method": "change_file", "project": "/sample", "change": { "kind": "delete", "path": "a.txt" }, "revision": "abc" }
+]

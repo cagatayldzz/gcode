@@ -2,6 +2,8 @@
 //! stays inside the folder it was asked for and is bounded in size. The application picks the folder (a listed project or a
 //! conversation's), never the phone.
 
+use crate::identity::hex;
+use ring::digest;
 use serde_json::{json, Value};
 use std::{
   fs,
@@ -33,7 +35,7 @@ pub enum BrowseError {
 }
 
 /// The place `relative` names below `root`. Refuses anything that leaves the folder, by its spelling or through a link.
-fn confined(root: &Path, relative: &str) -> Result<PathBuf, BrowseError> {
+pub(crate) fn confined(root: &Path, relative: &str) -> Result<PathBuf, BrowseError> {
   let relative = Path::new(relative);
   if relative.components().any(|part| !matches!(part, Component::Normal(_) | Component::CurDir)) {
     return Err(BrowseError::Missing);
@@ -42,7 +44,21 @@ fn confined(root: &Path, relative: &str) -> Result<PathBuf, BrowseError> {
   // Resolving follows links, so what is checked below is where the reading would really happen.
   let target = root.join(relative).canonicalize().map_err(|_| BrowseError::Missing)?;
   let inside = target.strip_prefix(&root).map_err(|_| BrowseError::Missing)?;
-  if inside.components().any(|part| part.as_os_str() == GIT_DATA) {
+  // Without regard to case: the filesystem of a Mac finds `.git` by any spelling, and writing there could run code.
+  if inside.components().any(|part| part.as_os_str().eq_ignore_ascii_case(GIT_DATA)) {
+    return Err(BrowseError::Missing);
+  }
+  Ok(target)
+}
+
+/// The place for a file that is not there yet, under the same rules: its folder has to exist inside `root`.
+pub(crate) fn confined_new(root: &Path, relative: &str) -> Result<PathBuf, BrowseError> {
+  let path = Path::new(relative);
+  let name = path.file_name().filter(|name| !name.eq_ignore_ascii_case(GIT_DATA)).ok_or(BrowseError::Missing)?;
+  let parent = path.parent().and_then(Path::to_str).unwrap_or_default();
+  let target = confined(root, parent)?.join(name);
+  // A link that leads nowhere would be written through to wherever it names.
+  if fs::symlink_metadata(&target).is_ok() {
     return Err(BrowseError::Missing);
   }
   Ok(target)
@@ -85,7 +101,24 @@ pub fn file(root: &Path, relative: &str) -> Result<Value, BrowseError> {
     Err(error) if truncated && error.error_len().is_none() => std::str::from_utf8(&bytes[..error.valid_up_to()]).map_err(|_| BrowseError::Binary)?,
     Err(_) => return Err(BrowseError::Binary),
   };
-  Ok(json!({ "text": text, "truncated": truncated }))
+  // The version names this text in later requests about it. A cut file has none, since positions past the cut are unknown.
+  // It hashes the file's bytes, so that it is the same name an edit of the file is checked against.
+  let version = (!truncated).then(|| content_version(text.as_bytes()));
+  Ok(json!({ "text": text, "truncated": truncated, "version": version }))
+}
+
+/// The name of one state of a file's bytes.
+pub(crate) fn content_version(bytes: &[u8]) -> String {
+  hex(digest::digest(&digest::SHA256, bytes).as_ref())
+}
+
+/// The real place and the whole text of a file, for work that needs exactly what the phone was sent; no text for a longer file.
+pub(crate) fn source(root: &Path, relative: &str) -> Result<Option<(PathBuf, String)>, BrowseError> {
+  let answer = file(root, relative)?;
+  if answer["truncated"].as_bool() != Some(false) {
+    return Ok(None);
+  }
+  Ok(Some((confined(root, relative)?, answer["text"].as_str().ok_or(BrowseError::Missing)?.to_string())))
 }
 
 /// The branch of the folder's repository and the changed files below the folder, with paths relative to it.

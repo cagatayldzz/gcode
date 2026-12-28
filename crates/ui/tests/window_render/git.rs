@@ -182,6 +182,46 @@ fn the_open_history_branch_picker_updates_after_a_checkout(cx: &mut TestAppConte
   .unwrap();
 }
 
+/// The branch under a new thread's message box opens the branch menu, and picking a branch there switches to it.
+#[gpui_kit::test]
+fn the_branch_under_a_new_thread_switches_branches(cx: &mut TestAppContext) {
+  let (data, handle) = open_window_with_project(cx);
+  let root = data.path().join("project");
+  let git = |args: &[&str]| {
+    let output = std::process::Command::new("git")
+      .arg("-C")
+      .arg(&root)
+      .args(["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"])
+      .args(args)
+      .output()
+      .unwrap();
+    assert!(output.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&output.stderr));
+    String::from_utf8_lossy(&output.stdout).trim().to_owned()
+  };
+  git(&["init", "--initial-branch=main"]);
+  git(&["commit", "--allow-empty", "-m", "Initial commit"]);
+  git(&["branch", "topic"]);
+
+  // Let the repository refresh discover the Git state the menu lists from.
+  cx.update_window(handle, |_, window, _| window.activate_window()).unwrap();
+  draw_every_window(cx);
+  cx.dispatch_action(handle, ws_ui::NewThread);
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("composer-branch", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("branch-topic", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  assert_eq!(git(&["branch", "--show-current"]), "topic");
+}
+
 /// A new thread puts the project on its main branch; with uncommitted changes it asks first, and Cancel leaves everything as it is.
 #[gpui_kit::test]
 fn a_new_thread_switches_the_project_to_its_main_branch(cx: &mut TestAppContext) {

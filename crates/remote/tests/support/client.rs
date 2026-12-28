@@ -72,10 +72,15 @@ impl Client {
     Self(BufReader::new(StreamOwned::new(session, stream)))
   }
 
-  /// Sends one request and reads its answer.
-  pub fn ask(&mut self, request: Value) -> Value {
+  /// Sends one request without waiting for its answer.
+  pub fn send(&mut self, request: Value) {
     writeln!(self.0.get_mut(), "{request}").unwrap();
     self.0.get_mut().flush().unwrap();
+  }
+
+  /// Sends one request and reads its answer.
+  pub fn ask(&mut self, request: Value) -> Value {
+    self.send(request);
     self.read()
   }
 

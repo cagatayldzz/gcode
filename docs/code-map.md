@@ -131,6 +131,7 @@ compiles every package of the workspace with its tests and benchmarks on each pl
 | `chat/checkpoint.rs`, `workspace/checkpoints.rs` | the files are saved before each turn; putting what a conversation changed back to before a message |
 | `project_modal.rs`, `assistants.rs` | the project settings dialog; the assistants, the user's changes to them and the line that starts one |
 | `agent_settings.rs`, `agent_accounts.rs`, `automations_page.rs`, `workspace/automations.rs` | Settings → Agents and Agent accounts, the Automations page; the schedule's runs (stored values in `ws_storage::agents`; `remote_automations.rs` for the phone) |
+| `remote_language.rs` | a phone's language server requests: trust, switched-on servers and unsaved text before `ws_remote::Languages` works |
 | `settings_window/`, `workspace/settings_actions.rs` | the pages of Settings (`profile`, `layout`, `models`, `library` for Skills, Connectors, Storage and Archive, `system`) and what they ask of the window |
 | `account_names.rs` | the person's name behind an agent sign-in and its masked form, for the account choice of a new conversation |
 | `workspace/git_panel.rs` | the Git tab: branch header and actions, commit box, changed files, graph |
@@ -165,7 +166,7 @@ compiles every package of the workspace with its tests and benchmarks on each pl
 | `diff_table.rs` | `DiffTable`: the diff of one file in Changes and History, drawn with a virtual list instead of the Kit `Diff` (number columns with rules, a band of folded lines with expand arrows, unified and side by side, wrapped or scrolling lines, text and line selection with Copy) |
 | `merge_dialog.rs` | the merge conflict resolver |
 | `explorer.rs` | folder tree rows |
-| `project_search.rs` | search/replace engine (runs on the background executor) |
+| `search_words.rs` | why a search, replacement or file change failed, in words (the engine is `ws_index::search`) |
 | `command_catalog.rs` | every command described once: palette title and words, menu place and shipped keys; the palette, the menus (`menus.rs`) and the keymap (`ws_ui::shipped_keys`, bound by `crates/app`) are all built from it. A command with a menu item or a key but no palette entry is marked `hidden()` |
 | `quick_open.rs`, `command_palette.rs` | the Go to File and command palette dialogs |
 | `mention_picker.rs` | the project list opened by `⇧⌘M` |
@@ -210,7 +211,7 @@ compiles every package of the workspace with its tests and benchmarks on each pl
 | **`ws-terminal`** | `Session` (PTY, `alacritty_terminal`, shell directory lookup), `Snapshot`/`Span`/`Cursor` (styled screen), `Palette`, `encode_key`, `encode_mouse`, `paste_bytes`, `dropped_paths`, scrollback `search` |
 | **`ws-git`** | See [Git](./git.md): `summary`, `commit`, `amend_commit`, `branch_entries`, `switch_branch_with`, `revert_commit`, `cherry_pick`, `pull`, `push`, `fetch`, `start_merge`, `compare`… |
 | **`ws-storage`** | `data_dir`, `write_atomic`/`write_json`/`read_json`, `Preferences`, `ProjectList`, `ProfileList`, `WindowPlacement` |
-| **`ws-index`** | `ProjectIndex` (every file the ignore rules let through), `fuzzy::{score, rank}`, `highlight::{Language, Role, Highlights}` |
+| **`ws-index`** | `ProjectIndex` (every file the ignore rules let through), `search` (find and replace across a folder), `fuzzy::{score, rank}`, `highlight::{Language, Role, Highlights}` |
 | **`ws-hosting`** | `Account`, `Accounts`, `TokenStore` (`KeychainStore`, `MemoryStore`), `verify`, `repositories`, `pull_requests`, `create_pull_request`, `RepoRef`, `web_repository` |
 | **`ws-notebook`** | The notes of a project and their revision checks, for the Notes extension and mobile access |
 | **`ws-extensions`** | `Extension`, `Panel`, `Host`, `Event`, `Effect`, `View`/`Node`, `Task`, `Enablement`, `Registry` |

@@ -6,8 +6,8 @@ turn and starts a conversation in a listed project. The assistants, the files an
 
 ## Moving around
 
-The app has the desktop's areas as tabs: **Activity** (the conversations), **Code**, **Git** and **Terminal**. Code, Git and Terminal
-only read the computer: files are not edited, nothing is staged and nothing is typed into a terminal. What can be done on the hosting
+The app has the desktop's areas as tabs: **Activity** (the conversations), **Code**, **Git** and **Terminal**. Files are edited in Code and Git
+([Editing files](#editing-files)); nothing is staged from the phone. What can be done on the hosting
 service is under [Pull requests and workflow runs](#pull-requests-and-workflow-runs). An area is left out when the computer does
 not list the methods it needs. Each tab is a split view, so a wide window shows the list beside what is picked. A changed file of a
 conversation opens in Code, read from the folder the conversation works in; going back to Activity leads to the same conversation,
@@ -34,6 +34,89 @@ its own. Paths are relative and may not leave that folder, by `..` or through a 
 three run off the interface thread. `terminals` and `screen` show the open terminals of a listed project or of the home folder (an
 empty name): the last 500 lines, with what looks like a secret replaced, which cannot promise to find every one. Files are sent as
 they are, so a paired phone can read every file of a listed project.
+
+## Editing files
+
+A file opens in a tab with line numbers, colors, automatic indentation, folding by indentation, undo, find and replace, a row of
+keys above the keyboard and Tab, ⇧Tab and ⌘S on a hardware one. Markdown, JSON, comma and tab separated tables and SVG also show
+rendered (SVG as a picture, so its scripts do not run), pictures can be zoomed and other binary files are shown as bytes. Files
+over 1 MB are read only, a page of whole lines at a time (`buffer`, `ws-remote`, `edit.rs`).
+
+**Saving** is a button press; nothing is saved on its own. `save` names the SHA-256 revision the text was made from and, when the
+desktop's editor held unsaved text the user has seen, that text's revision. The computer writes only while both still match, and
+otherwise answers with what is there now and changes nothing. A save of what the file already holds succeeds, so a request sent
+again after a lost answer is harmless. UTF-8, UTF-8 and UTF-16 with a byte order mark and the file's line endings are kept; a
+project's line ending setting applies as it does to a save on the computer. The replaced version goes into the desktop's local
+history (`history`, `version`), and the desktop's editor reloads the file when it has no changes of its own. The place rules of
+[looking](#looking-at-files-git-and-terminals) apply to writing.
+
+**Drafts** are the phone's: every change is kept in the app's Application Support folder (`drafts/`, one file per file, apart per
+paired computer) until the computer has it, so it survives the app closing and the computer being away. Code lists them. Unpairing
+removes them; pairing the same computer again keeps them. When the computer's file or its unsaved text moved on meanwhile, the
+phone shows a conflict and the user merges the two line by line (places both changed are marked), keeps either side or discards
+their own. The editor's logic is in `RemoteCore` (`FileEditor.swift`, `Drafts.swift`, `Merge.swift`).
+
+## Language features
+
+With a file open, the **Code** menu of the editor asks the computer's language server about the place of the cursor: its
+information, definition, references, completions, a rename and the Quick Fixes of the line. It also finds a symbol of the project by
+name and lists the file's problems. Completions are shown, not inserted. The menu waits while the phone has unsaved changes, since
+the server reads what is on disk.
+
+- `language` names a place, a file, the `version` the phone was sent (the hash that is also the file's `revision`) and an `action`.
+  Lines and columns start at 0 and columns count UTF-16 units, as on the computer. A version the file no longer has is refused,
+  problems are answered only when they were reported for exactly that text, and the phone drops an answer about another version.
+- It is served for a project the computer trusts, with the servers its profile switched on. Taking trust back stops them.
+- The servers are the phone's own (`ws-remote`, `language.rs`, on `ws-language`), so unsaved text in the desktop's editors is
+  neither read nor touched. At most four run, each stops after five minutes without a request, and switching mobile access off
+  stops them all.
+- Each request uses a connection of its own. Leaving the answer closes it, and the computer then stops waiting and sends the
+  server `$/cancelRequest`.
+- A rename or Quick Fix only previews: every changed line of every file, before and after. A fix that runs a command, creates or
+  removes files or leaves the project is not offered, and a change too large to read on the phone is refused.
+- `apply_edit` writes a preview once, all files or none. It is refused when any of them changed since the preview, a desktop
+  editor holds unsaved changes to one, trust was taken back or the preview is over ten minutes old.
+
+## Changing and searching a project
+
+The **Code** tab makes files and folders, renames, moves and deletes them, and searches and replaces across the project. All of
+it stays below a listed project or a conversation's folder, and `.git` is neither searched nor changed.
+
+- A change is planned first (`plan_change`): what is in its way, a free name when the one asked for is taken, and how many
+  entries a folder holds. `change_file` names the plan's revision and is refused when the entry changed since. Nothing is ever
+  replaced, a deletion goes to the computer's Trash, and an entry with unsaved text in the desktop's editor is left alone
+  (`manage.rs`).
+- A `search` takes a connection of its own. The computer sends `matches` as it finds them, a `ping` while it finds none, and ends
+  with `done` or `error`; at most 2,000 matches are sent. Closing the connection cancels it.
+- `replace_preview` changes nothing and lists up to 200 files with their revisions and first changed lines. `replace` names the
+  files the user kept, and writes each only while it has that revision and the desktop holds no unsaved text of it (`find.rs`).
+- The search and replacement engine is `ws_index::search`, which the desktop's Search panel uses too, so both take the same
+  case, word, regular expression and path filters. Files over 2 MB and files that are not text are skipped.
+
+## Projects and actions
+
+The phone lists the computer's projects with the favorites and the recently opened ones first (`projects`), stars them (`favorite`)
+and switches between them. Switching is the phone's own: `open_project` only puts the project among the recent ones, and the
+computer's windows stay as they are. What was written for a new conversation is kept per project, drafts and open conversations by
+conversation, so going to another project and back loses neither.
+
+A phone adds projects only inside the folders approved under Settings → Mobile → **Folders for projects from the phone**
+(`remote-folders.json`); with none approved it can add nothing.
+
+- `clone_project` clones an HTTPS, SSH or `git://` address into an approved folder, with the connected account's login for HTTPS
+  only. A repository on the computer can be cloned only from an approved folder or a listed project. Remote helpers (`ext::`),
+  `file://` and anything read as an option are refused.
+- `create_project` makes an empty project or copies one of the computer's templates; `import_project` lists a repository that lies
+  directly inside an approved folder.
+- Cloning and creating go on without the phone. `projects` tells their state and Git's progress, `cancel_task` stops a clone, and
+  switching mobile access off stops the clones too. The phone names the task, so a request sent again starts nothing twice.
+
+`actions` lists a project's saved and shared actions with their last run and the end of its output, with what looks like a secret
+replaced. `run_action` names the command that was on screen, so that one that changed since is not run; it runs in a terminal behind
+the one in view, and `stop_action` stops it.
+
+None of this trusts a project. A new one is not trusted, and until it is on the computer, actions and conversations are refused
+(`ws_ui`, `remote_projects.rs`; the rules for folders and addresses are `ws-remote`, `projects.rs`).
 
 ## Automations
 
@@ -185,7 +268,7 @@ line, one request at a time (a subscription, below, has a connection of its own)
 ← {"id":2,"unchanged":true}            or {"id":2,"ok":{…},"revision":"…"}   or {"id":2,"error":"…"}
 ```
 
-Methods: `automations`, `save_automation`, `switch_automation`, `run_automation`, `overview`, `thread`, `watch`, `send`, `start`, `input`, `answer`, `reply`, `stop`, `folder`, `file`, `git`, `terminals`, `screen`, `previews`, `tunnel`, `attach`, `devices`, `device`, `frame`, `touch`, `usage`,
+Methods: `automations`, `save_automation`, `switch_automation`, `run_automation`, `overview`, `thread`, `watch`, `send`, `start`, `input`, `answer`, `reply`, `stop`, `folder`, `file`, `git`, `terminals`, `screen`, `previews`, `tunnel`, `attach`, `devices`, `device`, `frame`, `touch`, `language`, `apply_edit`, `search`, `replace_preview`, `replace`, `plan_change`, `change_file`, `usage`,
 `settings` (`crates/remote/src/protocol.rs`, and `apps/gcode-ios/Core` for the other end). The list of conversations is asked for
 again every three seconds while the app is in front; an
 unchanged answer costs a few bytes. Connections, line length and waiting times are limited (`server.rs`).
@@ -342,6 +425,7 @@ swift test --package-path apps/gcode-ios/Core
 | the computer's encoder and reader, and the phone's, against the same answers and requests | `crates/remote/tests/fixtures/wire.json`, read by `tests/wire.rs`, `tests/server.rs` and `WireTests.swift`: supported values, fields nobody knows, malformed lines |
 | the tunnel: unshared ports, revocation, both directions; pictures that are kept | `tests/preview.rs` |
 | handshakes of old and new peers | `fixtures/handshake.json`, read by both sides |
+| language requests, a Unicode symbol resolved as on the computer, late problems, edits that are applied or refused | `tests/language.rs`, `LanguageTests.swift`, `fixtures/language.json`; trust in `ws-ui`, `tests/remote_language.rs` |
 
 ```bash
 bash scripts/ci/test-mobile.sh   # the package tests
