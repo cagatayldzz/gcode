@@ -2,14 +2,15 @@
 //! the checked-out branch it was committed to.
 
 use super::*;
+use crate::components::KeyboardStop as _;
 use crate::strings::{tr, trf};
+use crate::theme::FONT_SIZE_SM;
 use crate::{chat::Chat, connections::credentials_for_repository};
 use gpui_kit::component::{
-  combobox::{Combobox, ComboboxState},
   dialog::DialogFooter,
-  select::SearchableVec,
-  IndexPath,
+  scroll::{Scrollbar, ScrollbarAxis, ScrollbarMode},
 };
+use std::{collections::HashSet, ops::Range};
 
 /// How pushing to several branches went.
 struct Pushes {
@@ -20,24 +21,56 @@ struct Pushes {
   delivered: Option<Option<String>>,
 }
 
+/// The height of the branch list. It is fixed, so the dialog does not jump while the list is narrowed.
+const BRANCH_LIST_HEIGHT: Rems = Rems(20.);
+
+/// A line of the branch list. Headings and branches are equally tall, so that only the lines in view need building.
+enum PushRow {
+  Heading(&'static str),
+  Branch(ws_git::BranchEntry),
+}
+
 /// The choice of where the work goes: any number of the known branches, and optionally one that does not exist yet.
 struct PushTargets {
-  branches: Entity<ComboboxState<SearchableVec<SharedString>>>,
+  entries: Vec<ws_git::BranchEntry>,
+  /// Kept apart from the rows shown, so a branch stays ticked while the filter hides it.
+  ticked: HashSet<String>,
+  /// The project's starred branches, as the branch menu has them.
+  starred: Vec<String>,
+  workspace: Entity<Workspace>,
+  filter: Entity<InputState>,
+  scroll: UniformListScrollHandle,
   new_branch: Entity<InputState>,
+  _filtering: Subscription,
 }
 
 impl PushTargets {
-  /// Lists `names` with `base` ticked, as it is where the work most often goes.
-  fn new(names: Vec<SharedString>, base: &str, window: &mut Window, cx: &mut Context<Self>) -> Self {
-    let ticked = names.iter().position(|name| name.as_ref() == base).map(IndexPath::new).into_iter().collect();
-    let branches = cx.new(|cx| ComboboxState::new(SearchableVec::new(names), ticked, window, cx).multiple(true).searchable(true));
+  /// Lists `entries` with `base` ticked, as it is where the work most often goes.
+  fn new(
+    entries: Vec<ws_git::BranchEntry>,
+    base: &str,
+    starred: Vec<String>,
+    workspace: Entity<Workspace>,
+    window: &mut Window,
+    cx: &mut Context<Self>,
+  ) -> Self {
+    let ticked = entries.iter().filter(|entry| entry.name == base).map(|entry| entry.name.clone()).collect();
+    let filter = cx.new(|cx| InputState::new(window, cx).placeholder(tr("commonBranchName")));
     let new_branch = cx.new(|cx| InputState::new(window, cx).placeholder(tr("pushWorkNewBranch")));
-    Self { branches, new_branch }
+    // Other rows are listed after each keystroke, so the list starts from its top again.
+    let filtering = cx.subscribe(&filter, |this: &mut Self, _, event: &InputEvent, cx| {
+      if matches!(event, InputEvent::Change) {
+        this.scroll.scroll_to_item(0, ScrollStrategy::Top);
+        cx.notify();
+      }
+    });
+    Self { entries, ticked, starred, workspace, filter, scroll: UniformListScrollHandle::new(), new_branch, _filtering: filtering }
   }
 
   /// The chosen branches, each once. The base comes last: once the work is in it, there is nothing left to send elsewhere.
   fn targets(&self, base: &str, cx: &App) -> Vec<String> {
-    let mut targets: Vec<String> = self.branches.read(cx).selected_values().iter().map(ToString::to_string).collect();
+    // Read from the full list, so that branches the filter hides are included.
+    let mut targets: Vec<String> = self.entries.iter().filter(|entry| self.ticked.contains(&entry.name)).map(|entry| entry.name.clone()).collect();
     let typed = self.new_branch.read(cx).value().trim().to_string();
     if !typed.is_empty() && !targets.contains(&typed) {
       targets.push(typed);
@@ -45,15 +78,108 @@ impl PushTargets {
     targets.sort_by_key(|target| target == base);
     targets
   }
+
+  /// The lines of the list: the branches holding what was typed into the filter, whatever its case, in the branch menu's sections.
+  fn rows(&self, cx: &App) -> Vec<PushRow> {
+    let query = self.filter.read(cx).value().trim().to_lowercase();
+    let visible = self.entries.iter().filter(|entry| entry.name.to_lowercase().contains(&query)).cloned().collect();
+    let mut rows = Vec::new();
+    for (label, entries) in branch_sections(visible, &self.starred) {
+      if let Some(label) = label.filter(|_| !entries.is_empty()) {
+        rows.push(PushRow::Heading(label));
+      }
+      rows.extend(entries.into_iter().map(PushRow::Branch));
+    }
+    rows
+  }
+
+  /// One line of the list. A click anywhere on a branch ticks it or takes the tick away; its star only stars it.
+  fn row(&self, row: &PushRow, cx: &mut Context<Self>) -> AnyElement {
+    let entry = match row {
+      PushRow::Heading(label) => return h_flex().w_full().h_8().px_2().pb_1().items_end().child(branch_section_label(*label, cx)).into_any_element(),
+      PushRow::Branch(entry) => entry,
+    };
+    let palette = colors(cx);
+    let name = SharedString::from(entry.name.clone());
+    let ticked = self.ticked.contains(&entry.name);
+    let toggled = entry.name.clone();
+    let mark = if entry.default {
+      branch_home_mark(cx).into_any_element()
+    } else {
+      let favorite = self.starred.contains(&entry.name);
+      let (this, branch) = (cx.entity(), entry.name.clone());
+      branch_favorite_button(&entry.name, favorite, cx, move |_, _, cx| {
+        this.update(cx, |this, cx| {
+          // The project keeps the star; the dialog's own copy moves the row to its new section.
+          this.workspace.update(cx, |workspace, cx| workspace.toggle_favorite_branch(&branch, cx));
+          if favorite {
+            this.starred.retain(|starred| starred != &branch);
+          } else {
+            this.starred.push(branch.clone());
+          }
+          cx.notify();
+        })
+      })
+      .into_any_element()
+    };
+    h_flex()
+      .id(SharedString::from(format!("push-branch-{name}")))
+      .keyboard_row(cx)
+      .aria_label(name.clone())
+      .aria_selected(ticked)
+      .w_full()
+      .h_8()
+      .gap_2()
+      .px_2()
+      .items_center()
+      .rounded_md()
+      .cursor_pointer()
+      .when(ticked, |row| row.bg(palette.selected))
+      .hover(move |row| row.bg(if ticked { palette.selected_hover } else { palette.hover }))
+      .child(mark)
+      .child(Label::new(name).flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis())
+      .when_some(entry.time, |row, time| {
+        row.child(Label::new(ago_short(time)).text_size(FONT_SIZE_SM).text_color(cx.theme().muted_foreground).flex_none())
+      })
+      // The slot is kept without a tick too, so that the times stay in one column.
+      .child(div().size_4().flex_none().when(ticked, |slot| slot.child(Icon::empty().path("icons/check.svg").size_4().text_color(palette.accent))))
+      .on_click(cx.listener(move |this, _, _, cx| {
+        if !this.ticked.remove(&toggled) {
+          this.ticked.insert(toggled.clone());
+        }
+        cx.notify();
+      }))
+      .into_any_element()
+  }
 }
 
-/// The list of branches over the field for a new one.
+/// The filter and the list of branches over the field for a new one.
 impl Render for PushTargets {
-  /// Draws both fields; what they hold is read when the dialog goes on.
+  /// Draws the fields; what they hold is read when the dialog goes on.
   fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    let rows = self.rows(cx);
+    // The list is part of the dialog rather than a menu over it, and only the rows in view are built.
+    let list = if rows.is_empty() {
+      Label::new(tr("commonNoMatching")).p_2().text_color(cx.theme().muted_foreground).into_any_element()
+    } else {
+      uniform_list(
+        "push-branches",
+        rows.len(),
+        cx.processor(move |this, range: Range<usize>, _, cx| rows.get(range).unwrap_or_default().iter().map(|row| this.row(row, cx)).collect()),
+      )
+      .track_scroll(&self.scroll)
+      .size_full()
+      // Room for the scrollbar beside the rows.
+      .pr_3()
+      .into_any_element()
+    };
+    // Always shown, so that a list with more branches than fit says so before it is scrolled.
+    let scrollbar =
+      Scrollbar::new(&self.scroll).id("push-branches-scrollbar").axis(ScrollbarAxis::Vertical).mode(ScrollbarMode::Always).viewport_from_layout();
     v_flex()
       .gap_2()
-      .child(Combobox::new(&self.branches).placeholder(tr("pushWorkChoose")).search_placeholder(tr("commonBranchName")).w_full())
+      .child(crate::components::soft_input(&self.filter, cx))
+      .child(div().relative().h(BRANCH_LIST_HEIGHT).child(list).child(div().absolute().inset_0().child(scrollbar)))
       .child(crate::components::soft_input(&self.new_branch, cx))
   }
 }
@@ -72,13 +198,14 @@ impl Workspace {
       move || ws_git::branch_entries(&folder),
       move |this, entries, window, cx| {
         // The work's own branch is not a target, and one that only another remote has would be made anew on `origin`.
-        let mut names: Vec<SharedString> = entries
-          .into_iter()
-          .filter(|entry| entry.name != branch.name && entry.remote.as_deref().is_none_or(|remote| remote == "origin"))
-          .map(|entry| entry.name.into())
-          .collect();
-        names.sort_by_key(|name| name.as_ref() != branch.base);
-        this.choose_push_targets(chat, names, branch.base, window, cx);
+        let mut entries: Vec<ws_git::BranchEntry> =
+          entries.into_iter().filter(|entry| entry.name != branch.name && entry.remote.as_deref().is_none_or(|remote| remote == "origin")).collect();
+        // The base leads the list beside the default branch, even where they are not the same one.
+        for entry in &mut entries {
+          entry.default |= entry.name == branch.base;
+        }
+        entries.sort_by_key(|entry| entry.name != branch.base);
+        this.choose_push_targets(chat, entries, branch.base, window, cx);
       },
       window,
       cx,
@@ -86,9 +213,17 @@ impl Workspace {
   }
 
   /// The dialog with the branches to tick. Nothing is sent from here; going on asks once more.
-  fn choose_push_targets(&mut self, chat: Entity<Chat>, names: Vec<SharedString>, base: String, window: &mut Window, cx: &mut Context<Self>) {
-    let form = cx.new(|cx| PushTargets::new(names, &base, window, cx));
+  fn choose_push_targets(
+    &mut self,
+    chat: Entity<Chat>,
+    entries: Vec<ws_git::BranchEntry>,
+    base: String,
+    window: &mut Window,
+    cx: &mut Context<Self>,
+  ) {
+    let starred = self.projects.active.as_ref().map(|path| self.projects.favorite_branches(path).to_vec()).unwrap_or_default();
     let workspace = cx.entity();
+    let form = cx.new(|cx| PushTargets::new(entries, &base, starred, workspace.clone(), window, cx));
     window.open_dialog(cx, move |dialog, _, _| {
       let (workspace, chat, chosen, base) = (workspace.clone(), chat.clone(), form.clone(), base.clone());
       let next = Button::new("push-targets-next").primary().label(tr("commonContinue")).on_click(move |_, window, cx| {

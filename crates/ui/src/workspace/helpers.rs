@@ -3,11 +3,15 @@
 use super::*;
 use crate::strings::{tr, trf, trn};
 
-/// Toggle a branch favorite from either picker without activating the surrounding branch row.
-pub(super) fn branch_favorite_button(name: &str, favorite: bool, cx: &Context<Workspace>) -> Button {
+/// The star of a branch row in either picker; its click never reaches the row around it.
+pub(super) fn branch_favorite_button(
+  name: &str,
+  favorite: bool,
+  cx: &App,
+  on_toggle: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> Button {
   let label = if favorite { tr("commonRemoveFavorites") } else { tr("commonAddToFavorites") };
   let palette = colors(cx);
-  let branch = name.to_owned();
   Button::new(SharedString::from(format!("branch-star-{name}")))
     .ghost()
     .xsmall()
@@ -21,10 +25,41 @@ pub(super) fn branch_favorite_button(name: &str, favorite: bool, cx: &Context<Wo
       // An empty star is only an offer; it stays paler than the name.
       palette.text_secondary.opacity(0.7)
     }))
-    .on_click(cx.listener(move |this, _, _, cx| {
+    .on_click(move |event, window, cx| {
       cx.stop_propagation();
-      this.toggle_favorite_branch(&branch, cx);
-    }))
+      on_toggle(event, window, cx);
+    })
+}
+
+/// The house that marks the default branch, in the place where the other branches have their star.
+pub(super) fn branch_home_mark(cx: &App) -> Div {
+  div()
+    .size_6()
+    .flex_none()
+    .flex()
+    .items_center()
+    .justify_center()
+    .child(Icon::empty().path("icons/house.svg").size_4().text_color(colors(cx).accent))
+}
+
+/// The heading over a section of branches.
+pub(super) fn branch_section_label(label: impl Into<SharedString>, cx: &App) -> Label {
+  Label::new(label.into()).text_size(FONT_SIZE_SM).font_weight(FontWeight::SEMIBOLD).text_color(cx.theme().muted_foreground)
+}
+
+/// Branches as both pickers list them: the default one, the starred, the most recently changed, then the rest.
+pub(super) fn branch_sections(entries: Vec<ws_git::BranchEntry>, starred: &[String]) -> [(Option<&'static str>, Vec<ws_git::BranchEntry>); 4] {
+  // The default branch is always the first section, even when it is starred.
+  let (defaults, rest): (Vec<_>, Vec<_>) = entries.into_iter().partition(|entry| entry.default);
+  let (favorites, rest): (Vec<_>, Vec<_>) = rest.into_iter().partition(|entry| starred.contains(&entry.name));
+  let mut newest: Vec<&ws_git::BranchEntry> = rest.iter().collect();
+  newest.sort_by_key(|entry| std::cmp::Reverse(entry.time));
+  let recent_names: Vec<String> = newest.into_iter().take(RECENT_BRANCHES).map(|entry| entry.name.clone()).collect();
+  let (mut recent, mut others): (Vec<_>, Vec<_>) = rest.into_iter().partition(|entry| recent_names.contains(&entry.name));
+  // The newest first, in the recent branches and among the others; a branch with no known time goes last.
+  recent.sort_by_key(|entry| std::cmp::Reverse(entry.time));
+  others.sort_by_key(|entry| std::cmp::Reverse(entry.time));
+  [(None, defaults), (Some(tr("commonFavorites")), favorites), (Some(tr("commonRecentBranches")), recent), (Some(tr("commonOtherBranches")), others)]
 }
 
 /// What a failed push, pull or fetch says about the account's token, if it says anything: the host turned the token down, or

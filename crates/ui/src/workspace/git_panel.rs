@@ -353,6 +353,7 @@ impl Workspace {
     Some(
       Button::new("git-next-step")
         .primary()
+        .small()
         .w_full()
         .cursor_pointer()
         .icon(Icon::empty().path(icon))
@@ -365,15 +366,16 @@ impl Workspace {
     )
   }
 
-  /// Under the changed files, at the foot of the panel, so that this view starts with a filter and a list as the other two do:
+  /// Right under the view switch, so that the message and its button sit with the panel's other controls above the files:
   /// the message and the one main button, which commits (and pushes, where there is a remote), with the
   /// other ways to commit behind its arrow. With nothing to commit it is the next step of the branch instead.
   fn render_commit_box(&self, git: &Summary, cx: &mut Context<Self>) -> impl IntoElement {
     let palette = colors(cx);
-    let foot = v_flex().flex_none().px_3().py_3().gap_2();
+    // No padding above: the view switch already leaves that room.
+    let area = v_flex().flex_none().px_3().pb_2().gap_1p5();
     if git.changed() == 0 {
       return match self.render_next_step(git, cx) {
-        Some(button) => foot.child(button).into_any_element(),
+        Some(button) => area.child(button).into_any_element(),
         None => div().into_any_element(),
       };
     }
@@ -393,6 +395,7 @@ impl Workspace {
     // Unfilled, the button and its arrow take the line of the message box over them: the Kit's is darker, and fainter on a button
     // that is off, so the three did not match.
     let commit = Button::new("commit")
+      .small()
       .when(filled, |button| button.primary())
       .when(!filled, |button| button.border_color(palette.border))
       .flex_1()
@@ -407,13 +410,14 @@ impl Workspace {
     let authors = self.recent_authors.clone();
     let undoable = git.status().1;
     let caret = Button::new("commit-split-more")
+      .small()
       .when(filled, |button| button.primary())
       .when(!filled, |button| button.border_color(palette.border))
       .dropdown_caret(true)
       .accessibility_label(tr("gitPanelOtherWays"))
       .tooltip(tr("gitPanelOtherWays"))
-      // The arrow is at the foot of the panel, so its menu opens over it.
-      .native_dropdown_menu_with_anchor(Anchor::BottomRight, move |menu: crate::menu::Menu, window, cx| {
+      // The arrow is near the top of the panel, so its menu opens under it.
+      .native_dropdown_menu_with_anchor(Anchor::TopRight, move |menu: crate::menu::Menu, window, cx| {
         let item = |label: String, icon: &'static str, run: fn(&mut Workspace, &mut Window, &mut Context<Workspace>)| {
           let workspace = workspace.clone();
           PopupMenuItem::new(label)
@@ -457,9 +461,7 @@ impl Workspace {
             })
           })
       });
-    // Under a list of files it has the list's background and no line over it, so the two read as one surface.
-    foot
-      .bg(crate::theme::surface(palette.background, cx))
+    area
       .child(
         div()
           .relative()
@@ -467,7 +469,7 @@ impl Workspace {
           .border_1()
           .border_color(palette.border)
           // One line until the message has more; the room on the right is the generator's.
-          .child(gpui_kit::component::input::Textarea::new(&self.commit_message).appearance(false).pr_8())
+          .child(gpui_kit::component::input::Textarea::new(&self.commit_message).small().appearance(false).pr_8())
           .children(self.commit_generate_control(chosen, cx)),
       )
       .child(h_flex().w_full().gap_1().child(commit).child(caret))
@@ -689,7 +691,7 @@ impl Workspace {
       );
     let body = match view {
       GitView::Changes => {
-        v_flex().flex_1().min_h_0().child(self.render_changed_files(git, window, cx)).child(self.render_commit_box(git, cx)).into_any_element()
+        v_flex().flex_1().min_h_0().child(self.render_commit_box(git, cx)).child(self.render_changed_files(git, window, cx)).into_any_element()
       }
       GitView::History => self.render_branch_comparison(cx),
       GitView::Graph => self.render_graph(cx),

@@ -11,117 +11,170 @@ use gpui_kit::component::menu::PopupMenuItem;
 /// How far an avatar of a commit's co-author reaches over the one before it.
 const AVATAR_OVERLAP: Rems = rems(-0.4);
 
+/// What a commit's row shows beyond the commit itself. Only History has these.
+#[derive(Default)]
+pub(super) struct CommitMarks {
+  /// The checked-out branch, on the commit it stands on.
+  pub(super) branch: Option<SharedString>,
+  /// This is the newest commit the remote has.
+  pub(super) published: bool,
+  /// Whether the card with the whole message is wanted, and if so whether it is showing.
+  pub(super) hover: Option<bool>,
+}
+
 impl Workspace {
   /// A list of commits: the subject, who made it and when, the tags on it, and an arrow while the remote does not have it yet.
-  pub(super) fn commit_list(&self, commits: &[CommitInfo], cx: &mut Context<Self>) -> AnyElement {
+  /// `more` scrolls under the last commit: the button for a further page.
+  pub(super) fn commit_list(&self, commits: &[CommitInfo], more: Option<AnyElement>, cx: &mut Context<Self>) -> AnyElement {
     let theme = cx.theme().clone();
-    let palette = colors(cx);
     if commits.is_empty() {
       return Label::new(tr("renderHistoryNoCommits")).px_2().py_2().text_color(theme.muted_foreground).into_any_element();
     }
-    let rows = commits.iter().map(|commit| {
-      let id = commit.id.clone();
-      let selected = self.commit_row_selected(&commit.id);
-      // Only the first letter of a name: the avatar takes two letters from a name of several words. The co-authors follow the author.
-      let names: Vec<&str> = std::iter::once(commit.author.as_str()).chain(commit.co_authors.iter().map(|(name, _)| name.as_str())).collect();
-      // The avatars overlap, each one ringed in the color of the row, as in GitHub Desktop.
-      let ring = if selected { palette.selected } else { palette.background };
-      let avatars: Vec<Div> = names
-        .iter()
-        .enumerate()
-        .map(|(position, name)| {
-          let initial: SharedString = name.trim().chars().take(1).flat_map(char::to_uppercase).collect::<String>().into();
-          div()
-            .flex_none()
-            .rounded_full()
-            .border_1()
-            .border_color(ring)
-            .when(position > 0, |avatar| avatar.ml(AVATAR_OVERLAP))
-            .child(Avatar::new().name(initial).xsmall())
-        })
-        .collect();
-      let (open, files) = self.unfolded_files(&commit.id, cx);
-      // Share the row frame with Search so the two sidebar lists have the same dividers and alignment.
-      let row = crate::components::sidebar_list_row(&palette)
-        .id(SharedString::from(format!("commit-{}", commit.id)))
-        .test_support()
-        .gap_2()
-        .py_1p5()
-        .items_center()
-        // An unfolded row has no line under it: the line moves below its files, which belong to it.
-        .when(open, |row| row.border_b_0())
-        .when(selected, |row| row.bg(palette.selected))
-        .hover(|row| row.bg(if selected { palette.selected_hover } else { palette.hover }))
-        .child(
-          v_flex()
-            .flex_1()
-            .min_w_0()
-            .gap_0p5()
-            .child(Label::new(commit.summary.clone()).font_weight(FontWeight::MEDIUM).overflow_hidden().whitespace_nowrap().text_ellipsis())
-            .child(
-              h_flex().gap_1p5().items_center().child(h_flex().flex_none().items_center().children(avatars)).child(
+    let rows = commits.iter().map(|commit| self.commit_entry(commit, "compare-fold", CommitMarks::default(), cx));
+    let rows: Vec<Div> = rows.collect();
+    let list = v_flex().id("compare-commits").size_full().overflow_y_scroll().track_scroll(&self.history_scroll).children(rows).children(more);
+    crate::components::scrolling_row(list, &self.history_scroll, "compare-scrollbar", cx).into_any_element()
+  }
+
+  /// One commit of a sidebar list and, under it, the files it changed. History and the branch comparison share it, so that a
+  /// commit looks and unfolds the same in both.
+  pub(super) fn commit_entry(&self, commit: &CommitInfo, fold: &str, marks: CommitMarks, cx: &mut Context<Self>) -> Div {
+    let theme = cx.theme().clone();
+    let palette = colors(cx);
+    let id = commit.id.clone();
+    let selected = self.commit_row_selected(&commit.id);
+    // Only the first letter of a name: the avatar takes two letters from a name of several words. The co-authors follow the author.
+    let names: Vec<&str> = std::iter::once(commit.author.as_str()).chain(commit.co_authors.iter().map(|(name, _)| name.as_str())).collect();
+    // The avatars overlap, each one ringed in the color of the row, as in GitHub Desktop.
+    let ring = if selected { palette.selected } else { palette.background };
+    let avatars: Vec<Div> = names
+      .iter()
+      .enumerate()
+      .map(|(position, name)| {
+        let initial: SharedString = name.trim().chars().take(1).flat_map(char::to_uppercase).collect::<String>().into();
+        div()
+          .flex_none()
+          .rounded_full()
+          .border_1()
+          .border_color(ring)
+          .when(position > 0, |avatar| avatar.ml(AVATAR_OVERLAP))
+          .child(Avatar::new().name(initial).xsmall())
+      })
+      .collect();
+    let (open, files) = self.unfolded_files(&commit.id, cx);
+    let CommitMarks { branch, published, hover } = marks;
+    // Share the row frame with Search so the two sidebar lists have the same dividers and alignment.
+    let row = crate::components::sidebar_list_row(&palette)
+      .id(SharedString::from(format!("commit-{}", commit.id)))
+      .relative()
+      .w_full()
+      .min_w_0()
+      .gap_2()
+      .py_1p5()
+      .items_center()
+      // An unfolded row has no line under it: the line moves below its files, which belong to it.
+      .when(open, |row| row.border_b_0())
+      .when(selected, |row| row.bg(palette.selected))
+      .hover(|row| row.bg(if selected { palette.selected_hover } else { palette.hover }))
+      .child(
+        v_flex()
+          .flex_1()
+          .min_w_0()
+          .gap_0p5()
+          .child(Label::new(commit.summary.clone()).font_weight(FontWeight::MEDIUM).overflow_hidden().whitespace_nowrap().text_ellipsis())
+          .child(
+            h_flex()
+              .min_w_0()
+              .gap_1p5()
+              .items_center()
+              // A commit that joins two lines of work says so here, as no graph is drawn beside the list.
+              .when(commit.parents.len() > 1, |line| {
+                line.child(Icon::empty().path("icons/git-merge.svg").size_3p5().flex_none().text_color(theme.muted_foreground))
+              })
+              .child(h_flex().flex_none().items_center().children(avatars))
+              .child(
                 Label::new(format!("{} · {}", names.join(", "), ago_long(commit.time)))
+                  .min_w_0()
                   .text_size(FONT_SIZE_SM)
                   .text_color(theme.muted_foreground)
                   .overflow_hidden()
                   .whitespace_nowrap()
                   .text_ellipsis(),
               ),
-            ),
-        )
-        .children(
-          commit
-            .tags
-            .iter()
-            .take(2)
-            .map(|tag| div().px_1p5().rounded_md().bg(palette.hover).text_size(FONT_SIZE_SM).text_color(theme.muted_foreground).child(tag.clone())),
-        )
-        .when(commit.unpushed, |row| {
-          row.child(
-            div()
-              .id(SharedString::from(format!("unpushed-{}", commit.id)))
-              .size_5()
-              .flex()
-              .flex_none()
-              .items_center()
-              .justify_center()
-              .rounded_full()
-              .bg(palette.hover)
-              .tooltip(|window, cx| Tooltip::new(tr("historyNotPushedYet")).build(window, cx))
-              .child(Icon::empty().path("icons/arrow-up.svg").size_4().text_color(theme.muted_foreground)),
-          )
-        })
-        // The arrow says that there is more under the row, and turns up while that is shown.
-        .child(
-          Icon::empty()
-            .path(if open { "icons/chevron-up.svg" } else { "icons/chevron-down.svg" })
-            .size_4()
+          ),
+      )
+      .children(commit.tags.iter().take(2).map(|tag| {
+        div()
+          .flex_none()
+          .max_w_24()
+          .overflow_hidden()
+          .whitespace_nowrap()
+          .text_ellipsis()
+          .px_1p5()
+          .rounded_md()
+          .bg(palette.hover)
+          .text_size(FONT_SIZE_SM)
+          .text_color(theme.muted_foreground)
+          .child(tag.clone())
+      }))
+      // The checked-out branch, on the commit it stands on.
+      .children(branch.map(|branch| {
+        h_flex()
+          .flex_none()
+          .max_w_32()
+          .px_1p5()
+          .gap_1()
+          .items_center()
+          .rounded_md()
+          .bg(palette.accent)
+          .text_size(FONT_SIZE_SM)
+          .text_color(palette.on_accent)
+          .child(Icon::empty().path("icons/git-branch.svg").size_3().flex_none())
+          .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(branch))
+      }))
+      // Where the remote's branch stands.
+      .when(published, |row| row.child(Icon::empty().path("icons/cloud.svg").size_3p5().flex_none().text_color(palette.modified)))
+      .when(commit.unpushed, |row| {
+        row.child(
+          div()
+            .id(SharedString::from(format!("unpushed-{}", commit.id)))
+            .size_5()
+            .flex()
             .flex_none()
-            .text_color(theme.muted_foreground),
+            .items_center()
+            .justify_center()
+            .rounded_full()
+            .bg(palette.hover)
+            .tooltip(|window, cx| Tooltip::new(tr("historyNotPushedYet")).build(window, cx))
+            .child(Icon::empty().path("icons/arrow-up.svg").size_4().text_color(theme.muted_foreground)),
         )
-        // A click shows the commit and unfolds its files, as in History; another one folds them.
-        .on_click(cx.listener(move |this, _, _, cx| {
-          this.select_commit(id.clone(), cx);
-          this.toggle_commit_files(id.clone(), cx);
-        }))
-        .native_context_menu(self.commit_menu(commit, cx), cx);
-      v_flex()
-        .flex_none()
+      })
+      // The arrow says that there is more under the row, and turns up while that is shown.
+      .child(
+        Icon::empty()
+          .path(if open { "icons/chevron-up.svg" } else { "icons/chevron-down.svg" })
+          .size_4()
+          .flex_none()
+          .text_color(theme.muted_foreground),
+      )
+      // A click shows the commit and unfolds its files; another one folds them.
+      .on_click(cx.listener(move |this, _, _, cx| {
+        this.select_commit(id.clone(), cx);
+        this.toggle_commit_files(id.clone(), cx);
+      }));
+    // The card beside the row goes on before the menu, which wraps the row and takes no further handlers.
+    let row = match hover {
+      Some(hover) => self.with_commit_card(row, commit, hover, cx),
+      None => row,
+    };
+    let row = row.test_support().native_context_menu(self.commit_menu(commit, cx), cx);
+    v_flex().flex_none().w_full().min_w_0().when(open, |entry| entry.border_b_1().border_color(crate::theme::row_divider(&palette))).child(row).child(
+      Collapsible::new()
         .w_full()
-        .min_w_0()
-        .when(open, |entry| entry.border_b_1().border_color(crate::theme::row_divider(&palette)))
-        .child(row)
-        .child(
-          Collapsible::new()
-            .w_full()
-            .motion_id(SharedString::from(format!("compare-fold-{}", commit.id)))
-            .open(open)
-            .content(v_flex().w_full().min_w_0().children(files)),
-        )
-    });
-    let rows: Vec<Div> = rows.collect();
-    let list = v_flex().id("compare-commits").size_full().overflow_y_scroll().track_scroll(&self.history_scroll).children(rows);
-    crate::components::scrolling_row(list, &self.history_scroll, "compare-scrollbar", cx).into_any_element()
+        .motion_id(SharedString::from(format!("{fold}-{}", commit.id)))
+        .open(open)
+        .content(v_flex().w_full().min_w_0().children(files)),
+    )
   }
 
   /// The right-click menu of a commit: reverting, branching, rewriting, tagging and copying.
@@ -353,7 +406,12 @@ impl Workspace {
             .child(Label::new(format!("{}↓ {}↑", branch.behind, branch.ahead)).text_size(FONT_SIZE_XS).text_color(theme.muted_foreground)),
         )
         // The star sits at the right edge of the row.
-        .child(branch_favorite_button(&branch.name, starred.contains(&branch.name), cx))
+        .child({
+          let (this, branch_name) = (cx.entity(), branch.name.clone());
+          branch_favorite_button(&branch.name, starred.contains(&branch.name), cx, move |_, _, cx| {
+            this.update(cx, |this, cx| this.toggle_favorite_branch(&branch_name, cx))
+          })
+        })
         .on_click(cx.listener(move |this, _, window, cx| this.choose_compare_branch(name.clone(), window, cx)))
         .into_any_element()
     };
@@ -404,11 +462,23 @@ impl Workspace {
         .child(Label::new(tr("renderHistoryComparing")).text_color(theme.muted_foreground))
         .into_any_element(),
       Some(found) => {
-        let commits = match view.side {
-          CompareSide::Behind => &found.behind,
-          CompareSide::Ahead => &found.ahead,
+        let (commits, count) = match view.side {
+          CompareSide::Behind => (&found.behind, found.behind_count),
+          CompareSide::Ahead => (&found.ahead, found.ahead_count),
         };
-        div().flex_1().min_h_0().flex().flex_col().child(self.commit_list(commits, cx)).into_any_element()
+        // The button stands under the last commit while the side has more than are listed.
+        let more = (commits.len() < count).then(|| {
+          div()
+            .flex_none()
+            .w_full()
+            .p_3()
+            .child(
+              crate::components::load_more_button("compare-more", trf("graphLoadHistoryPage", &[&HISTORY_PAGE]), view.loading_more)
+                .on_click(cx.listener(|this, _, window, cx| this.load_more_compare(window, cx))),
+            )
+            .into_any_element()
+        });
+        div().flex_1().min_h_0().flex().flex_col().child(self.commit_list(commits, more, cx)).into_any_element()
       }
     };
     let bold = |text: String| Label::new(text).font_weight(FontWeight::SEMIBOLD);
