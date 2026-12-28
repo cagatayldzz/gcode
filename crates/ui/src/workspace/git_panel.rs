@@ -366,18 +366,12 @@ impl Workspace {
     )
   }
 
-  /// Right under the view switch, so that the message and its button sit with the panel's other controls above the files:
-  /// the message and the one main button, which commits (and pushes, where there is a remote), with the
-  /// other ways to commit behind its arrow. With nothing to commit it is the next step of the branch instead.
-  fn render_commit_box(&self, git: &Summary, cx: &mut Context<Self>) -> impl IntoElement {
+  /// The bar over the diff: the message and, beside it, the one main button, which commits (and pushes, where there is a remote),
+  /// with the other ways to commit behind its arrow. It is there only while there is something to commit.
+  pub(super) fn render_commit_bar(&self, git: &Summary, cx: &mut Context<Self>) -> Option<AnyElement> {
     let palette = colors(cx);
-    // No padding above: the view switch already leaves that room.
-    let area = v_flex().flex_none().px_3().pb_2().gap_1p5();
     if git.changed() == 0 {
-      return match self.render_next_step(git, cx) {
-        Some(button) => area.child(button).into_any_element(),
-        None => div().into_any_element(),
-      };
+      return None;
     }
     let chosen = git.changes.iter().filter(|change| !self.excluded.contains(&change.path)).count();
     let staged = git.changes.iter().filter(|change| change.staged).count();
@@ -398,7 +392,6 @@ impl Workspace {
       .small()
       .when(filled, |button| button.primary())
       .when(!filled, |button| button.border_color(palette.border))
-      .flex_1()
       .cursor_pointer()
       .icon(IconName::Check)
       .label(label)
@@ -416,7 +409,7 @@ impl Workspace {
       .dropdown_caret(true)
       .accessibility_label(tr("gitPanelOtherWays"))
       .tooltip(tr("gitPanelOtherWays"))
-      // The arrow is near the top of the panel, so its menu opens under it.
+      // The arrow is near the top of the window, so its menu opens under it.
       .native_dropdown_menu_with_anchor(Anchor::TopRight, move |menu: crate::menu::Menu, window, cx| {
         let item = |label: String, icon: &'static str, run: fn(&mut Workspace, &mut Window, &mut Context<Workspace>)| {
           let workspace = workspace.clone();
@@ -461,19 +454,34 @@ impl Workspace {
             })
           })
       });
-    area
-      .child(
-        div()
-          .relative()
-          .rounded(cx.theme().radius)
-          .border_1()
-          .border_color(palette.border)
-          // One line until the message has more; the room on the right is the generator's.
-          .child(gpui_kit::component::input::Textarea::new(&self.commit_message).small().appearance(false).pr_8())
-          .children(self.commit_generate_control(chosen, cx)),
-      )
-      .child(h_flex().w_full().gap_1().child(commit).child(caret))
-      .into_any_element()
+    Some(
+      h_flex()
+        .id("commit-bar")
+        .test_support()
+        .flex_none()
+        .w_full()
+        .px_3()
+        .py_2()
+        .gap_2()
+        // A longer message grows the box downwards while the button stays level with its first line.
+        .items_start()
+        .border_b_1()
+        .border_color(palette.border)
+        .child(
+          div()
+            .relative()
+            .flex_1()
+            .min_w_0()
+            .rounded(cx.theme().radius)
+            .border_1()
+            .border_color(palette.border)
+            // One line until the message has more; the room on the right is the generator's.
+            .child(gpui_kit::component::input::Textarea::new(&self.commit_message).small().appearance(false).pr_8())
+            .children(self.commit_generate_control(chosen, cx)),
+        )
+        .child(h_flex().flex_none().gap_1().child(commit).child(caret))
+        .into_any_element(),
+    )
   }
 
   /// The filter, then the heading of the files with the box that includes them all, and the rows.
@@ -548,7 +556,19 @@ impl Workspace {
       .flex_1()
       .min_h_0()
       .when(git.changed() > FILTER_AFTER, |files| {
-        files.child(div().flex_none().px_3().pb_2().child(crate::components::filter_input(&self.changes_filter, cx)))
+        // Drawn as the search of the conversations: no box of its own, set off by a line above and below.
+        files.child(
+          h_flex()
+            .flex_none()
+            .h_10()
+            .px_3()
+            .gap_1()
+            .items_center()
+            .border_y_1()
+            .border_color(colors(cx).border)
+            .child(Icon::new(IconName::Search).size_3p5().flex_none().text_color(cx.theme().muted_foreground))
+            .child(div().flex_1().min_w_0().child(gpui_kit::component::input::Input::new(&self.changes_filter).appearance(false))),
+        )
       })
       .child(
         // The select-all box at the left and the list or tree switch at the right, with a line under them that sets them off the files.
@@ -691,7 +711,15 @@ impl Workspace {
       );
     let body = match view {
       GitView::Changes => {
-        v_flex().flex_1().min_h_0().child(self.render_commit_box(git, cx)).child(self.render_changed_files(git, window, cx)).into_any_element()
+        // With nothing to commit the next step of the branch is offered here; the message and its button are over the diff.
+        let next = (git.changed() == 0).then(|| self.render_next_step(git, cx)).flatten();
+        v_flex()
+          .flex_1()
+          .min_h_0()
+          // No padding above: the view switch already leaves that room.
+          .children(next.map(|button| v_flex().flex_none().px_3().pb_2().child(button)))
+          .child(self.render_changed_files(git, window, cx))
+          .into_any_element()
       }
       GitView::History => self.render_branch_comparison(cx),
       GitView::Graph => self.render_graph(cx),
