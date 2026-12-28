@@ -172,8 +172,10 @@ A run cancelled by hand stays cancelled. Only the releases ask for macOS runners
 ### Build caches
 
 A release build takes a few minutes with its Rust cache and about a quarter of an hour without. GitHub keeps 10 GB of cache per
-repository and drops the least recently used entries beyond that, and entries unused for seven days. So only **CI** and the release
-builds keep a cache; **Quality** compiles from scratch, so it does not run per change, only weekly and by hand.
+repository and drops the least recently used entries beyond that, and entries unused for seven days. So only **CI**, the release
+builds and the release's macOS and Windows tests keep a cache; **Quality** compiles from scratch, so it does not run per change, only
+weekly and by hand. A cache is written once under its key and never updated, so the test caches are saved only after everything has
+compiled: a cancelled run would otherwise leave a partial one that every later release starts from.
 
 ### Failures and retries
 
