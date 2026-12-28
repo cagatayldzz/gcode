@@ -106,7 +106,7 @@ compiles every package of the workspace with its tests and benchmarks on each pl
 | `workspace/file_actions.rs` | the file menu: cut/copy/paste, rename, delete, reveal, timeline |
 | `workspace/changes.rs` | the list of changed files: discard, commit |
 | `workspace/commit.rs` | updates, account connection, commit message generation |
-| `workspace/git.rs` | Git state: sync button, pull requests, branch menu |
+| `workspace/git.rs` | Git state: sync button, pull request form, branch menu |
 | `workspace/git_history.rs` | the History view: reading commits, tags, undo and comparing with a branch |
 | `workspace/branches.rs` | branch actions: switch with changes, stash prompts, rename, delete; commit actions: revert, cherry-pick, branch from commit, amend, co-authors, ignore rules |
 | `workspace/search.rs` | project search and replacement |

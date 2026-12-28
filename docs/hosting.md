@@ -212,8 +212,7 @@ has (`https`, `ssh://`, `git@host:…`, with or without `.git`). The interface d
 
 ## Pull requests in the interface
 
-`Workspace::load_pull_requests` lists open PRs for the branch menu (state `PullRequests::{Idle, Loading, Failed, Loaded}`);
-`PullRequestForm` creates one, and the repository's default branch comes from `default_branch`. The branch must be published first.
+The branch menu lists branches only. `PullRequestForm` creates a pull request, and the repository's default branch comes from `default_branch`. The branch must be published first.
 
 ## Requests of extensions
 
