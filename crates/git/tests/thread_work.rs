@@ -61,3 +61,15 @@ fn work_goes_on_top_of_a_target_that_moved_on() {
   assert_eq!(git(&root, &["show", "origin/main:a.txt"]), "one\ntwo");
   assert_eq!(git(&root, &["show", "origin/main:b.txt"]), "other");
 }
+
+#[test]
+fn work_reaches_several_branches_when_the_base_goes_last() {
+  let (_directory, root) = repository();
+  git(&root, &["push", "origin", "main:develop"]);
+  for target in ["develop", "release", "main"] {
+    push_work(&root, "gc-1", "main", target, None).unwrap();
+  }
+  for target in ["origin/develop:a.txt", "origin/release:a.txt", "origin/main:a.txt"] {
+    assert_eq!(git(&root, &["show", target]), "one\ntwo");
+  }
+}

@@ -441,9 +441,49 @@ impl Workspace {
     let initial = chat.read(cx).conversation.own_branch().unwrap_or_default().to_owned();
     // The same dialog creates the first branch and renames a later one.
     let title = if initial.is_empty() { tr("commonCreateBranch") } else { tr("workBranchesEditBranch") };
-    self.ask_name(title, tr("commonBranchName"), tr("branchesUsedForThread"), &initial, window, cx, {
-      move |this, name, window, cx| this.apply_branch_name(&chat, name.trim(), window, cx)
+    let project = chat.read(cx).conversation.project.clone();
+    let starred = self.projects.favorite_branches(&project).contains(&initial);
+    // Stays unset until the checkbox is clicked: a typed name may be a branch that is starred already, which must keep its star.
+    let choice: Rc<Cell<Option<bool>>> = Rc::default();
+    let shown = choice.clone();
+    let checkbox = move |_: &mut Window, _: &mut App| {
+      let choice = shown.clone();
+      let checkbox = Checkbox::new("thread-branch-favorite").label(tr("commonAddToFavorites")).checked(shown.get().unwrap_or(starred));
+      Some(
+        checkbox
+          .on_click(move |checked, window, _| {
+            choice.set(Some(*checked));
+            window.refresh();
+          })
+          .into_any_element(),
+      )
+    };
+    self.ask_name_with(title, tr("commonBranchName"), tr("branchesUsedForThread"), &initial.clone(), checkbox, window, cx, {
+      move |this, name, window, cx| {
+        let name = name.trim();
+        this.apply_branch_name(&chat, name, window, cx)?;
+        this.star_thread_branch(&project, &initial, name, choice.get(), cx);
+        Ok(())
+      }
     });
+  }
+
+  /// Keeps the star of a conversation's branch after it got the name `name`: what the user ticked (`choice`), else the star of
+  /// the branch `old` when that one was renamed.
+  fn star_thread_branch(&mut self, project: &Path, old: &str, name: &str, choice: Option<bool>, cx: &mut Context<Self>) {
+    // A thread that moved to another branch leaves the old one where it was; only a renamed branch is gone.
+    let renamed = !old.is_empty() && old != name && !ws_git::has_branch(project, old);
+    let starred = |branch: &str| self.projects.favorite_branches(project).iter().any(|favorite| favorite == branch);
+    let carried = renamed && starred(old);
+    let wanted = choice.or(carried.then_some(true));
+    if renamed {
+      self.projects.set_favorite_branch(project, old, false);
+    }
+    if let Some(wanted) = wanted {
+      self.projects.set_favorite_branch(project, name, wanted);
+    }
+    self.persist_projects(cx);
+    cx.notify();
   }
 
   /// Names a conversation's branch: renames the one it has, else creates it at the checked-out commit without switching to it, so
