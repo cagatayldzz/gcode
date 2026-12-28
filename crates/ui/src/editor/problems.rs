@@ -11,6 +11,9 @@ use ws_language::{Problem, Server, Session, Severity, UpdateKind};
 /// Identifies the notice that offers a language server, so the button can close it.
 struct LanguageServerOffer;
 
+/// Identifies the notice about a server that could not start, one per language, so it is not stacked twice.
+struct LanguageServerUnavailable;
+
 /// How long typing pauses before the language server is told the new text.
 const SYNC_DELAY: Duration = Duration::from_millis(300);
 
@@ -275,12 +278,24 @@ impl EditorPanel {
       let reason = if detail.is_empty() { tr("problemsStoppedRight").to_string() } else { detail.trim_end_matches('.').to_string() };
       // A program that is simply not installed gets a short sentence with the fix, not the toolchain's own long error.
       let missing = ["Unknown binary", "not found", "No such file"].iter().any(|marker| reason.contains(marker));
-      let message = if missing && !install.is_empty() {
-        trf("problemsLanguageServerNot", &[&server.family, &install])
+      // A missing program is only something to install, so it warns; any other reason is shown as a failure.
+      let notice = if missing && !install.is_empty() {
+        crate::warning(trf("problemsLanguageServerNot", &[&server.family, &install]))
       } else {
-        trf("problemsLanguageServerFailed", &[&server.family, &reason, &install])
+        crate::failure(trf("problemsLanguageServerFailed", &[&server.family, &reason, &install]))
       };
-      window.push_notification(crate::failure(message), cx);
+      // Both are set right on the Language servers page, so the notice leads there and closes, and stays until then.
+      let panel = cx.weak_entity();
+      let notice = notice.id1::<LanguageServerUnavailable>(server.family).action(move |_, _, cx| {
+        let panel = panel.clone();
+        Button::new("open-language-server-settings").small().outline().label(tr("problemsOpenSettings")).on_click(cx.listener(
+          move |notice, _, window, cx| {
+            notice.dismiss(window, cx);
+            let _ = panel.update(cx, |_, cx| cx.emit(LanguageSettingsRequested));
+          },
+        ))
+      });
+      window.push_notification(notice, cx);
       return None;
     }
     let wait = self.language_restarts.entry(server.key()).or_default().next(std::time::Instant::now());

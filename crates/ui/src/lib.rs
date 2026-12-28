@@ -536,3 +536,12 @@ pub(crate) fn failure(message: impl Into<gpui::SharedString>) -> gpui_kit::compo
   notification_log::record(&message);
   gpui_kit::component::notification::Notification::error(message)
 }
+
+/// A warning notification, for something the user can set right (a missing program) rather than something that broke. It is
+/// recorded like a failure, so it can still be found after it is closed.
+pub(crate) fn warning(message: impl Into<gpui::SharedString>) -> gpui_kit::component::notification::Notification {
+  let message = message.into();
+  ws_activity::error("ui", || message.to_string());
+  notification_log::record(&message);
+  gpui_kit::component::notification::Notification::warning(message)
+}

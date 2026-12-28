@@ -663,6 +663,8 @@ pub struct Workspace {
   compare_open: bool,
   compare_filter: Entity<InputState>,
   compare_epoch: u64,
+  /// Counts the reads of the branch list, so an older one is not shown.
+  compare_choices_epoch: u64,
   /// A branch is being merged into the current one.
   merge_task: Option<Task<()>>,
   stash_task: Option<Task<()>>,
@@ -825,6 +827,8 @@ pub struct Workspace {
   _buffer_edited: Subscription,
   /// Shows a clicked step of the path above the text in the Explorer.
   _breadcrumb: Subscription,
+  /// Opens Settings when a notice of the main editor group asks for the language servers.
+  _language_settings: Subscription,
   /// Explains why ⌘-click found nothing when language servers are not approved or not found.
   _language_hint: Subscription,
   _refresh_task: Task<()>,

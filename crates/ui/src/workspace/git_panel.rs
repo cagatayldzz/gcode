@@ -376,14 +376,15 @@ impl Workspace {
     )
   }
 
-  /// Over the changed files: the message and the one main button, which commits (and pushes, where there is a remote), with the
+  /// Under the changed files, at the foot of the panel, so that this view starts with a filter and a list as the other two do:
+  /// the message and the one main button, which commits (and pushes, where there is a remote), with the
   /// other ways to commit behind its arrow. With nothing to commit it is the next step of the branch instead.
   fn render_commit_box(&self, git: &Summary, cx: &mut Context<Self>) -> impl IntoElement {
     let palette = colors(cx);
-    let head = v_flex().flex_none().px_3().pb_3().gap_2().border_b_1().border_color(palette.border);
+    let foot = v_flex().flex_none().px_3().py_3().gap_2().border_t_1().border_color(palette.border);
     if git.changed() == 0 {
       return match self.render_next_step(git, cx) {
-        Some(button) => head.child(button).into_any_element(),
+        Some(button) => foot.child(button).into_any_element(),
         None => div().into_any_element(),
       };
     }
@@ -461,7 +462,7 @@ impl Workspace {
             })
           })
       });
-    head
+    foot
       .child(
         div()
           .relative()
@@ -476,7 +477,7 @@ impl Workspace {
       .into_any_element()
   }
 
-  /// The heading of the files with the box that includes them all, then the filter and the rows.
+  /// The filter, then the heading of the files with the box that includes them all, and the rows.
   fn render_changed_files(&self, git: &Summary, window: &Window, cx: &mut Context<Self>) -> AnyElement {
     let muted = cx.theme().muted_foreground;
     if git.changed() == 0 && self.switching_branch.is_none() {
@@ -548,7 +549,7 @@ impl Workspace {
       .flex_1()
       .min_h_0()
       .when(git.changed() > FILTER_AFTER, |files| {
-        files.child(div().flex_none().px_3().pb_1().child(crate::components::soft_input(&self.changes_filter, cx).small()))
+        files.child(div().flex_none().px_3().pb_2().child(crate::components::filter_input(&self.changes_filter, cx)))
       })
       .child(
         // The select-all box at the left and the list or tree switch at the right, with a line under them that sets them off the files.
@@ -621,21 +622,27 @@ impl Workspace {
     v_flex().flex_1().min_h_0().child(body).into_any_element()
   }
 
-  /// The comparison with another branch: the field that chooses it, then the branches to choose from or the commits of both sides.
+  /// The comparison with another branch: the branches to choose from, or the chosen one above the commits of both sides.
   fn render_branch_comparison(&self, cx: &mut Context<Self>) -> AnyElement {
-    let body = if self.compare_open {
-      self.render_compare_choices(cx)
-    } else if let Some(view) = &self.compare {
-      self.render_compare(view, cx)
-    } else {
-      Label::new(tr("gitPanelChooseBranch")).px_3().py_2().text_color(cx.theme().muted_foreground).into_any_element()
+    let body = match &self.compare {
+      Some(view) if !self.compare_open => {
+        v_flex().flex_1().min_h_0().gap_2().child(self.render_compare_target(view, cx)).child(self.render_compare(view, cx)).into_any_element()
+      }
+      _ => {
+        let current = self.git.as_ref().map(|git| git.branch.clone()).unwrap_or_default();
+        v_flex()
+          .flex_1()
+          .min_h_0()
+          .child(div().flex_none().px_3().pb_2().child(self.render_compare_field(cx)))
+          // What choosing a row of the list does.
+          .child(
+            Label::new(trf("gitPanelCompareWith", &[&current])).flex_none().px_3().text_size(FONT_SIZE_SM).text_color(cx.theme().muted_foreground),
+          )
+          .child(v_flex().flex_1().min_h_0().child(self.render_compare_choices(cx)))
+          .into_any_element()
+      }
     };
-    v_flex()
-      .flex_1()
-      .min_h_0()
-      .child(div().flex_none().px_3().pb_2().child(self.render_compare_field(cx)))
-      .child(v_flex().flex_1().min_h_0().child(body))
-      .into_any_element()
+    v_flex().flex_1().min_h_0().child(body).into_any_element()
   }
 
   /// The whole Git tab; `None` without a repository.
@@ -664,7 +671,7 @@ impl Workspace {
             GitView::History => 1,
             GitView::Graph => 2,
           })
-          .on_click(cx.listener(|this, index: &usize, window, cx| {
+          .on_click(cx.listener(|this, index: &usize, _, cx| {
             if *index == 0 {
               this.set_git_view(GitView::Changes, cx);
               this.ensure_graph(cx);
@@ -674,10 +681,6 @@ impl Workspace {
               this.ensure_graph(cx);
             } else {
               this.set_git_view(GitView::History, cx);
-              // Nothing chosen yet: offer the branches at once.
-              if this.compare.is_none() {
-                this.open_compare_list(window, cx);
-              }
             }
           }))
           .children([
@@ -688,7 +691,7 @@ impl Workspace {
       );
     let body = match view {
       GitView::Changes => {
-        v_flex().flex_1().min_h_0().child(self.render_commit_box(git, cx)).child(self.render_changed_files(git, window, cx)).into_any_element()
+        v_flex().flex_1().min_h_0().child(self.render_changed_files(git, window, cx)).child(self.render_commit_box(git, cx)).into_any_element()
       }
       GitView::History => self.render_branch_comparison(cx),
       GitView::Graph => self.render_graph(cx),

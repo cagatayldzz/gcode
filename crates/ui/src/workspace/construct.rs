@@ -11,7 +11,7 @@ use crate::{
   all_changes::AllChanges,
   change_view::ChangeView,
   commit_view::CommitView,
-  editor::{ActiveTab, BreadcrumbClicked, BufferEdited, EditorPanel, LanguageHint, OpenLocation},
+  editor::{ActiveTab, BreadcrumbClicked, BufferEdited, EditorPanel, LanguageHint, LanguageSettingsRequested, OpenLocation},
   extensions,
   settings::settings_for,
   theme::apply_theme,
@@ -225,6 +225,7 @@ impl Workspace {
       compare_open: false,
       compare_filter: compare_filter.clone(),
       compare_epoch: 0,
+      compare_choices_epoch: 0,
       merge_task: None,
       stash_task: None,
       stage_task: None,
@@ -385,9 +386,9 @@ impl Workspace {
         cx.observe_global_in::<extensions::ExtensionState>(window, |this, window, cx| this.reconcile_extension_views(window, cx)),
         // Choosing an extension shows its page in the main area.
         cx.subscribe(&extensions_panel, |_, _, _: &extensions::ExtensionSelected, cx| cx.notify()),
-        // Choosing the field lists the branches; typing narrows them; Enter takes the first one.
+        // Choosing the field lists the branches if they are not listed yet; typing narrows them; Enter takes the first one.
         cx.subscribe_in(&compare_filter, window, |this, _, event: &InputEvent, window, cx| match event {
-          InputEvent::Focus => this.open_compare_list(window, cx),
+          InputEvent::Focus => this.open_compare_list(cx),
           InputEvent::PressEnter { .. } => this.choose_first_compare_branch(window, cx),
           _ => cx.notify(),
         }),
@@ -506,6 +507,9 @@ impl Workspace {
         this.open_definition(target, window, cx);
       }),
       _breadcrumb: cx.subscribe(&editor_panel, |this, _, step: &BreadcrumbClicked, cx| this.show_breadcrumb_step(step.0.clone(), cx)),
+      _language_settings: cx.subscribe_in(&editor_panel, window, |this, _, _: &LanguageSettingsRequested, window, cx| {
+        this.open_settings_page("Language servers", window, cx);
+      }),
       _language_hint: cx.subscribe_in(&editor_panel, window, |this, _, hint: &LanguageHint, window, cx| {
         this.explain_language_servers(hint, window, cx);
       }),

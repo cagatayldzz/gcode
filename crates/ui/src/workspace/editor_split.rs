@@ -171,6 +171,10 @@ impl Workspace {
         this.schedule_autosave(edit.0.clone(), window, cx);
       }),
       cx.subscribe_in(&editor, window, |this, _, step: &BreadcrumbClicked, _, cx| this.show_breadcrumb_step(step.0.clone(), cx)),
+      // A notice of this group leads to the same Settings page as one of the main group.
+      cx.subscribe_in(&editor, window, |this, _, _: &crate::editor::LanguageSettingsRequested, window, cx| {
+        this.open_settings_page("Language servers", window, cx);
+      }),
       cx.subscribe_in(&editor, window, |this, _, target: &OpenLocation, window, cx| {
         this.open_definition(target, window, cx);
       }),

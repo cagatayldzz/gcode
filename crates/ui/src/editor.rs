@@ -267,6 +267,12 @@ pub(crate) struct BreadcrumbClicked(pub PathBuf);
 
 impl EventEmitter<BreadcrumbClicked> for EditorPanel {}
 
+/// A notice about a language server asked for its page in Settings, which only the window can open.
+pub(crate) struct LanguageSettingsRequested;
+
+// The panel cannot open Settings itself, so both editor groups report the request to the window.
+impl EventEmitter<LanguageSettingsRequested> for EditorPanel {}
+
 impl EventEmitter<ActiveTab> for EditorPanel {}
 
 /// Owns one group of editor tabs, buffers, previews, and file-specific background work.
