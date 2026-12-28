@@ -100,21 +100,13 @@ pub(crate) struct SpinButton {
   id: SharedString,
   button: Button,
   tint: Hsla,
-  /// Whether the mark is drawn at the size of the icons in the status bar.
-  small_mark: bool,
   on_click: Click,
 }
 
 impl SpinButton {
   /// `button` is the button without its mark; `id` keeps the count of clicks and must be its own.
   pub fn new(id: impl Into<SharedString>, button: Button, tint: Hsla, on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Self {
-    Self { id: id.into(), button, tint, small_mark: false, on_click: Rc::new(on_click) }
-  }
-
-  /// Draws the mark a step smaller, so that it matches the icons beside it where they are small.
-  pub fn small_mark(mut self) -> Self {
-    self.small_mark = true;
-    self
+    Self { id: id.into(), button, tint, on_click: Rc::new(on_click) }
   }
 }
 
@@ -123,8 +115,7 @@ impl RenderOnce for SpinButton {
   fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
     let turns = window.use_keyed_state(self.id, cx, |_, _| 0usize);
     let count = *turns.read(cx);
-    let icon = Icon::empty().path(REFRESH_ICON).text_color(self.tint);
-    let icon = if self.small_mark { icon.size_3p5() } else { icon.size_4() };
+    let icon = Icon::empty().path(REFRESH_ICON).text_color(self.tint).size_4();
     let icon = match count {
       0 => icon.into_any_element(),
       _ => icon

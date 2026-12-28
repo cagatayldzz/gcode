@@ -8,7 +8,7 @@ use crate::{
   account_names,
   agent_accounts::Key,
   assistants::{enabled, Assistant},
-  components::{CardRequest, SpinButton},
+  components::CardRequest,
   menu::{DropdownButton, Menu, MenuButton as _},
   usage_window::{limit_bar, now, passed_share, Answer, FIVE_HOURS, WEEK},
 };
@@ -18,15 +18,6 @@ use gpui_kit::{
 };
 use ws_conversation::{reset_time, Limit, Usage};
 use ws_storage::ProjectAction;
-
-/// What the popover of the usage meter shows.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum UsagePage {
-  /// The two limits of the account in use.
-  Limits,
-  /// The accounts of its assistant, to choose another.
-  Accounts,
-}
 
 /// The actions at the right of a conversation's header. A view of its own, drawn by the window, which knows the project, its
 /// servers and its actions; the conversation only places it.
@@ -168,7 +159,7 @@ impl Workspace {
   }
 
   /// The meter of the account's limits, which opens its popover. It follows what conversations report and the regular questions,
-  /// so it has no refresh button of its own; that one is in the popover. `None` without an account whose limits can be asked for.
+  /// so it has no refresh button; opening it asks again. `None` without an account whose limits can be asked for.
   pub(super) fn render_footer_usage(&self, cx: &mut Context<Self>) -> Option<Div> {
     let (assistant, account) = self.footer_account(cx)?;
     // Only an assistant with an adapter can say what its limits are.
@@ -204,13 +195,13 @@ impl Workspace {
       .anchor(Anchor::BottomLeft)
       .p_0()
       .rounded_md()
-      .open(self.footer_usage.is_some())
+      .open(self.footer_usage)
       .on_open_change({
         let workspace = workspace.clone();
         move |open, _, cx| {
           let open = *open;
           workspace.update(cx, |this, cx| {
-            this.footer_usage = open.then_some(UsagePage::Limits);
+            this.footer_usage = open;
             // Looking is a request for current figures of every account.
             if open {
               this.refresh_usage(cx);
@@ -222,104 +213,20 @@ impl Workspace {
       .trigger(trigger)
       .content(move |_, _, cx| workspace.update(cx, |this, cx| this.render_usage_popover(cx)));
     // The area stays lit while the popover it opened is on screen.
-    let open = self.footer_usage.is_some();
+    let open = self.footer_usage;
     Some(h_flex().items_center().rounded_md().when(open, |area| area.bg(palette.hover)).hover(|area| area.bg(palette.hover)).child(popover))
   }
 
-  /// The content of the popover: the limits of the account in use, or the accounts to choose from.
+  /// The content of the popover: every account of the assistant with its limits, the one in use ticked, and the ways to add and
+  /// manage them.
   fn render_usage_popover(&self, cx: &mut Context<Self>) -> Div {
     let content = v_flex().w_80().p_3().gap_2().text_size(FONT_SIZE_SM);
-    let Some((assistant, account)) = self.footer_account(cx) else { return content };
-    match self.footer_usage {
-      Some(UsagePage::Accounts) => self.render_usage_accounts(content, assistant, account, cx),
-      _ => self.render_usage_limits(content, assistant, account, cx),
-    }
-  }
-
-  /// The first page: which account, and a card for each of its limits.
-  fn render_usage_limits(&self, content: Div, assistant: Assistant, account: Option<String>, cx: &mut Context<Self>) -> Div {
-    let palette = colors(cx);
-    let muted = palette.text_secondary;
-    let usage = self.known_usage(&(assistant.id.clone(), account.clone()), cx);
-    let labels = account_names::labels(&self.settings.read(cx).preferences.agents, &assistant.id, cx);
-    let label = labels.into_iter().find(|(id, _)| *id == account).map(|(_, label)| label).unwrap_or_default();
-    // An account that was only reported by a conversation has not answered, so there is no time to tell.
-    let updated = (usage.read_at > 0).then(|| trf("footerUpdated", &[&(now().saturating_sub(usage.read_at) / 60)]));
-    // Asks for the figures again, beside the time of the last answer that it renews.
-    let refresh = SpinButton::new(
-      "footer-usage-refresh",
-      Button::new("footer-usage-refresh").ghost().xsmall().cursor_pointer().tooltip(tr("commonRefresh")).accessibility_label(tr("commonRefresh")),
-      muted,
-      {
-        let workspace = cx.entity();
-        move |_, _, cx| workspace.update(cx, |this, cx| this.refresh_usage(cx))
-      },
-    )
-    .small_mark();
-    let head = h_flex()
-      .gap_2p5()
-      .items_center()
-      .child(crate::model_card::agent_icon(assistant.icon.as_deref(), cx).size_5())
-      .child(
-        v_flex()
-          .flex_1()
-          .min_w_0()
-          .child(div().font_weight(FontWeight::SEMIBOLD).child(trf("footerUsageTitle", &[&assistant.name])))
-          .children(updated.map(|updated| div().text_color(muted).child(updated))),
-      )
-      .child(refresh);
-    let choose = h_flex()
-      .id("footer-usage-account")
-      .gap_2()
-      .px_2()
-      .py_1()
-      .items_center()
-      .rounded_md()
-      .cursor_pointer()
-      .hover(|row| row.bg(palette.hover))
-      .child(div().flex_1().min_w_0().truncate().child(label))
-      .child(Icon::new(IconName::ChevronRight).size_3p5().text_color(muted))
-      .test_support()
-      .on_click(cx.listener(|this, _, _, cx| {
-        this.footer_usage = Some(UsagePage::Accounts);
-        cx.notify();
-      }));
-    let cards = windows(&usage).into_iter().zip([tr("footerFiveHourLimit"), tr("footerWeeklyLimit")]).map(|(window, title)| {
-      let left = window.used.map(|used| trf("footerRemaining", &[&(100. - (used * 100.).round())]));
-      v_flex()
-        .gap_1p5()
-        .p_3()
-        .rounded_md()
-        .border_1()
-        .border_color(palette.border)
-        .child(
-          h_flex()
-            .justify_between()
-            .child(div().text_color(muted).child(title))
-            .child(div().font_weight(FontWeight::SEMIBOLD).child(trf("footerUsed", &[&window.percent()]))),
-        )
-        .child(h_flex().child(window.bar(cx)))
-        .child(h_flex().justify_between().text_color(muted).children(left).children(window.again.map(crate::chat::remaining)))
-    });
-    content.child(head).child(choose).children(cards)
-  }
-
-  /// The second page: every account of the assistant with its limits, the one in use ticked, and the ways to add and manage them.
-  fn render_usage_accounts(&self, content: Div, assistant: Assistant, chosen: Option<String>, cx: &mut Context<Self>) -> Div {
+    let Some((assistant, chosen)) = self.footer_account(cx) else { return content };
     let palette = colors(cx);
     let muted = palette.text_secondary;
     let answers = self.usage_answers(cx);
     let labels = account_names::labels(&self.settings.read(cx).preferences.agents, &assistant.id, cx);
-    let back = h_flex()
-      .gap_2()
-      .items_center()
-      .child(Button::new("footer-accounts-back").ghost().xsmall().cursor_pointer().icon(IconName::ChevronLeft).on_click(cx.listener(
-        |this, _, _, cx| {
-          this.footer_usage = Some(UsagePage::Limits);
-          cx.notify();
-        },
-      )))
-      .child(div().font_weight(FontWeight::SEMIBOLD).child(trf("footerAccountsTitle", &[&assistant.name])));
+    let title = div().font_weight(FontWeight::SEMIBOLD).child(trf("footerAccountsTitle", &[&assistant.name]));
     let rows: Vec<_> = labels
       .into_iter()
       .map(|(account, label)| {
@@ -373,7 +280,7 @@ impl Workspace {
         .accessibility_label(tr("accountAddAccount"))
         .child(row(Some(Icon::empty().path("icons/plus.svg").size_3p5()), tr("accountAddAccount").into()))
         .on_click(cx.listener(move |this, _, window, cx| {
-          this.footer_usage = None;
+          this.footer_usage = false;
           this.add_agent_account(assistant.clone(), window, cx);
         }))
     });
@@ -384,10 +291,10 @@ impl Workspace {
       .accessibility_label(tr("footerManageAccounts"))
       .child(row(None, tr("footerManageAccounts").into()))
       .on_click(cx.listener(|this, _, window, cx| {
-        this.footer_usage = None;
+        this.footer_usage = false;
         this.open_settings_page("Agent accounts", window, cx);
       }));
-    content.child(back).child(div().text_color(muted).child(tr("footerChoosingAccount"))).children(rows).children(add).child(manage)
+    content.child(title).child(div().text_color(muted).child(tr("footerChoosingAccount"))).children(rows).children(add).child(manage)
   }
 
   /// The button that opens the menu of the project's actions, where a row runs one. It reads "Action" whichever ran last.

@@ -1745,7 +1745,7 @@ fn a_long_list_of_changes_leaves_out_a_file_that_came_back(cx: &mut TestAppConte
   .unwrap();
 }
 
-/// The band under a new conversation offers the actions and opens the limits of the account.
+/// The band under a new conversation offers the actions and opens the accounts with their limits.
 #[gpui_kit::test]
 fn the_footer_opens_the_usage(cx: &mut TestAppContext) {
   let (_data, handle) = open_window_with_project_trust(cx, true);
@@ -1756,13 +1756,6 @@ fn the_footer_opens_the_usage(cx: &mut TestAppContext) {
     window.render_frame(cx);
     assert!(window.try_find("footer-action").is_some(), "the actions are offered");
     window.click("footer-usage", cx);
-  })
-  .unwrap();
-  draw_every_window(cx);
-  cx.update_window(handle, |_, window, cx| {
-    window.render_frame(cx);
-    assert!(window.try_find("footer-usage-refresh").is_some(), "the popover asks for the limits again");
-    window.click("footer-usage-account", cx);
   })
   .unwrap();
   draw_every_window(cx);
