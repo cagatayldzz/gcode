@@ -90,6 +90,14 @@ impl EditorPanel {
     true
   }
 
+  /// The text of an editor of this group that has unsaved changes to the file at `target`, however it was opened.
+  pub(crate) fn unsaved_text(&self, target: &Path, cx: &App) -> Option<String> {
+    // Only changed buffers are resolved, so that asking stays cheap with many files open.
+    let changed = self.files.iter().filter(|(_, file)| file.dirty);
+    let mut at_target = changed.filter(|(path, _)| path.canonicalize().map_or(path.as_path() == target, |path| path == target));
+    at_target.next().map(|(_, file)| file.state.read(cx).value().to_string())
+  }
+
   /// Return the text currently owned by the editor for the requested path.
   pub(crate) fn buffer_text(&self, path: &Path, cx: &App) -> Option<String> {
     self.files.get(path).map(|file| file.state.read(cx).value().to_string())

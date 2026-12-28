@@ -830,6 +830,11 @@ fn project_tab_size(settings: ProjectEditorSettings) -> TabSize {
   TabSize { tab_size: settings.tab_size, hard_tabs: settings.hard_tabs }
 }
 
+/// The project's editor settings for one file, with what EditorConfig says about it on top. It reads the disk.
+pub(crate) fn indented(path: &Path, settings: ProjectEditorSettings) -> ProjectEditorSettings {
+  FileIndentation::read(path).apply(settings)
+}
+
 /// Read a file and return the disk version that later saves must check.
 pub(crate) fn read_editor_text(path: &Path) -> io::Result<(String, FileVersion)> {
   let target = path.canonicalize()?;

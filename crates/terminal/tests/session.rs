@@ -628,3 +628,26 @@ fn sustained_output_is_read_quickly_and_the_screen_is_intact() {
   let text = session.snapshot(&Palette::light()).text();
   assert!(text.contains("999998") && text.contains("999999"), "{text}");
 }
+
+/// What a phone is sent: a bounded part of the history with the screen, colors kept, blank ends left out and secrets removed
+/// even where a line wrapped in the middle of one.
+#[test]
+fn styled_tail_is_bounded_and_redacted() {
+  let token = "ghp_abcdefghijklmnopqrstuvwxyz0123456789ABCD";
+  let (session, receiver) =
+    run(&format!("i=0; while [ $i -lt 30 ]; do echo line$i; i=$((i + 1)); done; printf '\\033[31mred\\033[0m   \\n'; echo {token}; printf done"));
+  wait_for_exit(&receiver);
+  wait_for_screen(&session, |snapshot| snapshot.text().contains("done"));
+  let tail = session.styled_tail(3, &Palette::dark());
+  let text: Vec<String> = tail.rows.iter().map(|row| row.iter().map(|span| span.text.as_str()).collect()).collect();
+  // Five rows of screen and three of history at most.
+  assert!(tail.rows.len() <= 8, "{text:?}");
+  assert!(tail.history_size > 3);
+  assert!(!text.join("").contains("ghp_"), "{text:?}");
+  assert!(text.iter().any(|row| row == "red"), "{text:?}");
+  let red = tail.rows.iter().flatten().find(|span| span.text == "red").unwrap();
+  assert_ne!(red.foreground, Palette::dark().foreground);
+  let (row, column) = tail.cursor.unwrap();
+  assert_eq!(column, 4);
+  assert_eq!(text[row], "done");
+}

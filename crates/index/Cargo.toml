@@ -16,10 +16,9 @@ workspace = true
 doctest = false
 
 [dependencies]
+globset = "0.4.22"
 ignore = "0.4.35"
 notify = "9.0"
 regex = "1.13.2"
 serde_json.workspace = true
-
-[dev-dependencies]
 tempfile = "3.27.0"

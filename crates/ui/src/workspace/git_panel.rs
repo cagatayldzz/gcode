@@ -26,7 +26,6 @@ enum NextStep {
   Publish,
   Pull(usize),
   Push(usize),
-  PullRequest,
 }
 
 /// How old the line counts may get while the Git tab is shown.
@@ -329,7 +328,7 @@ impl Workspace {
   }
 
   /// The one thing to do next with the branch once nothing is left to commit.
-  fn next_step(&self, git: &Summary, cx: &App) -> Option<NextStep> {
+  fn next_step(&self, git: &Summary) -> Option<NextStep> {
     let sync = git.sync.as_ref().filter(|sync| sync.has_commits && git.operation == ws_git::Operation::Idle)?;
     if !sync.upstream {
       Some(NextStep::Publish)
@@ -337,22 +336,19 @@ impl Workspace {
       Some(NextStep::Pull(sync.behind))
     } else if sync.ahead > 0 {
       Some(NextStep::Push(sync.ahead))
-    } else if sync.mergeable && self.hosted_remote(cx).is_some() {
-      // Offered only with something to propose: not on the default branch, nor on one it already contains.
-      Some(NextStep::PullRequest)
     } else {
       None
     }
   }
 
-  /// The one button that carries a clean branch on: publish, pull, push or open a pull request.
+  /// The one button that keeps a clean branch in step with its remote: publish, pull or push. A pull request is opened from the
+  /// "⋯" menu only.
   fn render_next_step(&self, git: &Summary, cx: &mut Context<Self>) -> Option<AnyElement> {
-    let step = self.next_step(git, cx)?;
+    let step = self.next_step(git)?;
     let (icon, label) = match step {
       NextStep::Publish => ("icons/upload.svg", tr("gitPanelPublishBranch").to_string()),
       NextStep::Pull(count) => ("icons/arrow-down.svg", trn(count, "gitPanelPullCommit", "gitPanelPullCommits")),
       NextStep::Push(count) => ("icons/arrow-up.svg", trn(count, "gitPanelPushCommit", "gitPanelPushCommits")),
-      NextStep::PullRequest => ("icons/git-pull-request.svg", tr("commonCreatePull").to_string()),
     };
     Some(
       Button::new("git-next-step")
@@ -363,11 +359,8 @@ impl Workspace {
         .label(label)
         // A commit that pushes is still at work when the status already shows its commit, so the button keeps its loader.
         .loading(self.committing || self.remote_work_here().is_some())
-        .disabled(self.committing || (step != NextStep::PullRequest && !self.remote_sync_ready()))
-        .on_click(cx.listener(move |this, _, window, cx| match step {
-          NextStep::PullRequest => this.open_pull_request_form(window, cx),
-          _ => this.sync_remote(window, cx),
-        }))
+        .disabled(self.committing || !self.remote_sync_ready())
+        .on_click(cx.listener(|this, _, window, cx| this.sync_remote(window, cx)))
         .into_any_element(),
     )
   }

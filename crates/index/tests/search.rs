@@ -1,19 +1,11 @@
 //! Checks project text search and conflict-safe replacements using local files.
 
-// The included files ask the interface's language layer for their texts.
-#[allow(unused_imports)]
-mod strings {
-  pub use ws_ui::strings::{tr, trf, trn};
-}
-
-#[path = "../src/project_search.rs"]
-mod project_search;
-
 use std::{
   fs,
   path::PathBuf,
   sync::atomic::{AtomicBool, AtomicUsize, Ordering},
 };
+use ws_index::search as project_search;
 
 struct Fixture(PathBuf);
 
@@ -99,4 +91,23 @@ fn a_search_covers_every_folder_of_a_window_and_leaves_out_a_missing_added_one()
   assert_eq!((found.occurrences, found.files), (3, 2));
   assert!(found.matches[0].path.starts_with(&app.0));
   assert!(project_search::search_roots(&roots[2..], &options, &AtomicBool::new(false), None).is_err());
+}
+
+/// A cancelled search reads no further file of a large tree.
+#[test]
+fn cancels_between_files() {
+  let fixture = Fixture::new();
+  for number in 0..2_000 {
+    fs::write(fixture.0.join(format!("{number}.txt")), "needle").unwrap();
+  }
+  let options = project_search::Options { query: "needle".into(), ..Default::default() };
+  let cancelled = AtomicBool::new(false);
+  let found = AtomicUsize::new(0);
+  project_search::search_each(&fixture.0, &options, &cancelled, |_, _| {
+    found.fetch_add(1, Ordering::Relaxed);
+    cancelled.store(true, Ordering::Relaxed);
+  })
+  .unwrap();
+  // Each worker may have had one file in hand when the flag was set.
+  assert!(found.load(Ordering::Relaxed) <= std::thread::available_parallelism().map_or(1, usize::from));
 }

@@ -5,6 +5,7 @@
 //! - [`snippets`]: the texts to insert;
 //! - [`structured`]: the bounded readers of the JSON, table and hexadecimal viewers;
 //! - [`test_explorer`]: the tests declared in a project's source files, and the command that runs one;
+//! - [`search`]: searching and replacing the text of a project, which can be cancelled and writes only what was reviewed;
 //! - [`packages`]: the packages of a monorepo, found by reading manifests without running anything;
 //! - [`fuzzy`]: the matching of a few typed letters against file paths, for opening a file quickly;
 //! - [`highlight`]: the colors of `.env` and `.gitignore` files, worked out once for the whole text as runs that cover it.
@@ -15,6 +16,8 @@ pub mod fuzzy;
 pub mod highlight;
 mod index;
 pub mod packages;
+// Text search and replacement, shared by the desktop and the phone.
+pub mod search;
 pub mod snippets;
 pub mod structured;
 pub mod test_explorer;
