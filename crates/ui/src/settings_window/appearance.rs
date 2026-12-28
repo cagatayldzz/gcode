@@ -198,12 +198,25 @@ impl SettingsWindow {
       .small()
       .outline()
       .on_click(|_, window, cx| window.dispatch_action(Box::new(crate::EditThemeColors), cx));
-    let themes = h_flex()
+    // Two rows of three, so that every card keeps room for its two balls and name.
+    let themes = v_flex()
       .gap_3()
-      .items_stretch()
-      .child(theme_card_for("theme-own", ws_product::NAME.into(), PaletteChoice::Own))
-      .child(theme_card_for("theme-github", "GitHub".into(), PaletteChoice::GitHub))
-      .child(theme_card_for("theme-carbon", "Carbon".into(), PaletteChoice::Carbon));
+      .child(
+        h_flex()
+          .gap_3()
+          .items_stretch()
+          .child(theme_card_for("theme-own", ws_product::NAME.into(), PaletteChoice::Own))
+          .child(theme_card_for("theme-github", "GitHub".into(), PaletteChoice::GitHub))
+          .child(theme_card_for("theme-carbon", "Carbon".into(), PaletteChoice::Carbon)),
+      )
+      .child(
+        h_flex()
+          .gap_3()
+          .items_stretch()
+          .child(theme_card_for("theme-vercel", "Vercel".into(), PaletteChoice::Vercel))
+          .child(theme_card_for("theme-azure-devops", "Azure DevOps".into(), PaletteChoice::AzureDevOps))
+          .child(theme_card_for("theme-gitlab", "GitLab".into(), PaletteChoice::GitLab)),
+      );
 
     // The window: how much of the desktop shows through the window.
     let interface = card(&palette, vec![row("icons/blend.svg", tr("commonWindowOpacity"), tr("appearanceLowerLets"), self.opacity_control(cx), cx)]);

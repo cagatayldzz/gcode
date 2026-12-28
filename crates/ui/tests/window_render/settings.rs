@@ -255,7 +255,17 @@ fn settings_open_in_a_modal_that_the_command_and_escape_close(cx: &mut TestAppCo
     window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
     window.render_frame(cx);
     assert!(window.try_find("custom-colors").is_some(), "the theme settings are on the Appearance page");
-    for id in ["scheme-system", "scheme-light", "scheme-dark", "theme-own", "theme-github", "theme-carbon"] {
+    for id in [
+      "scheme-system",
+      "scheme-light",
+      "scheme-dark",
+      "theme-own",
+      "theme-github",
+      "theme-carbon",
+      "theme-vercel",
+      "theme-azure-devops",
+      "theme-gitlab",
+    ] {
       assert!(window.try_find(id).is_some(), "{id} is a card of the Appearance page");
     }
   })

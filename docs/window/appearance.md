@@ -14,10 +14,13 @@ Sizing, themes, keyboard use and layouts. Part of the [window layout](../window-
 
 ## Theme and custom colors
 
-`theme.rs` holds three palettes, GitHub (default), Carbon and the product's own (`PaletteChoice::Own`, labelled with the product's name),
+`theme.rs` holds six palettes: GitHub (default), Carbon, the product's own (`PaletteChoice::Own`, labelled with the product's name), and
+Vercel, Azure DevOps and GitLab,
 each with a light and a dark appearance (`theme` and `palette` in the preferences, both on the **Appearance** page of Settings, which
 shows the appearance as three small pictures of the window and the palettes as cards with a light and a dark ball; `settings_window/appearance.rs`). Views read them through `colors(cx)` or `cx.theme()`, and status lines
-use `components::feedback`. **Theme: Edit Custom Colors…** changes twelve of them per appearance (`theme_colors` in the preferences,
+use `components::feedback`. Each palette is one file in `crates/ui/themes/` with `light` and `dark` objects: `colors` names every field
+of `Colors` as `#rrggbb` or `#rrggbbaa`, and an optional `syntax` replaces the keyword, function, string and comment colors. The files
+are built into the program (`theme/builtin.rs`), so a change needs a rebuild. **Theme: Edit Custom Colors…** changes twelve of them per appearance (`theme_colors` in the preferences,
 `#rrggbb`), warns where text or the focus outline loses contrast, and imports or exports the changes as `theme.json`. A malformed file is refused with the
 reason; malformed saved entries are ignored.
 

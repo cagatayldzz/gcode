@@ -4,6 +4,12 @@
 [data-palette=carbon]{--bg:#121212;--text:#ebebeb;--muted:#9b9b9b;--surface:#0e0e0e;--alt:#1c1c1c;--widget:#232323;--btn:#262626;--border:#ebebeb14;--control:#ebebeb24;--sel:#ebebeb14;--accent:#ebebeb;--on:#171717;--primary:#ebebeb;--link:#ebebeb}
 [data-palette=carbon][data-mode=light]{--bg:#fff;--text:#111113;--muted:#65656d;--surface:#fafafa;--alt:#f4f4f5;--widget:#fff;--btn:#f0f0f1;--border:#11111317;--control:#1111131f;--sel:#1111130e;--accent:#111113;--on:#fff;--primary:#111113;--link:#111113}
 [data-palette=own]{--bg:#0a0a0a;--text:#f5f5f5;--muted:#818181;--surface:#000;--alt:#111;--widget:#111;--btn:#141414;--border:#f5f5f514;--control:#f5f5f51f;--sel:#f5f5f514;--accent:#346bf1;--primary:#346bf1;--link:#346bf1}
+[data-palette=vercel]{--bg:#0a0a0a;--text:#ededed;--muted:#a1a1a1;--surface:#000000;--alt:#111111;--widget:#111111;--btn:#1a1a1a;--border:#ededed1f;--control:#ededed33;--sel:#ededed14;--accent:#ededed;--on:#0a0a0a;--primary:#ededed;--link:#52a8ff}
+[data-palette=vercel][data-mode=light]{--bg:#ffffff;--text:#171717;--muted:#666666;--surface:#fafafa;--alt:#f2f2f2;--widget:#ffffff;--btn:#f2f2f2;--border:#1717171f;--control:#17171733;--sel:#17171714;--accent:#171717;--on:#ffffff;--primary:#171717;--link:#0060d1}
+[data-palette=azure-devops]{--bg:#201f1e;--text:#f3f2f1;--muted:#a19f9d;--surface:#1b1a19;--alt:#292827;--widget:#252423;--btn:#323130;--border:#f3f2f11f;--control:#f3f2f133;--sel:#f3f2f114;--accent:#0078d4;--on:#ffffff;--primary:#0078d4;--link:#4ba0e8}
+[data-palette=azure-devops][data-mode=light]{--bg:#ffffff;--text:#201f1e;--muted:#605e5c;--surface:#f8f8f8;--alt:#f3f2f1;--widget:#ffffff;--btn:#f3f2f1;--border:#201f1e1f;--control:#201f1e33;--sel:#201f1e14;--accent:#0078d4;--on:#ffffff;--primary:#0078d4;--link:#005a9e}
+[data-palette=gitlab]{--bg:#1f1e24;--text:#ececef;--muted:#a4a3a8;--surface:#18171d;--alt:#28272d;--widget:#28272d;--btn:#333238;--border:#ececef1f;--control:#ececef33;--sel:#ececef14;--accent:#7759c2;--on:#ffffff;--primary:#7759c2;--link:#63a6e9}
+[data-palette=gitlab][data-mode=light]{--bg:#ffffff;--text:#28272d;--muted:#626168;--surface:#fbfafd;--alt:#f2f1f5;--widget:#ffffff;--btn:#ececef;--border:#28272d1f;--control:#28272d33;--sel:#28272d14;--accent:#6e49cb;--on:#ffffff;--primary:#6e49cb;--link:#0b5cad}
 *{box-sizing:border-box;margin:0;padding:0}
 body{font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:#1b1d21;color:#ddd}
 .mono,.code,.term{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px}

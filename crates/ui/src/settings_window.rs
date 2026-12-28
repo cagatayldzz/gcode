@@ -240,7 +240,7 @@ impl Page {
         "language notification command finished notice keep awake sleep power caffeinate version update about release download restart launch check repository github link issues feedback advanced quit data folder welcome"
       }
       Self::Shortcuts => "keyboard shortcuts keys keymap bindings commands",
-      Self::Appearance => "appearance theme opacity transparency glass carbon github light dark system color mode font size text code explorer preview",
+      Self::Appearance => "appearance theme opacity transparency glass carbon github vercel azure devops gitlab light dark system color mode font size text code explorer preview",
       Self::Editor => "auto save minimap files",
       Self::Terminal => "terminal shell integration history scrollback zsh bash command",
       Self::Commits => "git commit conventional message branch merge pull request turn conversation automatic",

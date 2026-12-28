@@ -232,9 +232,8 @@ fn github_syntax(syntax: &mut SyntaxColors, foreground: Hsla, dark: bool) {
   }
 }
 
-/// The keyword, function, string and comment colors of the Carbon themes, over [`apply_palette`].
-pub(crate) fn apply_carbon(syntax: &mut SyntaxColors, dark: bool) {
-  let (keyword, function, string, comment) = if dark { (0xd19dff, 0x9eb1ff, 0x3dd68c, 0x818181) } else { (0x8e4ec6, 0x3e63dd, 0x18794e, 0xa1a1aa) };
+/// Replace the keyword, function, string and comment colors with those a theme names, over [`apply_palette`].
+pub(crate) fn apply_tokens(syntax: &mut SyntaxColors, [keyword, function, string, comment]: [u32; 4]) {
   syntax.keyword = syntax_color(hex(keyword));
   syntax.function = syntax_color(hex(function));
   syntax.string = syntax_color(hex(string));

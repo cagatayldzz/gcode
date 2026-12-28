@@ -1,5 +1,9 @@
 //! The app's light and dark colors and fonts, switched with the system appearance.
-//! The GitHub palettes follow the GitHub Default editor themes (https://github.com/primer/github-vscode-theme).
+//! The colors of the built-in themes are in `themes/*.json`; the GitHub one follows the GitHub Default editor themes
+//! (https://github.com/primer/github-vscode-theme).
+
+/// The built-in themes, read from the JSON files in `themes/`.
+mod builtin;
 
 use crate::strings::tr;
 use gpui_kit::{
@@ -19,7 +23,7 @@ pub(crate) const FONT_SIZE_SM: Pixels = px(12.);
 pub(crate) const FONT_SIZE_XS: Pixels = px(11.);
 
 /// The colors of one appearance.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 pub(crate) struct Colors {
   /// The main area: editor, terminal and the window.
   pub background: Hsla,
@@ -112,383 +116,10 @@ pub(crate) fn row_divider(palette: &Colors) -> Hsla {
   palette.border.opacity(0.5)
 }
 
-/// Convert an RGB palette entry to the color representation used by the theme.
-fn hex(value: u32) -> Hsla {
-  rgb(value).into()
-}
-
-/// Convert a GitHub theme entry with alpha into the app's color representation.
-fn hex_alpha(value: u32) -> Hsla {
-  rgba(value).into()
-}
-
 /// A stored `#rrggbb` color.
 pub(crate) fn project_color(value: &str) -> Option<Hsla> {
   let digits = value.strip_prefix('#')?;
-  (digits.len() == 6).then(|| u32::from_str_radix(digits, 16).ok()).flatten().map(hex)
-}
-
-impl Colors {
-  /// Build the application palette for dark appearance.
-  fn dark() -> Self {
-    Self {
-      background: hex(0x0d1117),
-      text: hex(0xe6edf3),
-      text_secondary: hex(0x7d8590),
-      surface: hex(0x010409),
-      surface_alt: hex(0x151b23),
-      widget: hex(0x161b22),
-      secondary_button: hex(0x282e33),
-      secondary_button_hover: hex(0x30363d),
-      secondary_button_text: hex(0xc9d1d9),
-      scrollbar_thumb: hex_alpha(0x8b949e33),
-      scrollbar_thumb_hover: hex_alpha(0x8b949e3d),
-      editor_selection: hex(0x264f78),
-      editor_whitespace: hex(0x484f58),
-      editor_fold: hex_alpha(0x6e76811a),
-      editor_line_number: hex(0x6e7681),
-      ignored: hex(0x6e7681),
-      gutter_added: hex_alpha(0x2ea04366),
-      gutter_deleted: hex_alpha(0xf8514966),
-      border: hex_alpha(0x8b949e26),
-      control_border: hex_alpha(0x8b949e3d),
-      selected: hex_alpha(0x388bfd26),
-      selected_hover: hex(0x1f3a5c),
-      explorer_guide: hex(0x21262d),
-      explorer_selected: hex_alpha(0x6e768166),
-      explorer_selected_text: hex(0xe6edf3),
-      hover: hex_alpha(0x6e76811a),
-      rail: hex(0x0d1117),
-      rail_hover: hex(0x151b23),
-      rail_item_hover: hex(0x212830),
-      rail_text: hex(0x7d8590),
-      accent: hex(0x1f6feb),
-      accent_hover: hex(0x1c62d2),
-      on_accent: hex(0xffffff),
-      primary_button: hex(0x238636),
-      primary_button_hover: hex(0x1f7a31),
-      primary_button_active: hex(0x216e39),
-      link: hex(0x2f81f7),
-      link_hover: hex(0x2f81f7),
-      new: hex(0x3fb950),
-      deleted: hex(0xf85149),
-      modified: hex(0xd29922),
-      gutter_modified: hex_alpha(0xbb800966),
-      renamed: hex(0x4493f8),
-      conflicted: hex(0xdb6d28),
-      diff_added: hex_alpha(0x23863626),
-      diff_removed: hex_alpha(0xda363326),
-      diff_added_gutter: hex_alpha(0x23863626),
-      diff_removed_gutter: hex_alpha(0xda363326),
-      diff_added_word: hex_alpha(0x3fb9504d),
-      diff_removed_word: hex_alpha(0xff7b724d),
-      diff_band: hex(0x388bfd).opacity(0.15),
-      diff_band_button: hex(0x388bfd).opacity(0.3),
-      diff_band_text: hex(0x9ecbff),
-    }
-  }
-
-  /// Build the application palette for light appearance.
-  fn light() -> Self {
-    let text = hex(0x1f2328);
-    let rail_hover = hex(0xeaeef2);
-    Self {
-      background: hex(0xffffff),
-      text,
-      text_secondary: hex(0x656d76),
-      surface: hex(0xf6f8fa),
-      surface_alt: hex(0xf6f8fa),
-      widget: hex(0xffffff),
-      secondary_button: hex(0xebecf0),
-      secondary_button_hover: hex(0xf3f4f6),
-      secondary_button_text: hex(0x24292f),
-      scrollbar_thumb: hex_alpha(0x8c959f33),
-      scrollbar_thumb_hover: hex_alpha(0x8c959f3d),
-      editor_selection: hex(0xadd6ff),
-      editor_whitespace: hex(0xafb8c1),
-      editor_fold: hex_alpha(0x6e77811a),
-      editor_line_number: hex(0x8c959f),
-      ignored: hex(0x6e7781),
-      gutter_added: hex_alpha(0x4ac26b66),
-      gutter_deleted: hex_alpha(0xff818266),
-      border: hex_alpha(0xafb8c159),
-      control_border: hex_alpha(0xafb8c18c),
-      selected: hex(0xddf4ff),
-      selected_hover: hex(0xc4e7fb),
-      explorer_guide: hex(0xd8dee4),
-      explorer_selected: hex_alpha(0xafb8c133),
-      explorer_selected_text: text,
-      hover: hex_alpha(0xeaeef280),
-      rail: hex(0xffffff),
-      rail_hover,
-      rail_item_hover: hex(0xd1d9e0),
-      rail_text: hex(0x656d76),
-      accent: hex(0x0969da),
-      accent_hover: hex(0x0759bd),
-      on_accent: hex(0xffffff),
-      primary_button: hex(0x1f883d),
-      primary_button_hover: hex(0x1a7f37),
-      primary_button_active: hex(0x116329),
-      link: hex(0x0969da),
-      link_hover: hex(0x0969da),
-      new: hex(0x1a7f37),
-      deleted: hex(0xcf222e),
-      modified: hex(0x9a6700),
-      gutter_modified: hex_alpha(0xd4a72c66),
-      renamed: hex(0x0969da),
-      conflicted: hex(0xbc4c00),
-      diff_added: hex_alpha(0xaceebb4d),
-      diff_removed: hex_alpha(0xffcecb4d),
-      diff_added_gutter: hex_alpha(0xaceebb4d),
-      diff_removed_gutter: hex_alpha(0xffcecb4d),
-      diff_added_word: hex_alpha(0x6fdd8b80),
-      diff_removed_word: hex_alpha(0xff818266),
-      diff_band: hex(0xddf4ff),
-      diff_band_button: hex(0xb6e3ff),
-      diff_band_text: hex(0x0550ae),
-    }
-  }
-}
-
-// The Carbon palettes.
-impl Colors {
-  /// Build the Carbon palette for dark appearance.
-  fn carbon_dark() -> Self {
-    Self {
-      background: hex(0x121212),
-      text: hex(0xebebeb),
-      text_secondary: hex(0x9b9b9b),
-      surface: hex(0x0e0e0e),
-      surface_alt: hex(0x1c1c1c),
-      widget: hex(0x232323),
-      secondary_button: hex(0x262626),
-      secondary_button_hover: hex(0x2e2e2e),
-      secondary_button_text: hex(0xebebeb),
-      scrollbar_thumb: hex_alpha(0xebebeb33),
-      scrollbar_thumb_hover: hex_alpha(0xebebeb4d),
-      editor_selection: hex_alpha(0xebebeb33),
-      editor_whitespace: hex(0x414141),
-      editor_fold: hex_alpha(0xebebeb0d),
-      editor_line_number: hex(0x616161),
-      ignored: hex(0x6c6c6c),
-      gutter_added: hex_alpha(0x30a46c66),
-      gutter_deleted: hex_alpha(0xe5484d66),
-      border: hex_alpha(0xebebeb14),
-      control_border: hex_alpha(0xebebeb24),
-      selected: hex_alpha(0xebebeb14),
-      selected_hover: hex(0x2e2e2e),
-      explorer_guide: hex_alpha(0xebebeb12),
-      explorer_selected: hex_alpha(0xebebeb1a),
-      explorer_selected_text: hex(0xebebeb),
-      hover: hex_alpha(0xebebeb0d),
-      rail: hex(0x0e0e0e),
-      rail_hover: hex(0x1c1c1c),
-      rail_item_hover: hex(0x2a2a2a),
-      rail_text: hex(0x9b9b9b),
-      accent: hex(0xebebeb),
-      accent_hover: hex(0xd4d4d4),
-      on_accent: hex(0x171717),
-      primary_button: hex(0xebebeb),
-      primary_button_hover: hex(0xd4d4d4),
-      primary_button_active: hex(0xbcbcbc),
-      link: hex(0xebebeb),
-      link_hover: hex(0xffffff),
-      new: hex(0x3dd68c),
-      deleted: hex(0xff9592),
-      modified: hex(0xffca16),
-      gutter_modified: hex_alpha(0xffca1666),
-      renamed: hex(0x70b8ff),
-      conflicted: hex(0xf76b15),
-      diff_added: hex_alpha(0x30a46c1c),
-      diff_removed: hex_alpha(0xe5484d17),
-      diff_added_gutter: hex_alpha(0x30a46c1c),
-      diff_removed_gutter: hex_alpha(0xe5484d17),
-      diff_added_word: hex_alpha(0x30a46c40),
-      diff_removed_word: hex_alpha(0xe5484d38),
-      diff_band: hex_alpha(0xebebeb0d),
-      diff_band_button: hex_alpha(0xebebeb1a),
-      diff_band_text: hex(0xadadad),
-    }
-  }
-
-  /// Build the Carbon palette for light appearance.
-  fn carbon_light() -> Self {
-    Self {
-      background: hex(0xffffff),
-      text: hex(0x111113),
-      text_secondary: hex(0x65656d),
-      surface: hex(0xfafafa),
-      surface_alt: hex(0xf4f4f5),
-      widget: hex(0xffffff),
-      secondary_button: hex(0xf0f0f1),
-      secondary_button_hover: hex(0xe9e9ea),
-      secondary_button_text: hex(0x3f3f46),
-      scrollbar_thumb: hex_alpha(0x11111324),
-      scrollbar_thumb_hover: hex_alpha(0x11111333),
-      editor_selection: hex_alpha(0x11111324),
-      editor_whitespace: hex(0xd4d4d8),
-      editor_fold: hex_alpha(0x11111308),
-      editor_line_number: hex(0xa1a1aa),
-      ignored: hex(0x8b8b93),
-      gutter_added: hex_alpha(0x30a46c66),
-      gutter_deleted: hex_alpha(0xe5484d66),
-      border: hex_alpha(0x11111317),
-      control_border: hex_alpha(0x1111131f),
-      selected: hex_alpha(0x1111130e),
-      selected_hover: hex(0xe4e4e5),
-      explorer_guide: hex_alpha(0x11111312),
-      explorer_selected: hex_alpha(0x11111311),
-      explorer_selected_text: hex(0x111113),
-      hover: hex_alpha(0x11111308),
-      rail: hex(0xfafafa),
-      rail_hover: hex(0xf0f0f1),
-      rail_item_hover: hex(0xe4e4e7),
-      rail_text: hex(0x65656d),
-      accent: hex(0x111113),
-      accent_hover: hex(0x3f3f46),
-      on_accent: hex(0xffffff),
-      primary_button: hex(0x111113),
-      primary_button_hover: hex(0x3f3f46),
-      primary_button_active: hex(0x5d5d66),
-      link: hex(0x111113),
-      link_hover: hex(0x3f3f46),
-      new: hex(0x136b44),
-      deleted: hex(0xcd2b31),
-      modified: hex(0xad5700),
-      gutter_modified: hex_alpha(0xad570066),
-      renamed: hex(0x0b5fb5),
-      conflicted: hex(0xbf4900),
-      diff_added: hex_alpha(0x30a46c1c),
-      diff_removed: hex_alpha(0xe5484d17),
-      diff_added_gutter: hex_alpha(0x30a46c1c),
-      diff_removed_gutter: hex_alpha(0xe5484d17),
-      diff_added_word: hex_alpha(0x30a46c40),
-      diff_removed_word: hex_alpha(0xe5484d38),
-      diff_band: hex_alpha(0x11111308),
-      diff_band_button: hex_alpha(0x11111311),
-      diff_band_text: hex(0x5d5d66),
-    }
-  }
-}
-
-impl Colors {
-  /// Build the product's own palette for dark appearance: near-black surfaces, a blue accent and a thin, light border.
-  fn own_dark() -> Self {
-    Self {
-      background: hex(0x0a0a0a),
-      text: hex(0xf5f5f5),
-      text_secondary: hex(0x818181),
-      surface: hex(0x000000),
-      surface_alt: hex(0x111111),
-      widget: hex(0x111111),
-      secondary_button: hex(0x141414),
-      secondary_button_hover: hex(0x1a1a1a),
-      secondary_button_text: hex(0xf5f5f5),
-      scrollbar_thumb: hex(0x222222),
-      scrollbar_thumb_hover: hex(0x363636),
-      editor_selection: hex(0x343a47),
-      editor_whitespace: hex(0x2c2c2c),
-      editor_fold: hex_alpha(0xf5f5f50d),
-      editor_line_number: hex(0x626262),
-      ignored: hex(0x6c6c6c),
-      gutter_added: hex_alpha(0x34d39966),
-      gutter_deleted: hex_alpha(0xfb414a66),
-      border: hex_alpha(0xf5f5f514),
-      control_border: hex_alpha(0xf5f5f51f),
-      selected: hex_alpha(0xf5f5f514),
-      selected_hover: hex(0x1f1f1f),
-      explorer_guide: hex_alpha(0xf5f5f512),
-      explorer_selected: hex_alpha(0xf5f5f51a),
-      explorer_selected_text: hex(0xf5f5f5),
-      hover: hex_alpha(0xf5f5f50d),
-      rail: hex(0x000000),
-      rail_hover: hex(0x111111),
-      rail_item_hover: hex(0x1f1f1f),
-      rail_text: hex(0xa3a3a3),
-      accent: hex(0x346bf1),
-      accent_hover: hex(0x3061d9),
-      on_accent: hex(0xffffff),
-      primary_button: hex(0x346bf1),
-      primary_button_hover: hex(0x3061d9),
-      primary_button_active: hex(0x2a55bf),
-      link: hex(0x51a2ff),
-      link_hover: hex(0x7ab8ff),
-      new: hex(0x34d399),
-      deleted: hex(0xff6467),
-      modified: hex(0xffb900),
-      gutter_modified: hex_alpha(0xffb90066),
-      renamed: hex(0x51a2ff),
-      conflicted: hex(0xfe9a00),
-      diff_added: hex_alpha(0x34d3991c),
-      diff_removed: hex_alpha(0xfb414a1c),
-      diff_added_gutter: hex_alpha(0x34d3991c),
-      diff_removed_gutter: hex_alpha(0xfb414a1c),
-      diff_added_word: hex_alpha(0x34d39940),
-      diff_removed_word: hex_alpha(0xfb414a40),
-      diff_band: hex_alpha(0xf5f5f50d),
-      diff_band_button: hex_alpha(0xf5f5f51a),
-      diff_band_text: hex(0xa3a3a3),
-    }
-  }
-
-  /// Build the product's own palette for light appearance.
-  fn own_light() -> Self {
-    Self {
-      background: hex(0xfcfcfc),
-      text: hex(0x27272a),
-      text_secondary: hex(0x6b6b75),
-      surface: hex(0xfafafa),
-      surface_alt: hex(0xf4f4f5),
-      widget: hex(0xffffff),
-      secondary_button: hex(0xf4f4f5),
-      secondary_button_hover: hex(0xe4e4e7),
-      secondary_button_text: hex(0x27272a),
-      scrollbar_thumb: hex(0xd6d6d6),
-      scrollbar_thumb_hover: hex(0xbdbdbd),
-      editor_selection: hex(0xd0d6dd),
-      editor_whitespace: hex(0xd4d4d8),
-      editor_fold: hex_alpha(0x27272a08),
-      editor_line_number: hex(0xa1a1aa),
-      ignored: hex(0x8b8b93),
-      gutter_added: hex_alpha(0x05966966),
-      gutter_deleted: hex_alpha(0xc1000766),
-      border: hex_alpha(0x27272a1f),
-      control_border: hex_alpha(0x27272a33),
-      selected: hex_alpha(0x27272a0e),
-      selected_hover: hex(0xe4e4e7),
-      explorer_guide: hex_alpha(0x27272a12),
-      explorer_selected: hex_alpha(0x27272a11),
-      explorer_selected_text: hex(0x27272a),
-      hover: hex_alpha(0x27272a08),
-      rail: hex(0xfafafa),
-      rail_hover: hex(0xf4f4f5),
-      rail_item_hover: hex(0xe4e4e7),
-      rail_text: hex(0x6b6b75),
-      accent: hex(0x1b4ed8),
-      accent_hover: hex(0x3160db),
-      on_accent: hex(0xffffff),
-      primary_button: hex(0x1b4ed8),
-      primary_button_hover: hex(0x3160db),
-      primary_button_active: hex(0x163fae),
-      link: hex(0x1b4ed8),
-      link_hover: hex(0x3160db),
-      new: hex(0x047857),
-      deleted: hex(0xc10007),
-      modified: hex(0xbb4d00),
-      gutter_modified: hex_alpha(0xbb4d0066),
-      renamed: hex(0x1b4ed8),
-      conflicted: hex(0xbb4d00),
-      diff_added: hex_alpha(0x0596691c),
-      diff_removed: hex_alpha(0xc100071a),
-      diff_added_gutter: hex_alpha(0x0596691c),
-      diff_removed_gutter: hex_alpha(0xc100071a),
-      diff_added_word: hex_alpha(0x05966940),
-      diff_removed_word: hex_alpha(0xc1000738),
-      diff_band: hex_alpha(0x27272a08),
-      diff_band_button: hex_alpha(0x27272a11),
-      diff_band_text: hex(0x5d5d66),
-    }
-  }
+  (digits.len() == 6).then(|| u32::from_str_radix(digits, 16).ok()).flatten().map(|color| rgb(color).into())
 }
 
 /// The luminance of a color as WCAG defines it, from its sRGB channels.
@@ -578,14 +209,7 @@ impl Global for CustomColors {}
 
 /// The built-in colors of one appearance with the user's changes.
 pub(crate) fn palette(family: PaletteChoice, dark: bool, changes: Option<&ThemeColors>) -> Colors {
-  let mut colors = match (family, dark) {
-    (PaletteChoice::GitHub, true) => Colors::dark(),
-    (PaletteChoice::GitHub, false) => Colors::light(),
-    (PaletteChoice::Carbon, true) => Colors::carbon_dark(),
-    (PaletteChoice::Carbon, false) => Colors::carbon_light(),
-    (PaletteChoice::Own, true) => Colors::own_dark(),
-    (PaletteChoice::Own, false) => Colors::own_light(),
-  };
+  let mut colors = builtin::appearance(family, dark).colors;
   let mode = if dark { "dark." } else { "light." };
   for (key, value) in changes.into_iter().flatten() {
     let (Some(token), Some(color)) = (key.strip_prefix(mode), project_color(value)) else { continue };
@@ -606,12 +230,53 @@ impl Colors {
       "surface" => &mut self.surface,
       "surface_alt" => &mut self.surface_alt,
       "widget" => &mut self.widget,
+      "secondary_button" => &mut self.secondary_button,
+      "secondary_button_hover" => &mut self.secondary_button_hover,
+      "secondary_button_text" => &mut self.secondary_button_text,
+      "scrollbar_thumb" => &mut self.scrollbar_thumb,
+      "scrollbar_thumb_hover" => &mut self.scrollbar_thumb_hover,
+      "editor_selection" => &mut self.editor_selection,
+      "editor_whitespace" => &mut self.editor_whitespace,
+      "editor_fold" => &mut self.editor_fold,
+      "editor_line_number" => &mut self.editor_line_number,
+      "ignored" => &mut self.ignored,
+      "gutter_added" => &mut self.gutter_added,
+      "gutter_deleted" => &mut self.gutter_deleted,
       "border" => &mut self.border,
+      "control_border" => &mut self.control_border,
+      "selected" => &mut self.selected,
+      "selected_hover" => &mut self.selected_hover,
+      "explorer_guide" => &mut self.explorer_guide,
+      "explorer_selected" => &mut self.explorer_selected,
+      "explorer_selected_text" => &mut self.explorer_selected_text,
+      "hover" => &mut self.hover,
+      "rail" => &mut self.rail,
+      "rail_hover" => &mut self.rail_hover,
+      "rail_item_hover" => &mut self.rail_item_hover,
+      "rail_text" => &mut self.rail_text,
       "accent" => &mut self.accent,
+      "accent_hover" => &mut self.accent_hover,
+      "on_accent" => &mut self.on_accent,
+      "primary_button" => &mut self.primary_button,
+      "primary_button_hover" => &mut self.primary_button_hover,
+      "primary_button_active" => &mut self.primary_button_active,
       "link" => &mut self.link,
+      "link_hover" => &mut self.link_hover,
       "new" => &mut self.new,
       "deleted" => &mut self.deleted,
       "modified" => &mut self.modified,
+      "gutter_modified" => &mut self.gutter_modified,
+      "renamed" => &mut self.renamed,
+      "conflicted" => &mut self.conflicted,
+      "diff_added" => &mut self.diff_added,
+      "diff_removed" => &mut self.diff_removed,
+      "diff_added_gutter" => &mut self.diff_added_gutter,
+      "diff_removed_gutter" => &mut self.diff_removed_gutter,
+      "diff_added_word" => &mut self.diff_added_word,
+      "diff_removed_word" => &mut self.diff_removed_word,
+      "diff_band" => &mut self.diff_band,
+      "diff_band_button" => &mut self.diff_band_button,
+      "diff_band_text" => &mut self.diff_band_text,
       _ => return None,
     })
   }
@@ -728,9 +393,9 @@ pub(crate) fn apply_theme(preferences: &Preferences, window: &mut Window, cx: &m
       }
     }
     crate::syntax::apply_palette(&mut style.syntax, c.text, dark);
-    // Carbon has its own colors for the four tokens its themes name.
-    if family == PaletteChoice::Carbon {
-      crate::syntax::apply_carbon(&mut style.syntax, dark);
+    // Some themes have their own colors for the four tokens they name.
+    if let Some(tokens) = builtin::appearance(family, dark).syntax {
+      crate::syntax::apply_tokens(&mut style.syntax, tokens);
     }
 
     let colors = &mut theme.colors;

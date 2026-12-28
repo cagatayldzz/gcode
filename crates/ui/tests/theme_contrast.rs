@@ -13,7 +13,9 @@ fn contrast_follows_the_wcag_definition() {
 
 #[test]
 fn both_appearances_keep_their_text_readable() {
-  for family in [PaletteChoice::GitHub, PaletteChoice::Carbon, PaletteChoice::Own] {
+  let families =
+    [PaletteChoice::GitHub, PaletteChoice::Carbon, PaletteChoice::Own, PaletteChoice::Vercel, PaletteChoice::AzureDevOps, PaletteChoice::GitLab];
+  for family in families {
     for dark in [true, false] {
       for (name, ratio, least) in palette_contrast(family, dark) {
         assert!(ratio >= least, "{name} has contrast {ratio:.2} in {family:?}, {}; it needs {least}", if dark { "dark" } else { "light" });

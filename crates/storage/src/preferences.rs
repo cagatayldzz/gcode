@@ -79,6 +79,12 @@ pub enum PaletteChoice {
   Carbon,
   /// The product's own colors: near-black and white surfaces with a blue accent.
   Own,
+  /// Black and white with blue links, after Vercel.
+  Vercel,
+  /// Warm grays with the Azure blue, after Azure DevOps.
+  AzureDevOps,
+  /// Violet-tinted grays with a purple accent, after GitLab.
+  GitLab,
 }
 
 impl PaletteChoice {
@@ -88,6 +94,9 @@ impl PaletteChoice {
       Self::GitHub => "github",
       Self::Carbon => "carbon",
       Self::Own => "own",
+      Self::Vercel => "vercel",
+      Self::AzureDevOps => "azure-devops",
+      Self::GitLab => "gitlab",
     }
   }
 
@@ -96,6 +105,9 @@ impl PaletteChoice {
     match name {
       "carbon" => Self::Carbon,
       "own" => Self::Own,
+      "vercel" => Self::Vercel,
+      "azure-devops" => Self::AzureDevOps,
+      "gitlab" => Self::GitLab,
       _ => Self::GitHub,
     }
   }

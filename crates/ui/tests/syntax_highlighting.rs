@@ -192,7 +192,10 @@ fn carbon_recolors_keywords_functions_strings_and_comments() {
     let style = &mut Arc::make_mut(&mut theme).style.syntax;
     syntax::apply_palette(style, gpui_kit::rgb(0).into(), dark);
     let github = format!("{:?}", (&style.keyword, &style.type_));
-    syntax::apply_carbon(style, dark);
+    let file: serde_json::Value = serde_json::from_str(include_str!("../themes/carbon.json")).unwrap();
+    let named = &file[if dark { "dark" } else { "light" }]["syntax"];
+    let tokens = ["keyword", "function", "string", "comment"].map(|token| u32::from_str_radix(&named[token].as_str().unwrap()[1..], 16).unwrap());
+    syntax::apply_tokens(style, tokens);
     let carbon = format!("{:?}", (&style.keyword, &style.type_));
     assert_ne!(github, carbon);
     assert!(carbon.contains(&format!("{:?}", gpui_kit::Hsla::from(gpui_kit::rgb(keyword)))), "{carbon}");
