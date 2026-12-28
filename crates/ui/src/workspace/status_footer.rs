@@ -107,20 +107,28 @@ impl Workspace {
   /// The Git actions of the conversation shown, the project's servers and its actions, in a row. `anchor` is the corner of their
   /// menus that stays at the button: a top one opens them downwards.
   pub(super) fn render_actions(&self, anchor: Anchor, cx: &mut Context<Self>) -> Div {
-    h_flex()
-      .flex_none()
-      .gap_1()
-      .items_center()
-      .children(self.render_footer_git_actions(cx))
-      .children(self.render_footer_servers(anchor, cx))
-      .children(self.render_footer_actions(anchor, cx))
+    // A conversation being written has no Git actions yet, and a project without local servers has no button for them.
+    let groups = [
+      self.render_footer_git_actions(cx),
+      self.render_footer_servers(anchor, cx),
+      self.render_footer_actions(anchor, cx).map(IntoElement::into_any_element),
+    ];
+    let line = colors(cx).border;
+    // A line sets each button apart from the one before it. It is placed between the buttons that are there, so that none is
+    // left at either end of the row.
+    h_flex().flex_none().gap_1().items_center().children(
+      groups
+        .into_iter()
+        .flatten()
+        .enumerate()
+        .flat_map(|(at, group)| [(at > 0).then(|| div().w_px().h_4().bg(line).into_any_element()), Some(group)])
+        .flatten(),
+    )
   }
 
-  /// The git actions of the conversation shown, set apart from the project's actions by a line. A conversation being written has
-  /// none yet.
-  fn render_footer_git_actions(&self, cx: &mut Context<Self>) -> Option<Div> {
-    let buttons = self.card_chat()?.update(cx, |chat, cx| chat.render_footer_git(cx))?;
-    Some(h_flex().gap_1().items_center().child(buttons).child(div().w_px().h_4().bg(colors(cx).border)))
+  /// The git actions of the conversation shown. A conversation being written has none yet.
+  fn render_footer_git_actions(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    self.card_chat()?.update(cx, |chat, cx| chat.render_footer_git(cx)).map(IntoElement::into_any_element)
   }
 
   /// The button whose menu lists the project's local servers, to open or stop one. `None` while there are none.
