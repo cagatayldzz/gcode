@@ -1,6 +1,6 @@
 # The mobile app on macOS: its package tests and the paired workflow in a simulator (scripts/ci/test-mobile.sh). Apart from ci.yml,
 # whose jobs never wait for a macOS runner, and only for changes that can break the app or what it talks to. The computer's side
-# of the shared fixtures is tested by ci.yml on every change.
+# of the shared fixtures is tested by ci.yml on every change. An iOS release calls this workflow and uploads only if it passes.
 
 name: Mobile
 
@@ -24,6 +24,7 @@ on:
       - .github/workflows/mobile.yml
   pull_request:
     paths: *paths
+  workflow_call:
 
 permissions:
   contents: read

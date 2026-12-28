@@ -2,8 +2,6 @@
 # A stand-in for git: the remote tag is the file $FAKE_STATE/tag, the local list of tags $FAKE_STATE/tags (newest first).
 set -euo pipefail
 case "$1" in
-  # The commits that lead to the released one are the lines of $FAKE_STATE/ancestors.
-  merge-base) grep -qx -- "$3" "$FAKE_STATE/ancestors" 2>/dev/null ;;
   ls-remote) [[ ! -f "$FAKE_STATE/tag" ]] || printf '%s\trefs/tags/x\n' "$(cat "$FAKE_STATE/tag")" ;;
   tag)
     case "$2" in

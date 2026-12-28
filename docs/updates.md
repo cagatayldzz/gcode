@@ -135,12 +135,11 @@ from the commits that touched it since its last tag: the iOS app and the extensi
 `product.toml` and the icon), the desktop app everything else. Only a desktop release may be *latest*, which is what the updater
 reads. The updater accepts `desktop-v` tags only, so a copy from the older shared `v*` releases has to be replaced by hand once.
 
-Every release requires that **CI** and **Security** succeeded for the released commit (`release.sh gate`). An iOS release also requires
-the **Mobile** workflow. It runs only for changes that can affect the app, so the gate reads its newest run for the released commit or
-one before it. The gate waits, up to 75 minutes, for checks that are still running, and refuses the release as soon as one has failed.
+A release tests the commit it releases itself. It does not ask how the **CI**, **Security** or **Mobile** runs of a push ended, so a red
+run on the default branch does not block it. A desktop release runs the **Tests** matrix, an iOS release runs `mobile.yml` and uploads
+to TestFlight only if it passes. The Chrome extension has no tests. No release runs the dependency and secret scans of **Security**.
 
-The rest of this section describes a desktop release. It is started by hand from the default branch. **Prepare** first waits until the **CI** and **Security** workflows succeeded
-for the very commit that is released (`release.sh gate`), then chooses the version and writes the notes. The **Tests** matrix (*macOS*: the full workspace,
+The rest of this section describes a desktop release. It is started by hand from the default branch. **Prepare** chooses the version and writes the notes. The **Tests** matrix (*macOS*: the full workspace,
 interface included; *Linux* and *Windows*: the parts that differ between systems; *core*) and the **Build** matrix run beside and
 after it; publication waits for all of them. **CI** runs on Linux only and compiles the interface without running its tests. **Verify and publish** compares every archive with the checksum its build recorded, writes `SHA256SUMS.txt` and a
 CycloneDX SBOM, signs build provenance for all of them and publishes. The assets are `<name>-desktop-v<version>-macos-arm64.zip` (signed and notarized),

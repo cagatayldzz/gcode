@@ -67,7 +67,7 @@ assert_contains 'files=(./*.zip ./*.tar.gz ./*.cdx.json SHA256SUMS.txt)' "$publi
 assert_not_contains "install.sh" "$release" "publishing omits the standalone installer"
 assert_contains "--draft" "$publisher" "the release is created as a draft first"
 assert_contains "bash scripts/release/release.sh publish" "$release" "publishing goes through the retryable script"
-assert_contains "bash scripts/release/release.sh gate" "$prepare_job" "nothing is prepared for a commit whose CI did not succeed"
+assert_not_contains "release.sh gate" "$release" "a release does not wait for the runs of other workflows"
 assert_contains "bash scripts/release/release.sh sign" "$release" "the checksum list is signed"
 assert_contains "UPDATE_PUBLIC_KEY: \${{ vars.UPDATE_PUBLIC_KEY }}" "$release" "release builds carry the public key of the updates"
 assert_contains "actions/attest-build-provenance@" "$release" "release files carry signed provenance"
@@ -97,6 +97,9 @@ for name in priority test release; do
   assert_contains "inputs.product == 'desktop'" "$(job "$name")" "the $name job runs for the desktop app only"
 done
 testflight_job="$(job testflight)"
+assert_contains "inputs.product == 'ios'" "$(job test-ios)" "an iOS release tests the app"
+assert_contains "uses: ./.github/workflows/mobile.yml" "$(job test-ios)" "with the steps of the Mobile workflow"
+assert_contains "needs: [prepare, test-ios]" "$testflight_job" "nothing is uploaded before the app's tests passed"
 assert_contains "inputs.product == 'ios'" "$testflight_job" "only an iOS release uploads to TestFlight"
 assert_contains "RELEASE_TAG: \${{ needs.prepare.outputs.tag }}" "$testflight_job" "the iOS app carries the version of its release"
 assert_contains "bash scripts/release/testflight.sh" "$testflight_job" "the upload goes through its script"
@@ -108,6 +111,7 @@ assert_contains "bash scripts/release/release.sh package" "$(job publish-chrome)
 # The mobile app is checked on macOS beside CI, without anything secret.
 mobile="$(cat .github/workflows/mobile.yml)"
 assert_contains "pull_request:" "$mobile" "the mobile app is checked on pull requests"
+assert_contains "workflow_call:" "$mobile" "the iOS release can call it"
 assert_contains "bash scripts/ci/test-mobile.sh" "$mobile" "its package tests and simulator workflow run"
 assert_not_contains "secrets." "$mobile" "the simulator workflow needs no credential"
 

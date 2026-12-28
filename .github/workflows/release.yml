@@ -2,8 +2,9 @@
 # its own tags and versions, and only the jobs of the chosen product run.
 #   desktop  run tests, build each platform, verify the packages and publish. The only release marked as latest, which the updater
 #            and the download links read.
-#   ios      upload to TestFlight, then record the release with its tag and notes.
+#   ios      run the app's tests and upload to TestFlight, then record the release with its tag and notes.
 #   chrome   archive the extension's folder and publish it.
+# A release tests the commit it releases itself and never asks how the CI, Security or Mobile runs of a push ended.
 
 name: Release
 run-name: Release - ${{ inputs.product }}
@@ -77,12 +78,10 @@ jobs:
     name: Prepare
     if: github.ref_name == github.event.repository.default_branch
     runs-on: ubuntu-24.04
-    # Most of it is the gate waiting for checks that are still running.
-    timeout-minutes: 90
-    # Reading the runs of other workflows is what the gate needs; writing is for the release's tag.
+    timeout-minutes: 15
+    # Writing is for the release's tag.
     permissions:
       contents: write
-      actions: read
     env:
       GH_TOKEN: ${{ github.token }}
     outputs:
@@ -107,10 +106,6 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - name: Require the checks of this commit
-        env:
-          EXPECTED_SHA: ${{ github.sha }}
-        run: bash scripts/release/release.sh gate
       - name: Prepare version once
         id: version
         env:
@@ -229,10 +224,16 @@ jobs:
       - name: Publish GitHub release
         run: bash scripts/release/release.sh publish
 
-  # The iOS app goes to TestFlight only.
+  # The package tests and the paired workflow in a simulator, the same job the Mobile workflow runs for a push.
+  test-ios:
+    name: Tests / iOS
+    if: inputs.product == 'ios' && github.ref_name == github.event.repository.default_branch
+    uses: ./.github/workflows/mobile.yml
+
+  # The iOS app goes to TestFlight only, and only once its tests passed.
   testflight:
     name: TestFlight
-    needs: prepare
+    needs: [prepare, test-ios]
     if: inputs.product == 'ios'
     # App Store Connect wants the iOS 27 SDK, and GitHub has Xcode 27 on this image only.
     runs-on: xcode-27

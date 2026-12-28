@@ -352,7 +352,7 @@ Its secret and certificate are made for the run.
 bash scripts/ci/test-mobile.sh   # the package tests, then the workflow in a simulator it creates and deletes
 ```
 
-The **Mobile** workflow runs that on macOS for changes that can break the app or what it talks to. It needs no account, signing
+The **Mobile** workflow runs that on macOS for changes that can break the app or what it talks to. An iOS release runs the same workflow and uploads only if it passes. It needs no account, signing
 team or secret.
 
 ## TestFlight

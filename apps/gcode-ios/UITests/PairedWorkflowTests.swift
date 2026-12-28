@@ -57,7 +57,11 @@ final class PairedWorkflowTests: XCTestCase {
     // Unpairing leaves nothing behind, also after another launch.
     tap(app.buttons["BackButton"])
     tap(app.buttons["Settings"])
-    tap(app.buttons["Unpair"])
+    // The last row of the form is not made until it is scrolled to, so waiting alone never finds it on a small screen.
+    let unpair = app.buttons["Unpair"]
+    XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: Self.patience))
+    for _ in 0..<5 where !unpair.exists { app.swipeUp() }
+    tap(unpair)
     // The question it asks has a button of the same name, which comes on top.
     let confirm = app.buttons.matching(identifier: "Unpair")
     XCTAssertTrue(confirm.element(boundBy: 1).waitForExistence(timeout: Self.patience))

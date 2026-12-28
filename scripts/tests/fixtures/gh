@@ -9,13 +9,6 @@ case "$1 ${2:-}" in
     cat "$FAKE_STATE/waiting-${workflow%%/*}-${status%%&*}" 2>/dev/null || true
     ;;
   "run cancel") echo "$3" >>"$FAKE_STATE/cancelled" ;;
-  "api "*)
-    workflow="${2#*actions/workflows/}"
-    runs="$FAKE_STATE/runs-${workflow%%/*}"
-    cat "$runs" 2>/dev/null || true
-    # What the next read finds, for a run that finishes while it is waited for.
-    [[ ! -f "$runs.next" ]] || mv "$runs.next" "$runs"
-    ;;
   "release view")
     [[ -f "$FAKE_STATE/release" ]] || exit 1
     if [[ "$(cat "$FAKE_STATE/release")" == draft ]]; then echo true; else echo false; fi
