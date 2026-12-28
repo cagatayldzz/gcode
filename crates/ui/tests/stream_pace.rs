@@ -1,7 +1,7 @@
 //! A recorded stream replayed at several rates: fewer redraws, the first text at once, nothing held past a frame and the same
 //! transcript as without pacing.
 
-use serde_json::json;
+use serde_json::{json, Value};
 use ws_conversation::{Conversation, Event, Request};
 use ws_ui::stream_pace::{StreamPace, FRAME};
 
@@ -65,6 +65,15 @@ fn replay(apart: u128) -> (Drawn, Conversation) {
   (drawn, conversation)
 }
 
+/// The transcript without the times of its messages: every replay stamps its own, and two replays can fall in different seconds.
+fn transcript(conversation: &Conversation) -> Value {
+  let mut items = serde_json::to_value(&conversation.items).unwrap();
+  for item in items.as_array_mut().unwrap() {
+    item.as_object_mut().unwrap().remove("at");
+  }
+  items
+}
+
 /// Bursts share redraws, a slow stream is drawn piece by piece, and the transcript is the same at every rate.
 #[test]
 fn a_replayed_stream_is_drawn_at_most_once_a_frame() {
@@ -73,7 +82,7 @@ fn a_replayed_stream_is_drawn_at_most_once_a_frame() {
   let events = recorded().len();
   for apart in [0, 1, 5, 20] {
     let (drawn, conversation) = replay(apart);
-    assert_eq!(serde_json::to_value(&conversation.items).unwrap(), serde_json::to_value(&plain.items).unwrap());
+    assert_eq!(transcript(&conversation), transcript(&plain));
     assert!(drawn.longest_wait <= FRAME.as_millis(), "{apart} ms: waited {} ms", drawn.longest_wait);
     let frames = (events as u128 * apart / FRAME.as_millis()) as usize;
     if apart >= 20 {
