@@ -534,6 +534,8 @@ impl Workspace {
   pub(super) fn select_commit(&mut self, id: String, cx: &mut Context<Self>) {
     let Some(root) = self.projects.active.clone() else { return };
     self.selected_commit = Some(id.clone());
+    // The commit itself was chosen, so no file row under it stays marked.
+    self.commit_file_chosen = false;
     self.selected_change = None;
     self.all_changes_open = false;
     self.commit_view.update(cx, |view, cx| view.show(root, id, cx));

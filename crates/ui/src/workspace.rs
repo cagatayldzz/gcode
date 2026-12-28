@@ -42,7 +42,6 @@ use gpui_kit::{
     label::Label,
     menu::PopupMenuItem,
     notification::Notification,
-    progress::ProgressCircle,
     resizable::{h_resizable, resizable_panel, v_resizable},
     scroll::{ScrollableElement as _, Scrollbar, ScrollbarAxis, ScrollbarMode},
     spinner::Spinner,
@@ -671,6 +670,8 @@ pub struct Workspace {
   stage_task: Option<Task<()>>,
   merge_dialog: Option<(PathBuf, Entity<MergeDialog>, Subscription)>,
   selected_commit: Option<String>,
+  /// A file of the shown commit was clicked last, so its row is highlighted instead of the commit's.
+  commit_file_chosen: bool,
   commit_view: Entity<CommitView>,
   /// The changes of the chosen file of the Changes view, shown in the main area.
   change_view: Entity<ChangeView>,

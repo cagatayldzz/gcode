@@ -231,6 +231,7 @@ impl Workspace {
       stage_task: None,
       merge_dialog: None,
       selected_commit: None,
+      commit_file_chosen: false,
       commit_view: commit_view.clone(),
       change_view: change_view.clone(),
       all_changes: cx.new({

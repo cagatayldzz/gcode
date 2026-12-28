@@ -21,7 +21,7 @@ impl Workspace {
     }
     let rows = commits.iter().map(|commit| {
       let id = commit.id.clone();
-      let selected = self.selected_commit.as_deref() == Some(commit.id.as_str());
+      let selected = self.commit_row_selected(&commit.id);
       // Only the first letter of a name: the avatar takes two letters from a name of several words. The co-authors follow the author.
       let names: Vec<&str> = std::iter::once(commit.author.as_str()).chain(commit.co_authors.iter().map(|(name, _)| name.as_str())).collect();
       // The avatars overlap, each one ringed in the color of the row, as in GitHub Desktop.

@@ -4,7 +4,7 @@ use crate::strings::{tr, trf};
 use crate::theme::{colors, project_color, row_divider, Colors, FONT_SIZE, FONT_SIZE_SM};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-  base::text::CodeBlock,
+  base::{text::CodeBlock, transition, Progress as BaseProgress, Transition},
   component::{
     button::{Button, ButtonCustomVariant, ButtonVariants as _},
     clipboard::Clipboard,
@@ -12,6 +12,7 @@ use gpui_kit::{
     h_flex,
     input::{Input, InputState, Textarea, TextareaState},
     label::Label,
+    plot::shape::{Arc, ArcData},
     scroll::{Scrollbar, ScrollbarAxis, ScrollbarHandle, ScrollbarMode, ScrollbarThumbStyle},
     skeleton::Skeleton,
     text::{TextView, TextViewStyle},
@@ -55,6 +56,74 @@ pub(crate) fn working_text(words: impl Into<SharedString>) -> impl IntoElement {
     .min_w_0()
     .child(words.clone())
     .with_animation(words, working_animation(16), |line, faded| line.opacity(1. - 0.5 * (faded * std::f32::consts::PI).sin()))
+}
+
+/// The line of a [`ThinRing`] as a share of its width: half as thick as the line of the Kit's `ProgressCircle`.
+const THIN_RING_STROKE: f32 = 0.075;
+
+/// A progress ring with a thin line around what it holds. The Kit's `ProgressCircle` has no setting for the thickness of its
+/// line, so the ring is put together here from the same parts.
+#[derive(IntoElement)]
+pub(crate) struct ThinRing {
+  /// Keeps the animations of the ring apart from those of other elements.
+  id: &'static str,
+  /// The percentage that is done, from 0 to 100.
+  value: f32,
+  /// Whether the amount of work is unknown, so that an arc goes round instead.
+  loading: bool,
+  /// What is shown in the middle of the ring.
+  child: AnyElement,
+}
+
+impl ThinRing {
+  /// A ring around `child`, filled to `value` percent; while `loading` the value is not shown.
+  pub(crate) fn new(id: &'static str, value: f32, loading: bool, child: impl IntoElement) -> Self {
+    Self { id, value: value.clamp(0., 100.), loading, child: child.into_any_element() }
+  }
+
+  /// Paints the faint full circle and, over it, the arc from `start` to `end` percent.
+  fn arcs(start: f32, end: f32, color: Hsla) -> impl IntoElement {
+    canvas(
+      |_, _, _| {},
+      move |bounds, _, window, _| {
+        let width = bounds.size.width.min(bounds.size.height).as_f32();
+        // The outer edge stays on the bounds, so a thinner line does not make the ring smaller.
+        let arc = Arc::new().inner_radius(width * (0.5 - THIN_RING_STROKE)).outer_radius(width * 0.5);
+        let turn = std::f32::consts::TAU;
+        arc.paint(&ArcData::new(&(), 0, 100., 0., turn), color.opacity(0.2), &bounds, window);
+        if end > 0. {
+          arc.paint(&ArcData::new(&(), 1, end, start / 100. * turn, end / 100. * turn), color, &bounds, window);
+        }
+      },
+    )
+    .absolute()
+    .size_full()
+  }
+}
+
+impl RenderOnce for ThinRing {
+  /// Draws the ring, gliding between reported values and going round while there is none.
+  fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+    let motion = cx.theme().motion_tokens();
+    let change = Transition::new(motion.duration_normal).easing(motion.easing_move.clone());
+    // An easing curve may overshoot, but the ring cannot sweep more than once around.
+    let shown = transition((self.id, "value"), self.value, change, window, cx).clamp(0., 100.);
+    let color = cx.theme().progress_bar;
+    let ring =
+      BaseProgress::new(self.id).value(self.value).indeterminate(self.loading).flex().items_center().justify_center().size_5().child(self.child);
+    if self.loading {
+      // The head of the arc goes round first and its tail follows in the second half.
+      ring
+        .with_animation("thin-ring-loading", Animation::new(Duration::from_secs(1)).repeat(), move |ring, delta| {
+          let end = ease_in_out(delta) * 100.;
+          let start = ease_in_out(((delta - 0.5) / 0.5).clamp(0., 1.)) * 100.;
+          ring.child(Self::arcs(start, end, color))
+        })
+        .into_any_element()
+    } else {
+      ring.child(Self::arcs(0., shown, color)).into_any_element()
+    }
+  }
 }
 
 /// The one mark for reading something again, everywhere.

@@ -97,10 +97,17 @@ impl Workspace {
   fn open_commit_file(&mut self, id: String, file: PathBuf, cx: &mut Context<Self>) {
     let Some(root) = self.projects.active.clone() else { return };
     self.selected_commit = Some(id.clone());
+    // The file row was clicked, so it takes the highlight from the commit row.
+    self.commit_file_chosen = true;
     self.selected_change = None;
     self.all_changes_open = false;
     self.commit_view.update(cx, |view, cx| view.show_file(root, id, file, cx));
     cx.notify();
+  }
+
+  /// Whether a commit's own row is highlighted: it is the shown commit and none of its files was clicked since.
+  pub(super) fn commit_row_selected(&self, id: &str) -> bool {
+    !self.commit_file_chosen && self.selected_commit.as_deref() == Some(id)
   }
 
   /// Brings the History list up to the commits and the search: called whenever either changes.
@@ -237,7 +244,7 @@ impl Workspace {
     // The lines that leave this row downwards go on past its files.
     let below: Vec<usize> = edges.iter().filter(|edge| !edge.upper).map(|edge| edge.to).collect();
     let head = index == 0;
-    let selected = self.selected_commit.as_deref() == Some(commit.id.as_str());
+    let selected = self.commit_row_selected(&commit.id);
     let id = commit.id.clone();
     let summary = SharedString::from(commit.summary.clone());
     let detail = SharedString::from(format!(
@@ -353,12 +360,16 @@ impl Workspace {
         })
         .build(window, cx)
       })
-      .on_click(cx.listener(move |this, _, _, cx| this.toggle_commit_files(id.clone(), cx)))
+      // A click shows the commit and unfolds its files; another one folds them.
+      .on_click(cx.listener(move |this, _, _, cx| {
+        this.select_commit(id.clone(), cx);
+        this.toggle_commit_files(id.clone(), cx);
+      }))
       .native_context_menu(self.commit_menu(commit, cx), cx);
     let entry = self.commit_files.get(&commit.id);
     let files = entry.and_then(|entry| entry.files.clone()).map(|files| {
-      let whole = self.commit_files_heading(&commit.id, files.len(), cx);
-      std::iter::once(whole).chain(self.commit_file_rows(&commit.id, &files, lanes, &below, cx)).collect::<Vec<_>>()
+      let heading = self.commit_files_heading(files.len(), cx);
+      std::iter::once(heading).chain(self.commit_file_rows(&commit.id, &files, lanes, &below, cx)).collect::<Vec<_>>()
     });
     // An unfolded commit and its files are one block: tinted, with a line under it, so that the files are not taken for commits.
     let unfolded = entry.is_some_and(|entry| entry.open);
@@ -387,33 +398,23 @@ impl Workspace {
     let Some(entry) = self.commit_files.get(id) else { return (false, Vec::new()) };
     let (open, files) = (entry.open, entry.files.clone());
     let rows = files.map_or_else(Vec::new, |files| {
-      let heading = self.commit_files_heading(id, files.len(), cx);
+      let heading = self.commit_files_heading(files.len(), cx);
       std::iter::once(heading).chain(self.commit_file_rows(id, &files, 1, &[], cx)).collect()
     });
     (open, rows)
   }
 
-  /// The line over an unfolded commit's files: how many there are, and the way to the whole commit.
-  fn commit_files_heading(&self, id: &str, count: usize, cx: &mut Context<Self>) -> AnyElement {
-    let commit = id.to_string();
+  /// The line over an unfolded commit's files: how many there are.
+  fn commit_files_heading(&self, count: usize, cx: &mut Context<Self>) -> AnyElement {
     h_flex()
       .h(ROW_HEIGHT)
       .w_full()
       .pl_8()
       .pr_2()
       .items_center()
-      .justify_between()
       .text_xs()
       .text_color(cx.theme().muted_foreground)
       .child(trn(count, "commonFile2", "commonFiles"))
-      .child(
-        Button::new(SharedString::from(format!("commit-open-{id}")))
-          .ghost()
-          .xsmall()
-          .cursor_pointer()
-          .label(tr("graphSectionOpenCommit"))
-          .on_click(cx.listener(move |this, _, _, cx| this.select_commit(commit.clone(), cx))),
-      )
       .into_any_element()
   }
 
@@ -421,9 +422,11 @@ impl Workspace {
   fn commit_file_rows(&self, id: &str, files: &[ws_git::Change], lanes: usize, below: &[usize], cx: &mut Context<Self>) -> Vec<AnyElement> {
     let palette = colors(cx);
     let muted = cx.theme().muted_foreground;
-    // The file the main area shows stays marked. Only the shown commit has one: another commit may have changed the same path.
-    let shown =
-      (self.selected_commit.as_deref() == Some(id)).then(|| self.commit_view.read(cx).selected_file().map(std::path::Path::to_path_buf)).flatten();
+    // After a click on a file, the one the main area shows stays marked. Only the shown commit has one: another commit may have changed
+    // the same path.
+    let shown = (self.commit_file_chosen && self.selected_commit.as_deref() == Some(id))
+      .then(|| self.commit_view.read(cx).selected_file().map(std::path::Path::to_path_buf))
+      .flatten();
     files
       .iter()
       .map(|change| {

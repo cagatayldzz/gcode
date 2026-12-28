@@ -161,11 +161,7 @@ impl Workspace {
       let mark = match work {
         Some(work) => {
           let done = work.fraction.load(Ordering::Relaxed) as f32 / 10.;
-          ProgressCircle::new("sync-progress")
-            .size_5()
-            .loading(done == 0.)
-            .value(done)
-            .child(Icon::new(IconName::Close).size_2p5().text_color(muted))
+          crate::components::ThinRing::new("sync-progress", done, done == 0., Icon::new(IconName::Close).size_2p5().text_color(muted))
             .into_any_element()
         }
         None => Icon::empty().path(icon).size_4().text_color(muted).into_any_element(),
