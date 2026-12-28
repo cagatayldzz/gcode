@@ -346,16 +346,16 @@ impl RenderOnce for DropdownButton {
       // pressed. The frame around the button records them, because a child of the button would change how the Kit lays it out.
       let bounds = Rc::new(Cell::new(Bounds::default()));
       let (measured, anchor) = (bounds.clone(), self.anchor);
-      let button = self.button.on_click(move |event, window, cx| {
+      let button = self.button.on_click(move |_, window, cx| {
         let menu = build(Menu::default(), window, cx);
         let button = bounds.get();
         let (x, y) = match anchor {
           // The system hangs a menu down and to the right of the point it is given, so this one starts its own width before
           // the button's right edge.
           Anchor::TopRight => (button.right() - menu.system_width(window), button.bottom() + SYSTEM_GAP),
-          // And one above the button starts its own height over it. Only a left edge is lined up; the other kind stays at the click.
+          // And one above the button starts its own height over it, with the left or the right edges in line.
           _ => {
-            let x = if anchor == Anchor::BottomLeft { button.left() } else { event.position().x };
+            let x = if anchor == Anchor::BottomLeft { button.left() } else { button.right() - menu.system_width(window) };
             (x, button.top() - menu.system_height() - SYSTEM_GAP)
           }
         };

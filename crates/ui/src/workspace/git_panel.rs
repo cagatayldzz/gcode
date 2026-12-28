@@ -381,7 +381,7 @@ impl Workspace {
   /// other ways to commit behind its arrow. With nothing to commit it is the next step of the branch instead.
   fn render_commit_box(&self, git: &Summary, cx: &mut Context<Self>) -> impl IntoElement {
     let palette = colors(cx);
-    let foot = v_flex().flex_none().px_3().py_3().gap_2().border_t_1().border_color(palette.border);
+    let foot = v_flex().flex_none().px_3().py_3().gap_2();
     if git.changed() == 0 {
       return match self.render_next_step(git, cx) {
         Some(button) => foot.child(button).into_any_element(),
@@ -418,7 +418,9 @@ impl Workspace {
       .when(filled, |button| button.primary())
       .dropdown_caret(true)
       .accessibility_label(tr("gitPanelOtherWays"))
-      .native_dropdown_menu_with_anchor(Anchor::TopRight, move |menu: crate::menu::Menu, window, cx| {
+      .tooltip(tr("gitPanelOtherWays"))
+      // The arrow is at the foot of the panel, so its menu opens over it.
+      .native_dropdown_menu_with_anchor(Anchor::BottomRight, move |menu: crate::menu::Menu, window, cx| {
         let item = |label: String, icon: &'static str, run: fn(&mut Workspace, &mut Window, &mut Context<Workspace>)| {
           let workspace = workspace.clone();
           PopupMenuItem::new(label)
@@ -462,7 +464,9 @@ impl Workspace {
             })
           })
       });
+    // Under a list of files it has the list's background and no line over it, so the two read as one surface.
     foot
+      .bg(crate::theme::surface(palette.background, cx))
       .child(
         div()
           .relative()
@@ -564,6 +568,8 @@ impl Workspace {
           .border_color(colors(cx).border)
           .child(
             Checkbox::new("include-all-changes")
+              // One step under the usual box, as the rows' are, so a long column of them stays quiet.
+              .small()
               .label(title)
               .checked(chosen == git.changed())
               .indeterminate(chosen > 0 && chosen < git.changed())
@@ -659,11 +665,10 @@ impl Workspace {
       .flex_none()
       .px_3()
       .py_2()
-      // The same segmented control as the diff's Unified and Split.
+      // The segmented control of the diff's Unified and Split, at the usual size: it is the panel's main switch.
       .child(
         TabBar::new("git-view-switch")
           .segmented()
-          .small()
           .flex_none()
           .bg(crate::theme::raised(colors(cx).surface_alt, cx))
           .selected_index(match view {
