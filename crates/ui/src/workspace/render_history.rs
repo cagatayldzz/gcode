@@ -40,6 +40,7 @@ impl Workspace {
             .child(Avatar::new().name(initial).xsmall())
         })
         .collect();
+      let (open, files) = self.unfolded_files(&commit.id, cx);
       // Share the row frame with Search so the two sidebar lists have the same dividers and alignment.
       let row = crate::components::sidebar_list_row(&palette)
         .id(SharedString::from(format!("commit-{}", commit.id)))
@@ -47,6 +48,8 @@ impl Workspace {
         .gap_2()
         .py_1p5()
         .items_center()
+        // An unfolded row has no line under it: the line moves below its files, which belong to it.
+        .when(open, |row| row.border_b_0())
         .when(selected, |row| row.bg(palette.selected))
         .hover(|row| row.bg(if selected { palette.selected_hover } else { palette.hover }))
         .child(
@@ -88,20 +91,33 @@ impl Workspace {
               .child(Icon::empty().path("icons/arrow-up.svg").size_4().text_color(theme.muted_foreground)),
           )
         })
+        // The arrow says that there is more under the row, and turns up while that is shown.
+        .child(
+          Icon::empty()
+            .path(if open { "icons/chevron-up.svg" } else { "icons/chevron-down.svg" })
+            .size_4()
+            .flex_none()
+            .text_color(theme.muted_foreground),
+        )
         // A click shows the commit and unfolds its files, as in History; another one folds them.
         .on_click(cx.listener(move |this, _, _, cx| {
           this.select_commit(id.clone(), cx);
           this.toggle_commit_files(id.clone(), cx);
         }))
         .native_context_menu(self.commit_menu(commit, cx), cx);
-      let (open, files) = self.unfolded_files(&commit.id, cx);
-      v_flex().flex_none().w_full().min_w_0().child(row).child(
-        Collapsible::new()
-          .w_full()
-          .motion_id(SharedString::from(format!("compare-fold-{}", commit.id)))
-          .open(open)
-          .content(v_flex().w_full().min_w_0().children(files)),
-      )
+      v_flex()
+        .flex_none()
+        .w_full()
+        .min_w_0()
+        .when(open, |entry| entry.border_b_1().border_color(crate::theme::row_divider(&palette)))
+        .child(row)
+        .child(
+          Collapsible::new()
+            .w_full()
+            .motion_id(SharedString::from(format!("compare-fold-{}", commit.id)))
+            .open(open)
+            .content(v_flex().w_full().min_w_0().children(files)),
+        )
     });
     let rows: Vec<Div> = rows.collect();
     let list = v_flex().id("compare-commits").size_full().overflow_y_scroll().track_scroll(&self.history_scroll).children(rows);

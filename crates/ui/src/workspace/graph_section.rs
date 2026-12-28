@@ -393,15 +393,31 @@ impl Workspace {
       .into_any_element()
   }
 
-  /// Whether a commit is unfolded and, once its files were read, the heading and the rows under it.
-  pub(super) fn unfolded_files(&self, id: &str, cx: &mut Context<Self>) -> (bool, Vec<AnyElement>) {
-    let Some(entry) = self.commit_files.get(id) else { return (false, Vec::new()) };
+  /// What unfolds under a commit of the branch comparison, and whether it is open: its files on a card set in from the row, so
+  /// that they read as the content of that commit and not as further commits. There is no card until the files are read.
+  pub(super) fn unfolded_files(&self, id: &str, cx: &mut Context<Self>) -> (bool, Option<AnyElement>) {
+    let Some(entry) = self.commit_files.get(id) else { return (false, None) };
     let (open, files) = (entry.open, entry.files.clone());
-    let rows = files.map_or_else(Vec::new, |files| {
-      let heading = self.commit_files_heading(files.len(), cx);
-      std::iter::once(heading).chain(self.commit_file_rows(id, &files, 1, &[], cx)).collect()
+    let card = files.map(|files| {
+      let palette = colors(cx);
+      // The heading is tinted and ruled off, which tells the count apart from the files under it.
+      let heading = div()
+        .w_full()
+        .px_2()
+        .py_1()
+        .bg(palette.hover)
+        .border_b_1()
+        .border_color(crate::theme::row_divider(&palette))
+        .text_xs()
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(cx.theme().muted_foreground)
+        .child(trn(files.len(), "commonFile2", "commonFiles"));
+      // No lanes here: the comparison draws no graph, so the rows start at the edge of the card.
+      let rows = self.commit_file_rows(id, &files, 0, &[], cx);
+      let card = v_flex().w_full().min_w_0().overflow_hidden().rounded_md().border_1().border_color(palette.border);
+      div().w_full().px_2().py_1p5().child(card.child(heading).children(rows)).into_any_element()
     });
-    (open, rows)
+    (open, card)
   }
 
   /// The line over an unfolded commit's files: how many there are.
