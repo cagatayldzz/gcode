@@ -225,6 +225,8 @@ impl Workspace {
       .hover(|row| row.bg(if selected { palette.selected_hover } else { palette.hover }))
       .child(
         Checkbox::new(SharedString::from(format!("include-{}", change.path.display())))
+          // The same size as the box over the list.
+          .small()
           .accessibility_label(trf("renderGitIncludeCommit", &[&change.path.display()]))
           .checked(included)
           .on_click(cx.listener({

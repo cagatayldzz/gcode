@@ -152,11 +152,10 @@ fn the_open_history_branch_picker_updates_after_a_checkout(cx: &mut TestAppConte
   })
   .unwrap();
   draw_every_window(cx);
-  cx.update_window(handle, |_, window, cx| window.within("compare-field").click("input-state", cx)).unwrap();
-  draw_every_window(cx);
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
-    assert!(window.try_find("compare-close").is_some(), "the comparison picker opened");
+    // The branches are listed at once, without a click in the field, and there is no comparison to go back to.
+    assert!(window.try_find("compare-close").is_none());
     window.find("compare-branch-topic");
     assert!(window.try_find("compare-branch-main").is_none());
     window.click("branch-trigger", cx);
@@ -177,7 +176,6 @@ fn the_open_history_branch_picker_updates_after_a_checkout(cx: &mut TestAppConte
   draw_every_window(cx);
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
-    assert!(window.try_find("compare-close").is_some());
     assert!(window.try_find("compare-branch-main").is_some());
     assert!(window.try_find("compare-branch-topic").is_none());
   })
@@ -1109,12 +1107,6 @@ fn a_commit_in_the_comparison_unfolds_into_its_files(cx: &mut TestAppContext) {
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
     window.within("git-view-switch").click(1usize, cx);
-  })
-  .unwrap();
-  draw_every_window(cx);
-  cx.update_window(handle, |_, window, cx| {
-    window.render_frame(cx);
-    window.within("compare-field").click("input-state", cx);
   })
   .unwrap();
   draw_every_window(cx);

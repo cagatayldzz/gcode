@@ -162,6 +162,8 @@ impl Workspace {
     if self.git_view != GitView::Changes {
       self.load_history(cx);
     }
+    // A project left on the Branch view comes back with its branches listed.
+    self.show_compare_list_when_needed(cx);
     self.ensure_shown_terminal(window, cx);
     self.warm_index(cx);
     if self.sidebar_tab == SidebarTab::Search {

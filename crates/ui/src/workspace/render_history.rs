@@ -207,14 +207,48 @@ impl Workspace {
     }
   }
 
-  /// The field above the History list: choose a branch to compare with, or the branch chosen, with a button to stop comparing.
+  /// The field that narrows the branch list. While a comparison waits behind the list, a button in the field goes back to it.
   pub(super) fn render_compare_field(&self, cx: &mut Context<Self>) -> AnyElement {
-    let theme = cx.theme().clone();
-    let branch_icon = || Icon::empty().path("icons/git-branch.svg").size_4().text_color(theme.muted_foreground);
-    // The same field before and after a branch is chosen: it then shows the branch, and choosing it again starts a new choice.
-    let input = crate::components::soft_input(&self.compare_filter, cx).prefix(branch_icon());
-    let field = if self.compare.is_some() {
+    let input = crate::components::filter_input(&self.compare_filter, cx).when(self.compare.is_some(), |input| {
       input.suffix(
+        Button::new("compare-close")
+          .ghost()
+          .xsmall()
+          .icon(Icon::empty().path("icons/x.svg").size_4())
+          .tooltip(tr("commonClose"))
+          .on_click(cx.listener(|this, _, window, cx| this.close_compare_list(window, cx))),
+      )
+    });
+    div().id("compare-field").test_support().w_full().child(input).into_any_element()
+  }
+
+  /// The branch being compared with: choosing it lists the branches again, and the button beside it ends the comparison.
+  pub(super) fn render_compare_target(&self, view: &CompareView, cx: &mut Context<Self>) -> AnyElement {
+    let theme = cx.theme().clone();
+    h_flex()
+      .flex_none()
+      .gap_2()
+      .px_3()
+      .items_center()
+      .child(Label::new(tr("historyComparedWith")).flex_none().text_color(theme.muted_foreground))
+      .child(
+        div().flex_1().min_w_0().child(
+          Button::new("compare-change")
+            .outline()
+            .small()
+            .max_w_full()
+            .icon(Icon::empty().path("icons/git-branch.svg").size_4())
+            .label(view.branch.clone())
+            .dropdown_caret(true)
+            .tooltip(tr("historyChangeBranch"))
+            .on_click(cx.listener(|this, _, window, cx| {
+              this.open_compare_list(cx);
+              // Typing narrows the list at once.
+              this.compare_filter.update(cx, |input, cx| input.focus(window, cx));
+            })),
+        ),
+      )
+      .child(
         Button::new("compare-clear")
           .ghost()
           .xsmall()
@@ -222,21 +256,7 @@ impl Workspace {
           .tooltip(tr("historyStopComparing"))
           .on_click(cx.listener(|this, _, window, cx| this.clear_compare(window, cx))),
       )
-    } else {
-      // The close button sits inside the field, at its right edge.
-      input.when(self.compare_open, |input| {
-        input.suffix(
-          Button::new("compare-close")
-            .ghost()
-            .xsmall()
-            .icon(Icon::empty().path("icons/x.svg").size_4())
-            .tooltip(tr("commonClose"))
-            .on_click(cx.listener(|this, _, window, cx| this.close_compare_list(window, cx))),
-        )
-      })
-    };
-    let field = div().w_full().child(field).into_any_element();
-    div().id("compare-field").test_support().child(field).into_any_element()
+      .into_any_element()
   }
 
   /// The branches under the compare field: the default one, the ones used lately and all the others, each with how many commits
@@ -283,7 +303,9 @@ impl Workspace {
     }
     let groups = self.matching_compare_branches(cx);
     if groups.default.is_none() && groups.favorites.is_empty() && groups.recent.is_empty() && groups.other.is_empty() {
-      return Label::new(tr("commonNoMatching")).px_2().py_1().text_color(theme.muted_foreground).into_any_element();
+      // A repository with a single branch is said to have none to compare with, rather than that nothing matched.
+      let said = if self.compare_filter.read(cx).value().trim().is_empty() { tr("gitPanelNoOtherBranches") } else { tr("commonNoMatching") };
+      return Label::new(said).px_3().py_2().text_color(theme.muted_foreground).into_any_element();
     }
     let heading =
       |text: &'static str| Label::new(text).flex_none().px_3().pt_2().pb_1().font_weight(FontWeight::SEMIBOLD).text_color(theme.muted_foreground);

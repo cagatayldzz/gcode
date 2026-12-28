@@ -401,8 +401,11 @@ impl Workspace {
     let label = if can_push { trf("gitPanelCommitPush", &[&files]) } else { trf("gitPanelCommitFiles", &[&files]) };
     // Filled only while it can act (or is acting): a washed-out fill reads worse than a plain button, and the arrow beside it follows.
     let filled = ready || self.committing;
+    // Unfilled, the button and its arrow take the line of the message box over them: the Kit's is darker, and fainter on a button
+    // that is off, so the three did not match.
     let commit = Button::new("commit")
       .when(filled, |button| button.primary())
+      .when(!filled, |button| button.border_color(palette.border))
       .flex_1()
       .cursor_pointer()
       .icon(IconName::Check)
@@ -416,6 +419,7 @@ impl Workspace {
     let undoable = git.status().1;
     let caret = Button::new("commit-split-more")
       .when(filled, |button| button.primary())
+      .when(!filled, |button| button.border_color(palette.border))
       .dropdown_caret(true)
       .accessibility_label(tr("gitPanelOtherWays"))
       .tooltip(tr("gitPanelOtherWays"))

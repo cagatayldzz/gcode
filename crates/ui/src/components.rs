@@ -238,6 +238,11 @@ pub(crate) fn soft_input(state: &Entity<InputState>, cx: &App) -> Input {
   Input::new(state).bg(crate::theme::raised(colors(cx).surface_alt, cx)).border_color(colors(cx).border)
 }
 
+/// The field that narrows a list in the side panel. The Git views share it, so their height, icon and text do not differ.
+pub(crate) fn filter_input(state: &Entity<InputState>, cx: &App) -> Input {
+  soft_input(state, cx).prefix(Icon::new(gpui_kit::component::IconName::Search).size_4().text_color(cx.theme().muted_foreground))
+}
+
 /// A multi-line field with the same soft border.
 pub(crate) fn soft_textarea(state: &Entity<TextareaState>, cx: &App) -> Textarea {
   Textarea::new(state).border_color(colors(cx).border)

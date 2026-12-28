@@ -24,6 +24,8 @@ impl Workspace {
       return;
     }
     self.git_view = view;
+    // The Branch view lists the branches as soon as it is shown, so it never waits for a click to be useful.
+    self.show_compare_list_when_needed(cx);
     // Going back and forth between the views reloads the list only when its inputs changed.
     if view != GitView::Changes && !self.history_is_current() {
       self.load_history(cx);
@@ -221,14 +223,21 @@ impl Workspace {
     self.read_history(false, cx);
   }
 
-  /// Opens the list of branches under the compare field, reading them off the interface thread.
-  pub(super) fn open_compare_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-    if self.compare_open {
+  /// Lists the branches when the Branch view is shown with nothing compared, which is all there is to show then. The list is read
+  /// again each time, so branches made since the view was last shown are in it.
+  pub(super) fn show_compare_list_when_needed(&mut self, cx: &mut Context<Self>) {
+    if self.git_view != GitView::History || self.compare.is_some() {
       return;
     }
-    // Choosing the field while a branch is shown starts a new choice.
-    if self.compare.is_some() {
-      self.clear_compare(window, cx);
+    self.compare_open = self.projects.active.is_some();
+    self.reload_compare_choices(cx);
+  }
+
+  /// Opens the list of branches to choose from, reading them off the interface thread. A comparison that is shown stays until
+  /// another branch is chosen, so closing the list goes back to it.
+  pub(super) fn open_compare_list(&mut self, cx: &mut Context<Self>) {
+    if self.compare_open {
+      return;
     }
     self.compare_open = self.projects.active.is_some();
     self.reload_compare_choices(cx);
@@ -238,8 +247,8 @@ impl Workspace {
   pub(super) fn reload_compare_choices(&mut self, cx: &mut Context<Self>) {
     let Some(root) = self.projects.active.clone().filter(|_| self.compare_open) else { return };
     self.compare_choices = None;
-    self.compare_epoch += 1;
-    let epoch = self.compare_epoch;
+    self.compare_choices_epoch += 1;
+    let epoch = self.compare_choices_epoch;
     self.head_repair = None;
     let hidden = self.hidden_branches(&root, self.git.as_ref().map(|git| git.branch.as_str()), cx);
     let work = cx.background_executor().spawn(async move {
@@ -255,7 +264,7 @@ impl Workspace {
       let (found, repair) = work.await;
       let _ = this.update(cx, |this, cx| {
         // A later checkout or a closed picker must not receive an older branch list.
-        if this.compare_epoch == epoch && this.compare_open {
+        if this.compare_choices_epoch == epoch && this.compare_open {
           this.compare_choices = Some(found.map_err(SharedString::from));
           this.head_repair = repair;
           this.compare_choices_task = None;
@@ -291,7 +300,7 @@ impl Workspace {
   pub(super) fn close_compare_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     self.compare_open = false;
     self.compare_choices_task = None;
-    self.compare_epoch += 1;
+    self.compare_choices_epoch += 1;
     self.compare_filter.update(cx, |input, cx| input.set_value("", window, cx));
     window.blur(cx);
     cx.notify();
@@ -324,7 +333,8 @@ impl Workspace {
     let Some(root) = self.projects.active.clone() else { return };
     self.close_compare_list(window, cx);
     self.compare = Some(CompareView { branch: name.clone(), side: CompareSide::Behind, found: None });
-    self.compare_filter.update(cx, |input, cx| input.set_value(name.clone(), window, cx));
+    // A newer choice makes any comparison that is still being read stale.
+    self.compare_epoch += 1;
     let epoch = self.compare_epoch;
     let work = cx.background_executor().spawn({
       let name = name.clone();
@@ -354,6 +364,7 @@ impl Workspace {
           }
           Err(message) => {
             this.compare = None;
+            this.show_compare_list_when_needed(cx);
             window.push_notification(crate::failure(message), cx);
           }
         }
@@ -378,11 +389,12 @@ impl Workspace {
     cx.notify();
   }
 
-  /// Goes back from a comparison to the plain History list.
+  /// Ends the comparison and lists the branches again.
   pub(super) fn clear_compare(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     self.compare = None;
     self.compare_epoch += 1;
     self.compare_filter.update(cx, |input, cx| input.set_value("", window, cx));
+    self.show_compare_list_when_needed(cx);
     if let Some(id) = self.history.first().map(|commit| commit.id.clone()) {
       self.select_commit(id, cx);
     }

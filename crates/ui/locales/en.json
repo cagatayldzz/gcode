@@ -2072,6 +2072,7 @@
   "inboxManageService": "Manage {}",
   "inboxConnectService": "Connect {}",
   "inboxFilter": "Filter inbox",
+  "inboxLoadMore": "Load {} more",
   "inboxMarkRead": "Mark all as read",
   "inboxAnyTime": "Any time",
   "inboxPullRequests": "Pull requests",

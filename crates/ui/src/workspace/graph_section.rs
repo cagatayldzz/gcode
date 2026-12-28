@@ -146,12 +146,7 @@ impl Workspace {
     v_flex()
       .size_full()
       .min_w_0()
-      .child(
-        div().flex_none().px_3().pb_2().child(
-          crate::components::soft_input(&self.history_filter, cx)
-            .prefix(Icon::new(IconName::Search).size_3p5().text_color(cx.theme().muted_foreground)),
-        ),
-      )
+      .child(div().flex_none().px_3().pb_2().child(crate::components::filter_input(&self.history_filter, cx)))
       .children(self.history_scope(cx))
       // A column, so the list below takes the height that is left and scrolls inside it, with its scrollbar.
       .child(v_flex().flex_1().min_h_0().child(self.commit_rows(cx)))

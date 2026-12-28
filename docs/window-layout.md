@@ -35,7 +35,7 @@ ends), so widening the column in one widens it in the others.
 
 **Inbox** (`inbox.rs`, `inbox/`, `workspace/inbox.rs`). A rail page over the whole main area, at the top of the rail: the issues and pull requests
 of every project whose remote a connected account serves, in a list as wide as the other left columns, and the chosen one beside it
-(comments, a comment field, and for a GitHub pull request its changes and checks). `inbox_filter.rs` holds what the filter menu does. The filter's choices are in a
+(comments, a comment field, and for a GitHub pull request its changes and checks). The list shows 25 cards and a button that adds the next 25; a new search or filter starts over, and *Mark all as read* still covers every listed item. `inbox_filter.rs` holds what the filter menu does. The filter's choices are in a
 popover, which stays open while several are made. ⌘ clicks pick several cards, and *Start conversations* of their right click starts
 one for each and sends it at once (`start_each_about`), with the assistant and choices a new conversation would offer; closed items
 and those that have one are left out.

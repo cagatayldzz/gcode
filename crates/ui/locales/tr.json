@@ -2072,6 +2072,7 @@
   "inboxManageService": "{} yönet",
   "inboxConnectService": "{} bağla",
   "inboxFilter": "Gelen kutusunu filtrele",
+  "inboxLoadMore": "{} tane daha yükle",
   "inboxMarkRead": "Tümünü okundu işaretle",
   "inboxAnyTime": "Her zaman",
   "inboxPullRequests": "Çekme istekleri",
