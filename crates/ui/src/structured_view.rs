@@ -5,11 +5,17 @@ use crate::strings::{tr, trf};
 use crate::theme::{colors, FONT_SIZE_SM};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-  component::{input::EditorState, label::Label, v_flex, ActiveTheme as _},
+  component::{
+    input::EditorState,
+    label::Label,
+    list::ListItem,
+    tree::{tree, TreeItem, TreeState},
+    v_flex, ActiveTheme as _,
+  },
   *,
 };
-use std::{collections::HashSet, ops::Range, sync::Arc, time::Duration};
-use ws_index::structured::{self, Format, Table, Tree};
+use std::{ops::Range, sync::Arc, time::Duration};
+use ws_index::structured::{self, Format, Node, Table, Tree};
 
 /// How long typing pauses before the text is read again.
 const READ_DELAY: Duration = Duration::from_millis(300);
@@ -25,15 +31,25 @@ enum Content {
   Failed(SharedString),
 }
 
+/// The entries from `next` on that stand `depth` deep, each with what is under it. An entry is named by its number in the list.
+fn tree_items(nodes: &[Node], next: &mut usize, depth: usize) -> Vec<TreeItem> {
+  let mut items = Vec::new();
+  while let Some(node) = nodes.get(*next).filter(|node| node.depth == depth) {
+    let id = next.to_string();
+    *next += 1;
+    let item = TreeItem::new(id, node.key.clone()).folder(node.branch).expanded(true);
+    items.push(item.children(tree_items(nodes, next, depth + 1)));
+  }
+  items
+}
+
 /// The tree or table of one text buffer.
 pub(crate) struct StructuredView {
   editor: Entity<EditorState>,
   format: Format,
   content: Content,
-  /// The tree entries the user closed, by index.
-  closed: HashSet<usize>,
-  /// The tree entries shown: all but those under a closed one.
-  visible: Vec<usize>,
+  /// The Kit's tree, which keeps what is folded, what is selected and where it is scrolled.
+  tree: Entity<TreeState>,
   _read: Task<()>,
   _observe: Subscription,
 }
@@ -50,8 +66,8 @@ impl StructuredView {
         this.read(READ_DELAY, cx);
       }
     });
-    let mut this =
-      Self { editor, format, content: Content::Reading, closed: HashSet::new(), visible: Vec::new(), _read: Task::ready(()), _observe: observe };
+    let tree = cx.new(|cx| TreeState::new(cx));
+    let mut this = Self { editor, format, content: Content::Reading, tree, _read: Task::ready(()), _observe: observe };
     this.read(Duration::ZERO, cx);
     this
   }
@@ -73,77 +89,15 @@ impl StructuredView {
         })
         .await;
       let _ = this.update(cx, |this, cx| {
+        // Entry numbers belong to the old text, so the tree is filled anew, with everything open.
+        if let Content::Tree(tree) = &content {
+          let items = tree_items(&tree.nodes, &mut 0, 0);
+          this.tree.update(cx, |state, cx| state.set_items(items, cx));
+        }
         this.content = content;
-        // Entry numbers belong to the old text.
-        this.closed.clear();
-        this.show_visible();
         cx.notify();
       });
     });
-  }
-
-  /// Work out which tree entries are shown.
-  fn show_visible(&mut self) {
-    self.visible.clear();
-    let Content::Tree(tree) = &self.content else { return };
-    // Entries deeper than a closed one are skipped until the tree returns to its depth.
-    let mut hidden_below = usize::MAX;
-    for (index, node) in tree.nodes.iter().enumerate() {
-      if node.depth > hidden_below {
-        continue;
-      }
-      hidden_below = if self.closed.contains(&index) { node.depth } else { usize::MAX };
-      self.visible.push(index);
-    }
-  }
-
-  /// Open or close a tree entry.
-  fn toggle(&mut self, index: usize, cx: &mut Context<Self>) {
-    if !self.closed.remove(&index) {
-      self.closed.insert(index);
-    }
-    self.show_visible();
-    cx.notify();
-  }
-
-  /// The tree rows of a range of the shown entries.
-  fn tree_rows(&mut self, range: Range<usize>, cx: &mut Context<Self>) -> Vec<AnyElement> {
-    let palette = colors(cx);
-    let Content::Tree(tree) = &self.content else { return Vec::new() };
-    self
-      .visible
-      .get(range)
-      .into_iter()
-      .flatten()
-      .map(|&index| {
-        let node = &tree.nodes[index];
-        let marker = match (node.branch, self.closed.contains(&index)) {
-          (false, _) => " ",
-          (true, true) => "▸",
-          (true, false) => "▾",
-        };
-        let row = div()
-          .id(("json-node", index))
-          .w_full()
-          .flex()
-          .gap_2()
-          .px_3()
-          .whitespace_nowrap()
-          .child(div().w(px(14. * node.depth as f32)).flex_none())
-          .child(div().w_3().flex_none().text_color(palette.text_secondary).child(marker))
-          .when(!node.key.is_empty(), |row| row.child(div().font_weight(FontWeight::MEDIUM).child(node.key.clone())))
-          .child(div().text_color(palette.text_secondary).child(node.value.clone()));
-        if node.branch {
-          row
-            .cursor_pointer()
-            .hover(|row| row.bg(palette.hover))
-            .on_click(cx.listener(move |this, _, _, cx| this.toggle(index, cx)))
-            .into_any_element()
-        } else {
-          row.into_any_element()
-        }
-      })
-      .collect()
   }
 
   /// The table rows of a range; the first row of the file is its header.
@@ -178,10 +132,34 @@ impl Render for StructuredView {
     let (body, truncated) = match &self.content {
       Content::Reading => (note(tr("commonReading").into()).into_any_element(), false),
       Content::Failed(message) => (note(message.clone()).into_any_element(), false),
-      Content::Tree(tree) => (
-        uniform_list("json-tree", self.visible.len(), cx.processor(|this, range, _, cx| this.tree_rows(range, cx))).size_full().into_any_element(),
-        tree.truncated,
-      ),
+      Content::Tree(read) => {
+        let view = cx.entity();
+        let rows = tree(&self.tree, move |row, entry, _, _, cx| {
+          let palette = colors(cx);
+          let item = ListItem::new(row).py_0().px_3();
+          let Content::Tree(tree) = &view.read(cx).content else { return item };
+          let Some(node) = entry.item().id.parse::<usize>().ok().and_then(|index| tree.nodes.get(index)) else { return item };
+          let marker = match (node.branch, entry.is_expanded()) {
+            (false, _) => " ",
+            (true, false) => "▸",
+            (true, true) => "▾",
+          };
+          let Some(number) = entry.item().id.parse::<usize>().ok() else { return item };
+          item.child(
+            div()
+              .id(("json-node", number))
+              .test_support()
+              .flex()
+              .gap_2()
+              .whitespace_nowrap()
+              .child(div().w(rems(0.875 * entry.depth() as f32)).flex_none())
+              .child(div().w_3().flex_none().text_color(palette.text_secondary).child(marker))
+              .when(!node.key.is_empty(), |line| line.child(div().font_weight(FontWeight::MEDIUM).child(node.key.clone())))
+              .child(div().text_color(palette.text_secondary).child(node.value.clone())),
+          )
+        });
+        (rows.into_any_element(), read.truncated)
+      }
       Content::Table(table) => {
         let columns = table.rows.iter().map(Vec::len).max().unwrap_or_default();
         let list = uniform_list("table-rows", table.rows.len(), cx.processor(|this, range, _, cx| this.table_rows(range, cx))).size_full();

@@ -21,7 +21,7 @@ video {
   object-fit: contain;
 }
 
-/* The controls lie over the picture and fade away while it plays undisturbed. */
+/* The buttons lie over the picture and fade away while it plays undisturbed. */
 #chrome {
   position: fixed;
   inset: 0;
@@ -41,63 +41,28 @@ body.idle #chrome * {
   pointer-events: none;
 }
 
-#top,
-#bottom {
+/* A shade behind the name and the buttons keeps them readable over a bright picture. It stays at the top, clear of the system's
+   controls at the bottom. */
+#top {
   position: absolute;
+  top: 0;
   left: 0;
   right: 0;
-  pointer-events: auto;
-}
-
-/* Shades behind the controls keep them readable over a bright picture. */
-#top {
-  top: 0;
   display: flex;
-  justify-content: flex-end;
+  align-items: center;
   gap: 4px;
   padding: 14px 16px 48px;
   background: linear-gradient(rgb(0 0 0 / 0.6), transparent);
-}
-
-#bottom {
-  bottom: 0;
-  padding: 72px 28px 16px;
-  background: linear-gradient(transparent, rgb(0 0 0 / 0.85));
+  pointer-events: auto;
 }
 
 #title {
-  font-size: 22px;
+  flex: 1;
+  font-size: 15px;
   font-weight: 600;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-#details {
-  margin-top: 2px;
-  color: rgb(255 255 255 / 0.7);
-  min-height: 1.3em;
-}
-
-#timeline,
-#controls {
-  display: flex;
-  align-items: center;
-}
-
-#timeline {
-  gap: 14px;
-  margin-top: 14px;
-  font-variant-numeric: tabular-nums;
-}
-
-#controls {
-  gap: 8px;
-  margin-top: 8px;
-}
-
-.gap {
-  flex: 1;
 }
 
 button {
@@ -121,10 +86,6 @@ button:focus-visible {
   outline: none;
 }
 
-button.on {
-  background: rgb(255 255 255 / 0.25);
-}
-
 svg {
   width: 24px;
   height: 24px;
@@ -133,68 +94,6 @@ svg {
   stroke-width: 1.8;
   stroke-linecap: round;
   stroke-linejoin: round;
-}
-
-svg .solid {
-  fill: currentColor;
-}
-
-svg text {
-  fill: currentColor;
-  stroke: none;
-  font-size: 8px;
-  font-weight: 700;
-  text-anchor: middle;
-}
-
-/* Each of these buttons has two pictures; the state of the video picks one. */
-.when-playing,
-.when-muted,
-body.playing .when-paused,
-body.muted .when-loud {
-  display: none;
-}
-
-body.playing .when-playing,
-body.muted .when-muted {
-  display: block;
-}
-
-/* A thin track filled up to --filled, with a thumb that shows under the pointer. */
-input[type="range"] {
-  -webkit-appearance: none;
-  height: 16px;
-  background: transparent;
-  cursor: pointer;
-}
-
-input[type="range"]::-webkit-slider-runnable-track {
-  height: 4px;
-  border-radius: 2px;
-  background: linear-gradient(to right, #fff var(--filled, 0%), rgb(255 255 255 / 0.25) var(--filled, 0%));
-}
-
-input[type="range"]::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  width: 12px;
-  height: 12px;
-  margin-top: -4px;
-  border-radius: 50%;
-  background: #fff;
-  opacity: 0;
-}
-
-input[type="range"]:hover::-webkit-slider-thumb,
-input[type="range"]:focus-visible::-webkit-slider-thumb {
-  opacity: 1;
-}
-
-#seek {
-  flex: 1;
-}
-
-#volume {
-  width: 90px;
 }
 
 #failed {

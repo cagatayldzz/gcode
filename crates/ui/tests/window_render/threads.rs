@@ -75,8 +75,6 @@ fn a_clicked_picture_shows_large_until_escape(cx: &mut TestAppContext) {
   cx.update(|cx| {
     gpui_kit::init(cx);
     ws_ui::init(cx);
-    // The application binds the key; the interface alone has no bindings.
-    cx.bind_keys([gpui_kit::KeyBinding::new("escape", ws_ui::CloseImagePreview, Some("ImagePreview"))]);
     ws_ui::open_window(Profile::default_profile(), cx);
   });
   let handle = open_saved_conversation(cx);

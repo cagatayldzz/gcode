@@ -543,8 +543,12 @@ impl Render for Workspace {
         }
         root
           .children(self.render_branch_menu(window, cx))
-          .children(self.render_projects_menu(window, cx))
-          .children(self.render_image_preview(cx))
+          // A file dragged in from another app closes the project menu, so that it does not hide the message box it is dropped on.
+          .on_drag_move(cx.listener(|this, _: &DragMoveEvent<ExternalPaths>, window, cx| {
+            if this.projects_menu_open {
+              this.set_projects_menu(false, window, cx);
+            }
+          }))
           .children(self.render_video_preview(window, cx))
           .child(
             TitleBar::new()

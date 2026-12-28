@@ -45,14 +45,6 @@ impl Workspace {
     self.close_video(window, cx);
     let labels = serde_json::json!({
       "name": crate::attachment_view::display_name(&path),
-      "play": tr("videoPlayerPlayPause"),
-      "back": tr("videoPlayerBack"),
-      "forward": tr("videoPlayerForward"),
-      "mute": tr("videoPlayerMute"),
-      "volume": tr("videoPlayerVolume"),
-      "seek": tr("videoPlayerSeek"),
-      "speed": tr("videoPlayerSpeed"),
-      "repeat": tr("videoPlayerRepeat"),
       "fullscreen": tr("videoPlayerFullScreen"),
       "download": tr("commonDownloadACopy"),
       "close": tr("commonCloseEsc"),

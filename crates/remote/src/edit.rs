@@ -4,9 +4,9 @@
 
 use crate::browse::{confined, confined_new, BrowseError};
 use base64::{engine::general_purpose::STANDARD, Engine as _};
+use ring::digest;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use sha2::{Digest as _, Sha256};
 use std::{
   fs,
   io::{self, Read as _, Seek as _, SeekFrom},
@@ -106,7 +106,7 @@ impl From<io::Error> for SaveError {
 
 /// The name of one state of a file's bytes or of a text.
 fn revision(bytes: &[u8]) -> String {
-  Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect()
+  digest::digest(&digest::SHA256, bytes).as_ref().iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 /// The text of a file's bytes and how it is written, without the byte order mark; `None` for bytes that are not text.

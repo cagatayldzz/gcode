@@ -9,6 +9,7 @@ use crate::mentions::readable_title;
 use crate::menu::MenuOnRightClick as _;
 use crate::strings::{tr, trf};
 use crate::{activity_state::SessionState, components::avatar_look};
+use gpui_kit::component::popover::Popover;
 use gpui_kit::component::{
   empty::{Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyMediaVariant, EmptyTitle},
   input::Input,
@@ -185,10 +186,6 @@ impl Workspace {
       (0, true) => Icon::empty().path("icons/square-dashed.svg").text_color(muted).into_any_element(),
       _ => lead,
     };
-    let toggle = cx.listener(move |this, _, window, cx| {
-      this.projects_menu_from_column = compact;
-      this.set_projects_menu(!open, window, cx);
-    });
     let button = if compact {
       Button::new("navigator-projects-filter")
         .ghost()
@@ -199,7 +196,6 @@ impl Workspace {
         .child(lead)
         .tooltip(tooltip)
         .accessibility_label(tr("commonProjects"))
-        .on_click(toggle)
     } else {
       // The title band's button names the open project, which the code and Git views show: a folder, the name, a pair of chevrons.
       let lead = Icon::empty().path("icons/folder.svg").size_4().text_color(muted).flex_none().into_any_element();
@@ -231,10 +227,35 @@ impl Workspace {
         )
         .tooltip(tooltip)
         .accessibility_label(tr("commonProjects"))
-        .on_click(toggle)
     };
-    // The menu is placed under the button, whose place is measured here.
-    div().flex_none().child(button).on_children_prepainted(move |bounds, _, _| {
+    // The menu hangs from this button in the Kit's popover, which also closes it on a click outside and on Escape. It is opened
+    // from commands too, so whether it is open is the window's to say.
+    let changed = cx.listener(move |this, open: &bool, window, cx| {
+      this.projects_menu_from_column = compact;
+      this.set_projects_menu(*open, window, cx);
+    });
+    let workspace = cx.entity();
+    let popover = Popover::new(if compact { "navigator-projects-popover" } else { "title-projects-popover" })
+      .appearance(false)
+      .open(open)
+      .on_open_change(move |open, window, cx| changed(open, window, cx))
+      .trigger(button)
+      .content(move |_, window, cx| {
+        let panel = workspace.update(cx, |this, cx| this.render_projects_panel(window, cx));
+        div()
+          .id("projects-menu")
+          .occlude()
+          .mt(super::MENU_GAP)
+          .bg(colors(cx).background)
+          .border_1()
+          .border_color(cx.theme().border)
+          .rounded_md()
+          .shadow_lg()
+          .overflow_hidden()
+          .child(panel)
+      });
+    // The place of the button is measured here: the height of the menu is what is left of the window under it.
+    div().flex_none().child(popover).on_children_prepainted(move |bounds, _, _| {
       if let Some(bounds) = bounds.first() {
         slot.set(*bounds)
       }

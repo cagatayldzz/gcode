@@ -1,10 +1,11 @@
 //! The panel at the right of a conversation, or of one being written: its row of tabs, and the browser there, in the drawer and in the
 //! second editor group.
 
+use super::beside::Beside;
 use super::side_panel::SideOwner;
 use super::*;
 use crate::browser::{Browser, BrowserEvent};
-use crate::menu::{Menu, MenuButton as _};
+use crate::menu::{Menu, MenuButton as _, MenuOnRightClick as _};
 use crate::strings::tr;
 use gpui_kit::component::menu::PopupMenuItem;
 use std::collections::HashSet;
@@ -143,7 +144,10 @@ impl Workspace {
   ) -> Vec<AnyElement> {
     // The panel shows the pages of the conversation on screen; the other places are the window's.
     let owner = self.side_owner(cx).filter(|_| place == BrowserPlace::Side);
-    let pages: Vec<&BrowserTab> = self.browsers.iter().filter(|tab| tab.place == place && tab.owner == owner).collect();
+    // What moved into the second panel has its tab there.
+    let beside = if place == BrowserPlace::Side { self.beside(cx) } else { None };
+    let pages: Vec<&BrowserTab> =
+      self.browsers.iter().filter(|tab| tab.place == place && tab.owner == owner && beside != Some(Beside::Page(tab.view.entity_id()))).collect();
     let device_before = match place {
       BrowserPlace::Side => self.side(cx).map(|side| side.device_before.clone()).unwrap_or_default(),
       _ => self.device_before.clone(),
@@ -299,9 +303,13 @@ impl Workspace {
           this.close_browser(id, cx);
         }),
       );
-    surface_tab(("browser-tab", id), "icons/globe.svg", tab.view.read(cx).title(), active, close, cx)
-      .on_click(cx.listener(move |this, _, _, cx| this.select_browser(id, place, cx)))
-      .into_any_element()
+    let row = surface_tab(("browser-tab", id), "icons/globe.svg", tab.view.read(cx).title(), active, close, cx)
+      .on_click(cx.listener(move |this, _, _, cx| this.select_browser(id, place, cx)));
+    // Only the panel at the right has a second one to move to.
+    match place {
+      BrowserPlace::Side => row.native_context_menu(self.beside_menu(Beside::Page(id), cx), cx),
+      _ => row.into_any_element(),
+    }
   }
 
   /// The button after the tabs of the panel: another terminal, page or device, beside the ones that are open.
@@ -340,14 +348,17 @@ impl Workspace {
   pub(super) fn render_side_panel(&self, cx: &mut Context<Self>) -> AnyElement {
     let palette = colors(cx);
     let shell = self.shown_side_shell(cx);
-    let page = self.side(cx).and_then(|side| side.browser).filter(|_| shell.is_none());
-    let devices = self.side(cx).is_some_and(|side| side.devices);
+    let page = self.side_page(cx);
+    let devices = self.side(cx).is_some_and(|side| side.devices) && self.beside(cx) != Some(Beside::Devices);
     let shells = self.side_shell_tabs(cx);
     let shown = page.and_then(|id| self.browsers.iter().find(|tab| tab.view.entity_id() == id));
     // The panel's own views give way to a shell or a page chosen after them.
     let covering = shell.is_some() || shown.is_some();
     let view = if covering { None } else { self.render_side_view(cx) };
-    let device = devices.then(|| self.split_device_tab(BrowserPlace::Side, !covering && view.is_none(), cx).into_any_element());
+    let device = devices.then(|| {
+      let tab = self.split_device_tab(BrowserPlace::Side, !covering && view.is_none(), cx);
+      tab.native_context_menu(self.beside_menu(Beside::Devices, cx), cx)
+    });
     let mut tabs = self.surface_row(shells, BrowserPlace::Side, page, device, cx);
     tabs.extend(self.side_view_tabs(!covering, cx));
     let content = match (shell, shown) {
@@ -385,20 +396,20 @@ impl Workspace {
   pub(super) fn sync_browser(&self, split_shown: bool, window: &mut Window, cx: &mut App) {
     let conversation = self.shown_chat.is_some() || self.composer.is_some();
     let (side, drawer) = (self.side_open(cx), conversation && self.drawer_open);
-    let (owner, side_page) = (self.side_owner(cx), self.side(cx).and_then(|side| side.browser));
-    let covered = window.has_active_dialog(cx)
-      || self.welcome_open
-      || self.app_settings.is_some()
-      || self.image_preview.is_some()
-      || self.video_preview.is_some();
+    let (owner, side_page) = (self.side_owner(cx), self.side_page(cx));
+    let beside_page = match self.beside(cx) {
+      Some(Beside::Page(id)) => Some(id),
+      _ => None,
+    };
+    let covered = window.has_active_dialog(cx) || self.welcome_open || self.app_settings.is_some() || self.video_preview.is_some();
     // A maximized drawer takes the panel's place too, and a shell on screen in the panel replaces its page.
-    let side_shown = side && !covered && !(drawer && self.drawer_maximized) && self.shown_side_shell(cx).is_none();
+    let side_shown = side && !covered && !(drawer && self.drawer_maximized);
     let drawer_page = self.drawer_page().filter(|_| drawer && !covered);
     let split_page = self.split_page().filter(|_| split_shown && !covered);
     for tab in &self.browsers {
       let id = Some(tab.view.entity_id());
       let visible = match tab.place {
-        BrowserPlace::Side => side_shown && tab.owner == owner && id == side_page,
+        BrowserPlace::Side => side_shown && tab.owner == owner && (id == side_page || id == beside_page),
         BrowserPlace::Drawer => id == drawer_page,
         BrowserPlace::Split => id == split_page,
         // Its own window decides.

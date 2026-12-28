@@ -130,7 +130,6 @@ pub fn run() {
     shipped.extend([
       bind("cmd-f", ws_ui::FocusSettingsSearch, Some("Workspace")),
       // The large picture has the keyboard while it is up.
-      bind("escape", CloseImagePreview, Some("ImagePreview")),
       // The video player, which closes like a tab too.
       bind("escape", CloseImagePreview, Some("VideoPreview")),
       bind("cmd-w", CloseImagePreview, Some("VideoPreview")),

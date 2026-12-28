@@ -168,7 +168,6 @@ impl Workspace {
       unsaved_drafts: HashSet::new(),
       draft_writer: None,
       composer_model_search: composer_model_search.clone(),
-      image_preview: None,
       video_preview: None,
       chats: Vec::new(),
       shown_chat: None,

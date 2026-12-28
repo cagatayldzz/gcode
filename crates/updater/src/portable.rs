@@ -3,7 +3,7 @@
 //! to bring the old one back if it does not.
 
 use crate::{archive, install::failed_file, process::run, release::checksum_for, signature::verify_signature, Release, Staged, UpdateError};
-use sha2::{Digest as _, Sha256};
+use ring::digest;
 use std::{
   ffi::OsString,
   fs, io,
@@ -30,14 +30,14 @@ pub fn previous_executable(current: &Path) -> PathBuf {
 }
 
 /// The SHA-256 of a file as lowercase hex.
-fn digest(path: &Path) -> io::Result<String> {
+fn file_digest(path: &Path) -> io::Result<String> {
   let mut file = fs::File::open(path)?;
-  let mut hash = Sha256::new();
+  let mut hash = digest::Context::new(&digest::SHA256);
   let mut buffer = [0; 64 * 1024];
   loop {
     let count = file.read(&mut buffer)?;
     if count == 0 {
-      return Ok(hash.finalize().iter().map(|byte| format!("{byte:02x}")).collect());
+      return Ok(hash.finish().as_ref().iter().map(|byte| format!("{byte:02x}")).collect());
     }
     hash.update(&buffer[..count]);
   }
@@ -50,7 +50,7 @@ pub fn verify_portable(release: &Release, directory: &Path, listing: &str, signa
   verify_signature(public_key, listing.as_bytes(), signature)?;
   let downloaded = directory.join(&release.archive_name);
   let expected = checksum_for(listing, &release.archive_name).ok_or_else(|| UpdateError::new("The release checksums do not list the download."))?;
-  let actual = digest(&downloaded).map_err(|error| UpdateError::new(format!("Could not read the download: {error}")))?;
+  let actual = file_digest(&downloaded).map_err(|error| UpdateError::new(format!("Could not read the download: {error}")))?;
   if actual != expected {
     return Err(UpdateError::new("The download does not match its published checksum."));
   }

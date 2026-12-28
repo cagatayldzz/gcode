@@ -1,4 +1,4 @@
-//! The picture shown large over the window. Every place that opens a picture comes here, so they all look and close the same way.
+//! The picture shown large in a dialog. Every place that opens a picture comes here, so they all look and close the same way.
 
 use crate::image_menu::{with_image_menu, ImageCommand, RunImageCommand};
 use crate::strings::{tr, trf};
@@ -6,7 +6,7 @@ use crate::CloseImagePreview;
 use gpui_kit::{
   component::{
     button::{Button, ButtonVariants as _},
-    h_flex, Icon, IconName, WindowExt as _,
+    h_flex, v_flex, Icon, Sizable as _, WindowExt as _,
   },
   *,
 };
@@ -17,38 +17,56 @@ use super::Workspace;
 /// The share of the window's width and of its height that a large picture or video may take.
 pub(super) const PREVIEW_SHARE: f32 = 0.8;
 
-/// The picture on screen and what the keyboard was on before it.
-pub(super) struct ImagePreview {
-  /// The file shown.
-  path: PathBuf,
-  /// Holds the keyboard while the picture is up, so that Escape reaches it and not what is under it.
-  focus: FocusHandle,
-  /// Gets the keyboard back when the picture is put away.
-  previous: Option<FocusHandle>,
-}
-
 // Opening, closing and drawing of the large picture.
 impl Workspace {
-  /// Shows the picture at `path` over the whole window and gives it the keyboard.
+  /// Shows the picture at `path` in a dialog, which closes on Escape, its cross or a click beside it and gives the keyboard back.
   pub(super) fn show_image(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-    // A second picture opened over the first keeps the place to go back to.
-    let (focus, previous) = match self.image_preview.take() {
-      Some(shown) => (shown.focus, shown.previous),
-      None => (cx.focus_handle(), window.focused(cx)),
-    };
-    window.focus(&focus, cx);
-    self.image_preview = Some(ImagePreview { path, focus, previous });
-    cx.notify();
+    let workspace = cx.weak_entity();
+    let chosen = path.clone();
+    let run: RunImageCommand = std::rc::Rc::new(move |command, window, cx| {
+      // The dialog would cover the tab or the message box that is asked for.
+      if matches!(command, ImageCommand::OpenTab | ImageCommand::AddToChat) {
+        window.close_dialog(cx);
+      }
+      let _ = workspace.update(cx, |this, cx| this.run_image_command(command, chosen.clone(), window, cx));
+    });
+    window.open_dialog(cx, move |dialog, window, cx| {
+      // Measured anew on every frame, so the picture follows the size of the window.
+      let view = window.viewport_size();
+      let download = run.clone();
+      // The box takes what the dialog leaves; the picture fits inside it without being cut. It is taken out of the flow: in it,
+      // `img` sizes its height from its own proportions and runs past the window.
+      let picture = div()
+        .id("image-preview-box")
+        .relative()
+        .flex_1()
+        .min_h_0()
+        .w_full()
+        .child(img(path.clone()).absolute().inset_0().size_full().object_fit(ObjectFit::Contain).id("image-preview-picture").test_support());
+      dialog.w(view.width * PREVIEW_SHARE).margin_top(view.height * (1. - PREVIEW_SHARE) / 2.).child(
+        v_flex()
+          .id("image-preview")
+          .test_support()
+          .h(view.height * PREVIEW_SHARE)
+          .gap_2()
+          .child(
+            h_flex().child(
+              Button::new("image-preview-download")
+                .ghost()
+                .small()
+                .icon(Icon::empty().path("icons/download.svg"))
+                .tooltip(tr("commonDownloadACopy"))
+                .on_click(move |_, window, cx| download(ImageCommand::Download, window, cx)),
+            ),
+          )
+          .child(with_image_menu(picture, true, run.clone(), cx)),
+      )
+    });
   }
 
-  /// Puts the picture, or the video, away and returns the keyboard to where it was.
+  /// Puts the video away and returns the keyboard to where it was.
   pub(super) fn close_image_preview(&mut self, _: &CloseImagePreview, window: &mut Window, cx: &mut Context<Self>) {
-    // A video is put away by the same command.
     self.close_video(window, cx);
-    let Some(shown) = self.image_preview.take() else { return };
-    let back = shown.previous.unwrap_or_else(|| self.focus_handle.clone());
-    window.focus(&back, cx);
-    cx.notify();
   }
 
   /// Carries out what was chosen for the picture at `path`, from the large view or from a place that shows it small.
@@ -62,8 +80,6 @@ impl Workspace {
       ImageCommand::Copy => Self::copy_image(path, window, cx),
       ImageCommand::Download => Self::download_copy(path, "imagePreviewSavePictureFailed", window, cx),
       ImageCommand::OpenTab => {
-        // The large view would cover the tab that is asked for.
-        self.close_image_preview(&CloseImagePreview, window, cx);
         match self.shown_chat.clone() {
           Some(chat) => {
             let project = chat.read(cx).conversation.project.clone();
@@ -73,11 +89,7 @@ impl Workspace {
         }
         self.open_file(path, window, cx);
       }
-      ImageCommand::AddToChat => {
-        // The message box must be seen to take the picture.
-        self.close_image_preview(&CloseImagePreview, window, cx);
-        self.attach_to_message(path, None, window, cx);
-      }
+      ImageCommand::AddToChat => self.attach_to_message(path, None, window, cx),
     }
   }
 
@@ -129,78 +141,5 @@ impl Workspace {
       }
     })
     .detach();
-  }
-
-  /// The picture in the middle of the dimmed window; Escape, a click anywhere or the cross puts it away.
-  pub(super) fn render_image_preview(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-    let shown = self.image_preview.as_ref()?;
-    let close = cx.listener(|this, _: &ClickEvent, window, cx| this.close_image_preview(&CloseImagePreview, window, cx));
-    let path = shown.path.clone();
-    let workspace = cx.weak_entity();
-    let run: RunImageCommand = std::rc::Rc::new(move |command, window, cx| {
-      let _ = workspace.update(cx, |this, cx| this.run_image_command(command, path.clone(), window, cx));
-    });
-    let picture = div()
-      .id("image-preview-box")
-      .relative()
-      .w(relative(PREVIEW_SHARE))
-      .h(relative(PREVIEW_SHARE))
-      .child(img(shown.path.clone()).absolute().inset_0().size_full().object_fit(ObjectFit::Contain).id("image-preview-picture").test_support());
-    Some(
-      deferred(
-        div()
-          .id("image-preview")
-          .test_support()
-          .key_context("ImagePreview")
-          .track_focus(&shown.focus)
-          .absolute()
-          .inset_0()
-          .occlude()
-          .flex()
-          .items_center()
-          .justify_center()
-          .bg(gpui_kit::black().opacity(0.8))
-          .cursor_pointer()
-          // The box has the same share of every window; the picture fits inside it without being cut.
-          // The picture is taken out of the flow: in it, `img` sizes its height from its own proportions and runs past the window.
-          .child(with_image_menu(picture, true, run.clone(), cx))
-          .child(
-            h_flex()
-              .absolute()
-              .top_4()
-              .right_4()
-              .gap_2()
-              .child(
-                Button::new("image-preview-download")
-                  .ghost()
-                  .rounded_md()
-                  .size_9()
-                  .icon(Icon::empty().path("icons/download.svg").text_color(gpui_kit::white()))
-                  .tooltip(tr("commonDownloadACopy"))
-                  .on_click(move |_, window, cx| {
-                    // The click must not also reach the backdrop, which closes.
-                    cx.stop_propagation();
-                    run(ImageCommand::Download, window, cx);
-                  }),
-              )
-              .child(
-                Button::new("image-preview-close")
-                  .ghost()
-                  .rounded_md()
-                  .size_9()
-                  .icon(Icon::new(IconName::Close).text_color(gpui_kit::white()))
-                  .tooltip(tr("commonCloseEsc"))
-                  .on_click(cx.listener(|this, _, window, cx| {
-                    // The click must not also reach the backdrop, which closes too.
-                    cx.stop_propagation();
-                    this.close_image_preview(&CloseImagePreview, window, cx);
-                  })),
-              ),
-          )
-          .on_click(close),
-      )
-      .with_priority(4)
-      .into_any_element(),
-    )
   }
 }

@@ -2,7 +2,6 @@
 
 use crate::strings::{tr, trf};
 use std::{
-  cmp::Ordering,
   collections::HashSet,
   fs,
   path::{Component, Path, PathBuf},
@@ -72,7 +71,7 @@ pub(crate) fn root_labels(roots: &[&Path]) -> Vec<String> {
 /// Read and sort siblings, then recurse only into folders expanded in the Explorer.
 fn collect(dir: &Path, depth: usize, inherited: bool, rules: Option<&ws_git::IgnoreRules>, expanded: &HashSet<PathBuf>, out: &mut Vec<Row>) {
   let Ok(entries) = fs::read_dir(dir) else { return };
-  let mut children: Vec<(String, Row)> = entries
+  let mut children: Vec<Row> = entries
     .filter_map(Result::ok)
     .filter_map(|entry| {
       let name = entry.file_name().to_string_lossy().into_owned();
@@ -85,19 +84,14 @@ fn collect(dir: &Path, depth: usize, inherited: bool, rules: Option<&ws_git::Ign
         _ => path.is_dir(),
       };
       let ignored = inherited || rules.is_some_and(|rules| rules.is_ignored(&path));
-      Some((name.to_lowercase(), Row { is_dir, path, name, depth, ignored, root: false }))
+      Some(Row { is_dir, path, name, depth, ignored, root: false })
     })
     .collect();
-  children.sort_unstable_by(|(left_key, left), (right_key, right)| {
-    right
-      .is_dir
-      .cmp(&left.is_dir)
-      .then_with(|| compare_names(left_key.as_bytes(), right_key.as_bytes()))
-      .then_with(|| left.name.len().cmp(&right.name.len()))
-      .then_with(|| right.name.cmp(&left.name))
-      .then_with(|| left.path.cmp(&right.path))
-  });
-  for (_, row) in children {
+  // Folders first, then names byte by byte, which is the order Git and its hosting pages list a tree in:
+  // uppercase before lowercase, and digits compared one at a time. The path settles names that decode alike.
+  children
+    .sort_unstable_by(|left, right| right.is_dir.cmp(&left.is_dir).then_with(|| left.name.cmp(&right.name)).then_with(|| left.path.cmp(&right.path)));
+  for row in children {
     if row.is_dir && expanded.contains(&row.path) {
       let (path, ignored) = (row.path.clone(), row.ignored);
       out.push(row);
@@ -106,34 +100,6 @@ fn collect(dir: &Path, depth: usize, inherited: bool, rules: Option<&ws_git::Ign
       out.push(row);
     }
   }
-}
-
-/// Compares lowercase names, treating runs of digits as numbers of any length.
-fn compare_names(mut left: &[u8], mut right: &[u8]) -> Ordering {
-  while let (Some(&a), Some(&b)) = (left.first(), right.first()) {
-    let order = if a.is_ascii_digit() && b.is_ascii_digit() {
-      let (left_number, left_rest) = number_prefix(left);
-      let (right_number, right_rest) = number_prefix(right);
-      left = left_rest;
-      right = right_rest;
-      left_number.len().cmp(&right_number.len()).then_with(|| left_number.cmp(right_number))
-    } else {
-      left = &left[1..];
-      right = &right[1..];
-      a.cmp(&b)
-    };
-    if order != Ordering::Equal {
-      return order;
-    }
-  }
-  left.cmp(right)
-}
-
-/// Separate the leading digit run and strip zero padding before comparing its value.
-fn number_prefix(name: &[u8]) -> (&[u8], &[u8]) {
-  let (digits, rest) = name.split_at(name.iter().position(|byte| !byte.is_ascii_digit()).unwrap_or(name.len()));
-  let significant = digits.iter().position(|&byte| byte != b'0').unwrap_or(digits.len());
-  (&digits[significant..], rest)
 }
 
 /// Creates an empty file or a folder called `name` inside `parent`. `name` may hold subfolders (`a/b.rs`); it may not

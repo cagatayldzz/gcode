@@ -702,6 +702,37 @@ fn a_binary_file_opens_read_only_and_a_table_file_has_a_table_beside_it(cx: &mut
   .unwrap();
   click(cx, format!("entry-{}", project.join("data.csv").display()));
   click(cx, "toggle-structured-preview".to_string());
+  // A JSON document is a tree, open from the start, and a click on a branch folds what is under it.
+  fs::write(project.join("data.json"), "{\"name\": {\"first\": \"a\"}}\n").unwrap();
+  cx.executor().advance_clock(std::time::Duration::from_secs(3));
+  draw_every_window(cx);
+  click(cx, format!("entry-{}", project.join("data.json").display()));
+  click(cx, "toggle-structured-preview".to_string());
+  cx.executor().advance_clock(std::time::Duration::from_secs(1));
+  draw_every_window(cx);
+  let rows = |cx: &mut TestAppContext| {
+    cx.update_window(handle, |_, window, cx| {
+      window.render_frame(cx);
+      let mut names: Vec<String> =
+        window.elements().into_iter().map(|element| format!("{:?}", element.path())).filter(|path| path.contains("json-node")).collect();
+      names.dedup();
+      names.len()
+    })
+    .unwrap()
+  };
+  let open = rows(cx);
+  assert!(open >= 3, "the document, its entry and what is under it are listed: {open}");
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    let first = window.elements().into_iter().find(|element| format!("{:?}", element.path()).contains("json-node")).expect("a row");
+    let point = first.bounds().center();
+    window.pointer_move(point, None, cx);
+    window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
+    window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  assert!(rows(cx) < open, "folding the document hides what is under it");
 }
 
 #[gpui_kit::test]

@@ -24,7 +24,6 @@ ring = "0.17.14"
 rustls = { version = "0.23.49", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 serde = { version = "1", features = ["derive"] }
 serde_json.workspace = true
-sha2 = "0.11"
 ws-activity.workspace = true
 ws-conversation.workspace = true
 ws-devices.workspace = true

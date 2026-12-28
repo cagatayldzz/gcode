@@ -169,6 +169,7 @@ pub(crate) use remote::RemoteUsage;
 // The terminals a paired phone looks at.
 mod remote_terminals;
 pub(crate) use remote_terminals::shell_id;
+mod beside;
 mod render_git;
 mod render_history;
 mod render_menus;
@@ -553,8 +554,6 @@ pub struct Workspace {
   choice_anchor: Option<PathBuf>,
   /// The window of a new conversation has the main area, with the message typed into it.
   composer: Option<composer::Composer>,
-  /// The picture shown large over the window, wherever it was opened from.
-  image_preview: Option<image_preview::ImagePreview>,
   /// The video played over the window.
   video_preview: Option<video_preview::VideoPreview>,
   composer_input: Entity<TextareaState>,
