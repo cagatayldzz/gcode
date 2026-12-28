@@ -1,0 +1,63 @@
+# The Chrome extension's release: archive the extension's folder and publish it. Started by release.yml or
+# `release.sh chrome`. The extension has no tests.
+
+name: Release Chrome
+run-name: Release - chrome
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-chrome
+  cancel-in-progress: false
+
+env:
+  RELEASE_PRODUCT: chrome
+
+jobs:
+  # Check the release requirements and derive one version whose stamped source files are shared with every later job.
+  prepare:
+    name: Prepare
+    if: github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    # Writing is for the release's tag.
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      sha: ${{ steps.version.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/prepare-release
+        id: version
+
+  # The stamped manifest comes back into the checkout before the folder is archived.
+  publish-chrome:
+    name: Package and publish Chrome
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+      RELEASE_SHA: ${{ needs.prepare.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-inputs
+          path: .
+      - name: Archive the extension
+        run: bash scripts/release/release.sh package
+      - name: Publish GitHub release
+        run: bash scripts/release/release.sh publish

@@ -1,0 +1,110 @@
+# The iOS app's release: run the app's tests and upload to TestFlight, then record the release with its tag and notes. Started by
+# release.yml or `release.sh ios`. It tests the commit it releases itself and never asks how the Mobile run of a push ended.
+
+name: Release iOS
+run-name: Release - ios
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-ios
+  cancel-in-progress: false
+
+env:
+  RELEASE_PRODUCT: ios
+
+jobs:
+  # Check the release requirements and derive one version whose stamped source files are shared with every later job.
+  prepare:
+    name: Prepare
+    if: github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    # Writing is for the release's tag.
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      sha: ${{ steps.version.outputs.sha }}
+      build: ${{ steps.version.outputs.build }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/prepare-release
+        id: version
+
+  # The package tests and the paired workflow in a simulator, the same job the Mobile workflow runs for a push.
+  test-ios:
+    name: Tests / iOS
+    if: github.ref_name == github.event.repository.default_branch
+    uses: ./.github/workflows/mobile.yml
+
+  # The iOS app goes to TestFlight only, and only once its tests passed.
+  testflight:
+    name: TestFlight
+    needs: [prepare, test-ios]
+    # App Store Connect wants the iOS 27 SDK, and GitHub has Xcode 27 on this image only.
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      # The image's default Xcode is a released one; it may hold a newer release candidate beside it.
+      - name: Show the Xcode version
+        run: xcodebuild -version
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Build and upload to TestFlight
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APP_STORE_CONNECT_KEY_BASE64: ${{ secrets.APP_STORE_CONNECT_KEY_BASE64 }}
+          APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+          APP_BUILD: ${{ needs.prepare.outputs.build }}
+        run: bash scripts/release/testflight.sh
+
+  # Only an accepted upload gets a published release, so a refused one is simply requested again.
+  publish-ios:
+    name: Publish iOS
+    needs: [prepare, testflight]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+      RELEASE_SHA: ${{ needs.prepare.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-inputs
+          path: .
+      - name: Publish GitHub release
+        run: bash scripts/release/release.sh publish
+
+  # Turn the warnings and slow tests of a published release into issues. The release is out by then, so a failure here does not fail the run.
+  report:
+    name: Report warnings
+    needs: publish-ios
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    continue-on-error: true
+    permissions:
+      contents: read
+      actions: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Open an issue for each new warning
+        run: bash scripts/release/report-warnings.sh

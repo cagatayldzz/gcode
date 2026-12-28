@@ -2,7 +2,7 @@
 # Usage:
 #   scripts/release/release.sh [desktop|ios|chrome]
 #                                          request a release of one product (desktop when none is named): dispatches the
-#                                          Release workflow for the default branch
+#                                          product's release workflow for the default branch
 #   scripts/release/release.sh prepare    (CI) choose the next version from commits and stamp the build inputs
 #   scripts/release/release.sh reserve    (CI) push the release's tag before anything is built
 #   scripts/release/release.sh notes      (CI) write dist/RELEASE_NOTES.md from commit titles
@@ -500,9 +500,10 @@ request_release() {
   git fetch --tags
   previous="$(published_tag "$repository")"
   tag="$(next_release_tag "$previous")"
-  gh workflow run release.yml --repo "$repository" --ref "$branch" -f product="$release_product"
+  # Each product has its own workflow; release.yml is only the chooser for requests made by hand.
+  gh workflow run "release-$release_product.yml" --repo "$repository" --ref "$branch"
   echo "Release $tag requested from $branch."
-  echo "Follow progress: https://github.com/$repository/actions/workflows/release.yml"
+  echo "Follow progress: https://github.com/$repository/actions/workflows/release-$release_product.yml"
 }
 
 # Calculate the next release tag from the same commit history for the CLI and CI.

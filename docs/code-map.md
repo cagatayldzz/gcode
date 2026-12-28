@@ -49,7 +49,7 @@ repository/
 │   ├── lib/                shared product metadata helper
 │   ├── release/            versioning, packaging, signing, and notarization
 │   └── tests/              shell and workflow tests
-├── .github/workflows/     ci.yml · security.yml · quality.yml · docs.yml · release.yml · retry.yml
+├── .github/workflows/     ci.yml · security.yml · quality.yml · docs.yml · release*.yml · retry.yml
 └── AGENTS.md              rules for contributors and AI agents
 ```
 

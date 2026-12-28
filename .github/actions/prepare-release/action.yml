@@ -1,0 +1,59 @@
+# The preparation every product's release starts with: choose the version, reserve its tag, write the notes and keep the stamped
+# files for the later jobs. The calling job checks out the whole history first and provides GH_TOKEN and RELEASE_PRODUCT.
+
+name: Prepare release
+description: Derive the next version, reserve its tag and preserve the versioned build inputs.
+
+outputs:
+  tag:
+    description: The tag of the release
+    value: ${{ steps.version.outputs.tag }}
+  sha:
+    description: The commit that is released
+    value: ${{ steps.version.outputs.sha }}
+  build:
+    description: The build number, set for iOS only
+    value: ${{ steps.version.outputs.build }}
+
+runs:
+  using: composite
+  steps:
+    - name: Prepare version once
+      id: version
+      env:
+        EXPECTED_SHA: ${{ github.sha }}
+      shell: bash
+      run: bash scripts/release/release.sh prepare
+    - name: Check for an existing release
+      env:
+        RELEASE_TAG: ${{ steps.version.outputs.tag }}
+      shell: bash
+      run: |
+        # A draft is what a failed publication leaves behind; publishing replaces it.
+        if [[ "$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft 2>/dev/null)" == false ]]; then
+          echo "This release is already published." >&2
+          exit 1
+        fi
+    # Now, while the default branch still has this commit's workflow files: see `reserve` in the script.
+    - name: Reserve the release tag
+      env:
+        RELEASE_TAG: ${{ steps.version.outputs.tag }}
+        RELEASE_SHA: ${{ steps.version.outputs.sha }}
+      shell: bash
+      run: bash scripts/release/release.sh reserve
+    - name: Generate release notes
+      shell: bash
+      run: bash scripts/release/release.sh notes
+    - name: Preserve versioned build inputs
+      uses: actions/upload-artifact@v7
+      with:
+        name: release-inputs
+        # The paths a product does not stamp are unchanged or absent; the workspace manifest is always there, so the artifact keeps
+        # its folders.
+        path: |
+          Cargo.toml
+          Cargo.lock
+          package.json
+          apps/gcode-desktop/resources/Info.plist
+          apps/*-chrome/manifest.json
+          dist/RELEASE_NOTES.md

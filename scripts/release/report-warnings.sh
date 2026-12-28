@@ -3,7 +3,7 @@
 #   scripts/release/report-warnings.sh [--dry-run] [run-id]
 #
 # Reads the job logs of a run and opens one issue, labelled `log`, for every distinct warning in them. A test that Cargo reports as
-# running for over 60 seconds counts as one. The Release workflow runs it after a successful publication; by hand it takes the id of any run (the number in the run's address). `--dry-run` only prints what
+# running for over 60 seconds counts as one. The desktop and iOS release workflows run it after a successful publication; by hand it takes the id of any run (the number in the run's address). `--dry-run` only prints what
 # would be opened or closed. A warning that already has an open issue, or one closed as "not planned", is not opened again. An open
 # issue is closed as completed once a later run no longer prints its warning in any of the jobs the issue lists.
 # The script can be sourced (the tests do) without running anything.

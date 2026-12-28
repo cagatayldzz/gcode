@@ -121,8 +121,10 @@ The simulated update uses an in-memory timer and never fetches or installs an ar
 A release goes first: its **Free runners** job (`release.sh priority`) cancels the queued and running **CI** and
 **Quality** runs of other commits, pull requests included. A cancelled run can be started again by hand.
 
-The repository releases three products on their own, each with its own tags and versions, which start at 0.1.0. One workflow,
-**Release** (`release.yml`), releases them; **Run workflow** asks which one.
+The repository releases three products on their own, each with its own tags and versions, which start at 0.1.0. Each has its own
+workflow (`release-desktop.yml`, `release-ios.yml`, `release-chrome.yml`), so a run's graph shows the jobs of one product only.
+By hand, start **Release** (`release.yml`): **Run workflow** asks which one and starts that product's workflow, where the run is
+followed. The preparation they share is in `.github/actions/prepare-release`.
 
 | Product | Choice | Tag | Delivered as |
 | --- | --- | --- | --- |
@@ -157,7 +159,7 @@ lists succeeded there. A run opens at most 20 issues, and a failure of this job 
 
 ### Jobs that get no runner
 
-Hosted macOS runners are short at times. `retry.yml` handles this for **CI** and **Release** in two ways:
+Hosted macOS runners are short at times. `retry.yml` handles this for **CI** and the three products' release workflows in two ways:
 
 - **Watch** (`release.sh watch`) follows each run from its start. When a job has waited more than six minutes for a runner, it cancels the
   run and starts the unfinished jobs again, at most ten times; jobs that passed are kept. The limit is six minutes, not five, because

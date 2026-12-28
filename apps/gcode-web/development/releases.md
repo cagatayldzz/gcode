@@ -3,7 +3,8 @@
 ## Releasing
 
 The desktop app, the iOS app and the Chrome extension are released on their own by the **Release** workflow: **Run workflow** asks
-for `desktop`, `ios` or `chrome`. `bun run release`, `bun run release ios` and `bun run release chrome` request the same for the
+for `desktop`, `ios` or `chrome` and starts that product's own workflow (**Release desktop**, **Release iOS** or **Release
+Chrome**), where the run is followed. `bun run release`, `bun run release ios` and `bun run release chrome` request the same for the
 **pushed default branch**.
 
 Each product has its own tags (`desktop-v*`, `ios-v*`, `chrome-v*`) and starts at 0.1.0. After that the version comes from the

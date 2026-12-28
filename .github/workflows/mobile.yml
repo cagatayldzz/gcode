@@ -39,7 +39,7 @@ env:
 jobs:
   workflow:
     name: Simulator workflow
-    # The Xcode the app is released with (release.yml).
+    # The Xcode the app is released with (release-ios.yml).
     runs-on: xcode-27
     timeout-minutes: 45
     steps:

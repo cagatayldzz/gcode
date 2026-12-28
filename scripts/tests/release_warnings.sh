@@ -84,8 +84,10 @@ gh() {
 close_fixed owner/repository 20 "$work" "" >/dev/null
 assert_eq "2" "$(cat "$work/closed")" "only a warning that its jobs no longer print is closed"
 
-assert_contains "bash scripts/release/report-warnings.sh" "$(sed -n '/^  report:$/,$p' .github/workflows/release.yml)" \
-  "a release reports its warnings"
-assert_contains "needs: [publish, publish-ios]" "$(sed -n '/^  report:$/,$p' .github/workflows/release.yml)" "only a published release is reported"
+for product in desktop:publish ios:publish-ios; do
+  report="$(sed -n '/^  report:$/,$p' ".github/workflows/release-${product%:*}.yml")"
+  assert_contains "bash scripts/release/report-warnings.sh" "$report" "a ${product%:*} release reports its warnings"
+  assert_contains "needs: ${product#*:}" "$report" "only a published ${product%:*} release is reported"
+done
 
 finish

@@ -5,7 +5,15 @@ cd "$(dirname "$0")/../.."
 source scripts/tests/lib.sh
 
 ci="$(cat .github/workflows/ci.yml)"
-release="$(cat .github/workflows/release.yml)"
+chooser="$(cat .github/workflows/release.yml)"
+desktop="$(cat .github/workflows/release-desktop.yml)"
+ios="$(cat .github/workflows/release-ios.yml)"
+chrome="$(cat .github/workflows/release-chrome.yml)"
+# The three products' workflows and the preparation they share, for the checks that hold for a release as a whole.
+release="$desktop
+$ios
+$chrome
+$(cat .github/actions/prepare-release/action.yml)"
 action="$(cat .github/actions/build-release/action.yml)"
 tests="$(cat .github/actions/test/action.yml)"
 
@@ -26,17 +34,17 @@ assert_contains "cancel-in-progress: \${{ github.event_name == 'pull_request' }}
 assert_contains "bash scripts/ci/test-workspace.sh core test \${{ matrix.shard }}" "$ci" "CI tests the core crates in shards"
 assert_contains "core lint" "$ci" "CI invokes the shared lint rules"
 
-assert_contains "workflow_dispatch:" "$release" "release is started by hand"
+assert_contains "workflow_dispatch:" "$chooser" "release is started by hand"
 assert_not_contains "inputs.release-tag" "$release" "the release asks for no version; it continues from the latest tag"
 assert_contains "github.ref_name == github.event.repository.default_branch" "$release" "release runs from the default branch only"
 assert_contains "cancel-in-progress: false" "$release" "a running release is never cancelled"
 assert_contains "bash scripts/release/release.sh priority" "$release" "a release cancels what would keep it waiting"
-test_job="$(sed -n '/^  test:$/,/^  prepare:$/p' <<<"$release")"
+test_job="$(sed -n '/^  test:$/,/^  prepare:$/p' <<<"$desktop")"
 assert_not_contains "needs:" "$test_job" "tests do not wait for another job"
 assert_contains "github.ref_name == github.event.repository.default_branch" "$test_job" "tests skip release dispatches from other branches"
-prepare_job="$(sed -n '/^  prepare:$/,/^  release:$/p' <<<"$release")"
+prepare_job="$(sed -n '/^  prepare:$/,/^  release:$/p' <<<"$desktop")"
 assert_not_contains "needs:" "$prepare_job" "preparation runs beside the tests"
-assert_contains "bash scripts/release/release.sh reserve" "$prepare_job" "the tag is pushed before anything is built"
+assert_contains "bash scripts/release/release.sh reserve" "$release" "the tag is pushed before anything is built"
 assert_contains "contents: write" "$prepare_job" "preparation may push the tag"
 assert_contains "needs: prepare" "$release" "platform builds wait for preparation only; publishing waits for the tests"
 assert_contains "needs: [prepare, test, release]" "$release" "publishing waits for the version, every test and every platform build"
@@ -46,7 +54,7 @@ for target in linux windows core; do
   assert_contains "target: $target," "$test_job" "the release tests $target"
 done
 assert_contains "uses: ./.github/actions/test" "$test_job" "the release runs the shared test steps"
-assert_contains "workflows: [CI, Release]" "$(cat .github/workflows/retry.yml)" "jobs that got no runner are run again"
+assert_contains "workflows: [CI, Release desktop, Release iOS, Release Chrome]" "$(cat .github/workflows/retry.yml)" "jobs that got no runner are run again"
 assert_contains "types: [requested, completed]" "$(cat .github/workflows/retry.yml)" "a run is watched from its start"
 assert_contains "bash scripts/release/release.sh watch" "$(cat .github/workflows/retry.yml)" "jobs that wait too long for a runner are queued again"
 assert_contains "scripts/ci/test-workspace.sh core" "$tests" "release and CI share Rust test selection"
@@ -87,26 +95,30 @@ for variable in APPLE_CERTIFICATE_BASE64 APPLE_CERTIFICATE_PASSWORD APPLE_ID APP
   assert_contains "secrets.$variable" "$release" "release reads $variable"
 done
 
-# The three products are released by one workflow, one at a time.
-assert_contains "options: [desktop, ios, chrome]" "$release" "the product is chosen when the release is started"
-assert_contains "RELEASE_PRODUCT: \${{ inputs.product }}" "$release" "the scripts release the chosen product"
-assert_contains "group: release-\${{ inputs.product }}" "$release" "a product's release waits for none of the others"
-# The lines of one job: from its name to the next job's.
-job() { awk -v name="  $1:" '$0 == name { inside = 1; print; next } /^  [a-z-]+:$/ { inside = 0 } inside' <<<"$release"; }
-for name in priority test release; do
-  assert_contains "inputs.product == 'desktop'" "$(job "$name")" "the $name job runs for the desktop app only"
+# The three products are chosen in one place and released by their own workflows, so that a run shows one product's jobs only.
+assert_contains "options: [desktop, ios, chrome]" "$chooser" "the product is chosen when the release is started"
+assert_contains 'gh workflow run "release-$PRODUCT.yml"' "$chooser" "the choice starts the product's own workflow"
+assert_contains "actions: write" "$chooser" "the chooser may start a workflow"
+for product in desktop ios chrome; do
+  workflow="$(cat ".github/workflows/release-$product.yml")"
+  assert_contains "workflow_dispatch:" "$workflow" "the $product release can be started"
+  assert_contains "RELEASE_PRODUCT: $product" "$workflow" "the scripts release $product"
+  assert_contains "group: release-$product" "$workflow" "the $product release waits for none of the others"
+  assert_contains "cancel-in-progress: false" "$workflow" "a running $product release is never cancelled"
+  assert_contains "github.ref_name == github.event.repository.default_branch" "$workflow" "$product releases from the default branch only"
+  assert_contains "uses: ./.github/actions/prepare-release" "$workflow" "the $product release prepares its version like the others"
 done
-testflight_job="$(job testflight)"
-assert_contains "inputs.product == 'ios'" "$(job test-ios)" "an iOS release tests the app"
-assert_contains "uses: ./.github/workflows/mobile.yml" "$(job test-ios)" "with the steps of the Mobile workflow"
+# The lines of one job of a workflow: from its name to the next job's.
+job() { awk -v name="  $2:" '$0 == name { inside = 1; print; next } /^  [a-z-]+:$/ { inside = 0 } inside' <<<"$1"; }
+testflight_job="$(job "$ios" testflight)"
+assert_contains "uses: ./.github/workflows/mobile.yml" "$(job "$ios" test-ios)" "an iOS release tests the app with the steps of the Mobile workflow"
 assert_contains "needs: [prepare, test-ios]" "$testflight_job" "nothing is uploaded before the app's tests passed"
-assert_contains "inputs.product == 'ios'" "$testflight_job" "only an iOS release uploads to TestFlight"
 assert_contains "RELEASE_TAG: \${{ needs.prepare.outputs.tag }}" "$testflight_job" "the iOS app carries the version of its release"
+assert_contains "build: \${{ steps.version.outputs.build }}" "$(job "$ios" prepare)" "the iOS build number reaches the upload"
 assert_contains "bash scripts/release/testflight.sh" "$testflight_job" "the upload goes through its script"
 assert_contains "runs-on: xcode-27" "$testflight_job" "the upload is built with the iOS 27 SDK"
-assert_contains "needs: [prepare, testflight]" "$(job publish-ios)" "only an accepted upload gets a release"
-assert_contains "inputs.product == 'chrome'" "$(job publish-chrome)" "only a Chrome release publishes the extension"
-assert_contains "bash scripts/release/release.sh package" "$(job publish-chrome)" "the extension is archived by the release script"
+assert_contains "needs: [prepare, testflight]" "$(job "$ios" publish-ios)" "only an accepted upload gets a release"
+assert_contains "bash scripts/release/release.sh package" "$(job "$chrome" publish-chrome)" "the extension is archived by the release script"
 
 # The mobile app is checked on macOS beside CI, without anything secret.
 mobile="$(cat .github/workflows/mobile.yml)"
