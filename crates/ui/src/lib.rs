@@ -74,6 +74,7 @@ mod language_servers;
 mod line_comments;
 mod line_edits;
 mod menu;
+mod paged_list;
 mod project_action_form;
 mod project_modal;
 mod touch_setup;
@@ -390,7 +391,7 @@ actions!(
     RestartPane,
     // Inserts paths selected from the project mention picker into the terminal.
     MentionProjects,
-    // In the Changes and History lists: ↑ and ↓ choose the row above or below the chosen one.
+    // In the Changes and History lists and the right panel's files: ↑ and ↓ choose the row above or below the chosen one.
     SelectPreviousRow,
     SelectNextRow,
     // The keyboard shortcuts, in a dialog.

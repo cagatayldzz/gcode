@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::components::{OPEN_WITH_LABEL, REVEAL_LABEL, TRASH_NAME};
+use crate::paged_list::{PagedList, PAGE};
 use crate::strings::{tr, trf};
 use std::{fs, process::Command};
 
@@ -535,31 +536,31 @@ impl Workspace {
   /// Load the Git history of the selected path.
   fn open_file_timeline(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
     let title = SharedString::from(trf("fileActionsTimeline", &[&(display_path(&path))]));
-    let work = cx.background_executor().spawn(async move { ws_git::file_history(&path, 100) });
+    // The same read serves the first page and, with a larger limit, the ones after it.
+    let read = move |limit| ws_git::file_history(&path, limit);
+    let work = cx.background_executor().spawn({
+      let read = read.clone();
+      async move { read(PAGE) }
+    });
     self.file_actions.timeline = Some(cx.spawn_in(window, async move |this, cx| {
       let result = work.await;
       let _ = this.update_in(cx, |this, window, cx| {
         this.file_actions.timeline = None;
         match result {
           Ok(commits) => {
-            // The dialog id is not needed, so the arm ends in a unit value like the failure arm.
-            window.open_dialog(cx, move |dialog, _, _| {
-              dialog.centered_modal().title(title.clone()).p_5().child(
+            let list = cx.new(|_| {
+              PagedList::new("file-timeline", commits, tr("fileActionsNoCommits"), read, |_, commit: &ws_git::CommitInfo, _| {
                 v_flex()
-                  .id("file-timeline")
-                  .max_h(rems(24.))
-                  .overflow_y_scrollbar()
-                  .gap_2()
-                  .when(commits.is_empty(), |list| list.child(Label::new(tr("fileActionsNoCommits"))))
-                  .children(commits.iter().map(|commit| {
-                    v_flex()
-                      .id(SharedString::from(commit.id.clone()))
-                      .gap_0p5()
-                      .child(Label::new(commit.summary.clone()).font_weight(FontWeight::MEDIUM))
-                      .child(Label::new(format!("{} · {} · {}", commit.short, commit.author, ago_long(commit.time))).text_size(FONT_SIZE_SM))
-                  })),
-              )
+                  .id(SharedString::from(commit.id.clone()))
+                  .flex_none()
+                  .gap_0p5()
+                  .child(Label::new(commit.summary.clone()).font_weight(FontWeight::MEDIUM))
+                  .child(Label::new(format!("{} · {} · {}", commit.short, commit.author, ago_long(commit.time))).text_size(FONT_SIZE_SM))
+                  .into_any_element()
+              })
             });
+            // The dialog id is not needed, so the arm ends in a unit value like the failure arm.
+            window.open_dialog(cx, move |dialog, _, _| dialog.centered_modal().title(title.clone()).p_5().child(list.clone()));
           }
           Err(error) => window.push_notification(crate::failure(trf("fileActionsLoadFileFailed", &[&error])), cx),
         }

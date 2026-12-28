@@ -88,6 +88,8 @@ impl Workspace {
       .ghost()
       .small()
       .icon(Icon::empty().path("icons/square-pen.svg").text_color(muted))
+      // The name stands beside the icon, in the icon's color so the two read as one quiet control; the tooltip adds the keys.
+      .child(div().text_color(muted).child(tr("commonNewThread")))
       .tooltip(tr("navNewThreadO"))
       .accessibility_label(tr("commonNewThread"))
       .on_click(cx.listener(|this, _, window, cx| this.new_thread(&crate::NewThread, window, cx)));

@@ -1,6 +1,7 @@
 //! The reflog viewer and the commit signing and hooks dialog.
 
 use super::*;
+use crate::paged_list::{PagedList, PAGE};
 use crate::strings::{tr, trf};
 use gpui_kit::component::radio::Radio;
 use ws_git::{Hook, ReflogEntry, Signing, SigningFormat};
@@ -157,7 +158,7 @@ impl Workspace {
     };
     let work = cx.background_executor().spawn({
       let root = root.clone();
-      async move { ws_git::reflog(&root) }
+      async move { ws_git::reflog(&root, PAGE) }
     });
     cx.spawn_in(window, async move |this, cx| {
       let result = work.await;
@@ -178,10 +179,13 @@ impl Workspace {
   /// List where HEAD has been; an entry can get a branch, which is how a lost commit comes back.
   fn open_reflog_dialog(&mut self, root: PathBuf, entries: Vec<ReflogEntry>, window: &mut Window, cx: &mut Context<Self>) {
     let workspace = cx.entity().downgrade();
-    let entries = Rc::new(entries);
-    window.open_dialog(cx, move |dialog, _, cx| {
-      let muted = cx.theme().muted_foreground;
-      let rows = entries.iter().enumerate().map(|(position, entry)| {
+    let read = {
+      let root = root.clone();
+      move |limit| ws_git::reflog(&root, limit)
+    };
+    let list = cx.new(|_| {
+      PagedList::new("reflog", entries, tr("gitToolsHeadNotMoved"), read, move |position, entry: &ReflogEntry, cx| {
+        let muted = cx.theme().muted_foreground;
         let short: String = entry.id.chars().take(7).collect();
         let when = time_ago(std::time::UNIX_EPOCH + std::time::Duration::from_secs(entry.time.max(0) as u64));
         let lost = match entry.lost {
@@ -191,6 +195,7 @@ impl Workspace {
         };
         let (workspace, root, id) = (workspace.clone(), root.clone(), entry.id.clone());
         h_flex()
+          .flex_none()
           .gap_3()
           .py_1()
           .child(
@@ -215,15 +220,17 @@ impl Workspace {
             let (root, id) = (root.clone(), id.clone());
             let _ = workspace.update(cx, |this, cx| this.branch_from_reflog(root, id, window, cx));
           }))
-      });
-      dialog.text_size(crate::theme::FONT_SIZE).centered_modal().title(tr("gitToolsReflog")).width(crate::components::MODAL_WIDE).p_5().child(
-        v_flex()
-          .id("reflog")
-          .max_h_96()
-          .overflow_y_scroll()
-          .children(rows)
-          .when(entries.is_empty(), |list| list.child(Label::new(tr("gitToolsHeadNotMoved")).text_color(muted))),
-      )
+          .into_any_element()
+      })
+    });
+    window.open_dialog(cx, move |dialog, _, _| {
+      dialog
+        .text_size(crate::theme::FONT_SIZE)
+        .centered_modal()
+        .title(tr("gitToolsReflog"))
+        .width(crate::components::MODAL_WIDE)
+        .p_5()
+        .child(list.clone())
     });
   }
 
@@ -232,12 +239,12 @@ impl Workspace {
     // Walking the history can take long, so the dialog opens once the commits are read.
     let work = cx.background_executor().spawn({
       let (root, id) = (root.clone(), id.clone());
-      async move { ws_git::lost_commits(&root, &id, ws_git::REFLOG_LIMIT) }
+      async move { ws_git::lost_commits(&root, &id, PAGE) }
     });
     cx.spawn_in(window, async move |this, cx| {
       let commits = work.await;
       let _ = this.update_in(cx, |this, window, cx| match commits {
-        Ok(commits) => this.show_recovery(root, id, Rc::new(commits), window, cx),
+        Ok(commits) => this.show_recovery(root, id, commits, window, cx),
         Err(error) => window.push_notification(crate::failure(error), cx),
       });
     })
@@ -245,26 +252,32 @@ impl Workspace {
   }
 
   /// The dialog that lists what a branch at `id` brings back.
-  fn show_recovery(&mut self, root: PathBuf, id: String, commits: Rc<Vec<ws_git::CommitInfo>>, window: &mut Window, cx: &mut Context<Self>) {
+  fn show_recovery(&mut self, root: PathBuf, id: String, commits: Vec<ws_git::CommitInfo>, window: &mut Window, cx: &mut Context<Self>) {
     let workspace = cx.entity().downgrade();
-    window.open_dialog(cx, move |dialog, _, cx| {
-      let muted = cx.theme().muted_foreground;
-      let rows = commits.iter().map(|commit| {
+    let read = {
+      let (root, id) = (root.clone(), id.clone());
+      move |limit| ws_git::lost_commits(&root, &id, limit)
+    };
+    let list = cx.new(|_| {
+      // The preview only opens for an entry that has lost commits, so there is no empty message to show.
+      PagedList::new("recovery-preview", commits, "", read, |_, commit: &ws_git::CommitInfo, cx| {
         v_flex()
+          .flex_none()
           .py_1()
           .child(Label::new(commit.summary.clone()).whitespace_nowrap().overflow_hidden().text_ellipsis())
-          .child(Label::new(format!("{} · {}", commit.short, commit.author)).text_size(FONT_SIZE_SM).text_color(muted))
-      });
+          .child(Label::new(format!("{} · {}", commit.short, commit.author)).text_size(FONT_SIZE_SM).text_color(cx.theme().muted_foreground))
+          .into_any_element()
+      })
+    });
+    window.open_dialog(cx, move |dialog, _, _| {
       let (workspace, root, id) = (workspace.clone(), root.clone(), id.clone());
-      dialog.centered_modal().title(tr("gitToolsBranchHere")).p_5().child(
-        v_flex().gap_3().child(v_flex().id("recovery-preview").max_h_80().overflow_y_scroll().children(rows)).child(
-          Button::new("recovery-branch").primary().small().label(tr("gitToolsCreateBranch")).on_click(move |_, window, cx| {
-            window.close_dialog(cx);
-            let (root, id) = (root.clone(), id.clone());
-            let _ = workspace.update(cx, |this, cx| this.branch_from_reflog(root, id, window, cx));
-          }),
-        ),
-      )
+      dialog.centered_modal().title(tr("gitToolsBranchHere")).p_5().child(v_flex().gap_3().child(list.clone()).child(
+        Button::new("recovery-branch").primary().small().label(tr("gitToolsCreateBranch")).on_click(move |_, window, cx| {
+          window.close_dialog(cx);
+          let (root, id) = (root.clone(), id.clone());
+          let _ = workspace.update(cx, |this, cx| this.branch_from_reflog(root, id, window, cx));
+        }),
+      ))
     });
   }
 
