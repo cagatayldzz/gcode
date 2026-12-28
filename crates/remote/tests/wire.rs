@@ -72,9 +72,11 @@ fn encodes_what_the_phone_reads() {
 fn reads_what_the_phone_writes() {
   let fixtures = fixtures();
   let mut read = Vec::new();
-  // Searching and changing files have a fixture of their own.
+  // Searching and changing files, and managing projects, have fixtures of their own.
   let found: Value = serde_json::from_str(include_str!("fixtures/find.json")).unwrap();
-  for line in fixtures["requests"].as_array().unwrap().iter().chain(found.as_array().unwrap()) {
+  let managed: Value = serde_json::from_str(include_str!("fixtures/projects.json")).unwrap();
+  let lines = fixtures["requests"].as_array().unwrap().iter().chain(found.as_array().unwrap());
+  for line in lines.chain(managed["requests"].as_array().unwrap()) {
     let name = line["method"].as_str().unwrap();
     let mut request = line.as_object().unwrap().clone();
     request.remove("id");

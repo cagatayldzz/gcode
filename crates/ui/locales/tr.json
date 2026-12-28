@@ -3121,7 +3121,6 @@
   "videoPlayerOpenExternally": "Sistem oynatıcısında aç",
   "videoPlayerOpenFailed": "Oynatıcı açılamadı: {}",
   "videoPlayerSaveFailed": "Video kaydedilemedi: {}",
-  "mobileFolder": "Klasör",
   "mobileFolders": "Telefondan eklenen projelerin klasörleri",
   "mobileFoldersHint": "Eşleşmiş telefon yalnızca bu klasörlerde proje klonlayabilir, oluşturabilir ve içe aktarabilir. Bu projeler güvenilir sayılmaz: güven kararı yine bu bilgisayarda verilir.",
   "mobileFoldersAdd": "Klasör ekle…",

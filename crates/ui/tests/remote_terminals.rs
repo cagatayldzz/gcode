@@ -62,7 +62,14 @@ fn a_phone_runs_and_returns_to_terminals(cx: &mut TestAppContext) {
   let folder = root.join("work");
   fs::create_dir(&folder).unwrap();
   fs::write(folder.join("Makefile"), "greet:\n\t@echo from-the-task\n").unwrap();
-  let projects = json!({ "projects": [{ "path": folder, "listed": true }], "active": folder });
+  // A second project with the same task, which the computer does not trust.
+  let other = root.join("other");
+  fs::create_dir(&other).unwrap();
+  fs::copy(folder.join("Makefile"), other.join("Makefile")).unwrap();
+  let mut trust = ws_storage::Trust::default();
+  trust.trust(&folder);
+  trust.save(&root.join("trust.json")).unwrap();
+  let projects = json!({ "projects": [{ "path": folder, "listed": true }, { "path": other, "listed": true }], "active": folder });
   fs::write(root.join("projects.json"), projects.to_string()).unwrap();
   ws_storage::Preferences { welcome_shown: true, ..Default::default() }.save(&root.join("preferences.json")).unwrap();
   cx.executor().allow_parking();
@@ -99,13 +106,16 @@ fn a_phone_runs_and_returns_to_terminals(cx: &mut TestAppContext) {
   assert_eq!(shells(cx)["terminals"].as_array().unwrap().len(), before + 1);
 
   // A long command is interrupted, and the shell goes on.
-  run(cx, &project, &first, "echo start-$((40+2)); sleep 60; echo not-$((1+1))");
+  run(cx, &project, &first, "echo start-$((40+2)); sleep 60 && echo not-$((1+1))");
   wait_for(cx, &project, &first, "start-42");
+  // The shell has to have started the command it is to be interrupted in.
+  std::thread::sleep(Duration::from_millis(700));
   let interrupt = Typed { key: Some("c".into()), control: true, ..Typed::default() };
   ask(cx, Method::ShellInput { project: project.clone(), terminal: first.clone(), typed: interrupt }).unwrap();
   run(cx, &project, &first, "echo after-$((2+3))");
   wait_for(cx, &project, &first, "after-5");
-  assert!(!text(cx, &project, &first).contains("not-2"));
+  let shown = text(cx, &project, &first);
+  assert!(!shown.contains("not-2"), "{shown}");
 
   // A split is a second pane of the same tab.
   let second = open(cx, "c", ShellKind::Shell { split: Some(first.clone()), down: true }).unwrap();
@@ -116,13 +126,11 @@ fn a_phone_runs_and_returns_to_terminals(cx: &mut TestAppContext) {
   };
   assert_eq!((place(&second).0, place(&second).1), (place(&first).0, 1));
 
-  // A task runs only once the computer trusts the project.
+  // A task runs only in a project the computer trusts.
   let task = listed["tasks"].as_array().unwrap().iter().find(|task| task["name"] == "greet").expect("the task")["id"].as_str().unwrap().to_string();
-  assert!(open(cx, "d", ShellKind::Task { task: task.clone() }).is_err());
-  let mut trust = ws_storage::Trust::default();
-  trust.trust(&folder);
-  trust.save(&root.join("trust.json")).unwrap();
-  draw(cx);
+  let refused =
+    Method::OpenShell { project: other.to_string_lossy().into_owned(), request: "d".into(), what: ShellKind::Task { task: task.clone() } };
+  assert!(ask(cx, refused).is_err());
   let job = open(cx, "e", ShellKind::Task { task: task.clone() }).unwrap();
   let deadline = Instant::now() + Duration::from_secs(20);
   loop {

@@ -3121,7 +3121,6 @@
   "videoPlayerOpenExternally": "Open in the System Player",
   "videoPlayerOpenFailed": "Could not open the player: {}",
   "videoPlayerSaveFailed": "Could not save the video: {}",
-  "mobileFolder": "Folder",
   "mobileFolders": "Folders for projects from the phone",
   "mobileFoldersHint": "A paired phone can clone, create and import projects only inside these folders. They are not trusted: that stays a decision on this computer.",
   "mobileFoldersAdd": "Add folder…",
