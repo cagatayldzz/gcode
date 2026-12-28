@@ -325,7 +325,7 @@ impl Workspace {
     cards
   }
 
-  /// One session on two lines: the mark of its status with its title, then its project's letter, pull request, branch, changed lines
+  /// One session on two lines: the mark of its status with its title, then its project's letter and name, pull request, branch, changed lines
   /// and last update. On hover a card with the details comes up.
   fn render_session_card(&self, session: Session, cx: &mut Context<Self>) -> AnyElement {
     let palette = colors(cx);
@@ -401,8 +401,7 @@ impl Workspace {
       _ => (None, muted),
     };
     let picked = matches!(&target, Target::Chat(chat) if self.picked.chats.contains(chat));
-    // The project is told by its letter alone, and a conversation without one by a speech bubble. Its name is on the card with
-    // the details. On a selected card the letter's box gets a line around it, since its fill is too close to the card's own.
+    // The project is told by its letter beside its name, and a conversation without one by a speech bubble. On a selected card the letter's box gets a line around it, since its fill is too close to the card's own.
     let project_mark = self.project_mark(&root, cx).map_or_else(
       || Icon::empty().path("icons/message-square.svg").size_3p5().text_color(muted).into_any_element(),
       |mark| mark.when(here || picked, |mark| mark.border_1().border_color(colors(cx).control_border)).into_any_element(),
@@ -419,6 +418,9 @@ impl Workspace {
     });
     // How long ago it last did anything, which the second line shows and the card with the details repeats.
     let age = SharedString::from(age);
+    // The name beside the letter keeps a line with nothing else to say from standing empty between its two ends. It is capped,
+    // so that a long one leaves room for the branch.
+    let project_label = div().min_w_0().max_w_32().truncate().child(project_name.clone());
     // The card with the details, which comes up at the right of the session whichever part of it the pointer is on.
     let detail = {
       let (title, project_name, program, branch, look) = (title.clone(), project_name.clone(), program.clone(), branch.clone(), look);
@@ -622,6 +624,8 @@ impl Workspace {
               .text_color(muted)
               // In a box as wide as the status mark, so that both lines share one edge.
               .child(div().size_4().flex().flex_none().items_center().justify_center().child(project_mark))
+              // Under the title's first letter, as the mark is under that of the status.
+              .child(project_label)
               // Beside the project, since its terminals are shared by all of its threads.
               .when(terminal_runs, |line| line.child(crate::components::running_terminal_mark(terminal_tint)))
               .children(pull_request)
