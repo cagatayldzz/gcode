@@ -15,11 +15,11 @@ Requirements:
 | Tool | Why |
 | --- | --- |
 | Command Line Tools (not Xcode) | compiler and linker |
-| Rust 1.100.1 | the toolchain used by CI; chosen in `rust-toolchain.toml`, which rustup reads for you |
+| Rust 1.101.0 | the toolchain used by CI; chosen in `rust-toolchain.toml`, which rustup reads for you |
 | Bun | scripts and the documentation site |
 | `git` on the `PATH` | cloning and network Git operations run it |
 
-`rust-toolchain.toml` in the repository root is the one place the version is written: with rustup installed, `cargo` in this folder installs and uses it by itself, and CI and releases read the same file. The build scripts use Cargo directly.
+`rust-toolchain.toml` in the repository root is the one place the version is chosen: with rustup installed, `cargo` in this folder installs and uses it by itself, and CI and releases read the same file. The build scripts use Cargo directly.
 
 ```sh
 git clone https://github.com/cagatayldzz/vekro.git
@@ -37,7 +37,7 @@ bun run dev          # debug build, launches dist/gCode.app
 | `bun run check` | script syntax and shell tests, `cargo fmt --check`, clippy with warnings as errors, tests — **run before finishing a change** |
 | `bun run test` | shell tests, then Cargo tests for the workspace |
 | `bun run benchmark` | the performance suite (see [Performance](./performance.md)) |
-| `bun run update` | upgrade Cargo dependency requirements and refresh `Cargo.lock` |
+| `bun run update` | update the Rust toolchain to the latest stable release, upgrade Cargo dependency requirements and refresh `Cargo.lock` |
 | `bun run release` | request a release: dispatches the product's release workflow for the pushed default branch (needs `gh`) |
 | `bun run icon` | redraw `AppIcon.icns` and `DevIcon.icns` from `apps/gcode-desktop/resources/icon.svg` (needs Google Chrome) |
 | `bun run docs:dev` / `docs:build` / `docs:preview` | the documentation site |
@@ -55,8 +55,9 @@ These checks run **without bundling or opening gCode**. Use `bun run dev` only w
 
 ### Dependencies
 
-`bun run update` requires `cargo upgrade` from `cargo-edit` (`cargo install cargo-edit`). It runs `cargo upgrade --incompatible` followed by
-`cargo update`. Direct Cargo dependencies use full version requirements, so
+`bun run update` requires `cargo upgrade` from `cargo-edit` (`cargo install cargo-edit`). It runs `scripts/dev/update.sh`. That first calls `scripts/dev/update-toolchain.sh`, which moves `channel` in `rust-toolchain.toml`,
+`rust-version` in `Cargo.toml` and the version written in the README and on this page to the latest stable release. It then runs
+`cargo upgrade --incompatible` followed by `cargo update`. Direct Cargo dependencies use full version requirements, so
 compatible upgrades can also raise their minimum versions in the manifests. When only indirect dependencies have updates, only `Cargo.lock`
 changes. The Docusaurus dependency is managed separately through Bun.
 

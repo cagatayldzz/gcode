@@ -1,0 +1,3 @@
+#!/bin/bash
+# Stand in for curl: print a channel manifest that names the version in FAKE_RUST_VERSION.
+printf '[pkg.cargo]\nversion = "0.0.1 (abc 2000-01-01)"\n\n[pkg.rust]\nversion = "%s (abc 2000-01-01)"\n' "$FAKE_RUST_VERSION"
