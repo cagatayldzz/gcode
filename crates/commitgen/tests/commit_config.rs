@@ -193,7 +193,9 @@ fn saving_leaves_no_temporary_file() {
 #[test]
 fn the_chosen_agent_is_saved_and_needs_no_key() {
   let path = temp_dir("agent").join("commit.json");
-  Config { source: Source::Agent, agent: "codex".into(), ..Config::default() }.save(&path, &MemoryStore::default()).unwrap();
+  Config { source: Source::Agent, agent: "codex".into(), agent_models: [("codex".to_string(), "a-model".to_string())].into(), ..Config::default() }
+    .save(&path, &MemoryStore::default())
+    .unwrap();
   let loaded = Config::load(&path);
   assert_eq!((loaded.source, loaded.agent.as_str()), (Source::Agent, "codex"));
   assert!(!loaded.needs_api_key());

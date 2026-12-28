@@ -143,9 +143,15 @@ impl Provider for StreamJson {
     Some(words.map(str::to_owned).to_vec())
   }
 
-  fn writing_arguments(&self, system: &str) -> Option<Vec<String>> {
-    // The same small model and limits as a question; the request comes on the input, since a diff is too long for an argument.
-    let words = ["-p", "--model", "haiku", "--no-session-persistence", "--system-prompt", system, "--strict-mcp-config", "--tools", ""];
+  fn default_writing_model(&self) -> Option<&'static str> {
+    // A small model: a message is short and the user is waiting for it.
+    Some("haiku")
+  }
+
+  fn writing_arguments(&self, system: &str, model: Option<&str>) -> Option<Vec<String>> {
+    // The same limits as a question; the request comes on the input, since a diff is too long for an argument.
+    let model = model.or(self.default_writing_model())?;
+    let words = ["-p", "--model", model, "--no-session-persistence", "--system-prompt", system, "--strict-mcp-config", "--tools", ""];
     Some(words.map(str::to_owned).to_vec())
   }
 

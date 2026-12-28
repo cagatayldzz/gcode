@@ -543,6 +543,7 @@
   "commitSettingsSourceAgent": "AI agent",
   "commitSettingsNoAgent": "No supported agent is switched on",
   "commitSettingsAgentHelp": "The diff is sent to the agent signed in on this computer, using the account new conversations use. It counts toward that account's limits and takes a few seconds longer than the API.",
+  "commitSettingsDefaultModel": "{model} (default)",
   "commitSettingsApiKey": "API key",
   "commitSettingsApiUrl": "API URL",
   "commitSettingsLargestDiff": "Largest diff",

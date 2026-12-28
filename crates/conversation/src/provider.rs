@@ -144,8 +144,14 @@ pub trait Provider: Sync {
   }
 
   /// The options that answer one longer request read from the input and print only the answer, without keeping a session or
-  /// using tools, such as for a commit message; `None` when the program has no way to.
-  fn writing_arguments(&self, _system: &str) -> Option<Vec<String>> {
+  /// using tools, such as for a commit message; `None` when the program has no way to. `model` is the one the user chose;
+  /// without it the adapter's default writes.
+  fn writing_arguments(&self, _system: &str, _model: Option<&str>) -> Option<Vec<String>> {
+    None
+  }
+
+  /// The model [`Self::writing_arguments`] asks for when none is chosen; `None` leaves it to the program.
+  fn default_writing_model(&self) -> Option<&'static str> {
     None
   }
 

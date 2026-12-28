@@ -68,7 +68,7 @@ impl Provider for AppServer {
     Some(Logs { variable: "CODEX_HOME", home: ".codex", folders: &["sessions", "archived_sessions"], read: codex_line })
   }
 
-  fn writing_arguments(&self, _system: &str) -> Option<Vec<String>> {
+  fn writing_arguments(&self, _system: &str, model: Option<&str>) -> Option<Vec<String>> {
     // No saved session, no shell and nothing writable. The user's settings are left out so that no tool server or hook of
     // theirs starts; the sign-in is kept apart from them and still applies. `-` reads the request from the input.
     let words = [
@@ -82,9 +82,14 @@ impl Provider for AppServer {
       "shell_tool",
       "--color",
       "never",
-      "-",
     ];
-    Some(words.map(str::to_owned).to_vec())
+    let mut words = words.map(str::to_owned).to_vec();
+    // The settings are left out, so without this option the program's built-in default writes.
+    if let Some(model) = model {
+      words.extend(["--model".to_owned(), model.to_owned()]);
+    }
+    words.push("-".to_owned());
+    Some(words)
   }
 
   fn writing_input(&self, system: &str, request: &str) -> String {

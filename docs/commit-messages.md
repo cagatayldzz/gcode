@@ -21,7 +21,7 @@ The sparkle button beside the commit description writes a message from the diff 
 **Write with** in the settings chooses between the two sources (`source` in `commit.json`):
 
 - **API key** (default): the chat API request below.
-- **AI agent**: an agent of the app that is switched on and has `Provider::writing_arguments` (Claude Code, Codex). `agent` names it; empty means the default agent. `crates/ui/src/workspace/commit_agent.rs` runs it once per request (`ws_commitgen::generate_with_agent`), with the diff on its input, in the data directory rather than the project, without saving a session or offering a shell, and signed in as the account new conversations use. Credentials are hidden and large diffs are split as for the API. A request is given up after 120 seconds.
+- **AI agent**: an agent of the app that is switched on and has `Provider::writing_arguments` (Claude Code, Codex). `agent` names it; empty means the default agent. `agent_models` keeps the model chosen for each agent, passed as `--model`; without one Claude Code writes with Haiku and Codex with its built-in default. `crates/ui/src/workspace/commit_agent.rs` runs it once per request (`ws_commitgen::generate_with_agent`), with the diff on its input, in the data directory rather than the project, without saving a session or offering a shell, and signed in as the account new conversations use. Credentials are hidden and large diffs are split as for the API. A request is given up after 120 seconds.
 
 ## Where it lives
 

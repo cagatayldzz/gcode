@@ -3,6 +3,7 @@
 use super::terminals::Launch;
 use super::*;
 use crate::assistants::{self, Assistant};
+use crate::commit_settings::WritingAgent;
 use ws_commitgen::{Config, Message, Source};
 use ws_conversation::Start;
 use ws_process::CancelToken;
@@ -12,7 +13,8 @@ const PATIENCE: Duration = Duration::from_secs(120);
 
 /// The agents that are switched on and can write a message.
 fn writing_agents(preferences: &ws_storage::AgentPreferences) -> Vec<Assistant> {
-  let writes = |assistant: &Assistant| ws_conversation::provider(&assistant.id).is_some_and(|provider| provider.writing_arguments("").is_some());
+  let writes =
+    |assistant: &Assistant| ws_conversation::provider(&assistant.id).is_some_and(|provider| provider.writing_arguments("", None).is_some());
   assistants::enabled(preferences).into_iter().filter(writes).collect()
 }
 
@@ -23,9 +25,31 @@ fn writing_agent(config: &Config, preferences: &ws_storage::AgentPreferences) ->
   (!offered.is_empty()).then(|| offered.swap_remove(at.unwrap_or(0)))
 }
 
-/// The id and name of each agent the settings offer, and the one in use.
-pub(super) fn agent_choices(config: &Config, preferences: &ws_storage::AgentPreferences) -> (Vec<(String, String)>, String) {
-  let offered = writing_agents(preferences).into_iter().map(|assistant| (assistant.id, assistant.name)).collect();
+/// The word a program knows a model by: what the choice's own `--model` option names, which can differ from the shown name.
+fn model_word(choice: &assistants::Choice) -> &str {
+  choice.args.iter().skip_while(|word| *word != "--model").nth(1).map_or(choice.name.as_str(), String::as_str)
+}
+
+/// The agent as the settings offer it, with the models it can be asked to write with.
+fn writing_choice(assistant: Assistant, config: &Config) -> WritingAgent {
+  let default = ws_conversation::provider(&assistant.id).and_then(|provider| provider.default_writing_model());
+  let mut models: Vec<(String, String)> =
+    assistant.models.iter().map(|choice| (model_word(choice).to_string(), choice.title.clone().unwrap_or_else(|| choice.name.clone()))).collect();
+  // The default is the first entry, stored as no choice, so it is not listed a second time under its own name.
+  let default_title = default.map(|default| match models.iter().position(|(word, _)| word == default) {
+    Some(at) => models.remove(at).1,
+    None => default.to_string(),
+  });
+  // A saved model the program no longer lists stays visible, so that saving the form does not drop it.
+  if let Some(saved) = config.agent_models.get(&assistant.id).filter(|saved| !models.iter().any(|(word, _)| word == *saved)) {
+    models.push((saved.clone(), saved.clone()));
+  }
+  WritingAgent { id: assistant.id, name: assistant.name, default_model: default_title, models }
+}
+
+/// Each agent the settings offer, and the one in use.
+pub(super) fn agent_choices(config: &Config, preferences: &ws_storage::AgentPreferences) -> (Vec<WritingAgent>, String) {
+  let offered = writing_agents(preferences).into_iter().map(|assistant| writing_choice(assistant, config)).collect();
   let chosen = writing_agent(config, preferences).map_or_else(String::new, |assistant| assistant.id);
   (offered, chosen)
 }
@@ -115,7 +139,7 @@ impl Workspace {
     // The rules are an option of some programs, so they have to be known before the start.
     let system = ws_commitgen::system_prompt(config, instructions);
     let arguments = ws_conversation::provider(&assistant.id)
-      .and_then(|provider| provider.writing_arguments(&system))
+      .and_then(|provider| provider.writing_arguments(&system, config.agent_models.get(&assistant.id).map(String::as_str)))
       .ok_or("This agent cannot write commit messages.")?;
     let launch = Launch { project: project.to_path_buf(), kind: ProcessKind::Agent };
     let (Some((program, words)), mut environment) = self.launch_parts(Some(Start::login_shell(&assistant.program, &arguments)), &launch, cx) else {

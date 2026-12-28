@@ -31,6 +31,16 @@ pub(crate) struct CommitSettingsSaved {
   pub instructions: Option<String>,
 }
 
+/// An agent that can write a message, as the form offers it.
+pub(crate) struct WritingAgent {
+  pub id: String,
+  pub name: String,
+  /// The title of the model that writes when none is chosen; `None` when the program decides it.
+  pub default_model: Option<String>,
+  /// The word each other model is asked for with, and its title.
+  pub models: Vec<(String, String)>,
+}
+
 /// Edits the commit-message generator's credentials, model, and prompt options.
 pub(crate) struct CommitSettings {
   config: Config,
@@ -40,8 +50,8 @@ pub(crate) struct CommitSettings {
   models: Vec<String>,
   limits: Vec<u32>,
   languages: Vec<(String, String)>,
-  /// The id and name of each agent that can write a message, and the one shown as chosen.
-  agents: Vec<(String, String)>,
+  /// Each agent that can write a message, and the id of the one shown as chosen.
+  agents: Vec<WritingAgent>,
   agent: String,
   instructions: Entity<TextareaState>,
 }
@@ -65,7 +75,7 @@ impl CommitSettings {
   pub fn new(
     config: Config,
     instructions: Option<String>,
-    agents: Vec<(String, String)>,
+    agents: Vec<WritingAgent>,
     agent: String,
     window: &mut Window,
     cx: &mut Context<Self>,
@@ -128,6 +138,32 @@ impl CommitSettings {
         }))
       })
     })
+  }
+
+  /// The models of the agent at `agent`. The first entry is its default, which is kept as no choice at all.
+  fn agent_model_picker(&self, agent: usize, cx: &mut Context<Self>) -> impl IntoElement {
+    let offered = &self.agents[agent];
+    let default = match &offered.default_model {
+      Some(title) => trf("commitSettingsDefaultModel", &[title]),
+      None => tr("agentAgentDefault").to_string(),
+    };
+    let labels = std::iter::once(default.into()).chain(offered.models.iter().map(|(_, title)| title.clone().into())).collect();
+    let saved = self.config.agent_models.get(&offered.id);
+    let chosen = saved.and_then(|saved| offered.models.iter().position(|(word, _)| word == saved)).map_or(0, |at| at + 1);
+    self.picker(
+      "commit-settings-agent-model",
+      labels,
+      chosen,
+      |this, at| {
+        // The list belongs to the agent shown, so the choice is kept under that one.
+        let Some(agent) = this.agents.iter().find(|agent| agent.id == this.agent) else { return };
+        match at.checked_sub(1).and_then(|at| agent.models.get(at)) {
+          Some((word, _)) => this.config.agent_models.insert(agent.id.clone(), word.clone()),
+          None => this.config.agent_models.remove(&agent.id),
+        };
+      },
+      cx,
+    )
   }
 
   /// A titled group of rows with a line between them.
@@ -198,19 +234,20 @@ impl Render for CommitSettings {
     } else if self.agents.is_empty() {
       generation_rows.push(Self::row(tr("toolStepsAgent"), Label::new(tr("commitSettingsNoAgent")).text_color(muted)));
     } else {
-      let chosen = self.agents.iter().position(|(id, _)| *id == self.agent).unwrap_or(0);
-      let labels = self.agents.iter().map(|(_, name)| name.clone().into()).collect();
+      let chosen = self.agents.iter().position(|agent| agent.id == self.agent).unwrap_or(0);
+      let labels = self.agents.iter().map(|agent| agent.name.clone().into()).collect();
       let agents = self.picker(
         "commit-settings-agent",
         labels,
         chosen,
         |this, at| {
-          this.agent = this.agents[at].0.clone();
+          this.agent = this.agents[at].id.clone();
           this.config.agent = this.agent.clone();
         },
         cx,
       );
       generation_rows.push(Self::row(tr("toolStepsAgent"), div().w_64().child(agents)));
+      generation_rows.push(Self::row(tr("commonModel"), div().w_64().child(self.agent_model_picker(chosen, cx))));
     }
     generation_rows.extend([
       Self::row(tr("commitSettingsLargestDiff"), div().w_64().child(tokens)),

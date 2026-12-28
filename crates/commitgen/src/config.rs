@@ -2,6 +2,7 @@
 
 use serde_json::{json, Map, Value};
 use std::{
+  collections::BTreeMap,
   fs,
   path::{Path, PathBuf},
 };
@@ -55,6 +56,9 @@ pub struct Config {
   pub source: Source,
   /// The id of the agent that writes it; empty for the app's default agent.
   pub agent: String,
+  /// The model each agent writes with, by the agent's id; an agent without one writes with its default. It is kept per agent
+  /// because a model's name means nothing to another program.
+  pub agent_models: BTreeMap<String, String>,
   /// The API key; empty when none is set or while it has not been read from the credential store yet (see
   /// [`Config::resolve_api_key`]). It is never written to `commit.json`.
   pub api_key: String,
@@ -86,6 +90,7 @@ impl Default for Config {
     Self {
       source: Source::Api,
       agent: String::new(),
+      agent_models: BTreeMap::new(),
       api_key: String::new(),
       api_key_saved: false,
       api_url: String::new(),
@@ -142,6 +147,10 @@ impl Config {
     // Anything but the agent, a file of an earlier version included, means the API.
     config.source = if text(&map, "source").as_deref() == Some("agent") { Source::Agent } else { Source::Api };
     config.agent = text(&map, "agent").unwrap_or_default();
+    // An entry that is not a name is left out, which gives that agent its default.
+    if let Some(Value::Object(models)) = map.get("agent_models") {
+      config.agent_models = models.keys().filter_map(|id| Some((id.clone(), text(models, id)?))).collect();
+    }
     config.api_key = text(&map, "api_key").unwrap_or_default();
     config.api_key_saved = text(&map, "api_key_ref").is_some();
     config.api_url = text(&map, "api_url").unwrap_or_default();
@@ -235,6 +244,7 @@ impl Config {
         Source::Agent => "agent",
       },
       "agent": self.agent,
+      "agent_models": self.agent_models,
       "api_key_ref": self.api_key_saved.then_some(API_KEY_REF),
       "api_url": self.api_url,
       "model": self.model,

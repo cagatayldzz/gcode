@@ -37,6 +37,22 @@ fn the_adapters_are_found_by_their_ids() {
   assert!(provider("unknown").is_none());
 }
 
+/// The chosen model is asked for, and each program has its own default without one.
+#[test]
+fn a_commit_message_is_written_with_the_chosen_model() {
+  let asked = |id: &str, model: Option<&str>| {
+    let words = provider(id).unwrap().writing_arguments("rules", model).unwrap();
+    words.iter().skip_while(|word| *word != "--model").nth(1).cloned()
+  };
+  for id in ["claude", "codex"] {
+    assert_eq!(asked(id, Some("a-model")).as_deref(), Some("a-model"));
+  }
+  assert_eq!(asked("claude", None).as_deref(), Some("haiku"));
+  assert_eq!(asked("codex", None), None);
+  // The request is read from the input, which stays the last word.
+  assert_eq!(provider("codex").unwrap().writing_arguments("", Some("a-model")).unwrap().last().map(String::as_str), Some("-"));
+}
+
 /// A protocol of its own: every line is a reply.
 #[derive(Debug)]
 struct PlainText;
