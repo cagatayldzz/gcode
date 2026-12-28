@@ -693,13 +693,12 @@ impl Workspace {
     }
   }
 
-  /// The tools of a shell as a small group over its top right corner, in place of a row of its own: split it either way, open a new
-  /// terminal, close this one (after asking) and hide the terminals. The shell keeps the whole area.
-  fn pane_toolbar(&self, terminal: &Entity<Terminal>, can_hide: bool, cx: &mut Context<Self>) -> Div {
-    let theme = cx.theme().clone();
+  /// The buttons that work on one shell: split it either way, open a new terminal and close this one (after asking). They float
+  /// over a shell, or stand in the drawer's row of tabs when it shows only one.
+  pub(super) fn pane_tools(&self, terminal: &Entity<Terminal>, cx: &mut Context<Self>) -> Vec<Button> {
     let workspace = cx.entity();
     let id = terminal.entity_id();
-    // One round-cornered button of the group; the click handler gets the window's workspace and this shell.
+    // One button of the group; the click handler gets the window's workspace and this shell.
     let tool = |name: &'static str, icon: &'static str, tooltip: &'static str| {
       Button::new(SharedString::from(format!("terminal-{name}-{id}")))
         .ghost()
@@ -708,10 +707,54 @@ impl Workspace {
         .tooltip(tooltip)
         .accessibility_label(tooltip)
     };
-    let divider = || div().w_px().h_4().flex_none().bg(theme.border);
-    let (split_columns, split_rows, new, close, hide) =
-      (workspace.clone(), workspace.clone(), workspace.clone(), workspace.clone(), workspace.clone());
+    let (split_columns, split_rows, new, close) = (workspace.clone(), workspace.clone(), workspace.clone(), workspace);
     let (columns_terminal, rows_terminal, close_terminal) = (terminal.clone(), terminal.clone(), terminal.clone());
+    let mut tools = vec![
+      tool("split-columns", "icons/square-split-horizontal.svg", tr("panelsSplitTerminal")).on_click(move |_, window, cx| {
+        split_columns.update(cx, |this, cx| this.split_pane(columns_terminal.clone(), Direction::Columns, window, cx))
+      }),
+      tool("split-rows", "icons/square-split-vertical.svg", tr("panelsSplitTerminalVertically"))
+        .on_click(move |_, window, cx| split_rows.update(cx, |this, cx| this.split_pane(rows_terminal.clone(), Direction::Rows, window, cx))),
+    ];
+    // The plus opens a new terminal as a tab of its own; a drawer has that button in its row of tabs.
+    if !self.drawer_shown() {
+      tools.push(
+        tool("new", "icons/plus.svg", tr("panelsNewTerminalT"))
+          .on_click(move |_, window, cx| new.update(cx, |this, cx| this.new_terminal(&NewTerminal, window, cx))),
+      );
+    }
+    tools.push(
+      tool("close", "icons/trash.svg", tr("panelsCloseTerminal"))
+        .on_click(move |_, window, cx| close.update(cx, |this, cx| this.confirm_close_pane(close_terminal.clone(), window, cx))),
+    );
+    tools
+  }
+
+  /// The tools of a shell as a small group over its top right corner, in place of a row of its own, with the button that hides
+  /// the terminals. The shell keeps the whole area.
+  fn pane_toolbar(&self, terminal: &Entity<Terminal>, can_hide: bool, cx: &mut Context<Self>) -> Div {
+    let theme = cx.theme().clone();
+    let workspace = cx.entity();
+    let id = terminal.entity_id();
+    let divider = || div().w_px().h_4().flex_none().bg(theme.border);
+    let mut tools = self.pane_tools(terminal, cx);
+    // Hiding takes every shell of the dock away, so the button is only on a lone shell; with several, the trash closes just one.
+    if can_hide {
+      tools.push(
+        Button::new(SharedString::from(format!("terminal-hide-{id}")))
+          .ghost()
+          .xsmall()
+          .icon(Icon::empty().path("icons/x.svg").size_4())
+          .tooltip(tr("panelsHideTerminalJ"))
+          .accessibility_label(tr("panelsHideTerminalJ"))
+          .on_click(move |_, window, cx| workspace.update(cx, |this, cx| this.hide_terminal(window, cx))),
+      );
+    }
+    // A line between each two buttons keeps them apart inside the one frame.
+    let parts = tools.into_iter().enumerate().flat_map(|(index, tool)| {
+      let line = (index > 0).then(|| divider().into_any_element());
+      line.into_iter().chain([tool.into_any_element()])
+    });
     h_flex()
       .absolute()
       .top_1()
@@ -728,33 +771,7 @@ impl Workspace {
       .occlude()
       .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
       .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-      .child(tool("split-columns", "icons/square-split-horizontal.svg", tr("panelsSplitTerminal")).on_click(move |_, window, cx| {
-        split_columns.update(cx, |this, cx| this.split_pane(columns_terminal.clone(), Direction::Columns, window, cx))
-      }))
-      .child(divider())
-      .child(
-        tool("split-rows", "icons/square-split-vertical.svg", tr("panelsSplitTerminalVertically"))
-          .on_click(move |_, window, cx| split_rows.update(cx, |this, cx| this.split_pane(rows_terminal.clone(), Direction::Rows, window, cx))),
-      )
-      // The plus opens a new terminal as a tab of its own; a drawer has that button in its row of tabs.
-      .when(!self.drawer_shown(), |group| {
-        group.child(divider()).child(
-          tool("new", "icons/plus.svg", tr("panelsNewTerminalT"))
-            .on_click(move |_, window, cx| new.update(cx, |this, cx| this.new_terminal(&NewTerminal, window, cx))),
-        )
-      })
-      .child(divider())
-      .child(
-        tool("close", "icons/trash.svg", tr("panelsCloseTerminal"))
-          .on_click(move |_, window, cx| close.update(cx, |this, cx| this.confirm_close_pane(close_terminal.clone(), window, cx))),
-      )
-      // Hiding takes every shell of the dock away, so the button is only on a lone shell; with several, the trash closes just one.
-      .when(can_hide, |group| {
-        group.child(divider()).child(
-          tool("hide", "icons/x.svg", tr("panelsHideTerminalJ"))
-            .on_click(move |_, window, cx| hide.update(cx, |this, cx| this.hide_terminal(window, cx))),
-        )
-      })
+      .children(parts)
   }
 
   /// Asks before closing a shell: it stops the running process and clears the shell's history.

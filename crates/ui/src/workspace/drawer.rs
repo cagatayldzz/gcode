@@ -220,9 +220,16 @@ impl Workspace {
     }
     let tabs = self.surface_row(shells, BrowserPlace::Drawer, page, None, cx);
     let shown = page.and_then(|id| self.browsers.iter().find(|tab| tab.view.entity_id() == id));
+    // A lone shell has its tools in the row of tabs, where they cover none of its text. Split shells each keep their own over
+    // them, so that it is clear which one a button works on.
+    let lone = match (shown, &node) {
+      (None, Some(Node::Pane(terminal))) => Some(terminal.clone()),
+      _ => None,
+    };
+    let tools = lone.as_ref().map(|terminal| self.pane_tools(terminal, cx));
     let content = match (shown, node, self.terminal_root()) {
       (Some(tab), ..) => tab.view.clone().into_any_element(),
-      (None, Some(node), Some(root)) => self.render_pane_node(&node, true, false, &root.to_string_lossy(), cx),
+      (None, Some(node), Some(root)) => self.render_pane_node(&node, lone.is_none(), false, &root.to_string_lossy(), cx),
       _ => self.drawer_picker(cx),
     };
     let maximized = self.drawer_maximized;
@@ -253,6 +260,8 @@ impl Workspace {
               .flex_none()
               .gap_2()
               .items_center()
+              // The shell's own tools, set off by a line from the buttons of the drawer.
+              .children(tools.map(|tools| h_flex().gap_2().items_center().children(tools).child(div().w_px().h_4().bg(palette.border))))
               .child(Button::new("drawer-maximize").ghost().xsmall().icon(Icon::empty().path(icon)).tooltip(tip).on_click(cx.listener(
                 move |this, _, _, cx| {
                   this.drawer_maximized = !maximized;
