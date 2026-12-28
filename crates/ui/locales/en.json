@@ -2585,7 +2585,7 @@
   "toolStepsUsedTools": "used {} tools",
   "generalPower": "Power",
   "generalKeepAwake": "Keep the computer awake",
-  "generalKeepAwakeHint": "On: always while the app is open. Agent: while an assistant is working. Off: the computer sleeps as usual.",
+  "generalKeepAwakeHint": "On: always while the app is open. Agent: while an assistant is working or mobile access is on. Off: the computer sleeps as usual.",
   "generalAwakeNow": "Keeping it awake now.",
   "generalAwakeIdle": "Idle now.",
   "generalKeepAwakeFailed": "Could not keep the computer awake: {0}",

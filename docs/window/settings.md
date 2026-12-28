@@ -20,7 +20,8 @@ a map of days). *Skills* lists the `SKILL.md` folders of Claude Code, Codex, `~/
 removes servers in the profile's `tool_servers.json`; a server still has to be allowed for each project. *Storage* measures the data
 folder. *Conversation archive* lists the archived conversations by project, with a search; one or several ticked can be restored or deleted, and a title opens its conversation. *AppSnap* runs `screencapture` for a window the user clicks and attaches
 the picture to a new conversation. *Computer use* only says that assistants cannot control the desktop yet. *General* can keep the computer awake (`keep_awake`: `off`,
-`agent` or `on`; macOS only): `keep_awake.rs` asks every window every few seconds and runs one `caffeinate -i` while any wants it.
+`agent` or `on`; macOS only): `keep_awake.rs` asks every window every few seconds and runs one `caffeinate -i` while any wants it. *Agent* also holds
+while mobile access listens, so phones keep reaching the computer.
 
 General, Appearance, Layout, Conversations, Editor, Terminal and Commits offer **Restore defaults** while something differs.
 

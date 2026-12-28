@@ -1,5 +1,5 @@
-//! Keeping the computer from going to sleep by itself, as a profile's settings ask: the whole time, or while an assistant works. macOS
-//! does it through its `caffeinate` program, which is run for as long as any open window wants it.
+//! Keeping the computer from going to sleep by itself, as a profile's settings ask: the whole time, or while an assistant works or phones
+//! can connect. macOS does it through its `caffeinate` program, which is run for as long as any open window wants it.
 
 use crate::strings::trf;
 use crate::workspace::Workspace;

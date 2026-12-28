@@ -41,7 +41,9 @@ impl Workspace {
 
   /// Whether this window's profile wants the computer kept awake now.
   pub(crate) fn wants_awake(&self, cx: &App) -> bool {
-    self.settings.read(cx).preferences.keep_awake.holds(self.working_conversations(cx) > 0)
+    // Only while the server really listens: switched on but failing to start, it has nothing to stay awake for.
+    let reachable = cx.try_global::<crate::remote::RemoteAccess>().is_some_and(|remote| remote.serving());
+    self.settings.read(cx).preferences.keep_awake.holds(self.working_conversations(cx) > 0, reachable)
   }
 
   /// Asks the user to click a window of any application, then attaches its picture to a new conversation.

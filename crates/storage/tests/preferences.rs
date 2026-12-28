@@ -229,7 +229,8 @@ fn project_actions_are_saved_with_the_project() {
 #[test]
 fn the_computer_is_kept_awake_only_when_the_choice_says_so() {
   use ws_storage::KeepAwake;
-  assert!(!KeepAwake::Off.holds(true));
-  assert!(!KeepAwake::Agent.holds(false) && KeepAwake::Agent.holds(true));
-  assert!(KeepAwake::On.holds(false));
+  assert!(!KeepAwake::Off.holds(true, true));
+  assert!(!KeepAwake::Agent.holds(false, false) && KeepAwake::Agent.holds(true, false));
+  assert!(KeepAwake::Agent.holds(false, true));
+  assert!(KeepAwake::On.holds(false, false));
 }

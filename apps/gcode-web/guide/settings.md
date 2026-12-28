@@ -7,7 +7,7 @@ Press `⌘,`, or click your profile's mark at the bottom of the rail and choose 
 | (top) | **Profile** | Profile | A year of activity from the session logs on this computer: tokens, streaks and a map of days. |
 | (top) | **Accounts** | Agent accounts | The sign-ins of your agents and the account new conversations use. |
 | (top) | **Accounts** | Git accounts | [GitHub, GitLab and Azure DevOps](./accounts.md). |
-| The app | **General** | General | Language, the command finished notice and, on macOS, keeping the computer awake: always, while an assistant works, or never. |
+| The app | **General** | General | Language, the command finished notice and, on macOS, keeping the computer awake: always, while an assistant works or mobile access is on, or never. |
 | The app | **General** | Privacy | What leaves the computer and which variables assistants keep. |
 | The app | **General** | Advanced | Asking before quitting while an assistant works, the data folder and the welcome tour. |
 | The app | **General** | About | The version and data folder, [updates](#updates), [feedback](#feedback) and links to the project. |

@@ -2585,7 +2585,7 @@
   "toolStepsUsedTools": "{} araç kullandı",
   "generalPower": "Güç",
   "generalKeepAwake": "Bilgisayarı uyanık tut",
-  "generalKeepAwakeHint": "Açık: uygulama açıkken her zaman. Ajan: bir asistan çalışırken. Kapalı: bilgisayar normal şekilde uyur.",
+  "generalKeepAwakeHint": "Açık: uygulama açıkken her zaman. Ajan: bir asistan çalışırken veya mobil erişim açıkken. Kapalı: bilgisayar normal şekilde uyur.",
   "generalAwakeNow": "Şu an uyanık tutuluyor.",
   "generalAwakeIdle": "Şu an boşta.",
   "generalKeepAwakeFailed": "Bilgisayar uyanık tutulamadı: {0}",

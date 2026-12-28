@@ -430,7 +430,8 @@ The phone tells an unreachable computer (asleep, offline, app quit or access off
 
 ## Limits
 
-- The desktop app has to run and the computer has to be awake.
+- The desktop app has to run and the computer has to be awake. With **Keep the computer awake** (General) on *Agent* or *On*,
+  the app holds macOS awake while it listens for phones; on *Off*, or with the lid of a laptop closed, it sleeps as usual.
 - There are no push notifications: away from the app, the phone learns of a waiting request only when iOS lets it look
   ([Notifications](#notifications)).
 - Away from the local network a private network such as Tailscale is needed; nothing goes through a server of ours.

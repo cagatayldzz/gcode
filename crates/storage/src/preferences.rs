@@ -187,7 +187,7 @@ pub enum KeepAwake {
   /// The system sleeps as it is set to.
   #[default]
   Off,
-  /// Only while an assistant is working.
+  /// While an assistant is working or paired phones can connect.
   Agent,
   /// The whole time the app is open.
   On,
@@ -212,11 +212,13 @@ impl KeepAwake {
     }
   }
 
-  /// Whether the computer is to stay awake now, `working` saying that an assistant is at work.
-  pub fn holds(self, working: bool) -> bool {
+  /// Whether the computer is to stay awake now, `working` saying that an assistant is at work and `reachable` that paired phones
+  /// can connect.
+  pub fn holds(self, working: bool, reachable: bool) -> bool {
     match self {
       Self::Off => false,
-      Self::Agent => working,
+      // A sleeping computer answers no phone, so mobile access counts like work.
+      Self::Agent => working || reachable,
       Self::On => true,
     }
   }
