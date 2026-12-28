@@ -205,6 +205,7 @@ impl Workspace {
       }
       ChatEvent::Aside(message) => this.bring_back(chat.clone(), message.clone(), window, cx),
       ChatEvent::ShowImage(path) => this.show_image(path.clone(), window, cx),
+      ChatEvent::ShowVideo(path) => this.show_video(path.clone(), window, cx),
       ChatEvent::Image(command, path) => this.run_image_command(*command, path.clone(), window, cx),
       ChatEvent::Open(path) => {
         let (project, path) = (chat.read(cx).conversation.project.clone(), path.clone());

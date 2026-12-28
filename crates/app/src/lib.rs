@@ -132,6 +132,9 @@ pub fn run() {
       bind("cmd-f", ws_ui::FocusSettingsSearch, Some("Workspace")),
       // The large picture has the keyboard while it is up.
       bind("escape", CloseImagePreview, Some("ImagePreview")),
+      // The video player, which closes like a tab too.
+      bind("escape", CloseImagePreview, Some("VideoPreview")),
+      bind("cmd-w", CloseImagePreview, Some("VideoPreview")),
       // Escape leaves the Settings modal from anywhere inside it.
       bind("escape", CloseSettings, Some("SettingsModal")),
       bind("escape", ClearThreadSelection, Some("ThreadSelection")),

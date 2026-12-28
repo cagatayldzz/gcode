@@ -288,11 +288,11 @@ impl Chat {
     Some(h_flex().gap_2().flex_wrap().items_center().pb_1().children(cites).children(tiles).into_any_element())
   }
 
-  /// What a click on an attachment does: a picture shows large here, a video and a folder open in the system, a file in the app.
+  /// What a click on an attachment does: a picture shows large and a video plays here, a folder opens in the system, a file in the app.
   pub(super) fn open_attachment(&self, path: PathBuf, cx: &mut Context<Self>) -> crate::attachment_view::TileAction {
     Rc::new(cx.listener(move |_, _, _, cx| match Kind::of(&path) {
       Kind::Image => cx.emit(ChatEvent::ShowImage(path.clone())),
-      Kind::Video => cx.open_with_system(&path),
+      Kind::Video => cx.emit(ChatEvent::ShowVideo(path.clone())),
       Kind::File => cx.emit(ChatEvent::Open(path.clone())),
       Kind::Folder => cx.reveal_path(&path),
     }))

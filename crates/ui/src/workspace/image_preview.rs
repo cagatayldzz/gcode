@@ -41,8 +41,10 @@ impl Workspace {
     cx.notify();
   }
 
-  /// Puts the picture away and returns the keyboard to where it was.
+  /// Puts the picture, or the video, away and returns the keyboard to where it was.
   pub(super) fn close_image_preview(&mut self, _: &CloseImagePreview, window: &mut Window, cx: &mut Context<Self>) {
+    // A video is put away by the same command.
+    self.close_video(window, cx);
     let Some(shown) = self.image_preview.take() else { return };
     let back = shown.previous.unwrap_or_else(|| self.focus_handle.clone());
     window.focus(&back, cx);
@@ -58,7 +60,7 @@ impl Workspace {
     }
     match command {
       ImageCommand::Copy => Self::copy_image(path, window, cx),
-      ImageCommand::Download => Self::download_image(path, window, cx),
+      ImageCommand::Download => Self::download_copy(path, "imagePreviewSavePictureFailed", window, cx),
       ImageCommand::OpenTab => {
         // The large view would cover the tab that is asked for.
         self.close_image_preview(&CloseImagePreview, window, cx);
@@ -107,8 +109,9 @@ impl Workspace {
     .detach();
   }
 
-  /// Asks where to save a copy of the picture, starting in the downloads folder, and writes it there.
-  fn download_image(path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+  /// Asks where to save a copy of a picture or a video, starting in the downloads folder, and writes it there. `failed` is the key
+  /// of the text that says it could not be written.
+  pub(super) fn download_copy(path: PathBuf, failed: &'static str, window: &mut Window, cx: &mut Context<Self>) {
     let folder = std::env::var_os("HOME").map(|home| PathBuf::from(home).join("Downloads")).unwrap_or_else(std::env::temp_dir);
     let chosen = cx.prompt_for_new_path(&folder, Some(&crate::attachment_view::display_name(&path)));
     cx.spawn_in(window, async move |this, cx| {
@@ -121,7 +124,7 @@ impl Workspace {
       let copied = cx.background_executor().spawn(async move { std::fs::copy(path, target) }).await;
       if let Err(error) = copied {
         let _ = this.update_in(cx, |_, window, cx| {
-          window.push_notification(crate::failure(trf("imagePreviewSavePictureFailed", &[&error])), cx);
+          window.push_notification(crate::failure(trf(failed, &[&error])), cx);
         });
       }
     })

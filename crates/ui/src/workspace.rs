@@ -130,6 +130,7 @@ mod issue_stages;
 mod limit_alert;
 mod patches;
 mod templates;
+mod video_preview;
 mod work_branches;
 // The reflog and the signing dialog.
 mod backup_actions;
@@ -543,6 +544,8 @@ pub struct Workspace {
   composer: Option<composer::Composer>,
   /// The picture shown large over the window, wherever it was opened from.
   image_preview: Option<image_preview::ImagePreview>,
+  /// The video played over the window.
+  video_preview: Option<video_preview::VideoPreview>,
   composer_input: Entity<TextareaState>,
   /// What is attached to the message of a new conversation, in the order of its marks.
   composer_attachments: Vec<PathBuf>,
@@ -863,8 +866,8 @@ pub struct Workspace {
   shared_actions: HashMap<PathBuf, Vec<ws_storage::ProjectAction>>,
   /// Counts the changed lines for the card on screen; replaced when another card opens.
   card_changes: Option<Task<()>>,
-  /// The page of the footer's usage popover that is open; `None` while it is closed.
-  footer_usage: Option<status_footer::UsagePage>,
+  /// Whether the footer's usage popover is open.
+  footer_usage: bool,
   /// The branch read for the composer's card, with the project it was read in.
   composer_checked_out: Option<(PathBuf, Option<SharedString>)>,
   /// The authors the commit menu offers as co-authors, read when the history moves so that opening the menu reads nothing.

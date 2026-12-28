@@ -545,6 +545,7 @@ impl Render for Workspace {
           .children(self.render_branch_menu(window, cx))
           .children(self.render_projects_menu(window, cx))
           .children(self.render_image_preview(cx))
+          .children(self.render_video_preview(window, cx))
           .child(
             TitleBar::new()
               .h(TOOLBAR_HEIGHT)

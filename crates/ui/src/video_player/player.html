@@ -1,0 +1,65 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8">
+    <link rel="stylesheet" href="player.css">
+  </head>
+  <body>
+    <video id="video" src="video" autoplay playsinline preload="auto"></video>
+
+    <div id="failed" hidden>
+      <p data-text="failed"></p>
+      <button id="external" class="pill" data-text="external"></button>
+    </div>
+
+    <div id="chrome">
+      <div id="top">
+        <button id="download" data-title="download">
+          <svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></svg>
+        </button>
+        <button id="close" data-title="close">
+          <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+
+      <div id="bottom">
+        <div id="title"></div>
+        <div id="details"></div>
+
+        <div id="timeline">
+          <span id="elapsed">0:00</span>
+          <input id="seek" type="range" min="0" max="1000" step="1" value="0" data-title="seek">
+          <span id="remaining">-0:00</span>
+        </div>
+
+        <div id="controls">
+          <button id="play" data-title="play">
+            <svg class="when-paused" viewBox="0 0 24 24"><path class="solid" d="M7 4l13 8-13 8z"/></svg>
+            <svg class="when-playing" viewBox="0 0 24 24"><path class="solid" d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg>
+          </button>
+          <button id="back" data-title="back">
+            <svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.5-5.8M6 2v4.5h4.5"/><text x="12" y="15.5">10</text></svg>
+          </button>
+          <button id="forward" data-title="forward">
+            <svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.5-5.8M18 2v4.5h-4.5"/><text x="12" y="15.5">10</text></svg>
+          </button>
+          <button id="mute" data-title="mute">
+            <svg class="when-loud" viewBox="0 0 24 24"><path class="solid" d="M3 9h4l5-4v14l-5-4H3z"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6a8 8 0 0 1 0 12"/></svg>
+            <svg class="when-muted" viewBox="0 0 24 24"><path class="solid" d="M3 9h4l5-4v14l-5-4H3z"/><path d="M16 9l6 6M22 9l-6 6"/></svg>
+          </button>
+          <input id="volume" type="range" min="0" max="1" step="0.01" value="1" data-title="volume">
+          <span class="gap"></span>
+          <button id="speed" data-title="speed">1×</button>
+          <button id="loop" data-title="repeat">
+            <svg viewBox="0 0 24 24"><path d="M17 3l3 3-3 3M4 11V9a3 3 0 0 1 3-3h13M7 21l-3-3 3-3M20 13v2a3 3 0 0 1-3 3H4"/></svg>
+          </button>
+          <button id="fullscreen" data-title="fullscreen">
+            <svg viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <script src="player.js"></script>
+  </body>
+</html>

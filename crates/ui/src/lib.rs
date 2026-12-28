@@ -171,6 +171,8 @@ mod trust_list;
 mod turn_files;
 mod updates;
 mod usage_window;
+/// The player of a video and what serves it.
+pub mod video_player;
 pub mod warm_sessions;
 mod word_select;
 mod workspace;

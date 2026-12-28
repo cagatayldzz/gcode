@@ -601,12 +601,16 @@ impl Workspace {
         .map(|(at, path)| {
           let removed = path.clone();
           let remove = cx.listener(move |this, _, window, cx| this.remove_composer_attachment(&removed, window, cx));
-          // A click on a picture shows it large; the other kinds only wait to be sent.
-          let open = (crate::attachment_marks::Kind::drawn(path) == crate::attachment_marks::Kind::Image).then(|| {
+          // A click on a picture shows it large and on a video plays it; the other kinds only wait to be sent.
+          let kind = crate::attachment_marks::Kind::drawn(path);
+          let picture = kind == crate::attachment_marks::Kind::Image;
+          let open = (picture || kind == crate::attachment_marks::Kind::Video).then(|| {
             let shown = path.clone();
-            Rc::new(cx.listener(move |this, _, window, cx| this.show_image(shown.clone(), window, cx))) as crate::attachment_view::TileAction
+            Rc::new(cx.listener(move |this, _, window, cx| match picture {
+              true => this.show_image(shown.clone(), window, cx),
+              false => this.show_video(shown.clone(), window, cx),
+            })) as crate::attachment_view::TileAction
           });
-          let picture = open.is_some();
           let tile = crate::attachment_view::tile("composer", path, Some(at + 1), Some(Rc::new(remove)), open, cx);
           // Only pictures have the menu; this one already waits in the message, so it is not offered to be added.
           if !picture {

@@ -210,7 +210,11 @@ impl RenderOnce for Preview {
           Some(frame) => still(frame, window, cx),
           None => middle().child(Icon::empty().path("icons/film.svg").size_6().text_color(muted)).into_any_element(),
         };
-        // The play mark tells a video from a picture.
+        // The play mark tells a video from a picture. It is larger where the video is large enough to look at.
+        let (room, mark) = match framed {
+          true => (rems(3.5), rems(1.75)),
+          false => (rems(1.75), rems(1.)),
+        };
         div()
           .relative()
           .size_full()
@@ -218,10 +222,13 @@ impl RenderOnce for Preview {
           .child(
             middle().absolute().inset_0().child(
               div()
+                .size(room)
+                .flex()
+                .items_center()
+                .justify_center()
                 .rounded_full()
-                .p_1()
                 .bg(gpui_kit::black().opacity(0.6))
-                .child(Icon::empty().path("icons/play.svg").size_3().text_color(gpui_kit::white())),
+                .child(Icon::empty().path("icons/play.svg").size(mark).text_color(gpui_kit::white())),
             ),
           )
           .into_any_element()

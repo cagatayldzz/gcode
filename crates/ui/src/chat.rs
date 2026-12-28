@@ -99,6 +99,8 @@ pub(crate) enum ChatEvent {
   Aside(String),
   /// A picture of the conversation was clicked; the window shows it large over everything.
   ShowImage(PathBuf),
+  /// A video was clicked; the window plays it.
+  ShowVideo(PathBuf),
   /// Something was chosen in the menu of a picture of the conversation.
   Image(crate::image_menu::ImageCommand, PathBuf),
   /// What a list of conversations shows about this one changed.

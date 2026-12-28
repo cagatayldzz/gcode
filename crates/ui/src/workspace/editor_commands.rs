@@ -28,7 +28,8 @@ impl Workspace {
     }
   }
 
-  /// ⌘W: minimizes the window in the Git view, or closes editor tabs from the active tab to the remaining tabs.
+  /// ⌘W: minimizes the window where no editor is on screen (Git and the full-area pages such as the Inbox), or closes editor
+  /// tabs from the active tab to the remaining tabs.
   /// A focused terminal is closed only on purpose, from its menu or its close button.
   pub fn close_tab(&mut self, _: &CloseTab, window: &mut Window, cx: &mut Context<Self>) {
     // Git replaces the editor area, so use the window close button's behavior and keep the session alive.
@@ -42,6 +43,12 @@ impl Workspace {
     if let Some(side) = self.file_actions.focused_side(window, cx) {
       side.update(cx, |editor, cx| editor.close_by_shortcut(window, cx));
       self.focus_handle.focus(window, cx);
+      return;
+    }
+    // A page over the whole area (Inbox, Automations, a conversation, settings) hides the editor tabs, so closing one would
+    // change something the user cannot see. This comes after the side editor, which can be on screen next to a conversation.
+    if self.full_area_open() || self.app_settings.is_some() {
+      window.minimize_window();
       return;
     }
     let editor = self.focused_editor(window, cx);
