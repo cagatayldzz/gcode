@@ -22,9 +22,9 @@ and snapshot files and keeps its definition. Downloads are dialog jobs with prog
 thread.
 
 A device is shown in the pane itself (`device_screen.rs` over `ws-devices` `Device`), and two can stand side by side, each with
-its buttons above the screen rather than at its right. Its **More** menu
-follows the device log (`logcat`, or `log stream` on a simulator) in a terminal tab, and the list reads the devices again when a screen
-starts or turns one off.
+its buttons above the screen rather than at its right. The tab of the pane
+carries the names of the devices on screen. The screen's log button follows the device log (`logcat`, or `log stream` on a simulator)
+in a terminal tab, and the list reads the devices again when a screen starts or turns one off.
 
 - **Android** runs without a window, sound, boot animation, cameras or metrics, drawn by the Mac's GPU, with its screen made 720
   pixels wide (same size in dots; `-skin` and a density property, nothing written to the virtual device) and its own quick-start

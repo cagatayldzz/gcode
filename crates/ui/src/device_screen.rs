@@ -671,13 +671,18 @@ impl Render for DeviceScreen {
           move |_, window, cx| this.update(cx, |this, cx| this.toggle_recording(window, cx))
         }),
       )
+      // Following the log is a frequent act while working on an app, so it has a button of its own.
+      .child(Self::strip_button("device-log", "icons/terminal.svg", tr("deviceShowDeviceLog")).on_click({
+        let this = this.clone();
+        move |_, window, cx| this.update(cx, |this, cx| this.show_log(window, cx))
+      }))
       .child(Self::strip_button("device-split", "icons/columns-2.svg", tr("deviceShowTwoDevices")).on_click({
         let this = this.clone();
         move |_, _, cx| this.update(cx, |_, cx| cx.emit(DeviceScreenEvent::Split))
       }))
       .child(Self::strip_button("device-more", "icons/ellipsis.svg", tr("commonMore")).native_dropdown_menu(move |menu, _, _| {
         let (off, back, again) = (off.clone(), back.clone(), again.clone());
-        let (install, link, log) = (tools.clone(), tools.clone(), tools.clone());
+        let (install, link) = (tools.clone(), tools.clone());
         menu
           .item(
             PopupMenuItem::new(tr("deviceScreenInstallApp"))
@@ -688,11 +693,6 @@ impl Render for DeviceScreen {
             PopupMenuItem::new(tr("deviceScreenOpenLink"))
               .icon(Icon::empty().path("icons/link.svg"))
               .on_click(move |_, window, cx| link.update(cx, |this, cx| this.ask_link(window, cx))),
-          )
-          .item(
-            PopupMenuItem::new(tr("deviceShowDeviceLog"))
-              .icon(Icon::empty().path("icons/terminal.svg"))
-              .on_click(move |_, window, cx| log.update(cx, |this, cx| this.show_log(window, cx))),
           )
           .separator()
           .item(

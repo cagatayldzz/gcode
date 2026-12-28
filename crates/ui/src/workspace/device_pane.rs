@@ -386,11 +386,14 @@ impl Workspace {
     }
   }
 
-  /// The tab of the devices chosen into the second group: the mark, the name and a cross. With a device on screen the tab carries its
-  /// name, and the cross leaves the device first and the pane after it.
+  /// The tab of the devices chosen into the second group: the mark, the name and a cross. With devices on screen the tab carries
+  /// their names, and the cross leaves them first and the pane after them.
   pub(super) fn split_device_tab(&self, place: BrowserPlace, active: bool, cx: &mut Context<Self>) -> Stateful<Div> {
     let muted = cx.theme().muted_foreground;
-    let label = self.device_screen.as_ref().map_or(SharedString::from(tr("commonDevice")), |(screen, _)| screen.read(cx).name());
+    // Both halves are named, in the order they stand, so that the tab does not speak for the first device alone.
+    let names: Vec<SharedString> =
+      [&self.device_screen, &self.device_second].into_iter().flatten().map(|(screen, _)| screen.read(cx).name()).collect();
+    let label = if names.is_empty() { SharedString::from(tr("commonDevice")) } else { SharedString::from(names.join(" · ")) };
     let close = Button::new("split-device-close")
       .ghost()
       .xsmall()
