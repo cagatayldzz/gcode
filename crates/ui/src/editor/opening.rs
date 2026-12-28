@@ -9,7 +9,6 @@ use super::{
   MAX_DEFINITION_FILE_BYTES, MAX_FILE_BYTES, MAX_MODEL_BYTES, PREFETCH_MAX_BYTES, PREVIEW_TIME,
 };
 use crate::editor_budget::{may_evict, over_budget};
-use crate::minimap::Minimap;
 use crate::model_viewer::{load_model, LoadedModels, ModelViewer};
 use crate::strings::{tr, trf};
 use crate::structured_view::HexView;
@@ -323,7 +322,6 @@ impl EditorPanel {
     });
     let cursor = selection_matches::observe(&state, cx);
     let jsx_folds = matches!(language, "tsx" | "javascript").then(|| folding::observe_jsx(&state, path.to_path_buf(), cx));
-    let minimap = cx.new(|cx| Minimap::new(state.clone(), language, cx));
     let config_path = path.to_path_buf();
     let state_id = state.entity_id();
     let indentation_task = cx.spawn(async move |this, cx| {
@@ -349,7 +347,7 @@ impl EditorPanel {
         _jsx_folds: jsx_folds,
         _theme: theme,
         semantic: None,
-        minimap,
+        fold_limit: Default::default(),
         git,
         git_preview: None,
         dirty: false,

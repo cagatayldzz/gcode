@@ -158,7 +158,6 @@ impl EditorPanel {
             }
             if file.git.diff != diff {
               file.git.update(diff, &file.state, cx);
-              file.minimap.update(cx, |map, cx| map.set_git_changes(&file.git.diff.changes, cx));
               cx.notify();
             }
           })

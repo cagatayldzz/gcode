@@ -14,7 +14,7 @@ Speed is a feature. This page is the toolbox: a benchmark suite for operations, 
 
 ```sh
 cargo bench --locked -p ws-ui --bench performance | tee /tmp/baseline.csv
-GCODE_BENCH_SAMPLES=50 cargo bench --locked -p ws-ui --bench performance -- minimap/
+GCODE_BENCH_SAMPLES=50 cargo bench --locked -p ws-ui --bench performance -- highlight/
 cargo test --locked -p ws-ui --bench performance -- --verify
 ```
 
@@ -26,7 +26,6 @@ outside the timed sections.
 | --- | --- |
 | folder tree | loading the Explorer rows |
 | search | literal and regex search, replacement planning and writing |
-| minimap | sampling |
 | Git | summary, file history and diff |
 | files | copy and rename |
 | preferences | load/save |
@@ -49,10 +48,8 @@ microseconds. `scripts/ci/benchmark-budgets.csv` allows four times the p95 becau
 | `search/replacement_write` | 477 | 532 |
 | `project/switch` | 7,543 | 8,493 |
 | `git/large_file_diff` | 3,025 | 3,194 |
-| `minimap/short_buffer` | 15,288 | 15,545 |
 | `highlight/dotenv_classify_16k_lines` | 2,867 | 2,900 |
 | `highlight/dotenv_draw_one_screenful` | 3 | 3 |
-| `minimap/24k_lines` | 74,097 | 75,061 |
 | `git/working_tree_summary` | 2,698 | 2,855 |
 | `git/file_history` | 8,280 | 9,351 |
 | `git/file_diff` | 542 | 559 |
@@ -133,7 +130,7 @@ The app writes these marks, then quits, when `GCODE_STARTUP_TRACE` names a file 
 
 | Fixture | Where | What it stresses |
 | --- | --- | --- |
-| A generated project with a 24,000-line file and local Git history | `cargo bench -p ws-ui --bench performance -- --fixture` | search, minimap, Explorer, project switch |
+| A generated project with a 24,000-line file and local Git history | `cargo bench -p ws-ui --bench performance -- --fixture` | search, highlighting, Explorer, project switch |
 | 3,000 files and 300 commits | `crates/git/tests/large_repository.rs` | status, file history, 500 branches, a thousand changed files, commit search |
 | Two projects with open tabs and unsaved edits | the window tests (`crates/ui/tests/window_render/`) | switching projects, search that outlives a switch |
 
@@ -159,7 +156,7 @@ whether it grows after repeating the same work. Check Energy in Activity Monitor
 | --- | --- |
 | Idle with Explorer visible, then minimized | 90 s in each state; periodic CPU spikes; Energy Impact |
 | Explorer and file opening | expand/collapse, hover between folders, open and reopen the first file; CPU while scrolling; does the revealed file appear immediately |
-| Editor and minimap | open `large.rs`, type steadily, scroll, drag the minimap top to bottom; first open vs cached reopen; stalls; peak memory |
+| Editor | open `large.rs`, type steadily, scroll top to bottom; first open vs cached reopen; stalls; peak memory |
 | Tabs and settings | alternate preview and pinned tabs, bulk close, switch projects, change the Explorer font size repeatedly; delayed redraws, memory growth |
 | Search and replace | search `benchmark_marker`, then regex and a folder filter; change queries quickly (cancellation); time to results, peak memory |
 | Git and file commands | open Changes and Timeline for `timeline.rs`; reveal, copy, rename and trash a disposable file |

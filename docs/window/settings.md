@@ -11,7 +11,7 @@ Language servers, Commits. *Agents*: Agents, Models, Skills, Usage. *Connections
 *Projects and data*: Projects folder, Storage, Archive, Backup. *Security*: Secrets, Trust, Privacy.
 *General* holds the app's updates,
 the language, notifications, keeping the computer awake, the question before quitting, the data folder, the welcome screen and
-the project's links; *Editor* saving and the minimap; *Terminal* shell integration and history; *Commits* the message check and what
+the project's links; *Editor* saving; *Terminal* shell integration and history; *Commits* the message check and what
 follows a turn; *Keyboard shortcuts* every command with its key as the keymap has it. *Backup* shows the last backup and **Back up
 now**, then the folder and schedule; the other options, what is included and Cloudflare R2 open from their own lines.
 

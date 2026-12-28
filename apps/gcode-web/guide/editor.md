@@ -73,11 +73,6 @@ or a separate completion-resolution request are outside this workflow.
 
 PNG, SVG, and macOS ICNS files show an image preview. For an SVG, use **Source** to edit it and **Preview** to see the result.
 
-### Minimap
-
-Files with at least 80 lines show a **minimap** at the right edge. Click anywhere in it to jump there, or drag the highlighted region
-to scroll through the file.
-
 ### Zoom and font size
 
 The editor has a zoom button in its title bar (also **Zoom In** in the `…` menu). **Settings → Appearance → Code font size** sets the size of

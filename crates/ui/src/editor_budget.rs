@@ -3,7 +3,7 @@
 /// How many files keep their editor ready (the open one, files opened before, files prepared by hovering).
 pub const MAX_READY_FILES: usize = 24;
 
-/// The total text of the files that keep their editor ready. Each byte of text costs several in the editor (highlighting, minimap,
+/// The total text of the files that keep their editor ready. Each byte of text costs several in the editor (highlighting,
 /// outline), so a few large files could otherwise hold hundreds of megabytes while the count stays low.
 pub const MAX_READY_BYTES: usize = 64 * 1024 * 1024;
 

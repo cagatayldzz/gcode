@@ -8,7 +8,7 @@ Built with Rust and GPUI Kit. Fast to open, safe with your repositories.
 ## Features
 
 - [Projects](./guide/projects.md) — Create, clone or import repositories. Star favorites and switch while their terminals keep running.
-- [Editor](./guide/editor.md) — A tabbed editor with syntax highlighting, a minimap, image previews and instant file opening.
+- [Editor](./guide/editor.md) — A tabbed editor with syntax highlighting, image previews and instant file opening.
 - [Assistants](./guide/assistants.md) — Conversations with coding agents, approvals, checkpoints and delegated tasks.
 - [Terminals](./guide/terminals.md) — Tabs and split panes per project.
 - [Devices](./guide/devices.md) — iOS simulators and Android emulators beside your code.

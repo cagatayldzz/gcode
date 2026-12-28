@@ -25,7 +25,7 @@ hash pinning.
 
 # Interface
 
-Use GPUI Kit (`gpui-kit`) and its default icons. Reference: <https://gpui-kit.com/llms-full.txt> ("Coding Guides"); read the relevant part before interface work. It wins over this file for GPUI Kit usage. Prefer the Kit's components, in particular `Dock`, `Editor`, `Diff`, `Empty`, `StatusBar` and `ScrollableElement`, over hand-built ones.
+Use GPUI Kit (`gpui-kit`) and its default icons. Reference: <https://gpui-kit.com/llms-full.txt> ("Coding Guides"); read the relevant part before interface work. It wins over this file for GPUI Kit usage. Prefer the Kit's components, in particular `Dock`, `Editor`, `Diff`, `Empty` and `ScrollableElement`, over hand-built ones.
 
 - Kit components over hand-built elements; one shared component per repeated pattern.
 - Size tokens (`text_sm`, `rounded_md`, `size_5`, `gap_2`, `small()`), not inline `px(...)`. Pixels only for terminal geometry, window size/placement, platform boundaries, and named constants (`FONT_SIZE`, `LEFT_DOCK_WIDTH`) for pixel-only component APIs. The Kit sizes icons and dock parts in `rem`, so never change the theme's `font_size`; set the text size of the app's own content with `FONT_SIZE` instead.

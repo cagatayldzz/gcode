@@ -37,11 +37,6 @@ impl EditorPanel {
     self.tab_preferences.as_ref().is_none_or(|store| store.0.read(cx).preferences.preview_editors)
   }
 
-  /// Whether the minimap is hidden by the profile.
-  pub(super) fn minimap_hidden(&self, cx: &App) -> bool {
-    self.tab_preferences.as_ref().is_some_and(|store| store.0.read(cx).preferences.hide_minimap)
-  }
-
   /// Change the profile preference without closing the current preview.
   pub(super) fn toggle_preview_editors(&mut self, _: &TogglePreviewEditors, _: &mut Window, cx: &mut Context<Self>) {
     if let Some(store) = &self.tab_preferences {

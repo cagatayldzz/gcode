@@ -3,7 +3,7 @@
 
 use crate::menu::MenuButton as _;
 use crate::strings::tr;
-use crate::{editor::language_for, minimap::line_styles, theme::colors};
+use crate::{editor::language_for, line_styles::line_styles, theme::colors};
 use gpui_kit::{
   base::input::Rope,
   component::{

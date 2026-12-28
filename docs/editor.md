@@ -70,11 +70,6 @@ Two systems cover all languages:
   A checkpoint only clones each changed buffer's rope on the interface thread; `editor/recovery_writer.rs` encodes and writes it in the
   background and skips a state that a newer one replaced. Quitting and closing a window flush the queue and wait for it.
 
-## Minimap
-
-`minimap.rs` and `minimap/` show a long file's shape beside the editor (80+ lines). It samples the buffer **in the background** and reuses
-the editor's scroll position, so dragging it never blocks typing.
-
 ## Problems
 
 `EditorPanel` tells a language server about JavaScript and TypeScript files (`ws-language`) after the user trusts the active project's
@@ -224,7 +219,7 @@ file is written, and one that is too large is refused. The iPhone app uses the s
 
 ## Large files
 
-A file opens up to 2 MiB (16 MiB when a definition leads to it). From 1 MiB (`ws_ui::large_file`) the minimap is not built and the file is not sent to a language server; Everything else keeps working.
+A file opens up to 2 MiB (16 MiB when a definition leads to it). From 1 MiB (`ws_ui::large_file`) the file is not sent to a language server; everything else keeps working.
 
 ## Snippets
 
@@ -251,4 +246,4 @@ one opens it at its line.
 At most `MAX_READY_FILES` files and `MAX_READY_BYTES` of text keep an editor (`editor_budget.rs`). Beyond that the least recently used
 one is dropped, never a tab of the project on screen or a file with unsaved text. A dropped tab of another project is read from disk
 again, at the same cursor, when it is shown. Diffs are drawn from a virtual list, and files too large to preview are refused. Measure
-with `bun run benchmark` (`project/switch`, `git/large_file_diff`, `minimap/24k_lines`).
+with `bun run benchmark` (`project/switch`, `git/large_file_diff`).

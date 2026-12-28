@@ -595,9 +595,28 @@ fn a_click_on_a_folder_of_the_path_above_the_text_selects_it_in_the_explorer(cx:
   };
   click(cx, format!("entry-{}", folder.display()));
   click(cx, format!("entry-{}", file.display()));
-  // Closing the folder hides the file's row; the step above the text opens the tree to the folder again.
-  click(cx, format!("entry-{}", folder.display()));
-  click(cx, format!("breadcrumb:{}", folder.display()));
+  // The search takes the Explorer's place; the step above the text brings the tree back at the folder.
+  cx.dispatch_action(handle, ws_ui::SearchProject);
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    let id = gpui_kit::ElementId::from(gpui_kit::SharedString::from(format!("entry-{}", folder.display())));
+    assert!(!window.elements().into_iter().any(|element| element.path().contains(&id)), "the search stands where the tree was");
+  })
+  .unwrap();
+  // The Kit's breadcrumb steps are not observed one by one, so the first step is clicked where it stands in the row:
+  // after the row's padding and the file's icon.
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    let row = gpui_kit::ElementId::from("breadcrumb");
+    let row = window.elements().into_iter().find(|element| element.path().contains(&row)).expect("the path row").bounds();
+    let point = gpui_kit::point(row.left() + gpui_kit::px(44.), row.center().y);
+    window.pointer_move(point, None, cx);
+    window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
+    window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
     let id = gpui_kit::ElementId::from(gpui_kit::SharedString::from(format!("entry-{}", folder.display())));

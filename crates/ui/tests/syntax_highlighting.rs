@@ -1,8 +1,8 @@
 //! Verifies that the upstream grammars and their highlights load through the editor highlighter.
 
 #[allow(dead_code)]
-#[path = "../src/minimap/outline.rs"]
-mod outline;
+#[path = "../src/line_styles.rs"]
+mod line_styles;
 
 #[path = "../src/syntax.rs"]
 mod syntax;
@@ -141,7 +141,7 @@ fn github_themes_match_the_reference_colors() {
       let language = syntax::language_for(Path::new(name));
       let range = 0..source.len();
       let styles = if let Some(line_mode) = Language::from_name(language) {
-        outline::line_styles(line_mode, &Highlights::compute(line_mode, source), &range, &*theme)
+        line_styles::line_styles(line_mode, &Highlights::compute(line_mode, source), &range, &*theme)
       } else {
         let mut highlighter = SyntaxHighlighter::new(language);
         assert!(highlighter.update(None, &Rope::from(source), None), "{name} did not finish parsing");

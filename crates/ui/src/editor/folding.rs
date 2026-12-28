@@ -5,6 +5,7 @@ use gpui_kit::{
   base::{input::EditorScrollbarContext, ScrollbarHandle},
   component::scroll::{Scrollbar, ScrollbarMode},
 };
+use std::cell::Cell;
 
 /// Reapply JSX closing lines when the Kit publishes fresh fold candidates after parsing.
 pub(super) fn observe_jsx(state: &Entity<EditorState>, path: PathBuf, cx: &mut Context<EditorPanel>) -> Subscription {
@@ -52,6 +53,82 @@ pub(super) fn preserve_jsx_closers(state: &Entity<EditorState>, closers: &[FoldR
   }
 }
 
+/// Mirror the Kit's end padding with the displayed row count while a fold hides rows.
+fn folded_scroll_limit(editor: &EditorState, viewport: Pixels, line_height: Pixels) -> Option<Pixels> {
+  let map = editor.display_map();
+  if map.folded_ranges().is_empty() {
+    return None;
+  }
+  let bottom_padding = (viewport / 2.).max(line_height * 3.);
+  Some((line_height * map.display_row_count() + bottom_padding - viewport).max(Pixels::ZERO))
+}
+
+/// Apply a newly shortened layout limit once, after the editor has painted its new fold projection.
+fn reconcile_fold_limit(editor: &Entity<EditorState>, limit: Pixels, window: &mut Window, cx: &mut App) {
+  let limit = -f64::from(f32::from(limit));
+  if editor.read(cx).scroll_y_f64() < limit {
+    let editor = editor.clone();
+    window.defer(cx, move |_, cx| {
+      let state = editor.read(cx);
+      if state
+        .line_height()
+        .and_then(|height| folded_scroll_limit(state, state.input_bounds().size.height, height))
+        .is_some_and(|current| -f64::from(f32::from(current)) == limit)
+        && state.scroll_y_f64() < limit
+      {
+        editor.update(cx, |editor, cx| editor.set_scroll_y_f64(limit, cx));
+      }
+    });
+  }
+}
+
+/// Consume a wheel packet that would overshoot a folded document before the Kit moves the viewport.
+fn bound_folded_wheel(editor: &Entity<EditorState>, event: &ScrollEvent, cx: &mut App) {
+  let state = editor.read(cx);
+  let bounds = state.input_bounds();
+  let Some(line_height) = state.line_height().filter(|_| bounds.contains(&event.position)) else { return };
+  let Some(limit) = folded_scroll_limit(state, bounds.size.height, line_height) else { return };
+  let delta = event.delta.pixel_delta(line_height);
+  let current = state.scroll_y_f64();
+  let limit_y = -f64::from(f32::from(limit));
+  // Pass through horizontal and upward gestures, including the first upward packet at the bottom.
+  if delta.y >= Pixels::ZERO || current + f64::from(f32::from(delta.y)) >= limit_y {
+    return;
+  }
+  let offset = point(state.scroll_offset().x + delta.x, -limit);
+  if (current - limit_y).abs() > f64::EPSILON || delta.x != Pixels::ZERO {
+    editor.update(cx, |editor, cx| editor.set_scroll_offset(offset, cx));
+  }
+  cx.stop_propagation();
+}
+
+/// Keep scrolling inside a folded document. It is laid over the editor and painted after it, so that it reads the fold
+/// projection of the frame being drawn; it takes no pointer input of its own.
+pub(super) fn scroll_bounds(editor: &Entity<EditorState>, applied: Rc<Cell<Option<Pixels>>>) -> impl IntoElement {
+  let editor = editor.clone();
+  canvas(
+    |_, _, _| {},
+    move |_, _, window, cx| {
+      let state = editor.read(cx);
+      let limit = state.line_height().and_then(|height| folded_scroll_limit(state, state.input_bounds().size.height, height));
+      // A layout change is corrected once, not on every frame.
+      if let Some(limit) = limit.filter(|_| applied.replace(limit) != limit) {
+        reconcile_fold_limit(&editor, limit, window, cx);
+      } else if limit.is_none() {
+        applied.set(None);
+      }
+      let wheel_editor = editor.clone();
+      window.on_mouse_event(move |event: &ScrollEvent, phase, _, cx| {
+        if phase == DispatchPhase::Capture {
+          bound_folded_wheel(&wheel_editor, event, cx);
+        }
+      });
+    },
+  )
+  .absolute()
+  .size_full()
+}
+
 /// Present the Kit's scrollbar with the scrollable height of the visible fold projection.
 pub(super) fn scrollbar(editor: &WeakEntity<EditorState>, context: EditorScrollbarContext, cx: &App) -> AnyElement {
   let axis = context.axis();
@@ -59,7 +136,7 @@ pub(super) fn scrollbar(editor: &WeakEntity<EditorState>, context: EditorScrollb
   let viewport = context.scroll_viewport_size().height;
   let limit = editor.upgrade().and_then(|editor| {
     let state = editor.read(cx);
-    crate::minimap::folded_scroll_limit(state, viewport, state.line_height()?)
+    folded_scroll_limit(state, viewport, state.line_height()?)
   });
   let handle = FoldedScrollbar { context, limit };
   Scrollbar::new(&handle).axis(axis).placement(placement).mode(ScrollbarMode::Always).into_any_element()

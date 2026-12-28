@@ -24,7 +24,7 @@ agents; this page explains the *why*.
 
 ## Interface rules (GPUI Kit)
 
-Use GPUI Kit (`gpui-kit`) and its default icons. Prefer the Kit's components, in particular `Dock`, `Editor`, `Diff`, `Empty`, `StatusBar`
+Use GPUI Kit (`gpui-kit`) and its default icons. Prefer the Kit's components, in particular `Dock`, `Editor`, `Diff`, `Empty`
 and `ScrollableElement`, over hand-built ones. Read the relevant part of the Kit's coding guides before interface work.
 
 | Do | Don't |

@@ -193,7 +193,7 @@ fn syntax_json(value: serde_json::Value) -> Option<ThemeStyle> {
   serde_json::from_value(value).ok()
 }
 
-/// Shared syntax roles used by the editor and minimap across languages.
+/// Shared syntax roles used by the editor across languages.
 fn github_syntax(syntax: &mut SyntaxColors, foreground: Hsla, dark: bool) {
   let text = syntax_color(foreground);
   let blue = syntax_color(hex(if dark { 0x79c0ff } else { 0x0550ae }));
@@ -250,7 +250,7 @@ pub(crate) fn apply_palette(syntax: &mut SyntaxColors, foreground: Hsla, dark: b
   };
   // Preserve the label palette for grammars that capture labels separately.
   syntax.label = syntax_color(label);
-  // The name of a class that is built or listed, and the names of the line-based files (see `minimap::outline`).
+  // The name of a class that is built or listed, and the names of the line-based files (see `line_styles`).
   syntax.constructor = syntax_color(type_name);
   syntax.comment = syntax_color(hex(if dark { 0x8b949e } else { 0x6e7781 }));
   syntax.comment_doc = syntax.comment;

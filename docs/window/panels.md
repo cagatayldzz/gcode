@@ -24,6 +24,10 @@ The right panel is each conversation's own (`workspace/side_panel.rs`): whether 
 tab and views, and the one on screen. So is that of each draft; a new thread starts with it closed, and sending the first message
 hands it to the conversation. It is kept while the window is open and released with its conversation or draft.
 
+**A second panel** (`workspace/beside.rs`). *Open in New Right Panel* in the right-click menu of a tab of the right panel moves that
+tab into a column of its own beside the panel, so that two of them are seen at once, such as the devices beside a shell. It holds one
+tab; its cross (or *Move Back to the Panel*) returns the tab, and closing what it shows closes the column.
+
 **Browser** (`browser.rs`, `workspace/browser_pane.rs`). In the right panel, the drawer and the second editor group, on macOS: the system's WebKit view as a native child
 of the window, so it is hidden whenever a dialog or another page is shown, and it starts a little inside the panel so that the
 line that resizes it stays reachable. Its page scripts are in `browser/`, thin scrollbars among them. A screenshot (taken with
@@ -62,8 +66,7 @@ system's own menus (`enable_native_menus`); tests and other systems draw the sam
 `EditorPanel`. A Kit horizontal resizable group can show the editable split beside it. The window routes file operations to the
 panel that owns the buffer and editing commands to the focused panel. The two panels share the profile recovery writer. Each
 project's open tabs stay in their panel during project switches. Explorer can also open a read-only side preview.
-Long text files show a minimap, which samples the buffer in the background and reuses the editor's scroll position. The Kit draws the dock
-chrome.
+The Kit draws the dock chrome.
 
 ## Takeover areas
 

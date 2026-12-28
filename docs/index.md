@@ -41,7 +41,7 @@ no GPUI types, so they are tested without a window and (for the plain-Rust ones)
 | **Safe by default** | Nothing changes a user's repository (commit, checkout, reset…) without an explicit action. A failed multi-step operation is rolled back: merges, reverts and cherry-picks abort instead of leaving half-done state. |
 | **Atomic persistence** | Files gCode owns are written to a temporary file and swapped in; the previous version is kept as `.bak`. |
 | **One command, one action** | A command is a single `Action` shared by buttons, menus and keys. Key bindings are made in `crates/app`. |
-| **Kit first** | Interface parts come from GPUI Kit (`Dock`, `Editor`, `Diff`, `Empty`, `StatusBar`, `Settings`, `Command`…) instead of hand-built elements. |
+| **Kit first** | Interface parts come from GPUI Kit (`Dock`, `Editor`, `Diff`, `Empty`, `Sidebar`, `Command`…) instead of hand-built elements. |
 | **No `unsafe`** | The workspace sets `unsafe_code = "deny"`. |
 | **One name, one place** | The product's name is written in `product.toml` only. Crates, types, files and tests are named without it, so renaming the product is a one-file change (see [Persistence → The product's name](./persistence.md#the-product-s-name)). |
 | **Private by default** | Tokens live in the Keychain and travel through environment variables, never through command lines, files or logs. |

@@ -113,7 +113,7 @@ impl SettingsWindow {
     v_flex().gap_8().child(section("Shell", shell)).child(section(tr("commonHistory"), history))
   }
 
-  /// Build the saving and minimap settings of the editor.
+  /// Build the saving settings of the editor.
   pub(super) fn editor(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let palette = colors(cx);
     let preferences = self.store.preferences(cx);
@@ -129,19 +129,7 @@ impl SettingsWindow {
         cx,
       )],
     );
-    let display = card(
-      &palette,
-      vec![self.switch_row(
-        "icons/map.svg",
-        "minimap",
-        tr("generalMinimap"),
-        tr("generalShowOverview"),
-        !preferences.hide_minimap,
-        |preferences, value| preferences.hide_minimap = !value,
-        cx,
-      )],
-    );
-    v_flex().gap_8().child(section(tr("commonFiles2"), files)).child(section(tr("generalDisplay"), display))
+    v_flex().gap_8().child(section(tr("commonFiles2"), files))
   }
 
   /// Build the committing settings: the check of a message and what follows an assistant's turn.

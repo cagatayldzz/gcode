@@ -5,10 +5,8 @@ search/literal,42550
 search/regex_filtered,11450
 search/replacement_plan,19550
 search/replacement_write,2950
-minimap/short_buffer,66050
 highlight/dotenv_classify_16k_lines,12500
 highlight/dotenv_draw_one_screenful,50
-minimap/24k_lines,316350
 git/working_tree_summary,15450
 git/file_history,42500
 git/file_diff,3250

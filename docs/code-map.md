@@ -153,7 +153,6 @@ compiles every package of the workspace with its tests and benchmarks on each pl
 | `editor.rs` | `EditorPanel`: its state, tabs and the editor cache |
 | `editor/opening.rs`, `editor/editing.rs` | opening files and previews; editing commands and unsaved state |
 | `editor/tab_strip.rs`, `editor/view.rs` | the tab strip and breadcrumb; drawing the document and its previews |
-| `minimap.rs`, `minimap/` | the minimap beside long files |
 | `terminal.rs` | `Terminal`: a `Session` in a view; keys, mouse, selection, scrolling, paste |
 | `terminal/view.rs` | drawing the terminal screen and its right-click menu |
 | `change_view.rs` | `ChangeView`: the diff of the chosen file in the Changes view |

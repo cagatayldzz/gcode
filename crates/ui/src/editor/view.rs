@@ -1,7 +1,7 @@
 //! Draws an editor group: the document, its previews and the facts about the file.
 
 use super::preview_types::{ImagePreview, PreviewFormat};
-use super::{is_markdown, EditorPanel};
+use super::{folding, is_markdown, EditorPanel};
 use crate::markdown_safety;
 use crate::preview_text::PreviewText;
 use crate::strings::{tr, trf, trn};
@@ -309,6 +309,7 @@ impl Render for EditorPanel {
                           .bordered(false)
                           .size_full(),
                       )
+                      .child(folding::scroll_bounds(&file.state, file.fold_limit.clone()))
                       .when_some(self.search_reveal.filter(|(id, _)| *id == file.state.entity_id()), |container, request| {
                         let state = file.state.clone();
                         let panel = cx.entity().downgrade();
@@ -337,8 +338,6 @@ impl Render for EditorPanel {
                       })
                       .children(file.find.as_ref().map(|(bar, _)| bar.clone())),
                   )
-                  // Large-file mode: a big file gets no minimap (see `large_file`); the profile can hide it for every file.
-                  .children((!self.minimap_hidden(cx) && crate::large_file::features_for(file.bytes as u64).minimap).then(|| file.minimap.clone()))
                   .into_any_element()
               },
             ),

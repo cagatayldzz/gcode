@@ -15,7 +15,7 @@ Press `⌘,`, or click your profile's mark at the bottom of the rail and choose 
 | The app | **Appearance** | Layout | The sidebar, the terminal's position, preview tabs and the band with the usage limits under a conversation. |
 | The app | **Conversations** | Conversations | Whether finished steps stay unfolded. |
 | The app | **Keyboard shortcuts** | Keyboard shortcuts | Every command with its key, as the keymap has it. |
-| The app | **Code** | Editor | Auto Save and the minimap. |
+| The app | **Code** | Editor | Auto Save. |
 | The app | **Code** | Terminal | Shell integration, keeping commands running over app restarts (macOS), and history. |
 | The app | **Code** | Language servers | A switch for each server, and which are found. Each is off until you turn it on. |
 | The app | **Code** | Commits | The message check (Conventional Commits) and what happens to an assistant's work after each turn. |
