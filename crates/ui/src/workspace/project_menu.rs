@@ -5,7 +5,6 @@ use super::*;
 use crate::strings::{tr, trf};
 use crate::theme::Colors;
 use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::ExternalPaths;
 
 /// A row of a filter's choices: a box to tick and what follows it. It is shared by the activity list's two filters, the projects and
 /// the statuses, which stay open while boxes are ticked.
@@ -71,11 +70,8 @@ impl Workspace {
     cx.notify();
   }
 
-  /// The menu: the starred projects first, then the others. A click outside it, or Escape, closes it.
-  pub(super) fn render_projects_menu(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
-    if !self.projects_menu_open {
-      return None;
-    }
+  /// The menu: the starred projects first, then the others. The popover of the button that opened it holds it.
+  pub(super) fn render_projects_panel(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
     let workspace = cx.entity();
     // The menu opens under the button that was pressed.
     let slot = if self.projects_menu_from_column { self.projects_menu_column_bounds.get() } else { self.projects_menu_bounds.get() };
@@ -305,42 +301,6 @@ impl Workspace {
             .children(rows),
         ),
       );
-    Some(
-      deferred(
-        div()
-          .absolute()
-          .inset_0()
-          .occlude()
-          .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| this.set_projects_menu(false, window, cx)))
-          // A file dragged in from another app closes the menu: this layer covers the window, so the message box under it could not
-          // take the drop. The drag is heard wherever the pointer is, before anything is released.
-          .on_drag_move(cx.listener(|this, _: &DragMoveEvent<ExternalPaths>, window, cx| this.set_projects_menu(false, window, cx)))
-          .child(
-            div()
-              .id("projects-menu")
-              .occlude()
-              .absolute()
-              .left(slot.left())
-              // The title band's button has the band's border under it; the column's button does not.
-              .top(slot.bottom() + if from_column { MENU_GAP } else { BAR_BORDER + MENU_GAP })
-              .bg(colors(cx).background)
-              .border_1()
-              .border_color(theme.border)
-              .rounded_md()
-              .shadow_lg()
-              .overflow_hidden()
-              .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-              .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
-                if event.keystroke.key == "escape" {
-                  this.set_projects_menu(false, window, cx);
-                  cx.stop_propagation();
-                }
-              }))
-              .child(panel),
-          ),
-      )
-      .with_priority(1)
-      .into_any_element(),
-    )
+    panel
   }
 }
