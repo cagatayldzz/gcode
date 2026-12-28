@@ -331,6 +331,8 @@ impl Workspace {
     failed.into_iter().for_each(|screen| self.drop_screen(screen));
     let second = self.device_split && self.device_screen.is_some();
     let screen = cx.new(|cx| crate::device_screen::DeviceScreen::new(id, name, detail, window, cx));
+    let paired = self.device_split;
+    screen.update(cx, |screen, cx| screen.set_paired(paired, cx));
     // The screen says when the device was turned off, the pane closed or a second one asked for; the window follows.
     let subscription = cx.subscribe_in(&screen, window, |this, screen, event: &crate::device_screen::DeviceScreenEvent, window, cx| {
       use crate::device_screen::DeviceScreenEvent as Said;
@@ -341,7 +343,14 @@ impl Workspace {
         }
       }
       match event {
-        Said::Split => this.device_split = !this.device_split,
+        Said::Split => {
+          this.device_split = !this.device_split;
+          // Both screens move their buttons with the layout.
+          let paired = this.device_split;
+          for (screen, _) in [&this.device_screen, &this.device_second].into_iter().flatten() {
+            screen.update(cx, |screen, cx| screen.set_paired(paired, cx));
+          }
+        }
         Said::Started => {}
         Said::Log { command, title } => this.open_device_log(command.clone(), title.clone(), window, cx),
         Said::Back | Said::Close => {

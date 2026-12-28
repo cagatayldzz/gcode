@@ -4,9 +4,10 @@
 
 use std::{
   path::{Path, PathBuf},
+  sync::{Arc, OnceLock},
   time::{Duration, Instant},
 };
-use ws_devices::{Axe, Device, Finger, Geometry, Simctl, Stroke};
+use ws_devices::{Axe, Device, Finger, Geometry, Shown, Simctl, Stroke};
 
 /// Puts the stand-in for AXe into a folder, where it keeps its commands. It is a link and not a copy, because Linux refuses to
 /// run a file that another test, starting a program at that moment, may still hold open for writing.
@@ -37,10 +38,8 @@ fn a_finger_follows_in_order_and_is_lifted_when_it_goes_away() {
   let device = Device::Ios {
     tool: Simctl::default(),
     id: "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE".into(),
-    points: (100, 200),
-    scale: 3.,
     touch: Some(Axe::with_program(&program)),
-    stream: None,
+    shown: Arc::new(OnceLock::from(Shown::new((100, 200)))),
   };
   let finger = Finger::new(device, |message| panic!("{message}"));
   finger.touch(Stroke::Down, (0.1, 0.1), (100, 200));

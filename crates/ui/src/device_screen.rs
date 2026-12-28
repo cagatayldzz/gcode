@@ -32,7 +32,7 @@ use ws_devices::{Appearance, CancelToken, Device, Finger, Picture, Place, Record
 const TAP_SLACK: f32 = 8.;
 
 /// How long to wait before looking again at a screen that did not change, and after one that did.
-const IDLE: Duration = Duration::from_millis(25);
+const IDLE: Duration = Duration::from_millis(10);
 const BETWEEN: Duration = Duration::from_millis(8);
 
 /// Takes the device's picture and makes it ready to draw; `None` for the picture when it is the one `last` marks.
@@ -99,6 +99,8 @@ pub(crate) struct DeviceScreen {
   refused: futures::channel::mpsc::UnboundedSender<String>,
   /// Shows those failures; it ends with the screen.
   _refusals: Task<()>,
+  /// Whether two devices stand side by side, which puts the buttons above the screen to leave it the width.
+  paired: bool,
   name: SharedString,
   detail: SharedString,
   phase: Phase,
@@ -151,6 +153,7 @@ impl DeviceScreen {
       finger: None,
       refused,
       _refusals: refusals,
+      paired: false,
       name,
       detail,
       phase: Phase::Booting,
@@ -275,6 +278,12 @@ impl DeviceScreen {
     self.frame = None;
     self.cancel = CancelToken::default();
     self._frames = Self::run(self.id.clone(), Some(old), self.cancel.clone(), window, cx);
+    cx.notify();
+  }
+
+  /// Says whether the screen shares the pane with a second one.
+  pub(crate) fn set_paired(&mut self, paired: bool, cx: &mut Context<Self>) {
+    self.paired = paired;
     cx.notify();
   }
 
@@ -514,7 +523,7 @@ impl DeviceScreen {
 }
 
 impl Render for DeviceScreen {
-  /// The screen in the middle and the strip of buttons at its right.
+  /// The screen in the middle and the strip of buttons at its right, or above it when two devices share the pane.
   fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let theme = cx.theme().clone();
     let palette = colors(cx);
@@ -591,7 +600,11 @@ impl Render for DeviceScreen {
     let off = this.clone();
     let back = this.clone();
     let again = this.clone();
-    let strip = v_flex()
+    let paired = self.paired;
+    let strip = div()
+      .flex()
+      // A narrow half breaks the row rather than cutting buttons off.
+      .map(|strip| if paired { strip.flex_row().flex_wrap().justify_center() } else { strip.flex_col() })
       .gap_1()
       .p_1()
       .items_center()
@@ -620,7 +633,7 @@ impl Render for DeviceScreen {
         let this = this.clone();
         move |_, window, cx| this.update(cx, |this, cx| this.act(window, cx, Device::rotate))
       }))
-      .child(div().w_5().h_px().my_1().bg(palette.border))
+      .child(div().map(|line| if paired { line.w_px().h_5().mx_1() } else { line.w_5().h_px().my_1() }).bg(palette.border))
       .child(
         Self::strip_button(
           "device-appearance",
@@ -699,7 +712,15 @@ impl Render for DeviceScreen {
               .on_click(move |_, _, cx| off.update(cx, |this, cx| this.power_off(cx))),
           )
       }));
-    h_flex()
+    let strip = if paired {
+      div().flex_none().w_full().pt_3().px_2().flex().justify_center().child(strip)
+    } else {
+      div().flex_none().h_full().pr_3().flex().items_center().child(strip)
+    };
+    let (above, after) = if paired { (Some(strip), None) } else { (None, Some(strip)) };
+    div()
+      .flex()
+      .map(|screen| if paired { screen.flex_col() } else { screen.flex_row() })
       .id("device-screen")
       .size_full()
       .bg(palette.background)
@@ -712,12 +733,14 @@ impl Render for DeviceScreen {
           this.release(event.position);
         }
       }))
+      .children(above)
       .child(
         div()
           .relative()
           .flex_1()
           .min_w_0()
-          .h_full()
+          .min_h_0()
+          .map(|room| if paired { room.w_full() } else { room.h_full() })
           .overflow_hidden()
           .flex()
           .items_center()
@@ -763,6 +786,6 @@ impl Render for DeviceScreen {
               )
           })),
       )
-      .child(div().flex_none().h_full().pr_3().flex().items_center().child(strip))
+      .children(after)
   }
 }

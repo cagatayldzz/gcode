@@ -21,15 +21,20 @@ through `avdmanager` and images through `sdkmanager`, after the user agrees to t
 and snapshot files and keeps its definition. Downloads are dialog jobs with progress; everything else runs on the panel's background
 thread.
 
-A device is shown in the pane itself (`device_screen.rs` over `ws-devices` `Device`), and two can stand side by side. Its **More** menu
+A device is shown in the pane itself (`device_screen.rs` over `ws-devices` `Device`), and two can stand side by side, each with
+its buttons above the screen rather than at its right. Its **More** menu
 follows the device log (`logcat`, or `log stream` on a simulator) in a terminal tab, and the list reads the devices again when a screen
 starts or turns one off.
 
 - **Android** runs without a window, sound, boot animation, cameras or metrics, drawn by the Mac's GPU, with its screen made 720
   pixels wide (same size in dots; `-skin` and a density property, nothing written to the virtual device) and its own quick-start
-  snapshot. Pictures and touches go over the emulator's console, one connection kept open (`console.rs`).
+  snapshot. Pictures arrive as raw pixels from the emulator's own gRPC service, which also takes the touches (`live.rs`; a
+  windowless emulator offers it only when started with a port and its token, as the app does). Where there is no service (an emulator
+  started elsewhere without it), screenshots and touches go over the emulator's console, one connection for each (`console.rs`), at a
+  fraction of the speed.
 - **iOS** is booted headless. Clicks and drags need [AXe](https://github.com/cameroncooke/AXe), installed from the screen's **Set
-  up** button. AXe takes one input command at a time, so touches go through one `axe serve` session; the picture is AXe's raw pixel
+  up** button. The size of the screen is asked of AXe until it answers, as a simulator that has just started may not. AXe takes one
+  input command at a time, so touches go through one `axe serve` session; the picture is AXe's raw pixel
   stream at half size (`stream.rs`), without it `simctl` screenshots about twice a second. The finger goes down when the pointer does
   and follows it while it is held (`finger.rs`, which sends only the newest of the moves that gathered). A simulator shown here has search, Siri,
   media analysis and similar background services stopped until it is turned off (`slim_services.txt`). Rotate uses the Simulator

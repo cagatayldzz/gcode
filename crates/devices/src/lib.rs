@@ -8,6 +8,7 @@ mod console;
 mod device;
 mod finger;
 mod lifecycle;
+mod live;
 mod manage;
 mod run;
 mod shrink;
@@ -15,13 +16,14 @@ mod stream;
 mod tools;
 mod touch;
 
-pub use android::{smaller_screen, Android};
+pub use android::{screen_size, smaller_screen, Android};
 pub use builds::{builds, Build};
 pub use catalog::{IosEntry, Toolbox};
 pub use console::Console;
-pub use device::{Device, Picture, Place, Stroke, ANDROID_PREFIX};
+pub use device::{Device, Picture, Place, Shown, Stroke, ANDROID_PREFIX};
 pub use finger::Finger;
 pub use lifecycle::Boot;
+pub use live::{Endpoint, Live, Shot};
 pub use manage::{
   check_image, download_percent, host_abi, parse_system_images, runtime_download_arguments, AvdManager, DeviceType, Runtime, RuntimeImage,
   SystemImage,

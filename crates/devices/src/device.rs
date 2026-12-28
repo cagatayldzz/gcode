@@ -1,8 +1,11 @@
 //! One device the window shows, iOS or Android, behind the same calls. Positions are given as a place in its picture, from 0 to 1
 //! across and down, with the size of that picture.
 
-use super::{Android, Appearance, Axe, CancelToken, Geometry, Hardware, Simctl, Stream, TextSize, Toolbox};
-use std::{path::Path, sync::Arc};
+use super::{Android, Appearance, Axe, CancelToken, Geometry, Hardware, Live, Shot, Simctl, Stream, TextSize, Toolbox};
+use std::{
+  path::Path,
+  sync::{Arc, OnceLock},
+};
 
 /// What the id of an Android virtual device starts with, to tell it from the UDID of an iOS simulator.
 pub const ANDROID_PREFIX: &str = "android:";
@@ -32,23 +35,40 @@ pub enum Stroke {
   Up,
 }
 
+/// What the touch program told of a simulator's screen, and the live picture started from it.
+#[derive(Debug)]
+pub struct Shown {
+  /// The size of the screen in points.
+  points: (u32, u32),
+  /// The live picture; without it screenshots are taken one by one, which is much slower.
+  stream: Option<Stream>,
+}
+
+impl Shown {
+  /// A screen of `points` without a live picture, so that tests can stand in for the program's answer.
+  pub fn new(points: (u32, u32)) -> Shown {
+    Shown { points, stream: None }
+  }
+}
+
 /// A running device and the tools that reach it.
 #[derive(Clone, Debug)]
 pub enum Device {
   Ios {
     tool: Simctl,
     id: String,
-    /// The size of the screen in points, and the pixels in a point.
-    points: (u32, u32),
-    scale: f32,
     /// What sends touches; `None` while it is not installed.
     touch: Option<Axe>,
-    /// The live picture the touch program gives; without it screenshots are taken one by one, which is much slower.
-    stream: Option<Arc<Stream>>,
+    /// The screen as the touch program told it, empty until it has answered; every copy of the device shares it.
+    shown: Arc<OnceLock<Shown>>,
   },
   Android {
     tool: Android,
     serial: String,
+    /// The live pictures and touches of the emulator; without them its console is used, which is much slower.
+    live: Option<Arc<Live>>,
+    /// The size of the screen in pixels, upright.
+    screen: (u32, u32),
   },
 }
 
@@ -64,7 +84,8 @@ impl Device {
     if let Some(name) = id.strip_prefix(ANDROID_PREFIX) {
       let tool = tools.android.clone()?;
       let serial = tool.start(name, cancel, progress)?;
-      return Ok(Device::Android { tool, serial });
+      let (live, screen) = tool.live(&serial).map_or((None, (0, 0)), |(live, screen)| (Some(Arc::new(live)), screen));
+      return Ok(Device::Android { tool, serial, live, screen });
     }
     let tool = tools.simctl.clone().ok_or("iOS Simulator requires macOS and Xcode.")?;
     tool.boot(id, cancel, progress)?;
@@ -72,9 +93,9 @@ impl Device {
     std::thread::spawn(move || {
       let _ = slimmed.slim(&device_id);
     });
-    let scale = tool.scale(id).unwrap_or(3.);
-    let mut device = Device::Ios { tool, id: id.to_owned(), points: (0, 0), scale, touch: None, stream: None };
-    device.use_touch(tools.axe.clone());
+    let device = Device::Ios { tool, id: id.to_owned(), touch: tools.axe.clone(), shown: Arc::default() };
+    // Asked here so that the live picture already runs when the screen is first read.
+    device.shown();
     Ok(device)
   }
 
@@ -88,48 +109,71 @@ impl Device {
     !matches!(self, Device::Ios { touch: None, .. })
   }
 
-  /// Looks for the touch program, at the start and again after it was installed.
+  /// Looks for the touch program again, after it was installed. The screen is asked for when it is next needed, so this returns at
+  /// once.
   pub fn find_touch(&mut self) {
-    self.use_touch(Axe::find());
+    if let Device::Ios { touch, shown, .. } = self {
+      *touch = Axe::find();
+      *shown = Arc::default();
+    }
   }
 
-  /// Takes `found` as the touch program of a simulator and starts the live picture it gives.
-  fn use_touch(&mut self, found: Option<Axe>) {
-    if let Device::Ios { id, points, scale, touch, stream, .. } = self {
-      *touch = found;
-      let Some(axe) = touch else { return };
-      // The program tells the size of the screen, which the places of touches and the live picture are counted by.
-      let Some((width, height, pixels)) = axe.screen(id) else { return };
-      (*points, *scale) = ((width, height), pixels);
-      *stream = Stream::start(axe.program(), id, Geometry::of(width, height, pixels)).map(Arc::new);
+  /// The screen of a simulator as the touch program tells it. A simulator that has just started may not answer yet, so it is asked
+  /// again until it does: without the size, every touch would land in a corner of the screen.
+  fn shown(&self) -> Option<&Shown> {
+    let Device::Ios { id, touch: Some(axe), shown, .. } = self else { return None };
+    if shown.get().is_none() {
+      let (width, height, scale) = axe.screen(id)?;
+      // Only the first answer starts a live picture.
+      shown.get_or_init(|| Shown { points: (width, height), stream: Stream::start(axe.program(), id, Geometry::of(width, height, scale)) });
     }
+    shown.get()
   }
 
   /// A picture of the screen.
   pub fn frame(&self, scratch: &Path) -> Result<Picture, String> {
     match self {
-      Device::Ios { tool, id, stream, .. } => match stream.as_ref().and_then(|stream| Some((stream.geometry(), stream.latest()?))) {
-        Some((shape, (number, pixels))) => Ok(Picture::Bgra { number, width: shape.width, height: shape.height, pixels }),
-        None => tool.frame(id, scratch).map(Picture::Jpeg),
+      Device::Ios { tool, id, .. } => {
+        match self.shown().and_then(|shown| shown.stream.as_ref()).and_then(|stream| Some((stream.geometry(), stream.latest()?))) {
+          Some((shape, (number, pixels))) => Ok(Picture::Bgra { number, width: shape.width, height: shape.height, pixels }),
+          None => tool.frame(id, scratch).map(Picture::Jpeg),
+        }
+      }
+      Device::Android { tool, serial, live, .. } => match live.as_ref().and_then(|live| live.latest()) {
+        Some(Shot { number, width, height, pixels }) => Ok(Picture::Bgra { number, width, height, pixels }),
+        None => tool.frame(serial, scratch).map(Picture::Png),
       },
-      Device::Android { tool, serial } => tool.frame(serial, scratch).map(Picture::Png),
     }
   }
 
   /// Puts a finger down on a place, moves it there or lifts it, so that the device follows the pointer while it is held.
   pub fn touch(&self, stroke: Stroke, at: Place, size: (u32, u32)) -> Result<(), String> {
     match self {
-      Device::Ios { id, points, touch, .. } => {
+      Device::Ios { id, touch, .. } => {
         let axe = touch.as_ref().ok_or(NO_TOUCH)?;
+        let points = self.shown().ok_or(NO_SCREEN)?.points;
         // The places are of the picture. A picture that lies on its side takes the screen's sides the other way round.
         let turned = (size.0 > size.1) != (points.0 > points.1);
-        let (x, y) = place(at, if turned { (points.1, points.0) } else { *points });
+        let (x, y) = place(at, if turned { (points.1, points.0) } else { points });
         match stroke {
           Stroke::Down | Stroke::Move => axe.down(id, x, y),
           Stroke::Up => axe.up(id, x, y),
         }
       }
-      Device::Android { tool, serial } => tool.touch(serial, stroke, place(at, size), size.0 > size.1),
+      Device::Android { tool, serial, live, screen } => {
+        // The picture of the live link is smaller than the screen, so the place is counted on the screen itself.
+        let turned = size.0 > size.1;
+        let size = match live {
+          Some(_) if turned => (screen.1, screen.0),
+          Some(_) => *screen,
+          None => size,
+        };
+        // A turned screen is touched by Android's own command, as the link counts from the upright one.
+        match live.as_ref().filter(|live| !turned && live.latest().is_some()) {
+          Some(live) => live.touch(place(at, size), stroke != Stroke::Up),
+          None => tool.touch(serial, stroke, place(at, size), turned),
+        }
+      }
     }
   }
 
@@ -139,14 +183,14 @@ impl Device {
       Device::Ios { id, touch: Some(touch), .. } => touch.home(id),
       // Without the touch program the simulator's own menu is used, which shows its application.
       Device::Ios { .. } => super::press(Hardware::Home),
-      Device::Android { tool, serial } => tool.key(serial, "KEYCODE_HOME"),
+      Device::Android { tool, serial, .. } => tool.key(serial, "KEYCODE_HOME"),
     }
   }
 
   /// Presses one of Android's navigation keys; an iOS device has none.
   pub fn android_key(&self, key: &str) -> Result<(), String> {
     match self {
-      Device::Android { tool, serial } => tool.key(serial, key),
+      Device::Android { tool, serial, .. } => tool.key(serial, key),
       Device::Ios { .. } => Ok(()),
     }
   }
@@ -155,7 +199,7 @@ impl Device {
   pub fn rotate(&self) -> Result<(), String> {
     match self {
       Device::Ios { .. } => super::press(Hardware::RotateLeft),
-      Device::Android { tool, serial } => tool.rotate(serial),
+      Device::Android { tool, serial, .. } => tool.rotate(serial),
     }
   }
 
@@ -163,7 +207,7 @@ impl Device {
   pub fn appearance(&self) -> Result<Appearance, String> {
     match self {
       Device::Ios { tool, id, .. } => tool.appearance(id),
-      Device::Android { tool, serial } => tool.appearance(serial),
+      Device::Android { tool, serial, .. } => tool.appearance(serial),
     }
   }
 
@@ -171,7 +215,7 @@ impl Device {
   pub fn set_appearance(&self, appearance: Appearance) -> Result<(), String> {
     match self {
       Device::Ios { tool, id, .. } => tool.set_appearance(id, appearance),
-      Device::Android { tool, serial } => tool.set_appearance(serial, appearance),
+      Device::Android { tool, serial, .. } => tool.set_appearance(serial, appearance),
     }
   }
 
@@ -187,7 +231,7 @@ impl Device {
   pub fn set_text_size(&self, size: TextSize) -> Result<(), String> {
     match self {
       Device::Ios { tool, id, .. } => tool.set_text_size(id, size),
-      Device::Android { tool, serial } => tool.set_text_size(serial, size),
+      Device::Android { tool, serial, .. } => tool.set_text_size(serial, size),
     }
   }
 
@@ -195,7 +239,7 @@ impl Device {
   pub fn save_screenshot(&self, target: &Path) -> Result<(), String> {
     match self {
       Device::Ios { tool, id, .. } => tool.save_screenshot(id, target),
-      Device::Android { tool, serial } => tool.save_screenshot(serial, target),
+      Device::Android { tool, serial, .. } => tool.save_screenshot(serial, target),
     }
   }
 
@@ -203,7 +247,7 @@ impl Device {
   pub fn shutdown(&self) -> Result<(), String> {
     match self {
       Device::Ios { tool, id, .. } => tool.shutdown(id),
-      Device::Android { tool, serial } => tool.shutdown(serial),
+      Device::Android { tool, serial, .. } => tool.shutdown(serial),
     }
   }
 }
@@ -215,3 +259,6 @@ fn place(at: Place, size: (u32, u32)) -> (u32, u32) {
 
 /// What is answered to a touch that cannot be sent.
 const NO_TOUCH: &str = "Install AXe to touch the simulator.";
+
+/// What is answered to a touch made before the size of the screen is known.
+const NO_SCREEN: &str = "AXe has not told the size of the simulator's screen yet. Try again in a moment.";
