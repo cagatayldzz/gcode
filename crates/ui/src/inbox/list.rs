@@ -285,10 +285,11 @@ impl InboxPage {
     cx.notify();
   }
 
-  /// The filter button with its choices, in a system menu that opens again after each one, so that several can be made.
+  /// The filter button with its choices. The system's menu closes at each choice, as that of the thread column does; several are
+  /// made by opening it again.
   fn filter_menu(&self, button: Button, cx: &mut Context<Self>) -> impl IntoElement {
     let page = cx.entity().downgrade();
-    button.native_choices_menu(move |menu, window, cx| {
+    button.native_dropdown_menu(move |menu, window, cx| {
       let Some(entity) = page.upgrade() else { return menu };
       // Copied out, since building the submenus needs the app mutably.
       let inbox = entity.read(cx);

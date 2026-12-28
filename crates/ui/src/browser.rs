@@ -2,6 +2,7 @@
 //! laid over the window, so it is hidden whenever something of the app has to be drawn over it, and its menu is a native menu.
 //! Only macOS has it; elsewhere an address opens in the system's browser.
 
+use crate::menu::{Menu, MenuButton as _};
 use crate::strings::{tr, trf};
 use crate::theme::{colors, FONT_SIZE_SM};
 use futures::{
@@ -13,7 +14,6 @@ use gpui_kit::{
     button::{Button, ButtonVariants as _},
     h_flex,
     input::{InputEvent, InputState},
-    native_menu::NativeMenu,
     v_flex, ActiveTheme as _, Icon, IconName, Selectable as _, Sizable as _, WindowExt as _,
   },
   prelude::*,
@@ -464,12 +464,12 @@ impl Browser {
       )))
   }
 
-  /// The menu of the tab, a native one so that it shows over the page.
-  fn show_menu(&mut self, position: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
-    // Its commands are heard where the keyboard is.
-    self.focus.focus(window, cx);
+  /// The menu of the tab. The system draws it, so that it shows over the page.
+  fn tab_menu(&self, menu: Menu) -> Menu {
     let zoom = trf("browserActualSize", &[&((self.zoom * 100.).round())]);
-    let mut menu = NativeMenu::new()
+    // Its commands are heard where the keyboard is.
+    let mut menu = menu
+      .action_context(self.focus.clone())
       .menu(tr("browserFindOnPage2"), Box::new(FindOnPage))
       .menu(tr("browserReload"), Box::new(ReloadPage))
       .menu(tr("browserOpenDevtools"), Box::new(OpenDevTools));
@@ -479,7 +479,7 @@ impl Browser {
     } else {
       menu.menu(tr("browserOpenWindow"), Box::new(OpenInNewWindow))
     };
-    menu = menu
+    menu
       .menu(tr("browserOpenSystem"), Box::new(OpenInSystemBrowser))
       .separator()
       .menu_with_check(tr("browserPhoneWidth"), self.width == Some(PHONE_WIDTH), Box::new(PhoneWidth))
@@ -490,8 +490,7 @@ impl Browser {
       .menu(tr("browserZoomOut"), Box::new(ZoomOut))
       .menu(zoom, Box::new(ActualSize))
       .separator()
-      .menu(tr("browserClearCookies"), Box::new(ClearBrowsingData));
-    window.defer(cx, move |window, cx| menu.show(position, window, cx));
+      .menu(tr("browserClearCookies"), Box::new(ClearBrowsingData))
   }
 
   /// The row with the history buttons, the address and the tools.
@@ -532,10 +531,13 @@ impl Browser {
         button("browser-capture", "icons/camera.svg", tr("browserScreenshot"))
           .on_click(cx.listener(|this, _, window, cx| this.take_screenshot(window, cx))),
       )
-      .child(
-        button("browser-menu", "icons/ellipsis.svg", tr("commonMore"))
-          .on_click(cx.listener(|this, event: &ClickEvent, window, cx| this.show_menu(event.position(), window, cx))),
-      )
+      .child({
+        let browser = cx.entity().downgrade();
+        button("browser-menu", "icons/ellipsis.svg", tr("commonMore")).native_dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, cx| {
+          let Some(browser) = browser.upgrade() else { return menu };
+          browser.read(cx).tab_menu(menu)
+        })
+      })
   }
 }
 
