@@ -15,6 +15,59 @@ const COMMIT_ROW_HEIGHT: Pixels = px(84.);
 /// How far beyond the view rows are built, so that scrolling does not show gaps.
 const HISTORY_OVERDRAW: Pixels = px(200.);
 
+/// How long the pointer rests on a commit before its card appears, so that moving across the list does not flash one per row.
+const COMMIT_CARD_DELAY: Duration = Duration::from_millis(400);
+
+/// How long the card takes to fade in once the wait is over.
+const COMMIT_CARD_FADE: Duration = Duration::from_millis(150);
+
+/// The wait of one commit's card.
+struct CommitCardWait {
+  ready: bool,
+  _timer: Task<()>,
+}
+
+/// The card with a commit's whole message, which fades in after [`COMMIT_CARD_DELAY`].
+#[derive(IntoElement)]
+struct CommitCard {
+  id: SharedString,
+  summary: SharedString,
+  detail: SharedString,
+}
+
+impl RenderOnce for CommitCard {
+  /// Draws nothing until the wait is over. The wait lives as long as the card is asked for on every frame: leaving the row drops it
+  /// with its timer, and the next visit waits and fades in anew.
+  fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+    let key = SharedString::from(format!("commit-card-{}", self.id));
+    let wait = window.use_keyed_state(key.clone(), cx, |_, cx| CommitCardWait {
+      ready: false,
+      _timer: cx.spawn(async move |wait, cx| {
+        cx.background_executor().timer(COMMIT_CARD_DELAY).await;
+        // The state is gone if the pointer left in the meantime.
+        let _ = wait.update(cx, |wait: &mut CommitCardWait, cx| {
+          wait.ready = true;
+          cx.notify();
+        });
+      }),
+    });
+    if !wait.read(cx).ready {
+      return div().into_any_element();
+    }
+    let muted = cx.theme().muted_foreground;
+    v_flex()
+      .popover_style(cx)
+      .w_80()
+      .ml_1()
+      .p_2()
+      .gap_1()
+      .child(self.summary)
+      .child(div().text_xs().text_color(muted).child(self.detail))
+      .with_animation(key, Animation::new(COMMIT_CARD_FADE).with_easing(ease_in_out), |card, shown| card.opacity(shown))
+      .into_any_element()
+  }
+}
+
 /// The History list as it is drawn: computed when the history or the search changes, never while drawing.
 pub(super) struct HistoryList {
   rows: Vec<HistoryRow>,
@@ -243,9 +296,8 @@ impl Workspace {
     v_flex().flex_none().w_full().min_w_0().children(heading).child(self.commit_entry(commit, "commit-fold", marks, cx)).into_any_element()
   }
 
-  /// Gives a History row the card with its commit's whole message, shown beside the row while the pointer is on it.
+  /// Gives a History row the card with its commit's whole message, shown beside the row once the pointer has rested on it.
   pub(super) fn with_commit_card(&self, row: Stateful<Div>, commit: &CommitInfo, hovered: bool, cx: &mut Context<Self>) -> Stateful<Div> {
-    let muted = cx.theme().muted_foreground;
     let summary = SharedString::from(commit.summary.clone());
     let detail = SharedString::from(format!(
       "{} · {} · {}{}",
@@ -272,7 +324,7 @@ impl Workspace {
       .when(hovered, |row| {
         // An empty box at the top right corner of the row is where the card starts, so it opens beside the row and grows
         // downwards. It is deferred to be drawn above the other panels, and snaps into the window near its bottom edge.
-        let card = v_flex().popover_style(cx).w_80().ml_1().p_2().gap_1().child(summary).child(div().text_xs().text_color(muted).child(detail));
+        let card = CommitCard { id: commit.id.clone().into(), summary, detail };
         row.child(div().absolute().top_0().right_0().child(deferred(anchored().snap_to_window().child(card)).with_priority(1)))
       })
   }
