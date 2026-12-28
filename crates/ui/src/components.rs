@@ -184,7 +184,9 @@ impl RenderOnce for SpinButton {
   fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
     let turns = window.use_keyed_state(self.id, cx, |_, _| 0usize);
     let count = *turns.read(cx);
-    let icon = Icon::empty().path(REFRESH_ICON).text_color(self.tint).size_4();
+    // The mark is a child of the button, not its `icon`, so that it can turn; the Kit does not size a child. It is given the size of
+    // a small button's icon, to match the buttons beside it.
+    let icon = Icon::empty().path(REFRESH_ICON).text_color(self.tint).size_3p5();
     let icon = match count {
       0 => icon.into_any_element(),
       _ => icon
