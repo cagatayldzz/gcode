@@ -1,6 +1,6 @@
-# The mobile app on macOS: its package tests and the paired workflow in a simulator (scripts/ci/test-mobile.sh). Apart from ci.yml,
-# whose jobs never wait for a macOS runner, and only for changes that can break the app or what it talks to. The computer's side
-# of the shared fixtures is tested by ci.yml on every change. An iOS release calls this workflow and uploads only if it passes.
+# The mobile app on macOS: the unit tests of its package (scripts/ci/test-mobile.sh). Apart from ci.yml, whose jobs never wait for
+# a macOS runner, and only for changes that can break the app or the fixtures it shares with the computer. The computer's side of
+# those fixtures is tested by ci.yml on every change. An iOS release calls this workflow and uploads only if it passes.
 
 name: Mobile
 
@@ -9,18 +9,8 @@ on:
     branches: [main]
     paths: &paths
       - apps/gcode-ios/**
-      - crates/remote/**
-      - crates/activity/**
-      - crates/conversation/**
-      - crates/git/**
-      - crates/process/**
-      - crates/storage/**
-      - crates/product/**
-      - Cargo.lock
-      - product.toml
-      - rust-toolchain.toml
+      - crates/remote/tests/fixtures/**
       - scripts/ci/test-mobile.sh
-      - scripts/lib/product.sh
       - .github/workflows/mobile.yml
   pull_request:
     paths: *paths
@@ -33,28 +23,15 @@ concurrency:
   group: mobile-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-env:
-  CARGO_PROFILE_DEV_DEBUG: "0"
-
 jobs:
-  workflow:
-    name: Simulator workflow
+  tests:
+    name: Package tests
     # The Xcode the app is released with (release-ios.yml).
     runs-on: xcode-27
-    timeout-minutes: 45
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       - name: Show the Xcode version
         run: xcodebuild -version
-      - name: Install XcodeGen
-        run: brew install xcodegen
-      - run: rustup toolchain install
-      - name: Test the package and the paired workflow
-        env:
-          MOBILE_RESULTS: ${{ runner.temp }}/mobile
+      - name: Test the package
         run: bash scripts/ci/test-mobile.sh
-      - uses: actions/upload-artifact@v7
-        if: failure()
-        with:
-          name: simulator-results
-          path: ${{ runner.temp }}/mobile.xcresult

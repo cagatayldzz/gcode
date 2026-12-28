@@ -119,8 +119,8 @@ assert_contains "bash scripts/release/release.sh package" "$(job "$chrome" publi
 mobile="$(cat .github/workflows/mobile.yml)"
 assert_contains "pull_request:" "$mobile" "the mobile app is checked on pull requests"
 assert_contains "workflow_call:" "$mobile" "the iOS release can call it"
-assert_contains "bash scripts/ci/test-mobile.sh" "$mobile" "its package tests and simulator workflow run"
-assert_not_contains "secrets." "$mobile" "the simulator workflow needs no credential"
+assert_contains "bash scripts/ci/test-mobile.sh" "$mobile" "its package tests run"
+assert_not_contains "secrets." "$mobile" "the mobile tests need no credential"
 
 # Succeeds when the text (read from stdin) invokes a runtime other than shell and Rust. Whole-line and trailing shell or YAML
 # comments are removed first, so documentation that merely mentions a runtime is not mistaken for an invocation.

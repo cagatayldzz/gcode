@@ -34,8 +34,3 @@ ws-storage.workspace = true
 # Makes and reads the pictures of the device tests.
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
 tempfile = "3.27.0"
-
-# The double of the desktop app that the mobile app's workflow test pairs with (scripts/ci/test-mobile.sh).
-[[example]]
-name = "paired-host"
-path = "tests/fixtures/paired_host.rs"

@@ -341,19 +341,14 @@ swift test --package-path apps/gcode-ios/Core
 | --- | --- |
 | the computer's encoder and reader, and the phone's, against the same answers and requests | `crates/remote/tests/fixtures/wire.json`, read by `tests/wire.rs`, `tests/server.rs` and `WireTests.swift`: supported values, fields nobody knows, malformed lines |
 | the tunnel: unshared ports, revocation, both directions; pictures that are kept | `tests/preview.rs` |
-| a fixture page updating over WebSocket in a web view, and its marked screenshot reaching a conversation | `PreviewWorkflowTests.swift`, on the Mac against `fixtures/paired_host.rs` |
 | handshakes of old and new peers | `fixtures/handshake.json`, read by both sides |
-| the paired workflow on a clean simulator: pairing, start, streaming, a lost connection, approval, stop, opening again, unpairing | `UITests`, against `fixtures/paired_host.rs` |
-
-The paired host is the real server, protocol and encoder with a scripted conversation in place of the windows and the assistant.
-Its secret and certificate are made for the run.
 
 ```bash
-bash scripts/ci/test-mobile.sh   # the package tests, then the workflow in a simulator it creates and deletes
+bash scripts/ci/test-mobile.sh   # the package tests
 ```
 
-The **Mobile** workflow runs that on macOS for changes that can break the app or what it talks to. An iOS release runs the same workflow and uploads only if it passes. It needs no account, signing
-team or secret.
+The **Mobile** workflow runs that on macOS for changes to the app or the shared fixtures. An iOS release runs the same workflow and
+uploads only if it passes. It needs no account, signing team or secret. There are no interface or end-to-end tests in a simulator.
 
 ## TestFlight
 

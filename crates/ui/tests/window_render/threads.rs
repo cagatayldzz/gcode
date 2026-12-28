@@ -1786,7 +1786,8 @@ fn the_filter_takes_an_assistant_out_of_the_thread_list(cx: &mut TestAppContext)
   .unwrap();
   draw_every_window(cx);
   assert!(listed(cx));
-  // The only assistant is the menu's tenth row, after the archive, four statuses and four stretches of time.
+  // The only assistant is the menu's last row. The menu opens on its ticked row, so the row is reached by its place at the end
+  // rather than by a number of steps down.
   for shown in [false, true] {
     cx.update_window(handle, |_, window, cx| {
       window.render_frame(cx);
@@ -1794,7 +1795,7 @@ fn the_filter_takes_an_assistant_out_of_the_thread_list(cx: &mut TestAppContext)
     })
     .unwrap();
     draw_every_window(cx);
-    cx.simulate_keystrokes(handle, &format!("{}enter", "down ".repeat(10)));
+    cx.simulate_keystrokes(handle, "end enter");
     draw_every_window(cx);
     assert_eq!(listed(cx), shown);
   }
