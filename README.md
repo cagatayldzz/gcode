@@ -4,7 +4,9 @@
   <p><strong>A native macOS workspace for code, terminals, and Git.</strong></p>
   <p>
     <img alt="macOS 15+" src="https://img.shields.io/badge/macOS-15%2B-000000?logo=apple&logoColor=white">
-    <a href="https://github.com/cagatayldzz/gcode/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/cagatayldzz/gcode?display_name=tag&sort=semver&color=2ea043"></a>
+    <a href="https://github.com/cagatayldzz/gcode/releases/latest"><img alt="Latest desktop release" src="https://img.shields.io/github/v/release/cagatayldzz/gcode?display_name=tag&filter=desktop-v*&label=desktop&color=2ea043"></a>
+    <a href="https://github.com/cagatayldzz/gcode/releases?q=ios-v"><img alt="Latest iOS release" src="https://img.shields.io/github/v/release/cagatayldzz/gcode?display_name=tag&filter=ios-v*&label=iOS&color=2ea043"></a>
+    <a href="https://github.com/cagatayldzz/gcode/releases?q=chrome-v"><img alt="Latest Chrome extension release" src="https://img.shields.io/github/v/release/cagatayldzz/gcode?display_name=tag&filter=chrome-v*&label=Chrome&color=2ea043"></a>
     <img alt="Rust" src="https://img.shields.io/badge/Rust-stable-b7410e?logo=rust&logoColor=white">
     <img alt="GPUI Kit" src="https://img.shields.io/badge/UI-GPUI%20Kit-1f6feb">
   </p>
@@ -51,6 +53,13 @@ is in the main area. [How the window is composed](docs/window-layout.md)
 
 Secrets stay in the system's credential store and reach only the projects you trust ([how trust works](docs/hosting.md)). An encrypted
 backup moves your setup to a new machine ([backup](docs/backup.md)).
+
+## iPhone and Chrome
+
+- **iPhone app** (iOS 17 or later). Follow and continue your conversations, answer permission requests, and open code, Git and
+  terminals of your computer. It is distributed through TestFlight. [Mobile access](docs/mobile.md)
+- **Chrome extension.** Lets assistants read the tabs you share from your own Chrome; they cannot click or type there.
+  [Install the extension](apps/gcode-chrome/README.md)
 
 ## Start with the keyboard
 
