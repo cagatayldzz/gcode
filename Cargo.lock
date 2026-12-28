@@ -11883,7 +11883,6 @@ dependencies = [
  "futures",
  "git2",
  "glam",
- "globset",
  "gltf",
  "gpui-fast",
  "gpui-kit",

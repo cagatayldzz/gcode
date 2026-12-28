@@ -3143,7 +3143,6 @@
   "threadGroupsActions": "Group actions",
   "threadGroupsCollapseAll": "Collapse all groups",
   "threadGroupsExpandAll": "Expand all groups",
-  "threadGroupsMarkRead": "Mark all as read",
   "threadGroupsArchiveAll": "Archive all in this group",
   "threadGroupsRestoreAll": "Restore all in this group",
   "threadGroupsArchived": "Archived conversations: {}",

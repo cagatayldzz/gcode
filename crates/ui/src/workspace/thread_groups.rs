@@ -128,9 +128,8 @@ impl Workspace {
       .native_dropdown_menu(move |mut menu, _, _| {
         if !unread.is_empty() {
           let (reading, unread) = (workspace.clone(), unread.clone());
-          menu = menu.item(
-            PopupMenuItem::new(tr("threadGroupsMarkRead")).on_click(move |_, _, cx| reading.update(cx, |this, cx| this.read_threads(&unread, cx))),
-          );
+          menu = menu
+            .item(PopupMenuItem::new(tr("inboxMarkRead")).on_click(move |_, _, cx| reading.update(cx, |this, cx| this.read_threads(&unread, cx))));
         }
         if archivable {
           let (archiving, chats) = (workspace.clone(), chats.clone());

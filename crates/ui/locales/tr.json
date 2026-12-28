@@ -3143,7 +3143,6 @@
   "threadGroupsActions": "Grup işlemleri",
   "threadGroupsCollapseAll": "Tüm grupları daralt",
   "threadGroupsExpandAll": "Tüm grupları genişlet",
-  "threadGroupsMarkRead": "Tümünü okundu işaretle",
   "threadGroupsArchiveAll": "Gruptakilerin tümünü arşivle",
   "threadGroupsRestoreAll": "Gruptakilerin tümünü geri getir",
   "threadGroupsArchived": "Arşivlenen konuşma: {}",

@@ -58,7 +58,6 @@ image = { version = "0.25.10", default-features = false, features = ["bmp", "jpe
 unicode-width = "0.2.3"
 similar = { version = "3.3.0", features = ["unicode"] }
 ignore = "0.4.35"
-globset = "0.4.22"
 regex = "1.13.2"
 tempfile = "3.27.0"
 ec4rs = { version = "1.2.0", default-features = false }
