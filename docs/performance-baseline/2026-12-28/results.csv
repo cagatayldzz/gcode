@@ -1,0 +1,505 @@
+build,turns,windows,run,load,metric,value,unit
+debug,10,3,1,8.67,open_history,234.890667,ms
+debug,10,3,1,8.67,open_rows_read,384,rows
+debug,10,3,1,8.67,idle_parent_rss,92144,KiB
+debug,10,3,1,8.67,idle_children_rss,0,KiB
+debug,10,3,1,8.67,idle_cpu,0.6016988658641526,percent of one core
+debug,10,3,1,8.67,idle_rows_read,0,rows
+debug,10,3,1,8.67,idle_wakeups,unavailable,per second
+debug,10,3,1,8.67,idle_children_cpu,unavailable,percent of one core
+debug,10,3,1,8.67,stream_cpu,90.76123965965976,percent of one core
+debug,10,3,1,8.67,stream_duration,5220.690041,ms
+debug,10,3,1,8.67,first_visible_text,116.801792,ms
+debug,10,3,1,8.67,frame_count,593,frames
+debug,10,3,1,8.67,frame_p50,1.560666,ms
+debug,10,3,1,8.67,frame_p95,2.103292,ms
+debug,10,3,1,8.67,frame_p99,2.562833,ms
+debug,10,3,1,8.67,queue_peak_events,2,events
+debug,10,3,1,8.67,queue_peak_bytes,884,bytes
+debug,10,3,1,8.67,stream_rows_read,375,rows
+debug,10,3,1,8.67,after_stream_parent_rss,97776,KiB
+debug,10,3,1,8.67,after_stream_children_rss,6976,KiB
+debug,10,3,1,8.67,presented_frame_latency,unavailable,ms
+debug,10,3,2,6.39,open_history,215.518709,ms
+debug,10,3,2,6.39,open_rows_read,384,rows
+debug,10,3,2,6.39,idle_parent_rss,91264,KiB
+debug,10,3,2,6.39,idle_children_rss,0,KiB
+debug,10,3,2,6.39,idle_cpu,0.6124244994553603,percent of one core
+debug,10,3,2,6.39,idle_rows_read,0,rows
+debug,10,3,2,6.39,idle_wakeups,unavailable,per second
+debug,10,3,2,6.39,idle_children_cpu,unavailable,percent of one core
+debug,10,3,2,6.39,stream_cpu,92.2920347513895,percent of one core
+debug,10,3,2,6.39,stream_duration,5305.132792,ms
+debug,10,3,2,6.39,first_visible_text,110.530042,ms
+debug,10,3,2,6.39,frame_count,557,frames
+debug,10,3,2,6.39,frame_p50,1.7610830000000002,ms
+debug,10,3,2,6.39,frame_p95,2.40375,ms
+debug,10,3,2,6.39,frame_p99,2.6264589999999997,ms
+debug,10,3,2,6.39,queue_peak_events,2,events
+debug,10,3,2,6.39,queue_peak_bytes,884,bytes
+debug,10,3,2,6.39,stream_rows_read,375,rows
+debug,10,3,2,6.39,after_stream_parent_rss,97200,KiB
+debug,10,3,2,6.39,after_stream_children_rss,6976,KiB
+debug,10,3,2,6.39,presented_frame_latency,unavailable,ms
+debug,10,3,3,5.04,open_history,220.346417,ms
+debug,10,3,3,5.04,open_rows_read,384,rows
+debug,10,3,3,5.04,idle_parent_rss,90720,KiB
+debug,10,3,3,5.04,idle_children_rss,0,KiB
+debug,10,3,3,5.04,idle_cpu,0.5105515175688615,percent of one core
+debug,10,3,3,5.04,idle_rows_read,0,rows
+debug,10,3,3,5.04,idle_wakeups,unavailable,per second
+debug,10,3,3,5.04,idle_children_cpu,unavailable,percent of one core
+debug,10,3,3,5.04,stream_cpu,92.04062379444515,percent of one core
+debug,10,3,3,5.04,stream_duration,5127.95525,ms
+debug,10,3,3,5.04,first_visible_text,114.3925,ms
+debug,10,3,3,5.04,frame_count,607,frames
+debug,10,3,3,5.04,frame_p50,1.550834,ms
+debug,10,3,3,5.04,frame_p95,1.9625419999999998,ms
+debug,10,3,3,5.04,frame_p99,2.502292,ms
+debug,10,3,3,5.04,queue_peak_events,2,events
+debug,10,3,3,5.04,queue_peak_bytes,884,bytes
+debug,10,3,3,5.04,stream_rows_read,375,rows
+debug,10,3,3,5.04,after_stream_parent_rss,97200,KiB
+debug,10,3,3,5.04,after_stream_children_rss,6976,KiB
+debug,10,3,3,5.04,presented_frame_latency,unavailable,ms
+debug,500,1,1,4.61,open_history,183.39975,ms
+debug,500,1,1,4.61,open_rows_read,2002,rows
+debug,500,1,1,4.61,idle_parent_rss,84912,KiB
+debug,500,1,1,4.61,idle_children_rss,0,KiB
+debug,500,1,1,4.61,idle_cpu,0.3580742967635078,percent of one core
+debug,500,1,1,4.61,idle_rows_read,0,rows
+debug,500,1,1,4.61,idle_wakeups,unavailable,per second
+debug,500,1,1,4.61,idle_children_cpu,unavailable,percent of one core
+debug,500,1,1,4.61,stream_cpu,41.7124055288266,percent of one core
+debug,500,1,1,4.61,stream_duration,5289.675749999999,ms
+debug,500,1,1,4.61,first_visible_text,131.647792,ms
+debug,500,1,1,4.61,frame_count,255,frames
+debug,500,1,1,4.61,frame_p50,1.7712080000000001,ms
+debug,500,1,1,4.61,frame_p95,2.1237909999999998,ms
+debug,500,1,1,4.61,frame_p99,2.28475,ms
+debug,500,1,1,4.61,queue_peak_events,2,events
+debug,500,1,1,4.61,queue_peak_bytes,884,bytes
+debug,500,1,1,4.61,stream_rows_read,6005,rows
+debug,500,1,1,4.61,after_stream_parent_rss,88576,KiB
+debug,500,1,1,4.61,after_stream_children_rss,2320,KiB
+debug,500,1,1,4.61,presented_frame_latency,unavailable,ms
+debug,500,1,2,4.40,open_history,179.366417,ms
+debug,500,1,2,4.40,open_rows_read,2002,rows
+debug,500,1,2,4.40,idle_parent_rss,84384,KiB
+debug,500,1,2,4.40,idle_children_rss,0,KiB
+debug,500,1,2,4.40,idle_cpu,0.3484417801063832,percent of one core
+debug,500,1,2,4.40,idle_rows_read,0,rows
+debug,500,1,2,4.40,idle_wakeups,unavailable,per second
+debug,500,1,2,4.40,idle_children_cpu,unavailable,percent of one core
+debug,500,1,2,4.40,stream_cpu,42.112287994999576,percent of one core
+debug,500,1,2,4.40,stream_duration,5389.149125,ms
+debug,500,1,2,4.40,first_visible_text,148.808459,ms
+debug,500,1,2,4.40,frame_count,259,frames
+debug,500,1,2,4.40,frame_p50,1.790916,ms
+debug,500,1,2,4.40,frame_p95,2.169667,ms
+debug,500,1,2,4.40,frame_p99,2.6524579999999998,ms
+debug,500,1,2,4.40,queue_peak_events,2,events
+debug,500,1,2,4.40,queue_peak_bytes,884,bytes
+debug,500,1,2,4.40,stream_rows_read,6005,rows
+debug,500,1,2,4.40,after_stream_parent_rss,88288,KiB
+debug,500,1,2,4.40,after_stream_children_rss,2320,KiB
+debug,500,1,2,4.40,presented_frame_latency,unavailable,ms
+debug,500,1,3,5.00,open_history,189.705,ms
+debug,500,1,3,5.00,open_rows_read,2002,rows
+debug,500,1,3,5.00,idle_parent_rss,85072,KiB
+debug,500,1,3,5.00,idle_children_rss,0,KiB
+debug,500,1,3,5.00,idle_cpu,0.31877804535627496,percent of one core
+debug,500,1,3,5.00,idle_rows_read,0,rows
+debug,500,1,3,5.00,idle_wakeups,unavailable,per second
+debug,500,1,3,5.00,idle_children_cpu,unavailable,percent of one core
+debug,500,1,3,5.00,stream_cpu,41.38723370770176,percent of one core
+debug,500,1,3,5.00,stream_duration,5248.335792,ms
+debug,500,1,3,5.00,first_visible_text,132.22675,ms
+debug,500,1,3,5.00,frame_count,253,frames
+debug,500,1,3,5.00,frame_p50,1.776667,ms
+debug,500,1,3,5.00,frame_p95,2.1112499999999996,ms
+debug,500,1,3,5.00,frame_p99,2.2124580000000003,ms
+debug,500,1,3,5.00,queue_peak_events,2,events
+debug,500,1,3,5.00,queue_peak_bytes,884,bytes
+debug,500,1,3,5.00,stream_rows_read,6005,rows
+debug,500,1,3,5.00,after_stream_parent_rss,88736,KiB
+debug,500,1,3,5.00,after_stream_children_rss,2320,KiB
+debug,500,1,3,5.00,presented_frame_latency,unavailable,ms
+debug,500,3,1,4.86,open_history,449.30766700000004,ms
+debug,500,3,1,4.86,open_rows_read,18024,rows
+debug,500,3,1,4.86,idle_parent_rss,98704,KiB
+debug,500,3,1,4.86,idle_children_rss,0,KiB
+debug,500,3,1,4.86,idle_cpu,0.5787858783491336,percent of one core
+debug,500,3,1,4.86,idle_rows_read,0,rows
+debug,500,3,1,4.86,idle_wakeups,unavailable,per second
+debug,500,3,1,4.86,idle_children_cpu,unavailable,percent of one core
+debug,500,3,1,4.86,stream_cpu,90.99820009278329,percent of one core
+debug,500,3,1,4.86,stream_duration,5253.633583,ms
+debug,500,3,1,4.86,first_visible_text,336.660666,ms
+debug,500,3,1,4.86,frame_count,542,frames
+debug,500,3,1,4.86,frame_p50,1.626125,ms
+debug,500,3,1,4.86,frame_p95,2.4492920000000002,ms
+debug,500,3,1,4.86,frame_p99,2.735709,ms
+debug,500,3,1,4.86,queue_peak_events,2,events
+debug,500,3,1,4.86,queue_peak_bytes,994,bytes
+debug,500,3,1,4.86,stream_rows_read,18015,rows
+debug,500,3,1,4.86,after_stream_parent_rss,106496,KiB
+debug,500,3,1,4.86,after_stream_children_rss,6960,KiB
+debug,500,3,1,4.86,presented_frame_latency,unavailable,ms
+debug,500,3,2,4.99,open_history,440.362792,ms
+debug,500,3,2,4.99,open_rows_read,18024,rows
+debug,500,3,2,4.99,idle_parent_rss,98576,KiB
+debug,500,3,2,4.99,idle_children_rss,0,KiB
+debug,500,3,2,4.99,idle_cpu,0.6286387865446126,percent of one core
+debug,500,3,2,4.99,idle_rows_read,0,rows
+debug,500,3,2,4.99,idle_wakeups,unavailable,per second
+debug,500,3,2,4.99,idle_children_cpu,unavailable,percent of one core
+debug,500,3,2,4.99,stream_cpu,91.7213295514226,percent of one core
+debug,500,3,2,4.99,stream_duration,5168.859875,ms
+debug,500,3,2,4.99,first_visible_text,370.795708,ms
+debug,500,3,2,4.99,frame_count,561,frames
+debug,500,3,2,4.99,frame_p50,1.565709,ms
+debug,500,3,2,4.99,frame_p95,2.279833,ms
+debug,500,3,2,4.99,frame_p99,2.61625,ms
+debug,500,3,2,4.99,queue_peak_events,2,events
+debug,500,3,2,4.99,queue_peak_bytes,1036,bytes
+debug,500,3,2,4.99,stream_rows_read,18015,rows
+debug,500,3,2,4.99,after_stream_parent_rss,106896,KiB
+debug,500,3,2,4.99,after_stream_children_rss,7008,KiB
+debug,500,3,2,4.99,presented_frame_latency,unavailable,ms
+debug,500,3,3,4.65,open_history,447.110375,ms
+debug,500,3,3,4.65,open_rows_read,18024,rows
+debug,500,3,3,4.65,idle_parent_rss,98528,KiB
+debug,500,3,3,4.65,idle_children_rss,0,KiB
+debug,500,3,3,4.65,idle_cpu,0.5774252825050926,percent of one core
+debug,500,3,3,4.65,idle_rows_read,0,rows
+debug,500,3,3,4.65,idle_wakeups,unavailable,per second
+debug,500,3,3,4.65,idle_children_cpu,unavailable,percent of one core
+debug,500,3,3,4.65,stream_cpu,97.17509239014439,percent of one core
+debug,500,3,3,4.65,stream_duration,5285.705291,ms
+debug,500,3,3,4.65,first_visible_text,331.417416,ms
+debug,500,3,3,4.65,frame_count,542,frames
+debug,500,3,3,4.65,frame_p50,1.875375,ms
+debug,500,3,3,4.65,frame_p95,2.4772499999999997,ms
+debug,500,3,3,4.65,frame_p99,2.682166,ms
+debug,500,3,3,4.65,queue_peak_events,2,events
+debug,500,3,3,4.65,queue_peak_bytes,884,bytes
+debug,500,3,3,4.65,stream_rows_read,18015,rows
+debug,500,3,3,4.65,after_stream_parent_rss,106832,KiB
+debug,500,3,3,4.65,after_stream_children_rss,6960,KiB
+debug,500,3,3,4.65,presented_frame_latency,unavailable,ms
+release,10,1,1,4.11,open_history,147.9615,ms
+release,10,1,1,4.11,open_rows_read,42,rows
+release,10,1,1,4.11,idle_parent_rss,63888,KiB
+release,10,1,1,4.11,idle_children_rss,0,KiB
+release,10,1,1,4.11,idle_cpu,0.22687128174241245,percent of one core
+release,10,1,1,4.11,idle_rows_read,0,rows
+release,10,1,1,4.11,idle_wakeups,unavailable,per second
+release,10,1,1,4.11,idle_children_cpu,unavailable,percent of one core
+release,10,1,1,4.11,stream_cpu,29.08051074086802,percent of one core
+release,10,1,1,4.11,stream_duration,5344.789209,ms
+release,10,1,1,4.11,first_visible_text,101.980167,ms
+release,10,1,1,4.11,frame_count,245,frames
+release,10,1,1,4.11,frame_p50,1.256208,ms
+release,10,1,1,4.11,frame_p95,1.506875,ms
+release,10,1,1,4.11,frame_p99,1.678583,ms
+release,10,1,1,4.11,queue_peak_events,2,events
+release,10,1,1,4.11,queue_peak_bytes,884,bytes
+release,10,1,1,4.11,stream_rows_read,125,rows
+release,10,1,1,4.11,after_stream_parent_rss,66464,KiB
+release,10,1,1,4.11,after_stream_children_rss,2336,KiB
+release,10,1,1,4.11,presented_frame_latency,unavailable,ms
+release,10,1,2,4.02,open_history,94.52662500000001,ms
+release,10,1,2,4.02,open_rows_read,42,rows
+release,10,1,2,4.02,idle_parent_rss,63568,KiB
+release,10,1,2,4.02,idle_children_rss,0,KiB
+release,10,1,2,4.02,idle_cpu,0.26061155523803603,percent of one core
+release,10,1,2,4.02,idle_rows_read,0,rows
+release,10,1,2,4.02,idle_wakeups,unavailable,per second
+release,10,1,2,4.02,idle_children_cpu,unavailable,percent of one core
+release,10,1,2,4.02,stream_cpu,28.468602083687195,percent of one core
+release,10,1,2,4.02,stream_duration,5269.082042,ms
+release,10,1,2,4.02,first_visible_text,99.6875,ms
+release,10,1,2,4.02,frame_count,241,frames
+release,10,1,2,4.02,frame_p50,1.2394159999999999,ms
+release,10,1,2,4.02,frame_p95,1.449417,ms
+release,10,1,2,4.02,frame_p99,1.733875,ms
+release,10,1,2,4.02,queue_peak_events,2,events
+release,10,1,2,4.02,queue_peak_bytes,890,bytes
+release,10,1,2,4.02,stream_rows_read,125,rows
+release,10,1,2,4.02,after_stream_parent_rss,66304,KiB
+release,10,1,2,4.02,after_stream_children_rss,2320,KiB
+release,10,1,2,4.02,presented_frame_latency,unavailable,ms
+release,10,1,3,3.62,open_history,91.98349999999999,ms
+release,10,1,3,3.62,open_rows_read,42,rows
+release,10,1,3,3.62,idle_parent_rss,63376,KiB
+release,10,1,3,3.62,idle_children_rss,0,KiB
+release,10,1,3,3.62,idle_cpu,0.24020987698376664,percent of one core
+release,10,1,3,3.62,idle_rows_read,0,rows
+release,10,1,3,3.62,idle_wakeups,unavailable,per second
+release,10,1,3,3.62,idle_children_cpu,unavailable,percent of one core
+release,10,1,3,3.62,stream_cpu,29.240374515419663,percent of one core
+release,10,1,3,3.62,stream_duration,5375.946875000001,ms
+release,10,1,3,3.62,first_visible_text,90.47166700000001,ms
+release,10,1,3,3.62,frame_count,247,frames
+release,10,1,3,3.62,frame_p50,1.235959,ms
+release,10,1,3,3.62,frame_p95,1.6772079999999998,ms
+release,10,1,3,3.62,frame_p99,3.156958,ms
+release,10,1,3,3.62,queue_peak_events,2,events
+release,10,1,3,3.62,queue_peak_bytes,884,bytes
+release,10,1,3,3.62,stream_rows_read,125,rows
+release,10,1,3,3.62,after_stream_parent_rss,66288,KiB
+release,10,1,3,3.62,after_stream_children_rss,2320,KiB
+release,10,1,3,3.62,presented_frame_latency,unavailable,ms
+release,10,3,1,3.97,open_history,177.629792,ms
+release,10,3,1,3.97,open_rows_read,384,rows
+release,10,3,1,3.97,idle_parent_rss,74768,KiB
+release,10,3,1,3.97,idle_children_rss,0,KiB
+release,10,3,1,3.97,idle_cpu,0.4295458657236283,percent of one core
+release,10,3,1,3.97,idle_rows_read,0,rows
+release,10,3,1,3.97,idle_wakeups,unavailable,per second
+release,10,3,1,3.97,idle_children_cpu,unavailable,percent of one core
+release,10,3,1,3.97,stream_cpu,76.66342251719894,percent of one core
+release,10,3,1,3.97,stream_duration,5235.065,ms
+release,10,3,1,3.97,first_visible_text,99.625666,ms
+release,10,3,1,3.97,frame_count,796,frames
+release,10,3,1,3.97,frame_p50,1.141459,ms
+release,10,3,1,3.97,frame_p95,1.532834,ms
+release,10,3,1,3.97,frame_p99,1.714167,ms
+release,10,3,1,3.97,queue_peak_events,2,events
+release,10,3,1,3.97,queue_peak_bytes,884,bytes
+release,10,3,1,3.97,stream_rows_read,375,rows
+release,10,3,1,3.97,after_stream_parent_rss,79984,KiB
+release,10,3,1,3.97,after_stream_children_rss,6960,KiB
+release,10,3,1,3.97,presented_frame_latency,unavailable,ms
+release,10,3,2,6.41,open_history,170.652083,ms
+release,10,3,2,6.41,open_rows_read,384,rows
+release,10,3,2,6.41,idle_parent_rss,74608,KiB
+release,10,3,2,6.41,idle_children_rss,0,KiB
+release,10,3,2,6.41,idle_cpu,0.4250670760801014,percent of one core
+release,10,3,2,6.41,idle_rows_read,0,rows
+release,10,3,2,6.41,idle_wakeups,unavailable,per second
+release,10,3,2,6.41,idle_children_cpu,unavailable,percent of one core
+release,10,3,2,6.41,stream_cpu,77.18143553144245,percent of one core
+release,10,3,2,6.41,stream_duration,5314.569458,ms
+release,10,3,2,6.41,first_visible_text,100.087791,ms
+release,10,3,2,6.41,frame_count,796,frames
+release,10,3,2,6.41,frame_p50,1.1421249999999998,ms
+release,10,3,2,6.41,frame_p95,1.508125,ms
+release,10,3,2,6.41,frame_p99,1.771083,ms
+release,10,3,2,6.41,queue_peak_events,2,events
+release,10,3,2,6.41,queue_peak_bytes,884,bytes
+release,10,3,2,6.41,stream_rows_read,375,rows
+release,10,3,2,6.41,after_stream_parent_rss,79968,KiB
+release,10,3,2,6.41,after_stream_children_rss,6960,KiB
+release,10,3,2,6.41,presented_frame_latency,unavailable,ms
+release,10,3,3,5.30,open_history,183.14129200000002,ms
+release,10,3,3,5.30,open_rows_read,384,rows
+release,10,3,3,5.30,idle_parent_rss,74256,KiB
+release,10,3,3,5.30,idle_children_rss,0,KiB
+release,10,3,3,5.30,idle_cpu,0.413061629674784,percent of one core
+release,10,3,3,5.30,idle_rows_read,0,rows
+release,10,3,3,5.30,idle_wakeups,unavailable,per second
+release,10,3,3,5.30,idle_children_cpu,unavailable,percent of one core
+release,10,3,3,5.30,stream_cpu,77.95801274345902,percent of one core
+release,10,3,3,5.30,stream_duration,5307.587834,ms
+release,10,3,3,5.30,first_visible_text,98.44125,ms
+release,10,3,3,5.30,frame_count,796,frames
+release,10,3,3,5.30,frame_p50,1.163208,ms
+release,10,3,3,5.30,frame_p95,1.616541,ms
+release,10,3,3,5.30,frame_p99,1.79875,ms
+release,10,3,3,5.30,queue_peak_events,2,events
+release,10,3,3,5.30,queue_peak_bytes,884,bytes
+release,10,3,3,5.30,stream_rows_read,375,rows
+release,10,3,3,5.30,after_stream_parent_rss,79840,KiB
+release,10,3,3,5.30,after_stream_children_rss,6960,KiB
+release,10,3,3,5.30,presented_frame_latency,unavailable,ms
+release,500,1,1,4.02,open_history,122.123708,ms
+release,500,1,1,4.02,open_rows_read,2002,rows
+release,500,1,1,4.02,idle_parent_rss,69200,KiB
+release,500,1,1,4.02,idle_children_rss,0,KiB
+release,500,1,1,4.02,idle_cpu,0.24559589696591363,percent of one core
+release,500,1,1,4.02,idle_rows_read,0,rows
+release,500,1,1,4.02,idle_wakeups,unavailable,per second
+release,500,1,1,4.02,idle_children_cpu,unavailable,percent of one core
+release,500,1,1,4.02,stream_cpu,29.36537137801182,percent of one core
+release,500,1,1,4.02,stream_duration,5367.584083,ms
+release,500,1,1,4.02,first_visible_text,105.491791,ms
+release,500,1,1,4.02,frame_count,249,frames
+release,500,1,1,4.02,frame_p50,1.252667,ms
+release,500,1,1,4.02,frame_p95,1.458959,ms
+release,500,1,1,4.02,frame_p99,1.899791,ms
+release,500,1,1,4.02,queue_peak_events,2,events
+release,500,1,1,4.02,queue_peak_bytes,890,bytes
+release,500,1,1,4.02,stream_rows_read,6005,rows
+release,500,1,1,4.02,after_stream_parent_rss,72528,KiB
+release,500,1,1,4.02,after_stream_children_rss,2320,KiB
+release,500,1,1,4.02,presented_frame_latency,unavailable,ms
+release,500,1,2,3.79,open_history,121.585042,ms
+release,500,1,2,3.79,open_rows_read,2002,rows
+release,500,1,2,3.79,idle_parent_rss,68752,KiB
+release,500,1,2,3.79,idle_children_rss,0,KiB
+release,500,1,2,3.79,idle_cpu,0.26057729296162635,percent of one core
+release,500,1,2,3.79,idle_rows_read,0,rows
+release,500,1,2,3.79,idle_wakeups,unavailable,per second
+release,500,1,2,3.79,idle_children_cpu,unavailable,percent of one core
+release,500,1,2,3.79,stream_cpu,29.41374338615834,percent of one core
+release,500,1,2,3.79,stream_duration,5379.536291,ms
+release,500,1,2,3.79,first_visible_text,87.93879100000001,ms
+release,500,1,2,3.79,frame_count,248,frames
+release,500,1,2,3.79,frame_p50,1.252708,ms
+release,500,1,2,3.79,frame_p95,1.541042,ms
+release,500,1,2,3.79,frame_p99,3.390125,ms
+release,500,1,2,3.79,queue_peak_events,2,events
+release,500,1,2,3.79,queue_peak_bytes,884,bytes
+release,500,1,2,3.79,stream_rows_read,6005,rows
+release,500,1,2,3.79,after_stream_parent_rss,72192,KiB
+release,500,1,2,3.79,after_stream_children_rss,2320,KiB
+release,500,1,2,3.79,presented_frame_latency,unavailable,ms
+release,500,1,3,3.95,open_history,135.14724999999999,ms
+release,500,1,3,3.95,open_rows_read,2002,rows
+release,500,1,3,3.95,idle_parent_rss,69840,KiB
+release,500,1,3,3.95,idle_children_rss,0,KiB
+release,500,1,3,3.95,idle_cpu,0.25470234786221246,percent of one core
+release,500,1,3,3.95,idle_rows_read,0,rows
+release,500,1,3,3.95,idle_wakeups,unavailable,per second
+release,500,1,3,3.95,idle_children_cpu,unavailable,percent of one core
+release,500,1,3,3.95,stream_cpu,29.356075750333744,percent of one core
+release,500,1,3,3.95,stream_duration,5354.121625000001,ms
+release,500,1,3,3.95,first_visible_text,91.194208,ms
+release,500,1,3,3.95,frame_count,247,frames
+release,500,1,3,3.95,frame_p50,1.242125,ms
+release,500,1,3,3.95,frame_p95,1.518417,ms
+release,500,1,3,3.95,frame_p99,2.051584,ms
+release,500,1,3,3.95,queue_peak_events,2,events
+release,500,1,3,3.95,queue_peak_bytes,884,bytes
+release,500,1,3,3.95,stream_rows_read,6005,rows
+release,500,1,3,3.95,after_stream_parent_rss,73232,KiB
+release,500,1,3,3.95,after_stream_children_rss,2320,KiB
+release,500,1,3,3.95,presented_frame_latency,unavailable,ms
+release,500,3,1,4.02,open_history,291.487334,ms
+release,500,3,1,4.02,open_rows_read,18024,rows
+release,500,3,1,4.02,idle_parent_rss,81536,KiB
+release,500,3,1,4.02,idle_children_rss,0,KiB
+release,500,3,1,4.02,idle_cpu,0.4218701572400587,percent of one core
+release,500,3,1,4.02,idle_rows_read,0,rows
+release,500,3,1,4.02,idle_wakeups,unavailable,per second
+release,500,3,1,4.02,idle_children_cpu,unavailable,percent of one core
+release,500,3,1,4.02,stream_cpu,78.23603379096349,percent of one core
+release,500,3,1,4.02,stream_duration,5185.5849579999995,ms
+release,500,3,1,4.02,first_visible_text,109.951459,ms
+release,500,3,1,4.02,frame_count,782,frames
+release,500,3,1,4.02,frame_p50,1.1699169999999999,ms
+release,500,3,1,4.02,frame_p95,1.49025,ms
+release,500,3,1,4.02,frame_p99,1.702708,ms
+release,500,3,1,4.02,queue_peak_events,2,events
+release,500,3,1,4.02,queue_peak_bytes,884,bytes
+release,500,3,1,4.02,stream_rows_read,18015,rows
+release,500,3,1,4.02,after_stream_parent_rss,89296,KiB
+release,500,3,1,4.02,after_stream_children_rss,6960,KiB
+release,500,3,1,4.02,presented_frame_latency,unavailable,ms
+release,500,3,2,3.66,open_history,280.397833,ms
+release,500,3,2,3.66,open_rows_read,18024,rows
+release,500,3,2,3.66,idle_parent_rss,81632,KiB
+release,500,3,2,3.66,idle_children_rss,0,KiB
+release,500,3,2,3.66,idle_cpu,0.448096099189081,percent of one core
+release,500,3,2,3.66,idle_rows_read,0,rows
+release,500,3,2,3.66,idle_wakeups,unavailable,per second
+release,500,3,2,3.66,idle_children_cpu,unavailable,percent of one core
+release,500,3,2,3.66,stream_cpu,79.77653917160032,percent of one core
+release,500,3,2,3.66,stream_duration,5305.672624999999,ms
+release,500,3,2,3.66,first_visible_text,105.950333,ms
+release,500,3,2,3.66,frame_count,802,frames
+release,500,3,2,3.66,frame_p50,1.186042,ms
+release,500,3,2,3.66,frame_p95,1.5289590000000002,ms
+release,500,3,2,3.66,frame_p99,1.703209,ms
+release,500,3,2,3.66,queue_peak_events,2,events
+release,500,3,2,3.66,queue_peak_bytes,890,bytes
+release,500,3,2,3.66,stream_rows_read,18015,rows
+release,500,3,2,3.66,after_stream_parent_rss,89056,KiB
+release,500,3,2,3.66,after_stream_children_rss,7040,KiB
+release,500,3,2,3.66,presented_frame_latency,unavailable,ms
+release,500,3,3,4.32,open_history,277.452791,ms
+release,500,3,3,4.32,open_rows_read,18024,rows
+release,500,3,3,4.32,idle_parent_rss,82784,KiB
+release,500,3,3,4.32,idle_children_rss,0,KiB
+release,500,3,3,4.32,idle_cpu,0.45461731384838205,percent of one core
+release,500,3,3,4.32,idle_rows_read,0,rows
+release,500,3,3,4.32,idle_wakeups,unavailable,per second
+release,500,3,3,4.32,idle_children_cpu,unavailable,percent of one core
+release,500,3,3,4.32,stream_cpu,78.53875946514133,percent of one core
+release,500,3,3,4.32,stream_duration,5268.621542,ms
+release,500,3,3,4.32,first_visible_text,111.704458,ms
+release,500,3,3,4.32,frame_count,781,frames
+release,500,3,3,4.32,frame_p50,1.166917,ms
+release,500,3,3,4.32,frame_p95,1.568916,ms
+release,500,3,3,4.32,frame_p99,1.797208,ms
+release,500,3,3,4.32,queue_peak_events,2,events
+release,500,3,3,4.32,queue_peak_bytes,884,bytes
+release,500,3,3,4.32,stream_rows_read,18015,rows
+release,500,3,3,4.32,after_stream_parent_rss,90192,KiB
+release,500,3,3,4.32,after_stream_children_rss,6992,KiB
+release,500,3,3,4.32,presented_frame_latency,unavailable,ms
+debug,10,1,1,6.34,open_history,411.8805,ms
+debug,10,1,1,6.34,open_rows_read,42,rows
+debug,10,1,1,6.34,idle_parent_rss,80560,KiB
+debug,10,1,1,6.34,idle_children_rss,0,KiB
+debug,10,1,1,6.34,idle_cpu,0.3312318818520162,percent of one core
+debug,10,1,1,6.34,idle_rows_read,0,rows
+debug,10,1,1,6.34,idle_wakeups,unavailable,per second
+debug,10,1,1,6.34,idle_children_cpu,unavailable,percent of one core
+debug,10,1,1,6.34,stream_cpu,42.045879198187194,percent of one core
+debug,10,1,1,6.34,stream_duration,5279.380625,ms
+debug,10,1,1,6.34,first_visible_text,107.439666,ms
+debug,10,1,1,6.34,frame_count,255,frames
+debug,10,1,1,6.34,frame_p50,1.819333,ms
+debug,10,1,1,6.34,frame_p95,2.164125,ms
+debug,10,1,1,6.34,frame_p99,2.646042,ms
+debug,10,1,1,6.34,queue_peak_events,2,events
+debug,10,1,1,6.34,queue_peak_bytes,884,bytes
+debug,10,1,1,6.34,stream_rows_read,125,rows
+debug,10,1,1,6.34,after_stream_parent_rss,83248,KiB
+debug,10,1,1,6.34,after_stream_children_rss,2320,KiB
+debug,10,1,1,6.34,presented_frame_latency,unavailable,ms
+debug,10,1,2,6.19,open_history,110.987583,ms
+debug,10,1,2,6.19,open_rows_read,42,rows
+debug,10,1,2,6.19,idle_parent_rss,79984,KiB
+debug,10,1,2,6.19,idle_children_rss,0,KiB
+debug,10,1,2,6.19,idle_cpu,0.36890986006632936,percent of one core
+debug,10,1,2,6.19,idle_rows_read,0,rows
+debug,10,1,2,6.19,idle_wakeups,unavailable,per second
+debug,10,1,2,6.19,idle_children_cpu,unavailable,percent of one core
+debug,10,1,2,6.19,stream_cpu,42.1936621026654,percent of one core
+debug,10,1,2,6.19,stream_duration,5311.923375,ms
+debug,10,1,2,6.19,first_visible_text,101.05600000000001,ms
+debug,10,1,2,6.19,frame_count,257,frames
+debug,10,1,2,6.19,frame_p50,1.7934999999999999,ms
+debug,10,1,2,6.19,frame_p95,2.373083,ms
+debug,10,1,2,6.19,frame_p99,5.366583,ms
+debug,10,1,2,6.19,queue_peak_events,2,events
+debug,10,1,2,6.19,queue_peak_bytes,884,bytes
+debug,10,1,2,6.19,stream_rows_read,125,rows
+debug,10,1,2,6.19,after_stream_parent_rss,83376,KiB
+debug,10,1,2,6.19,after_stream_children_rss,2320,KiB
+debug,10,1,2,6.19,presented_frame_latency,unavailable,ms
+debug,10,1,3,5.49,open_history,108.714458,ms
+debug,10,1,3,5.49,open_rows_read,42,rows
+debug,10,1,3,5.49,idle_parent_rss,80032,KiB
+debug,10,1,3,5.49,idle_children_rss,0,KiB
+debug,10,1,3,5.49,idle_cpu,0.304850951549172,percent of one core
+debug,10,1,3,5.49,idle_rows_read,0,rows
+debug,10,1,3,5.49,idle_wakeups,unavailable,per second
+debug,10,1,3,5.49,idle_children_cpu,unavailable,percent of one core
+debug,10,1,3,5.49,stream_cpu,41.18461843652649,percent of one core
+debug,10,1,3,5.49,stream_duration,5164.4815,ms
+debug,10,1,3,5.49,first_visible_text,100.073167,ms
+debug,10,1,3,5.49,frame_count,248,frames
+debug,10,1,3,5.49,frame_p50,1.730208,ms
+debug,10,1,3,5.49,frame_p95,2.201167,ms
+debug,10,1,3,5.49,frame_p99,2.718917,ms
+debug,10,1,3,5.49,queue_peak_events,2,events
+debug,10,1,3,5.49,queue_peak_bytes,884,bytes
+debug,10,1,3,5.49,stream_rows_read,125,rows
+debug,10,1,3,5.49,after_stream_parent_rss,83376,KiB
+debug,10,1,3,5.49,after_stream_children_rss,2320,KiB
+debug,10,1,3,5.49,presented_frame_latency,unavailable,ms

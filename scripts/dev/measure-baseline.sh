@@ -17,6 +17,11 @@ out="$(cd "$1" && pwd)"
 case "$out/" in "$root"/*) echo "Write the results outside the repository." >&2; exit 2 ;; esac
 export LC_ALL=C
 
+# A Mac that goes to sleep in the middle of a run spoils its times, so it is kept awake for as long as this runs.
+if command -v caffeinate >/dev/null 2>&1; then
+  caffeinate -is -w $$ &
+fi
+
 cores="$(getconf _NPROCESSORS_ONLN)"
 max_load="${BASELINE_MAX_LOAD:-$cores}"
 load_wait="${BASELINE_LOAD_WAIT:-900}"
@@ -34,19 +39,15 @@ wait_for_quiet() {
   done
 }
 
-# What the figures were taken on. The machine is not named.
+# What the figures were taken on. The machine is neither named nor described.
 {
   echo "date: $(date -u +%Y-%m-%d)"
   echo "commit: $(git -C "$root" rev-parse HEAD 2>/dev/null || echo "${BASELINE_COMMIT:-unknown}")"
   if git -C "$root" rev-parse HEAD >/dev/null 2>&1; then
     echo "uncommitted files: $(git -C "$root" status --porcelain | wc -l | tr -d ' ')"
   fi
-  echo "system: $(uname -sr) $(uname -m)"
-  if command -v sysctl >/dev/null 2>&1 && sysctl -n hw.model >/dev/null 2>&1; then
-    echo "hardware: $(sysctl -n hw.model), $(sysctl -n machdep.cpu.brand_string), $cores cores, $(($(sysctl -n hw.memsize) / 1073741824)) GiB"
-  else
-    echo "hardware: $cores cores"
-  fi
+  # Only the kind of system: the model, chip, memory and system version would describe one person's computer.
+  echo "system: $(uname -s) $(uname -m)"
   if command -v pmset >/dev/null 2>&1; then
     echo "power: $(pmset -g batt | head -n 1 | sed -E "s/.*'(.*)'.*/\1/")"
   fi

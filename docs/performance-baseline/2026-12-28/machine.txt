@@ -1,0 +1,8 @@
+date: 2026-12-28
+commit: b5ad761f plus the baseline harness and its two counters
+system: Darwin arm64
+power: AC Power
+rustc: rustc 1.100.1 (20ddd0171 2026-11-25)
+runs per workload: 3
+warmup: 8 s after the windows are open; idle: 20 s; stream: 300 words, one every 10 ms or more
+note: debug, 10 turns, 1 window was measured again right after the other workloads, as its first runs started under a high load

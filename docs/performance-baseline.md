@@ -38,7 +38,7 @@ load average is below the number of cores, and every row records the load it sta
 | `queue_peak_events`, `queue_peak_bytes` | the deepest the queue between an assistant's reader and the app has been |
 | `idle_wakeups`, `idle_children_cpu`, `presented_frame_latency` | `unavailable` headless |
 
-The directory gets `machine.txt` (commit, uncommitted files, hardware, power, toolchain, workload, warmup), `results.csv` (every
+The directory gets `machine.txt` (commit, uncommitted files, system and architecture, power, toolchain, workload, warmup), `results.csv` (every
 figure of every run), `summary.csv` (median, lowest and highest) and `thresholds.csv`.
 
 ## Thresholds
@@ -66,3 +66,62 @@ Native runs open windows, so they are started by hand on a quiet machine.
   three times.
 
 ## Results
+
+### Headless, 2026-12-28
+
+Commit `b5ad761f` with only the harness and its two counters added. An Apple silicon laptop, macOS, AC power, rustc 1.100.1,
+3 runs per workload, load average at the start of each run at most 8.7. Every figure of every run, the lowest and highest
+values and the thresholds are in [performance-baseline/2026-12-28](./performance-baseline/2026-12-28/).
+
+Release:
+
+| Figure (median of 3) | 10 turns, 1 window | 10 turns, 3 windows | 500 turns, 1 window | 500 turns, 3 windows |
+| --- | ---: | ---: | ---: | ---: |
+| Open history (ms) | 95 | 178 | 122 | 280 |
+| Rows read to open | 42 | 384 | 2002 | 18024 |
+| Idle CPU (% of one core) | 0.24 | 0.42 | 0.26 | 0.45 |
+| Idle rows read | 0 | 0 | 0 | 0 |
+| Idle memory, app / children (MiB) | 62 / 0 | 73 / 0 | 68 / 0 | 80 / 0 |
+| After streaming, app / children (MiB) | 65 / 2 | 78 / 7 | 71 / 2 | 87 / 7 |
+| First visible text (ms) | 100 | 100 | 91 | 110 |
+| Frame p50 / p95 / p99 (ms) | 1.2 / 1.5 / 1.7 | 1.1 / 1.5 / 1.8 | 1.3 / 1.5 / 2.1 | 1.2 / 1.5 / 1.7 |
+| Stream CPU (% of one core) | 29 | 77 | 29 | 79 |
+| Rows read while streaming | 125 | 375 | 6005 | 18015 |
+| Deepest queue (events / bytes) | 2 / 884 | 2 / 884 | 2 / 884 | 2 / 884 |
+| Idle wakeups, children CPU, presented frames | unavailable | unavailable | unavailable | unavailable |
+
+Debug (dependencies optimized, the workspace's own crates not):
+
+| Figure (median of 3) | 10 turns, 1 window | 10 turns, 3 windows | 500 turns, 1 window | 500 turns, 3 windows |
+| --- | ---: | ---: | ---: | ---: |
+| Open history (ms) | 111 | 220 | 183 | 447 |
+| Rows read to open | 42 | 384 | 2002 | 18024 |
+| Idle CPU (% of one core) | 0.33 | 0.60 | 0.35 | 0.58 |
+| Idle rows read | 0 | 0 | 0 | 0 |
+| Idle memory, app / children (MiB) | 78 / 0 | 89 / 0 | 83 / 0 | 96 / 0 |
+| After streaming, app / children (MiB) | 81 / 2 | 95 / 7 | 86 / 2 | 104 / 7 |
+| First visible text (ms) | 101 | 114 | 132 | 337 |
+| Frame p50 / p95 / p99 (ms) | 1.8 / 2.2 / 2.7 | 1.6 / 2.1 / 2.6 | 1.8 / 2.1 / 2.3 | 1.6 / 2.4 / 2.7 |
+| Stream CPU (% of one core) | 42 | 92 | 42 | 92 |
+| Rows read while streaming | 125 | 375 | 6005 | 18015 |
+| Deepest queue (events / bytes) | 2 / 884 | 2 / 884 | 2 / 884 | 2 / 994 |
+| Idle wakeups, children CPU, presented frames | unavailable | unavailable | unavailable | unavailable |
+
+Reading these figures:
+
+- **Rows read while streaming grow with the history**, not with the reply: one 300 word answer reads 125 rows after 10 turns and
+  6,005 after 500, about three times the entries of the conversation. `replace` in `ws-conversation` reads the whole conversation
+  before it writes the entries that differ. This is the first candidate for a storage optimization.
+- The queue never held more than 2 events, so the app kept up with a reply at this pace. A faster stream is needed to say anything
+  about back pressure.
+- Children memory is 0 while idle, as no program was running under the app. After a reply it is what the stand-in assistant
+  left running, which says nothing about a real assistant.
+- The first run after a build can be several times slower to open (412 ms against 110 ms in debug), which widens the
+  `open_history` threshold of that workload.
+
+### Native
+
+Frame delivery of a real window was recorded on 2026-12-26 (one run of each load), see
+[Native frame delivery](./frame-delivery.md#results). Native startup, idle CPU, wakeups and parent and child memory are **not yet
+recorded**: they need the app to be launched on the reference machine.
+
