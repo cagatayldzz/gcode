@@ -23,9 +23,15 @@ const features = [
   }
 ]
 
+// The custom fields that `docusaurus.config.ts` sets, which Docusaurus itself types as unknown.
+type LandingFields = {
+  downloadUrl: string
+  architectureUrl: string
+}
+
 export default function Home() {
   const {siteConfig: {title, tagline, customFields}} = useDocusaurusContext()
-  const {downloadUrl, architectureUrl} = customFields
+  const {downloadUrl, architectureUrl} = customFields as LandingFields
 
   return (
     <Layout title="A native macOS development workspace" description={tagline}>

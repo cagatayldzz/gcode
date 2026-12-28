@@ -1,4 +1,6 @@
-export default {
+import type {SidebarsConfig} from '@docusaurus/plugin-content-docs'
+
+const sidebars: SidebarsConfig = {
   guide: [
     {
       type: 'category',
@@ -44,3 +46,5 @@ export default {
     },
   ],
 }
+
+export default sidebars

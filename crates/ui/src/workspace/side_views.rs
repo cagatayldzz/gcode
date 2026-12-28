@@ -306,11 +306,7 @@ impl Workspace {
     if self.side_views.code.contains_key(&key) {
       return;
     }
-    let editor = cx.new(|cx| {
-      let mut editor = EditorPanel::side_preview(window, cx);
-      editor.set_side_column();
-      editor
-    });
+    let editor = cx.new(|cx| EditorPanel::side_preview(window, cx));
     // The column of the files is drawn by the window, which has to hear when the first one opens and the last one closes.
     let watch = cx.observe(&editor, |_, _, cx| cx.notify());
     let view = CodeView {
