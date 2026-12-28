@@ -542,7 +542,7 @@ impl Workspace {
       .w_full()
       .h_7()
       .gap_1p5()
-      .bg(palette.background)
+      .bg(palette.rail)
       .hover(|row| row.bg(palette.hover))
       .child(Icon::new(if collapsed { IconName::ChevronRight } else { IconName::ChevronDown }).xsmall().flex_none())
       .child(crate::file_icons::render(&path, cx))

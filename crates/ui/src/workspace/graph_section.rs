@@ -203,7 +203,11 @@ impl Workspace {
       .flex_1()
       .min_h_0()
       .children(unmatched)
-      .child(crate::components::scrolling_row_in_mode(body, &scrollbar, "history-scrollbar", ScrollbarMode::Always, cx))
+      // The history stands in the side panel, so it takes that panel's fill over the row's content color.
+      .child(
+        crate::components::scrolling_row_in_mode(body, &scrollbar, "history-scrollbar", ScrollbarMode::Always, cx)
+          .bg(crate::theme::surface(colors(cx).rail, cx)),
+      )
       .into_any_element()
   }
 

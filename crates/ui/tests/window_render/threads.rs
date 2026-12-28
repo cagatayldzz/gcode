@@ -1030,6 +1030,8 @@ fn the_status_filter_keeps_the_statuses_ticked_one_after_another(cx: &mut TestAp
 // The rail opens the Automations page, which offers the ready-made automations.
 #[gpui_kit::test]
 fn the_rail_opens_the_automations_page(cx: &mut TestAppContext) {
+  use gpui_kit::component::WindowExt as _;
+
   let (data, handle) = open_window_with_project_trust(cx, true);
   // The rail has no Automations button until its extension is switched on.
   cx.update_window(handle, |_, window, cx| {
@@ -1058,7 +1060,8 @@ fn the_rail_opens_the_automations_page(cx: &mut TestAppContext) {
   draw_every_window(cx);
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
-    assert!(window.try_find("automation-save").is_some(), "the dialog is open");
+    assert!(window.try_find("automation-save").is_some(), "the editor is on the page");
+    assert!(!window.has_active_dialog(cx), "the editor is not a dialog");
     // A ready-made task fills everything a new automation needs.
     window.click("automation-template-Triage open issues", cx);
   })
@@ -1073,6 +1076,7 @@ fn the_rail_opens_the_automations_page(cx: &mut TestAppContext) {
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
     assert!(window.try_find("automation-save").is_none(), "the filled form was saved and closed");
+    assert!(window.try_find("automation-run").is_some(), "the saved automation is shown");
   })
   .unwrap();
 }

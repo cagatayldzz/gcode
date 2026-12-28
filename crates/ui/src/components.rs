@@ -554,8 +554,9 @@ pub(crate) fn kind_color(kind: ws_git::ChangeKind, palette: &crate::theme::Color
 }
 
 /// The mark of a kind of change, as in the Changes list: a square with a plus for a new file, a dot for a modified one and so on.
+/// It stands in a diff's header, so it is as small as the icons of the extra small buttons beside it.
 pub(crate) fn change_kind_mark(kind: ws_git::ChangeKind, cx: &App) -> Icon {
-  Icon::empty().path(change_kind_icon(kind)).size_4().text_color(kind_color(kind, &colors(cx)))
+  Icon::empty().path(change_kind_icon(kind)).size_3().text_color(kind_color(kind, &colors(cx)))
 }
 
 /// The strip of a scrollbar that stays in view: a column of its own beside a list, a shade darker than the list, with a thin round thumb,
@@ -594,9 +595,10 @@ pub(crate) fn sidebar_list_row(palette: &Colors) -> Div {
 }
 
 /// A list with the Kit's scrollbar over its right edge, the one the explorer has: it shows while the list scrolls and fades out when it is
-/// idle, so it takes no column of its own and a short list has nothing to show.
+/// idle, so it takes no column of its own and a short list has nothing to show. Its users are the columns beside the rail, so it
+/// has the rail's fill.
 pub(crate) fn scrolling_row<H: ScrollbarHandle + Clone>(body: impl IntoElement, handle: &H, id: impl Into<ElementId>, cx: &App) -> Div {
-  scrolling_row_in_mode(body, handle, id, ScrollbarMode::Scrolling, cx)
+  scrolling_row_in_mode(body, handle, id, ScrollbarMode::Scrolling, cx).bg(crate::theme::surface(colors(cx).rail, cx))
 }
 
 /// [`scrolling_row`] with the scrollbar shown in the given mode: `Always` keeps it on screen, for a list the eye should find it in.

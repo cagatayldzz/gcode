@@ -270,7 +270,6 @@ impl ExtensionsPanel {
 impl Render for ExtensionsPanel {
   /// Render the extension list, with the switched-on extensions first.
   fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-    let palette = colors(cx);
     let theme = cx.theme().clone();
     let query = self.search.read(cx).value().trim().to_lowercase();
     let matches = |entry: &Entry| {
@@ -293,7 +292,6 @@ impl Render for ExtensionsPanel {
         h_flex()
           .flex_1()
           .min_h_0()
-          .bg(crate::theme::surface(palette.background, cx))
           .child(
             div().flex_1().min_w_0().h_full().child(
               v_flex()

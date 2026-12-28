@@ -549,7 +549,7 @@ impl Workspace {
       .min_h_0()
       .gap_2()
       .child(div().px_3().child(tabs))
-      .child(v_flex().flex_1().min_h_0().gap_2().bg(crate::theme::surface(palette.background, cx)).child(list).children(footer))
+      .child(v_flex().flex_1().min_h_0().gap_2().child(list).children(footer))
       .into_any_element()
   }
 }

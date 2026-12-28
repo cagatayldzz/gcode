@@ -38,8 +38,7 @@ impl Workspace {
       .bg(rail)
       .child(self.render_navigator_header(cx))
       .child(self.render_threads_toolbar(cx))
-      // The shared row fills itself with the content color; this column has the color of the rail.
-      .child(crate::components::scrolling_row(list, &self.navigator_scroll, "navigator-scrollbar", cx).bg(rail))
+      .child(crate::components::scrolling_row(list, &self.navigator_scroll, "navigator-scrollbar", cx))
       // Under the list, so that it stays in view however far the sessions are scrolled.
       .children(self.render_tool_update_card(cx))
   }

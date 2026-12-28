@@ -340,8 +340,8 @@ impl Workspace {
       },
     };
     // The tabs over the panel and the main area choose the view.
-    // Every sidebar view uses the same surface in both appearances, distinct from its activity rail.
-    let background = cx.theme().sidebar;
+    // Every sidebar view has the fill of the rail beside it in both appearances, as the thread column and the pages' lists do.
+    let background = colors(cx).rail;
     v_flex()
       .size_full()
       // No border on the right: the split's handle draws the line to the main area, and a second one would double it.

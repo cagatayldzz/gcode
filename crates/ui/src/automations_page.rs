@@ -1,4 +1,4 @@
-//! The Automations page of the rail: the profile's automations in a list, the chosen one's runs beside it, and the dialog that
+//! The Automations page of the rail: the profile's automations in a list and, beside it, the chosen one's runs or the editor that
 //! writes one, by hand or from a ready-made task.
 
 use crate::menu::MenuButton as _;
@@ -6,7 +6,7 @@ use crate::strings::{tr, trf};
 use crate::{
   agent_settings::update_agents,
   assistants::{enabled, Assistant},
-  components::{soft_input, soft_textarea, CenteredModal as _, MODAL_WIDE},
+  components::{icon_tile, soft_input, soft_textarea, CenteredModal as _},
   settings::{SettingsModel, Store},
   theme::{colors, Colors, FONT_SIZE, FONT_SIZE_SM},
   workspace::Workspace,
@@ -47,6 +47,8 @@ pub(crate) struct Template {
   pub(crate) name: String,
   pub(crate) every: Every,
   pub(crate) prompt: String,
+  /// The asset path of the icon its card shows.
+  pub(crate) icon: String,
 }
 
 /// Reads the ready-made automations.
@@ -126,7 +128,23 @@ fn field(title: &'static str, control: impl IntoElement) -> Div {
   v_flex().gap_1().min_w_0().child(Label::new(title).text_size(FONT_SIZE_SM).font_weight(FontWeight::SEMIBOLD)).child(control)
 }
 
-/// The dialog's content: the automation being written.
+/// A titled group of the editor's controls inside one bordered box.
+fn section(title: &'static str, palette: &Colors, content: impl IntoElement) -> Div {
+  v_flex()
+    .gap_2()
+    .child(Label::new(title).font_weight(FontWeight::SEMIBOLD))
+    .child(div().p_4().rounded_lg().border_1().border_color(palette.border).child(content))
+}
+
+/// Tells the page that the editor is finished with.
+enum FormEvent {
+  /// The written automation was kept; this is its id.
+  Saved(String),
+  /// The draft is to be thrown away.
+  Cancelled,
+}
+
+/// The editor on the page: the automation being written.
 struct AutomationForm {
   store: Store,
   /// The automation being changed; a new one has none.
@@ -146,6 +164,9 @@ struct AutomationForm {
   /// Redraws the form as the fields are typed in, which the next run and the save button follow.
   _subscriptions: Vec<Subscription>,
 }
+
+// The page listens for the end of the editing.
+impl EventEmitter<FormEvent> for AutomationForm {}
 
 impl AutomationForm {
   /// Applies a change made by one of the controls and draws it.
@@ -202,24 +223,32 @@ impl AutomationForm {
     self.scheduled(cx).err()
   }
 
-  /// The ready-made tasks as buttons. They are offered only while the instructions are empty or still a task's own words, so that
+  /// The ready-made tasks as cards. They are offered only while the instructions are empty or still a task's own words, so that
   /// a click never replaces something the user wrote.
-  fn render_templates(&self, cx: &mut Context<Self>) -> Option<Div> {
+  fn render_templates(&self, palette: &Colors, cx: &mut Context<Self>) -> Option<Div> {
     let written = self.prompt.read(cx).value();
     let templates = templates();
     if !written.is_empty() && !templates.iter().any(|template| template.prompt == written.as_ref()) {
       return None;
     }
-    let buttons = templates.into_iter().map(|template| {
+    let cards = templates.into_iter().map(|template| {
       let chosen = template.prompt == written.as_ref();
+      let words = v_flex()
+        .min_w_0()
+        .items_start()
+        .child(div().w_full().truncate().child(tr(&template.name).to_string()))
+        .child(div().w_full().truncate().text_size(FONT_SIZE_SM).text_color(palette.text_secondary).child(tr(template.every.label())));
       Button::new(SharedString::from(format!("automation-template-{}", template.name)))
-        .xsmall()
         .outline()
         .selected(chosen)
-        .label(tr(&template.name).to_string())
+        .h_auto()
+        .p_2()
+        .justify_start()
+        .accessibility_label(tr(&template.name).to_string())
+        .child(h_flex().w_full().gap_2().items_center().child(icon_tile(template.icon.clone(), None, palette)).child(words))
         .on_click(cx.listener(move |this, _, window, cx| this.apply(template.clone(), window, cx)))
     });
-    Some(field(tr("autoStartTemplate"), h_flex().flex_wrap().gap_1().children(buttons)))
+    Some(field(tr("autoStartTemplate"), div().grid().grid_cols(3).gap_2().children(cards)))
   }
 
   /// How often, then the day and the time where they mean something for that choice, then when that makes it run next.
@@ -269,18 +298,15 @@ impl AutomationForm {
       }
       Err(reason) => Label::new(reason).text_color(cx.theme().danger),
     };
-    field(
-      tr("backupPageSchedule"),
-      v_flex()
-        .gap_2()
-        .items_start()
-        .child(often)
-        .children(weekdays)
-        .child(h_flex().gap_2().items_center().children(time).child(next.text_size(FONT_SIZE_SM))),
-    )
+    v_flex()
+      .gap_3()
+      .items_start()
+      .child(often)
+      .children(weekdays)
+      .child(h_flex().gap_2().items_center().children(time).child(next.text_size(FONT_SIZE_SM)))
   }
 
-  /// Keeps the written automation and closes the dialog.
+  /// Keeps the written automation and leaves the editor.
   fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     if let Some(reason) = self.missing(cx) {
       window.push_notification(crate::failure(reason), cx);
@@ -300,16 +326,17 @@ impl AutomationForm {
     automation.model = self.model.clone();
     automation.effort = self.effort.clone();
     automation.same_conversation = self.repeat && self.same_conversation;
+    let id = automation.id.clone();
     update_agents(&self.store, cx, |agents| match agents.automations.iter_mut().find(|other| other.id == automation.id) {
       // Runs may have started or ended while the form was open: the history is the saved one, and an edit calls off a waiting retry.
       Some(other) => *other = Automation { runs: std::mem::take(&mut other.runs), retry_at: 0, ..automation },
       None => agents.automations.push(automation),
     });
-    window.close_dialog(cx);
+    cx.emit(FormEvent::Saved(id));
   }
 }
 
-// Draw the dialog from top to bottom in the order it is filled in: the task, who runs it, when, and the buttons.
+// Draw the editor: its title and buttons stay on top, and below them the fields in the order they are filled in.
 impl Render for AutomationForm {
   fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let palette = colors(cx);
@@ -334,16 +361,9 @@ impl Render for AutomationForm {
     let set_effort = Self::setter(cx, |this, value| this.effort = value);
     let efforts = choices("Default reasoning", chosen.map(|assistant| &assistant.efforts));
     let effort = choice_button("automation-effort", "icons/brain.svg", efforts, self.effort.clone(), set_effort);
-    let close = Button::new("automation-close")
-      .small()
-      .ghost()
-      .icon(IconName::Close)
-      .accessibility_label(tr("commonClose"))
-      .on_click(|_, window, cx| window.close_dialog(cx));
     let title = if self.original.is_some() { tr("autoEditAutomation") } else { tr("autoNewAutomation") };
-    let header = h_flex().items_center().justify_between().child(div().text_lg().font_weight(FontWeight::SEMIBOLD).child(title)).child(close);
     // A saved automation already has its task, so the ready-made ones are only for a new one.
-    let templates = if self.original.is_none() { self.render_templates(cx) } else { None };
+    let templates = if self.original.is_none() { self.render_templates(&palette, cx) } else { None };
     let runner = v_flex()
       .gap_2()
       .child(h_flex().gap_2().child(field(tr("projectModalProject"), project).flex_1()).child(field(tr("toolStepsAgent"), agent).flex_1()))
@@ -361,14 +381,23 @@ impl Render for AutomationForm {
     let missing = self.missing(cx);
     let save = if self.original.is_some() { tr("commonSave") } else { tr("automationsPageCreate") };
     // What is still missing is said beside the button it disables.
-    let footer = h_flex()
+    let header = h_flex()
+      .flex_none()
       .gap_2()
+      .px_4()
+      .py_3()
       .items_center()
-      .pt_3()
-      .border_t_1()
+      .border_b_1()
       .border_color(palette.border)
-      .child(div().flex_1().min_w_0().text_size(FONT_SIZE_SM).text_color(palette.text_secondary).children(missing))
-      .child(Button::new("automation-cancel").small().outline().label(tr("commonCancel")).on_click(|_, window, cx| window.close_dialog(cx)))
+      .child(div().flex_none().text_lg().font_weight(FontWeight::SEMIBOLD).child(title))
+      .child(div().flex_1().min_w_0().truncate().text_right().text_size(FONT_SIZE_SM).text_color(palette.text_secondary).children(missing))
+      .child(
+        Button::new("automation-cancel")
+          .small()
+          .outline()
+          .label(tr("commonCancel"))
+          .on_click(cx.listener(|_, _, _, cx| cx.emit(FormEvent::Cancelled))),
+      )
       .child(
         Button::new("automation-save")
           .small()
@@ -377,22 +406,15 @@ impl Render for AutomationForm {
           .disabled(missing.is_some())
           .on_click(cx.listener(|this, _, window, cx| this.save(window, cx))),
       );
-    // Only the fields scroll in a short window, so that the title and the buttons stay in reach. The padding keeps the focus rings
-    // from being cut off at the edges of the scroll area.
-    let fields = v_flex()
-      .id("automation-fields")
-      .min_h_0()
-      .overflow_y_scroll()
+    let task = v_flex()
       .gap_3()
-      .mx_neg_1()
-      .p_1()
-      .children(templates)
       .child(field(tr("commonName"), soft_input(&self.name, cx)))
-      .child(field(tr("autoInstructions"), soft_textarea(&self.prompt, cx).h(rems(8.))))
-      .child(runner)
-      .child(self.render_schedule(cx))
-      .children(same);
-    v_flex().min_h_0().gap_3().text_size(FONT_SIZE).child(header).child(fields).child(footer)
+      .child(field(tr("autoInstructions"), soft_textarea(&self.prompt, cx).h(rems(12.))));
+    let schedule = v_flex().gap_3().child(self.render_schedule(cx)).children(same);
+    // A column of readable width in the middle of the page, which alone scrolls under the header.
+    let fields = v_flex().w_full().max_w(rems(48.)).mx_auto().p_6().gap_6().children(templates).child(section(tr("commonTask"), &palette, task));
+    let fields = fields.child(section(tr("toolStepsAgent"), &palette, runner)).child(section(tr("backupPageSchedule"), &palette, schedule));
+    v_flex().size_full().text_size(FONT_SIZE).child(header).child(div().id("automation-fields").flex_1().min_h_0().overflow_y_scroll().child(fields))
   }
 }
 
@@ -402,6 +424,13 @@ pub(crate) struct AutomationsPage {
   workspace: WeakEntity<Workspace>,
   /// The id of the automation whose runs are shown; none, or one that was deleted, shows the introduction.
   selected: Option<String>,
+  /// The automation being written, with the listener for its end. It is kept while the page shows something else, so that a
+  /// look at another automation does not lose what was typed.
+  draft: Option<(Entity<AutomationForm>, Subscription)>,
+  /// The draft takes the place of the chosen automation.
+  writing: bool,
+  /// Keeps the keyboard on the page once the editor, which had it, is gone.
+  focus: FocusHandle,
   _subscriptions: Vec<Subscription>,
 }
 
@@ -409,7 +438,7 @@ impl AutomationsPage {
   /// Makes the page. It redraws when the settings change, as when a run was started or another window edited the list.
   pub(crate) fn new(model: Entity<SettingsModel>, workspace: WeakEntity<Workspace>, cx: &mut Context<Self>) -> Self {
     let subscriptions = vec![cx.observe(&model, |_, _, cx| cx.notify())];
-    Self { store: Store(model), workspace, selected: None, _subscriptions: subscriptions }
+    Self { store: Store(model), workspace, selected: None, draft: None, writing: false, focus: cx.focus_handle(), _subscriptions: subscriptions }
   }
 
   /// The projects automations can work in.
@@ -436,8 +465,18 @@ impl AutomationsPage {
     defaults
   }
 
-  /// Opens the dialog for a new automation, or for changing a saved one.
+  /// Shows the editor for a new automation, or for changing a saved one.
   fn edit(&mut self, original: Option<Automation>, window: &mut Window, cx: &mut Context<Self>) {
+    // A draft of the same automation is taken up where it was left.
+    let wanted = original.as_ref().map(|automation| &automation.id);
+    if let Some((form, _)) = self.draft.as_ref().filter(|(form, _)| form.read(cx).original.as_ref().map(|saved| &saved.id) == wanted) {
+      let (form, projects) = (form.clone(), self.projects(cx));
+      // Projects may have been added or removed since the draft was started.
+      form.update(cx, |form, _| form.projects = projects);
+      self.writing = true;
+      cx.notify();
+      return;
+    }
     let (project, agent) = match &original {
       Some(automation) => (automation.project.clone(), automation.agent.clone()),
       None => match self.defaults(window, cx) {
@@ -477,13 +516,18 @@ impl AutomationsPage {
       same_conversation: saved.same_conversation,
       original,
     });
-    // The form draws its own header, so that the close button lines up with the title.
-    // It is the dialog's content rather than a child, because a child is scrolled as a whole and would take the buttons along.
-    window.open_dialog(cx, move |dialog, _, _| {
-      let form = form.clone();
-      dialog.centered_modal().width(MODAL_WIDE).close_button(false).content(move |content, _, _| content.min_h_0().child(form.clone()))
+    let ended = cx.subscribe_in(&form, window, |this, _, event: &FormEvent, window, cx| {
+      // What was just saved is what gets shown.
+      if let FormEvent::Saved(id) = event {
+        this.selected = Some(id.clone());
+      }
+      (this.draft, this.writing) = (None, false);
+      this.focus.focus(window, cx);
+      cx.notify();
     });
-    // Deferred, so that the dialog has taken the keyboard before the name asks for it.
+    (self.draft, self.writing) = (Some((form, ended)), true);
+    cx.notify();
+    // Deferred, so that the editor is on the screen before the name asks for the keyboard.
     window.defer(cx, move |window, cx| focused.update(cx, |name, cx| name.focus(window, cx)));
   }
 
@@ -499,10 +543,15 @@ impl AutomationsPage {
   /// Asks before an automation is deleted: it cannot be brought back.
   fn confirm_delete(&mut self, automation: &Automation, window: &mut Window, cx: &mut Context<Self>) {
     let (store, id, name) = (self.store.clone(), automation.id.clone(), automation.name.clone());
+    let page = cx.weak_entity();
     window.open_alert_dialog(cx, move |alert, _, _| {
-      let (store, id) = (store.clone(), id.clone());
+      let (store, id, page) = (store.clone(), id.clone(), page.clone());
       alert.centered_modal().title(trf("autoDeleteName", &[&name])).description(tr("autoConversationsStayFailed")).show_cancel(true).on_ok(
         move |_, _, cx| {
+          // A draft of it would bring it back when saved.
+          let _ = page.update(cx, |page, cx| {
+            page.draft.take_if(|(form, _)| form.read(cx).original.as_ref().is_some_and(|saved| saved.id == id));
+          });
           update_agents(&store, cx, |agents| agents.automations.retain(|other| other.id != id));
           true
         },
@@ -535,25 +584,27 @@ impl AutomationsPage {
           .child(div().w_full().truncate().text_size(FONT_SIZE_SM).text_color(color).child(state)),
       )
       .on_click(cx.listener(move |this, _, _, cx| {
-        this.selected = Some(id.clone());
+        (this.selected, this.writing) = (Some(id.clone()), false);
         cx.notify();
       }))
   }
 
   /// The left column: the heading, the button for a new automation and the saved ones.
   fn render_list(&self, automations: &[Automation], palette: &Colors, cx: &mut Context<Self>) -> impl IntoElement {
+    // While the editor is shown, the list marks what it is writing instead of what was chosen before.
+    let writing = self.draft.as_ref().filter(|_| self.writing).map(|(form, _)| form.read(cx).original.as_ref().map(|saved| saved.id.clone()));
+    let marked = writing.clone().unwrap_or_else(|| self.selected.clone());
     let new = Button::new("automation-new")
       .ghost()
+      .selected(writing == Some(None))
       .small()
       .w_full()
       .justify_start()
       .icon(Icon::empty().path("icons/plus.svg"))
       .label(tr("autoNewAutomation"))
       .on_click(cx.listener(|this, _, window, cx| this.edit(None, window, cx)));
-    let items: Vec<AnyElement> = automations
-      .iter()
-      .map(|automation| self.list_item(automation, self.selected.as_ref() == Some(&automation.id), cx).into_any_element())
-      .collect();
+    let items: Vec<AnyElement> =
+      automations.iter().map(|automation| self.list_item(automation, marked.as_ref() == Some(&automation.id), cx).into_any_element()).collect();
     let none = items.is_empty().then(|| div().py_6().text_center().text_color(palette.text_secondary).child(tr("autoNoAutomationsYet")));
     v_flex()
       .w_64()
@@ -561,6 +612,8 @@ impl AutomationsPage {
       .h_full()
       .border_r_1()
       .border_color(palette.border)
+      // The column beside the rail has the rail's fill, like the lists of the other pages.
+      .bg(crate::theme::surface(palette.rail, cx))
       .child(div().px_4().pt_3().pb_2().text_lg().font_weight(FontWeight::SEMIBOLD).child(tr("commonAutomations")))
       .child(div().px_2().child(new))
       .child(v_flex().id("automation-list").flex_1().min_h_0().overflow_y_scroll().gap_0p5().p_2().children(items).children(none))
@@ -682,7 +735,7 @@ impl AutomationsPage {
   }
 }
 
-// Draw the list at the left and, beside it, the chosen automation or the introduction.
+// Draw the list at the left and, beside it, the editor, the chosen automation or the introduction.
 impl Render for AutomationsPage {
   fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let palette = colors(cx);
@@ -690,13 +743,16 @@ impl Render for AutomationsPage {
     let projects = self.projects(cx);
     let chosen = automations.iter().find(|automation| self.selected.as_ref() == Some(&automation.id)).cloned();
     let list = self.render_list(&automations, &palette, cx);
-    let main = match chosen {
-      Some(automation) => self.render_detail(automation, &projects, cx),
-      None => self.render_introduction(cx),
+    let editor = self.draft.as_ref().filter(|_| self.writing).map(|(form, _)| form.clone().into_any_element());
+    let main = match (editor, chosen) {
+      (Some(editor), _) => editor,
+      (None, Some(automation)) => self.render_detail(automation, &projects, cx),
+      (None, None) => self.render_introduction(cx),
     };
     h_flex()
       .id("automations-view")
       .test_support()
+      .track_focus(&self.focus)
       .size_full()
       .items_start()
       .overflow_hidden()
