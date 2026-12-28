@@ -265,6 +265,12 @@ pub trait Panel: Send {
     None
   }
 
+  /// How often the app sends [`Event::Refresh`] while the view is the one shown in the front window, for a panel whose data changes on
+  /// its own within seconds; `None` for the ordinary, much slower refresh. It is asked after every event. Since contract 1.7.
+  fn refresh_every(&self) -> Option<std::time::Duration> {
+    None
+  }
+
   /// A short text to show on the row that `event` concerns while the panel works on it, such as "Starting…". An empty text shows only
   /// a small spinner on the row, and leaves the row's own words as they are.
   fn pending(&self, _event: &Event) -> Option<&'static str> {

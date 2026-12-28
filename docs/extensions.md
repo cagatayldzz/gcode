@@ -13,12 +13,12 @@ does not download or interpret anything: extensions are compiled in, and the use
  crates/extensions     the contract: Extension, Panel, Host, Event, Effect, View, Node, Task, Enablement, Registry
    ▲
    │ depends on the contract only
- extensions/<id>       one crate per extension: automations, notes, simulator
+ extensions/<id>       one crate per extension: automations, notes, simulator, spotify
 ```
 
 ## Contract version
 
-The contract is versioned apart from the app: `CONTRACT` in `crates/extensions/src/contract.rs`, now **1.6**. An extension's own
+The contract is versioned apart from the app: `CONTRACT` in `crates/extensions/src/contract.rs`, now **1.7**. An extension's own
 `version` is unrelated.
 
 - An extension needs `1.0` unless it says otherwise with `Info::requires`. It says so when it uses something added later.
@@ -39,6 +39,7 @@ The contract is versioned apart from the app: `CONTRACT` in `crates/extensions/s
 | 1.4 | the nodes `Title` and `Post` |
 | 1.5 | `Host::write_refusals` and `WriteRefusals`: what the token is known not to allow, before it is tried |
 | 1.6 | `Host::update_data`: changes the saved document as one step, for data that something besides the panel writes |
+| 1.7 | `Panel::refresh_every`: a panel whose data changes within seconds is refreshed that often while it is shown |
 
 Third-party loading, isolation, permissions and distribution are designed in
 [Third-party extensions](./extensions-third-party.md) and not built.
@@ -49,8 +50,8 @@ Third-party loading, isolation, permissions and distribution are designed in
 | --- | --- |
 | `Extension` | `info()` (identity, text, icon, version, whether it needs a restart, what it contributes) and an optional `panel()` |
 | `Info` | `Info::new(id, name, description, publisher, version, icon)` with `.restart()`, `.contributes(&[..])`, `.requires(..)`, `.planned()` |
-| `Panel` | the state machine of a panel: `update(&Event, &Fields, &dyn Host) -> Vec<Effect>`, then `view() -> View`; also `badge()` and `pending()` |
-| `Event` | `Init`, `Refresh` (a quiet nudge when the window comes to the front and every minute while it is: panels that show a service's data read it again, keeping the user's choice and drafts), `Click`, `Select`, `Tab`, `Input`, `Menu` (an action of a row's context menu), `Attach` (an image pasted or picked), `File` (a picked file), `Load` (slow work queued by the panel) |
+| `Panel` | the state machine of a panel: `update(&Event, &Fields, &dyn Host) -> Vec<Effect>`, then `view() -> View`; also `badge()`, `pending()` and `refresh_every()` |
+| `Event` | `Init`, `Refresh` (a quiet nudge when the window comes to the front and every minute while it is (a panel's own `refresh_every` while its view is shown): panels that show a service's data read it again, keeping the user's choice and drafts), `Click`, `Select`, `Tab`, `Input`, `Menu` (an action of a row's context menu), `Attach` (an image pasted or picked), `File` (a picked file), `Load` (slow work queued by the panel) |
 | `Effect` | `Notify`, `Error`, `Copy`, `OpenUrl`, `OpenAccounts`, `AskTrust`, `PickImage`, `PickFile`, `Queue`, `ShowDevice`, `Task` (a long job in a dialog) |
 | `Host` | what a panel may ask the app for: `repository()`, `login()`, `request()` to that repository's service, `write_refusals()`, `load_data()` and `save_data()` (a saved document per project), `save_attachment()` (an image kept next to it, in `<id>/<project key>.files/`) |
 | `View`, `Node` | the declarative tree a panel returns (`column`, `row`, `text`, `markdown`, `button`, `input`, `tabs`, `list`, `item`, `entry`, `segments`, `menu_button`, `timeline`, `reading`, `split`, …); `ws-ui` draws it with the app's own components, so every extension looks like the app |
@@ -83,8 +84,22 @@ once (an installed extension that was not disabled becomes enabled) and then rem
 | `ws-automations` | ready-made and scheduled agent tasks; only the switch lives in the crate: the page and the schedule need conversations, accounts and trust, which the contract does not offer, so they are in `ws-ui` and check the id `automations` | no |
 | `ws-notes` | notes about the open project: a list in the sidebar, an editor in the main area with a Markdown preview and pasted or picked images, saved per project | no |
 | `ws-simulator` | iOS simulators and Android virtual devices: list, start, create, rename, wipe, delete, runtimes and system images; the Android SDK setup is a `Task` written in Rust | no |
+| `ws-spotify` | what the Spotify app of this computer plays, with play, skip, shuffle, repeat, volume and playing a pasted link | no |
 
-Spotify, YouTube Music, Actions and Scanning are announced as `planned` entries and do nothing yet.
+YouTube Music, Actions and Scanning are announced as `planned` entries and do nothing yet.
+
+## Spotify
+
+The first stage drives the installed app with AppleScript (`extensions/spotify/src/spotify.applescript`): no Spotify developer
+account, sign-in or Premium, and macOS only. macOS asks once whether the app may control Spotify (`NSAppleEventsUsageDescription`, and
+the `apple-events` entitlement of a notarized build). The panel needs no project capability, since nothing of the project is used.
+
+Planned next, in this order:
+
+1. Cover art, which needs a picture node in the contract.
+2. Playlists, search and the queue through the Spotify Web API (sign-in with PKCE). Development-mode apps allow only five users and
+   need a Premium owner, so each user would enter the client ID of their own Spotify app.
+3. Linux, through MPRIS.
 
 ## Adding an extension
 

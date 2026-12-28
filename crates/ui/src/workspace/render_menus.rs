@@ -87,19 +87,9 @@ impl Workspace {
       let list_height = (menu_height - px(64.)).min(BRANCH_LIST_MAX_HEIGHT);
       let body = match tab {
         BranchTab::Branches => {
-          // Sections: the default branch, the starred branches, the five most recently changed, then the rest.
           let visible: Vec<ws_git::BranchEntry> =
             branches.into_iter().filter(|entry| lowered.is_empty() || entry.name.to_lowercase().contains(&lowered)).collect();
-          // The default branch is always the first section, even when it is starred.
-          let (defaults, rest): (Vec<_>, Vec<_>) = visible.into_iter().partition(|entry| entry.default);
-          let (favorites, rest): (Vec<_>, Vec<_>) = rest.into_iter().partition(|entry| starred.contains(&entry.name));
-          let mut newest: Vec<&ws_git::BranchEntry> = rest.iter().collect();
-          newest.sort_by_key(|entry| std::cmp::Reverse(entry.time));
-          let recent_names: Vec<String> = newest.into_iter().take(RECENT_BRANCHES).map(|entry| entry.name.clone()).collect();
-          let (mut recent, mut others): (Vec<_>, Vec<_>) = rest.into_iter().partition(|entry| recent_names.contains(&entry.name));
-          // The newest first, in the recent branches and among the others; a branch with no known time goes last.
-          recent.sort_by_key(|entry| std::cmp::Reverse(entry.time));
-          others.sort_by_key(|entry| std::cmp::Reverse(entry.time));
+          let sections = branch_sections(visible, &starred);
           let make_row = |entry: &ws_git::BranchEntry| -> AnyElement {
             let ws_git::BranchEntry { name, remote, time, default, gone } = entry.clone();
             let favorite = starred.contains(&name);
@@ -126,19 +116,14 @@ impl Workspace {
               .when(selected, |row| row.bg(palette.selected))
               .hover(|row| row.bg(if selected { palette.selected_hover } else { palette.hover }))
               // The default branch has a fixed position at the top of this picker.
-              .when(!default, |row| row.child(branch_favorite_button(&name, favorite, cx)))
-              // The default branch is marked with a house, where the others have a star, so that it stands out at the top of the list.
-              .when(default, |row| {
-                row.child(
-                  div()
-                    .size_6()
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(Icon::empty().path("icons/house.svg").size_4().text_color(palette.accent)),
-                )
+              .when(!default, |row| {
+                let (workspace, branch) = (menu_workspace.clone(), name.clone());
+                row.child(branch_favorite_button(&name, favorite, cx, move |_, _, cx| {
+                  workspace.update(cx, |this, cx| this.toggle_favorite_branch(&branch, cx))
+                }))
               })
+              // The default branch is marked with a house, where the others have a star, so that it stands out at the top of the list.
+              .when(default, |row| row.child(branch_home_mark(cx)))
               .child(Label::new(name.clone()).flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis())
               // When work last landed on the branch: its latest commit.
               .when_some(time, |row, time| {
@@ -192,27 +177,13 @@ impl Workspace {
           };
           let mut rows: Vec<AnyElement> = Vec::new();
           // The default branch is the first row and needs no heading; it gets room above it instead, as the last row has below.
-          let starts_with_row = !defaults.is_empty();
-          let sections = [
-            (None, defaults),
-            (Some(tr("commonFavorites")), favorites),
-            (Some(tr("commonRecentBranches")), recent),
-            (Some(tr("commonOtherBranches")), others),
-          ];
+          let starts_with_row = !sections[0].1.is_empty();
           for (label, entries) in sections {
             if entries.is_empty() {
               continue;
             }
             if let Some(label) = label {
-              rows.push(
-                Label::new(label)
-                  .px_3()
-                  .pt_2()
-                  .text_size(FONT_SIZE_SM)
-                  .font_weight(FontWeight::SEMIBOLD)
-                  .text_color(theme.muted_foreground)
-                  .into_any_element(),
-              );
+              rows.push(branch_section_label(label, cx).px_3().pt_2().into_any_element());
             }
             rows.extend(entries.iter().map(&make_row));
           }

@@ -8,8 +8,9 @@ Features that not everyone needs are extensions. Choose **Extensions** on the ra
 | **Automations** | [Ready-made and scheduled assistant tasks](./settings.md#automations). |
 | **Notes** | Notes about the open project, saved on this computer, with pinning and search. |
 | **Simulator** | [iOS simulators and Android virtual devices](./devices.md). |
+| **Spotify** | What the Spotify app is playing, with play, skip, shuffle, repeat, volume and pasted links. macOS only; allow the app to control Spotify when macOS asks. |
 
-Other names marked as planned in the list, such as Spotify or Actions, do nothing yet.
+Other names marked as planned in the list, such as YouTube Music or Actions, do nothing yet.
 
 A project can suggest extensions in [`.gcode/extensions.json`](./project-folder.md#extensionsjson). They are marked **Recommended**;
 nothing is enabled for you.

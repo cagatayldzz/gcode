@@ -55,7 +55,8 @@ for helper in "$app_dir/Contents/Resources/TypeScript/lib/tsc" "$app_dir/Content
     codesign --force --sign "$identity" --keychain "$keychain_path" --options runtime --timestamp "$helper"
   fi
 done
-codesign --force --sign "$identity" --keychain "$keychain_path" --options runtime --timestamp "$app_dir"
+codesign --force --sign "$identity" --keychain "$keychain_path" --options runtime --timestamp \
+  --entitlements "$(dirname "${BASH_SOURCE[0]}")/../../apps/gcode-desktop/resources/app.entitlements" "$app_dir"
 codesign --verify --deep --strict --verbose=2 "$app_dir"
 
 # Submit an archive to the notary service, then staple the accepted ticket to the distributable app.

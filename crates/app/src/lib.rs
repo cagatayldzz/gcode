@@ -21,9 +21,8 @@ const LAUNCH_SETTLE: std::time::Duration = std::time::Duration::from_secs(3);
 /// the sketches at the end are announced and do nothing yet.
 pub fn extensions() -> Registry {
   let sketch = |id, name, description, icon| ws_extensions::planned(Info::new(id, name, description, "gcode", "0.0.0", icon));
-  let built: [Arc<dyn Extension>; 3] = [ws_automations::extension(), ws_notes::extension(), ws_simulator::extension()];
+  let built: [Arc<dyn Extension>; 4] = [ws_automations::extension(), ws_notes::extension(), ws_simulator::extension(), ws_spotify::extension()];
   Registry::new(built.into_iter().chain([
-    sketch("spotify", "Spotify", "Spotify, inside the app. In development.", "icons/music.svg"),
     sketch("youtube-music", "YouTube Music", "YouTube Music, inside the app. In development.", "icons/headphones.svg"),
     sketch(
       "actions",
@@ -147,6 +146,9 @@ pub fn run() {
       bind("down", SelectNextRow, Some("ChangesList")),
       bind("up", SelectPreviousRow, Some("HistoryList")),
       bind("down", SelectNextRow, Some("HistoryList")),
+      // The changed files of the right panel.
+      bind("up", SelectPreviousRow, Some("SideDiffList")),
+      bind("down", SelectNextRow, Some("SideDiffList")),
       bind("cmd-shift-m", MentionProjects, None),
       bind("cmd-enter", OpenSearchResults, Some("ProjectSearch")),
       // The terminal's own: they act on the selection and the screen of the shell that has the keyboard.

@@ -55,8 +55,8 @@ order:
 1. **Actions** (the `planned` entry): runs of the repository's CI. Uses only `repository-read`, so it also proves the contract
    against a second service integration.
 2. **Scanning**: needs processes and project files, which only a built-in extension may have.
-3. **Spotify** and **YouTube Music**: remain announced; they need account flows that no capability offers yet and do not serve
-   the core work of the app.
+3. **YouTube Music**: remains announced; it needs an account flow that no capability offers yet and does not serve the core work
+   of the app. **Spotify** controls the installed app and needs none ([Extensions](./extensions.md#spotify)).
 
 The runtime is worth building when someone needs an integration that should not live in this repository. Before that: publish
 the WIT file, move one built-in (Notes, which only needs `own-data`) onto it, and measure the cost in size and start time.

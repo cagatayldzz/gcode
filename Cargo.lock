@@ -11573,6 +11573,7 @@ dependencies = [
  "ws-notes",
  "ws-product",
  "ws-simulator",
+ "ws-spotify",
  "ws-storage",
  "ws-ui",
  "ws-updater",
@@ -11832,6 +11833,15 @@ dependencies = [
  "ws-extensions",
  "ws-process",
  "ws-storage",
+]
+
+[[package]]
+name = "ws-spotify"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "ws-extensions",
+ "ws-process",
 ]
 
 [[package]]

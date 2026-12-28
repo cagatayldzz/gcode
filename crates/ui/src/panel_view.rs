@@ -33,6 +33,7 @@ use gpui_kit::{
   *,
 };
 use serde_json::Value;
+use std::time::Duration;
 use std::{
   collections::{HashMap, HashSet, VecDeque},
   path::PathBuf,
@@ -265,6 +266,7 @@ type SharedPanel = Arc<Mutex<Box<dyn Panel>>>;
 struct Outcome {
   view: View,
   badge: Option<usize>,
+  refresh_every: Option<Duration>,
   effects: Vec<Effect>,
 }
 
@@ -280,6 +282,8 @@ struct Slot {
   busy: bool,
   /// The row a selection is still running on, with the text the panel gave it.
   pending_row: Option<(String, &'static str)>,
+  /// How often the panel wants to be refreshed while it is shown.
+  refresh_every: Option<Duration>,
   /// Where the panel was last told it is; it is asked to start again when that changes.
   place: Option<Place>,
   /// The text fields of this project's view, so that what was typed in one project never shows in another's.
@@ -301,6 +305,7 @@ impl Slot {
       queue: VecDeque::new(),
       busy: false,
       pending_row: None,
+      refresh_every: None,
       place: None,
       fields: HashMap::new(),
       supplied: HashMap::new(),
@@ -322,6 +327,8 @@ pub(crate) struct PanelView {
   slot: Slot,
   /// The slots of the projects that were left, which come back as they were when the project is opened again.
   away: HashMap<Option<PathBuf>, Slot>,
+  /// The timer of a panel that asks to be refreshed often, with its interval; none for the other panels.
+  poll: Option<(Duration, Task<()>)>,
 }
 
 /// What a view asks of the workspace that holds it.
@@ -332,6 +339,8 @@ pub(crate) enum PanelViewEvent {
   OpenAccounts,
   /// The panel was refused a capability and asks the user to trust the project.
   AskTrust,
+  /// The interval the panel asked for has passed.
+  RefreshDue,
   /// The panel asks the window to show an iOS simulator's screen.
   ShowDevice { id: String, name: String, detail: String },
 }
@@ -349,6 +358,7 @@ impl PanelView {
       project: None,
       slot: Slot::new(extension, spec.create),
       away: HashMap::new(),
+      poll: None,
     };
     this.sync_fields(window, cx);
     this
@@ -383,6 +393,7 @@ impl PanelView {
       .detach();
       // Events that were waiting when the project was left start again now that it is shown.
       self.pump(cx);
+      self.sync_poll(cx);
     }
     self.slot.host.set(&place, accounts);
     if self.slot.place.as_ref() != Some(&place) {
@@ -393,6 +404,24 @@ impl PanelView {
       self.refresh(cx);
     }
     cx.notify();
+  }
+
+  /// Starts, changes or stops the timer to match what the shown panel asks for. The timer only says that a refresh is due: the window
+  /// knows whether this view is on screen.
+  fn sync_poll(&mut self, cx: &mut Context<Self>) {
+    let wanted = self.slot.refresh_every;
+    if self.poll.as_ref().map(|(every, _)| *every) == wanted {
+      return;
+    }
+    self.poll = wanted.map(|every| {
+      let task = cx.spawn(async move |this, cx| loop {
+        cx.background_executor().timer(every).await;
+        if this.update(cx, |_, cx| cx.emit(PanelViewEvent::RefreshDue)).is_err() {
+          break;
+        }
+      });
+      (every, task)
+    });
   }
 
   /// Asks the panel to read its data again, unless it is busy: a quiet nudge must never queue up behind the user's own actions.
@@ -478,7 +507,7 @@ impl PanelView {
     let work = cx.background_executor().spawn(async move {
       let mut panel = panel.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
       let effects = panel.update(&event, &fields, host.as_ref());
-      Outcome { view: panel.view(), badge: panel.badge(), effects }
+      Outcome { view: panel.view(), badge: panel.badge(), refresh_every: panel.refresh_every(), effects }
     });
     let handle = self.window;
     cx.spawn(async move |this, cx| {
@@ -499,9 +528,11 @@ impl PanelView {
       slot.pending_row = None;
       slot.view = outcome.view;
       slot.badge = outcome.badge;
+      slot.refresh_every = outcome.refresh_every;
     }
     if current {
       self.sync_fields(window, cx);
+      self.sync_poll(cx);
     }
     for effect in outcome.effects {
       match effect {

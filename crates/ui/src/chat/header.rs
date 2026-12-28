@@ -111,7 +111,8 @@ impl Chat {
       .h_7()
       .min_w_7()
       .rounded_md()
-      .icon(Icon::empty().path("panel/changes.svg"))
+      // Muted like the icons of the footer's action buttons, so that the numbers beside it are what stands out.
+      .icon(Icon::empty().path("panel/changes.svg").text_color(palette.text_secondary))
       .selected(open)
       .accessibility_label(tr("commonChanges"))
       .tooltip(tr("commonChanges"))

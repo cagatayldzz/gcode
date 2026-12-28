@@ -43,7 +43,14 @@ impl Workspace {
       // A page that appears or goes shows or hides the main area's content.
       let observer = cx.observe(&view, |_, _, cx| cx.notify());
       // The panel cannot open Settings itself, so the window does it when the view asks.
-      let requests = cx.subscribe_in(&view, window, |this, _, event: &PanelViewEvent, window, cx| match event {
+      let requests = cx.subscribe_in(&view, window, |this, view, event: &PanelViewEvent, window, cx| match event {
+        // Only the view the user is looking at, in the window in front, is read this often.
+        PanelViewEvent::RefreshDue => {
+          let shown = this.sidebar_tab == SidebarTab::Contributed && this.active_contributed().is_some_and(|active| active.view == *view);
+          if this.window_active && shown {
+            view.update(cx, |view, cx| view.refresh(cx));
+          }
+        }
         PanelViewEvent::OpenAccounts => this.open_settings_page("Git accounts", window, cx),
         PanelViewEvent::AskTrust => this.trust_project(&TrustProject, window, cx),
         PanelViewEvent::Compose(text) => this.compose_with(text, window, cx),

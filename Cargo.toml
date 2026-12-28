@@ -71,6 +71,7 @@ ws-automations = { path = "extensions/automations" }
 ws-notebook = { path = "crates/notebook" }
 ws-notes = { path = "extensions/notes" }
 ws-simulator = { path = "extensions/simulator" }
+ws-spotify = { path = "extensions/spotify" }
 ws-language = { path = "crates/language" }
 ws-hosting = { path = "crates/hosting" }
 ws-tracker = { path = "crates/tracker" }
