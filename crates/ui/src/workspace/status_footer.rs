@@ -176,8 +176,22 @@ impl Workspace {
     let [five_hours, week] = windows(&self.known_usage(&(assistant.id.clone(), account), cx));
     let line = |window: &LimitWindow| [Some(window.percent()), window.again.map(time_left)].into_iter().flatten().collect::<Vec<_>>().join(" ");
     let said = SharedString::from(format!("{} · {}", line(&five_hours), line(&week)));
-    // The row is shared with the branch: only the shares are written, and the popover tells when each window starts over.
-    let shares = format!("{} · {}", five_hours.percent(), week.percent());
+    // The row is shared with the branch: only the window and its share are written, and the popover tells when each one starts
+    // over. The names of the windows are in the full text color, so that they stand out from the gray shares.
+    let name = |title: &'static str| div().text_color(cx.theme().foreground).child(tr(title));
+    let share = |window: &LimitWindow| format!("({})", window.percent());
+    let shares = h_flex()
+      .min_w_0()
+      .gap_1()
+      .overflow_hidden()
+      .whitespace_nowrap()
+      .text_size(FONT_SIZE_SM)
+      .text_color(palette.text_secondary)
+      .child(name("usageButton5h"))
+      .child(share(&five_hours))
+      .child("-")
+      .child(name("usageButton1w"))
+      .child(share(&week));
     // Under the pointer each share is named, with when its window starts over.
     let explained =
       SharedString::from(format!("{}: {} · {}: {}", tr("footerFiveHourLimit"), line(&five_hours), tr("footerWeeklyLimit"), line(&week)));
@@ -195,7 +209,7 @@ impl Workspace {
           .items_center()
           .child(crate::model_card::agent_icon(assistant.icon.as_deref(), cx).size_3p5())
           .child(h_flex().w_10().child(five_hours.bar(cx)))
-          .child(div().min_w_0().truncate().text_size(FONT_SIZE_SM).text_color(palette.text_secondary).child(shares)),
+          .child(shares),
       );
     let workspace = cx.entity();
     let popover = Popover::new("footer-usage-popover")

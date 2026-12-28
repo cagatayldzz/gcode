@@ -7,6 +7,7 @@ use crate::{
   workspace::{Workspace, TOOLBAR_HEIGHT},
   SwitchProfile,
 };
+use gpui_kit::component::tag::Tag;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
   component::{
@@ -442,8 +443,8 @@ impl ProfileManager {
 }
 
 /// A small label after a profile's name: `tint` is its color.
-fn chip(text: &'static str, tint: Hsla) -> Div {
-  h_flex().px_1p5().rounded_md().bg(tint.opacity(0.14)).text_size(FONT_SIZE_SM).font_weight(FontWeight::MEDIUM).text_color(tint).child(text)
+fn chip(text: &'static str, tint: Hsla) -> Tag {
+  Tag::custom(tint.opacity(0.14), tint, transparent_black()).small().text_size(FONT_SIZE_SM).child(text)
 }
 
 impl Render for ProfileManager {

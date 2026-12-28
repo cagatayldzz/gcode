@@ -353,7 +353,6 @@ impl Workspace {
     Some(
       Button::new("git-next-step")
         .primary()
-        .small()
         .w_full()
         .cursor_pointer()
         .icon(Icon::empty().path(icon))
@@ -371,7 +370,8 @@ impl Workspace {
   /// instead, and nothing when none is due.
   fn render_commit_box(&self, git: &Summary, cx: &mut Context<Self>) -> Option<AnyElement> {
     let palette = colors(cx);
-    let area = v_flex().flex_none().px_3().py_2().gap_1p5().border_t_1().border_color(palette.border);
+    // The box keeps the Kit's regular sizes and even room around it: smaller ones read as squeezed against the window's corner.
+    let area = v_flex().flex_none().p_3().gap_2().border_t_1().border_color(palette.border);
     if git.changed() == 0 {
       return self.render_next_step(git, cx).map(|button| area.child(button).into_any_element());
     }
@@ -391,7 +391,6 @@ impl Workspace {
     // Unfilled, the button and its arrow take the line of the message box over them: the Kit's is darker, and fainter on a button
     // that is off, so the three did not match.
     let commit = Button::new("commit")
-      .small()
       .when(filled, |button| button.primary())
       .when(!filled, |button| button.border_color(palette.border))
       .flex_1()
@@ -406,7 +405,6 @@ impl Workspace {
     let authors = self.recent_authors.clone();
     let undoable = git.status().1;
     let caret = Button::new("commit-split-more")
-      .small()
       .when(filled, |button| button.primary())
       .when(!filled, |button| button.border_color(palette.border))
       .dropdown_caret(true)
@@ -468,7 +466,7 @@ impl Workspace {
             .border_1()
             .border_color(palette.border)
             // One line until the message has more; the room on the right is the generator's.
-            .child(gpui_kit::component::input::Textarea::new(&self.commit_message).small().appearance(false).pr_8())
+            .child(gpui_kit::component::input::Textarea::new(&self.commit_message).appearance(false).pr_8())
             .children(self.commit_generate_control(chosen, cx)),
         )
         .child(h_flex().w_full().gap_1().child(commit).child(caret))

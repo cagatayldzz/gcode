@@ -2,7 +2,6 @@
 //! search that finds a page by the settings on it), and on the right the chosen page as titled cards of rows. A row is a setting's
 //! name and description with its control at the right. It looks like the project settings view and uses the app's own text size.
 
-use crate::components::KeyboardStop as _;
 use crate::menu::MenuButton as _;
 use crate::strings::{tr, trf};
 use crate::{
@@ -31,6 +30,7 @@ use gpui_kit::{
     label::Label,
     menu::PopupMenuItem,
     scroll::{Scrollbar, ScrollbarAxis, ScrollbarMode},
+    sidebar::{Sidebar, SidebarCollapsible, SidebarGroup, SidebarMenu, SidebarMenuItem},
     slider::{Slider, SliderEvent, SliderState},
     switch::Switch,
     v_flex, ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, StyledExt as _,
@@ -241,7 +241,7 @@ impl Page {
       }
       Self::Shortcuts => "keyboard shortcuts keys keymap bindings commands",
       Self::Appearance => "appearance theme opacity transparency glass carbon github vercel azure devops gitlab light dark system color mode font size text code explorer preview",
-      Self::Editor => "auto save minimap files",
+      Self::Editor => "auto save files",
       Self::Terminal => "terminal shell integration history scrollback zsh bash command",
       Self::Commits => "git commit conventional message branch merge pull request turn conversation automatic",
       Self::LanguageServers => "lsp language server rust analyzer typescript python pyright go gopls swift sourcekit clangd c++ install restart",
@@ -442,25 +442,12 @@ impl SettingsWindow {
   }
 
   /// One line of the list on the left.
-  fn nav_item(&self, page: Page, cx: &mut Context<Self>) -> impl IntoElement {
-    let palette = colors(cx);
-    let selected = page == self.page;
-    h_flex()
+  fn nav_item(&self, page: Page, cx: &mut Context<Self>) -> SidebarMenuItem {
+    SidebarMenuItem::new(page.label())
       // The English name keeps the id the same in every language.
       .id(SharedString::from(format!("settings-page-{}", page.english())))
-      .keyboard_row(cx)
-      .aria_label(page.label())
-      .gap_2p5()
-      .mx_3()
-      .px_2()
-      .py_1()
-      .items_center()
-      .rounded_md()
-      .cursor_pointer()
-      .when(selected, |row| row.bg(palette.explorer_selected))
-      .when(!selected, |row| row.hover(|row| row.bg(palette.hover)))
-      .child(tile(page.icon(), cx).size_6().rounded_md())
-      .child(Label::new(page.label()).text_color(if selected { palette.explorer_selected_text } else { palette.text }))
+      .icon(Icon::empty().path(page.icon()))
+      .active(page == self.page)
       .on_click(cx.listener(move |this, _, _, cx| this.select(page, cx)))
   }
 
@@ -468,58 +455,37 @@ impl SettingsWindow {
   fn sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let palette = colors(cx);
     let query = self.query(cx);
-    let mut any = false;
-    let mut list = v_flex().gap_0p5().pb_3();
-    for (heading, pages) in SECTIONS {
-      let shown: Vec<Page> = pages.iter().copied().filter(|page| page.matches(&query)).collect();
-      if shown.is_empty() {
-        continue;
-      }
-      any = true;
-      let title = div()
-        .px_6()
-        .pt_3()
-        .pb_1()
-        .text_size(FONT_SIZE_SM)
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(palette.text_secondary)
-        .child(crate::strings::uppercase(tr(heading)));
-      list = list.child(title).children(shown.into_iter().map(|page| self.nav_item(page, cx)));
-    }
-    v_flex()
-      .size_full()
-      .bg(palette.rail)
+    let groups: Vec<SidebarGroup<SidebarMenu>> = SECTIONS
+      .iter()
+      .filter_map(|(heading, pages)| {
+        let shown: Vec<Page> = pages.iter().copied().filter(|page| page.matches(&query)).collect();
+        (!shown.is_empty()).then(|| {
+          let items: Vec<SidebarMenuItem> = shown.into_iter().map(|page| self.nav_item(page, cx)).collect();
+          SidebarGroup::new(crate::strings::uppercase(tr(heading))).child(SidebarMenu::new().children(items))
+        })
+      })
+      .collect();
+    let search = v_flex()
+      .w_full()
+      .gap_3()
+      .pt_2()
+      // The arrows are unused by a one-line field, so from the search they walk the list of pages.
+      .capture_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| match event.keystroke.key.as_str() {
+        "up" | "down" => {
+          this.step_page(event.keystroke.key == "down", cx);
+          cx.stop_propagation();
+        }
+        _ => {}
+      }))
       .child(
-        v_flex()
-          .gap_3()
-          .px_4()
-          .pt_5()
-          .pb_2()
-          // The arrows are unused by a one-line field, so from the search they walk the list of pages.
-          .capture_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| match event.keystroke.key.as_str() {
-            "up" | "down" => {
-              this.step_page(event.keystroke.key == "down", cx);
-              cx.stop_propagation();
-            }
-            _ => {}
-          }))
-          .child(
-            soft_input(&self.search, cx).bg(palette.surface_alt).prefix(Icon::empty().path("icons/search.svg").size_4()).suffix(
-              Label::new(if cfg!(target_os = "macos") { "⌘F" } else { tr("settingsWindowCtrlF") })
-                .text_size(FONT_SIZE_SM)
-                .text_color(palette.text_secondary),
-            ),
-          ),
+        soft_input(&self.search, cx).bg(palette.surface_alt).prefix(Icon::empty().path("icons/search.svg").size_4()).suffix(
+          Label::new(if cfg!(target_os = "macos") { "⌘F" } else { tr("settingsWindowCtrlF") })
+            .text_size(FONT_SIZE_SM)
+            .text_color(palette.text_secondary),
+        ),
       )
-      .child(
-        div()
-          .id("settings-pages")
-          .flex_1()
-          .min_h_0()
-          .overflow_y_scroll()
-          .child(list)
-          .when(!any, |column| column.child(div().px_6().py_2().text_color(palette.text_secondary).child(tr("settingsNoSettings")))),
-      )
+      .when(groups.is_empty(), |column| column.child(div().px_2().text_color(palette.text_secondary).child(tr("settingsNoSettings"))));
+    Sidebar::new("settings-pages").collapsible(SidebarCollapsible::None).w_full().border_r_0().bg(palette.rail).header(search).children(groups)
   }
 
   /// One of a row of choices: filled with the accent while chosen, outlined otherwise.
@@ -890,7 +856,6 @@ impl SettingsWindow {
       Page::Editor => |preferences| {
         let defaults = Preferences::default();
         preferences.auto_save = defaults.auto_save;
-        preferences.hide_minimap = defaults.hide_minimap;
       },
       Page::Terminal => |preferences| {
         let defaults = Preferences::default();

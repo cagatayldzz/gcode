@@ -6,6 +6,7 @@ use crate::components::KeyboardStop as _;
 use crate::strings::{tr, trf};
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::resizable::{h_resizable, resizable_panel};
+use gpui_kit::component::stepper::{Stepper, StepperItem};
 
 /// What a check of one platform found: still running, available (with a line to show), or missing (with the reason).
 #[derive(Clone, PartialEq)]
@@ -60,37 +61,16 @@ impl DeviceSetup {
     cx.notify();
   }
 
-  /// One mark of the stepper: a number, or a check once its step is behind, and the name of the step.
-  fn stepper_item(&self, position: usize, cx: &App) -> impl IntoElement {
-    let theme = cx.theme();
-    let done = position < self.step;
-    let current = position == self.step;
-    h_flex()
-      .flex_1()
-      .h_9()
-      .px_2()
-      .gap_2()
-      .items_center()
-      .rounded_md()
-      .when(current, |item| item.bg(crate::theme::raised(colors(cx).surface_alt, cx)))
-      .child(
-        div()
-          .size_5()
-          .flex_none()
-          .flex()
-          .items_center()
-          .justify_center()
-          .rounded_full()
-          .text_xs()
-          .bg(if done { theme.primary } else { theme.muted.opacity(0.5) })
-          .text_color(if done { theme.primary_foreground } else { theme.muted_foreground })
-          .child(if done {
-            Icon::new(IconName::Check).size_3().into_any_element()
-          } else {
-            SharedString::from((position + 1).to_string()).into_any_element()
-          }),
-      )
-      .child(Label::new(tr(STEPS[position])).text_color(if current { theme.foreground } else { theme.muted_foreground }))
+  /// The steps of the setup: a check stands for the number of a step that is behind.
+  fn steps(&self) -> Stepper {
+    Stepper::new("device-setup-steps").small().selected_index(self.step).items(STEPS.iter().enumerate().map(|(position, name)| {
+      let item = StepperItem::new().child(tr(name));
+      if position < self.step {
+        item.icon(IconName::Check)
+      } else {
+        item
+      }
+    }))
   }
 
   /// A platform's card: a mark for what the check found, its name and the line under it.
@@ -225,20 +205,7 @@ impl Render for DeviceSetup {
             let _ = workspace.update(cx, |workspace, cx| workspace.finish_device_setup(window, cx));
           }),
       );
-    v_flex()
-      .gap_4()
-      .child(div().text_color(muted).child(tr("deviceReviewRuns")))
-      .child(
-        h_flex()
-          .w_full()
-          .gap_1()
-          .p_1()
-          .rounded_md()
-          .bg(crate::theme::raised(colors(cx).surface, cx))
-          .children((0..STEPS.len()).map(|position| self.stepper_item(position, cx))),
-      )
-      .child(body)
-      .child(footer)
+    v_flex().gap_4().child(div().text_color(muted).child(tr("deviceReviewRuns"))).child(self.steps()).child(body).child(footer)
   }
 }
 
@@ -334,6 +301,8 @@ impl Workspace {
     } else if let Some(side) = self.side_mut(cx) {
       if !side.devices {
         side.device_before = open;
+        // Opened again, they start in the panel.
+        side.beside.take_if(|beside| *beside == super::beside::Beside::Devices);
       }
       side.devices = true;
       (side.browser, side.shell, side.view) = (None, None, None);
@@ -503,13 +472,33 @@ impl Workspace {
         .child(side_close_button(move |_, _, cx| close.update(cx, |this, cx| this.set_side_open(false, cx)))),
     );
     // Maximized, the panel takes the place of the messages; otherwise the line between them can be dragged.
+    let beside = self.render_beside(cx);
     if maximized {
-      return match self.side_file_column(cx) {
-        Some(file) => h_resizable("chat-side-file-full")
+      return match (beside, self.side_file_column(cx)) {
+        (Some(beside), Some(file)) => h_resizable("chat-side-beside-file-full")
+          .child(resizable_panel().size_range(rem * 14.0..Pixels::MAX).child(panel))
+          .child(resizable_panel().size_range(rem * 14.0..Pixels::MAX).child(beside))
+          .child(resizable_panel().size_range(rem * 18.0..Pixels::MAX).child(file))
+          .into_any_element(),
+        (Some(beside), None) => h_resizable("chat-side-beside-full")
+          .child(resizable_panel().size_range(rem * 14.0..Pixels::MAX).child(panel))
+          .child(resizable_panel().size_range(rem * 14.0..Pixels::MAX).child(beside))
+          .into_any_element(),
+        (None, Some(file)) => h_resizable("chat-side-file-full")
           .child(resizable_panel().size(rem * 22.).size_range(rem * 14.0..Pixels::MAX).child(panel))
           .child(resizable_panel().size_range(rem * 18.0..Pixels::MAX).child(file))
           .into_any_element(),
-        None => panel.into_any_element(),
+        (None, None) => panel.into_any_element(),
+      };
+    }
+    if let Some(beside) = beside {
+      let split = h_resizable("chat-side-beside-split")
+        .child(resizable_panel().size_range(rem * 18.0..Pixels::MAX).child(chat))
+        .child(resizable_panel().size(rem * 20.).size_range(rem * 14.0..Pixels::MAX).child(panel))
+        .child(resizable_panel().size(rem * 20.).size_range(rem * 14.0..Pixels::MAX).child(beside));
+      return match self.side_file_column(cx) {
+        Some(file) => split.child(resizable_panel().size(rem * 24.).size_range(rem * 18.0..Pixels::MAX).child(file)).into_any_element(),
+        None => split.into_any_element(),
       };
     }
     // A file chosen in the changes opens at the right of the panel. The split has a name of its own then, so that the widths the

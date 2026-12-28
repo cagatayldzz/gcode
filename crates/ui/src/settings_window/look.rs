@@ -2,6 +2,7 @@
 //! place a list says it is empty.
 
 use crate::theme::{colors, FONT_SIZE_SM};
+use gpui_kit::component::tag::Tag;
 use gpui_kit::{
   component::{
     empty::{Empty, EmptyHeader, EmptyMedia, EmptyTitle},
@@ -31,18 +32,9 @@ pub(crate) fn letter_tile(name: &str, cx: &App) -> Div {
 }
 
 /// A short word about something, in a quiet pill.
-pub(crate) fn badge(text: impl Into<SharedString>, cx: &App) -> Div {
+pub(crate) fn badge(text: impl Into<SharedString>, cx: &App) -> Tag {
   let palette = colors(cx);
-  div()
-    .flex_none()
-    .px_2()
-    .py_0p5()
-    .rounded_full()
-    .bg(palette.surface_alt)
-    .text_color(palette.text_secondary)
-    .text_size(FONT_SIZE_SM)
-    .font_weight(FontWeight::MEDIUM)
-    .child(text.into())
+  Tag::custom(palette.surface_alt, palette.text_secondary, transparent_black()).rounded_full().flex_none().text_size(FONT_SIZE_SM).child(text.into())
 }
 
 /// What a list shows while it holds nothing: the page's icon over a few words.

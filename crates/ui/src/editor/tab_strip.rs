@@ -4,13 +4,10 @@ use super::{BreadcrumbClicked, EditorPanel, EditorTabAction, FileLocation, FileL
 use crate::components::strip;
 use crate::menu::MenuOnRightClick as _;
 use crate::strings::tr;
+use gpui_kit::component::breadcrumb::{Breadcrumb, BreadcrumbItem};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-  component::{
-    button::{Button, ButtonVariants as _},
-    menu::PopupMenuItem,
-    ActiveTheme as _, Icon, IconName, Sizable as _,
-  },
+  component::{menu::PopupMenuItem, Icon},
   *,
 };
 use std::{path::Path, path::PathBuf};
@@ -18,14 +15,22 @@ use std::{path::Path, path::PathBuf};
 impl EditorPanel {
   /// The path of the open file under the tabs: its icon, the folders in a quiet color and the name set apart from them.
   pub(super) fn render_breadcrumb(&self, path: &Path, cx: &mut Context<Self>) -> impl IntoElement {
-    let muted = cx.theme().muted_foreground;
     let relative = self.root.as_deref().and_then(|root| path.strip_prefix(root).ok()).unwrap_or(path);
     // The part of the path above the shown steps, so each step knows the whole path it stands for.
     let mut shown = path.ancestors().nth(relative.components().count()).map(Path::to_path_buf).unwrap_or_default();
-    let parts: Vec<_> = relative.components().collect();
-    let last = parts.len().saturating_sub(1);
-    let mut row = gpui_kit::component::h_flex()
+    // Each step opens the tree at the path it stands for.
+    let steps: Vec<BreadcrumbItem> = relative
+      .components()
+      .map(|part| {
+        shown.push(part);
+        let target = shown.clone();
+        BreadcrumbItem::new(part.as_os_str().to_string_lossy().into_owned())
+          .on_click(cx.listener(move |_, _, _, cx| cx.emit(BreadcrumbClicked(target.clone()))))
+      })
+      .collect();
+    gpui_kit::component::h_flex()
       .id("breadcrumb")
+      .test_support()
       .flex_none()
       .h_6()
       // The icon stands under the icon of the first tab.
@@ -35,31 +40,8 @@ impl EditorPanel {
       .items_center()
       .overflow_hidden()
       .whitespace_nowrap()
-      .text_size(crate::theme::FONT_SIZE_SM)
-      .text_color(muted);
-    row = row.child(crate::file_icons::render(path, cx));
-    for (index, part) in parts.into_iter().enumerate() {
-      shown.push(part);
-      // The folders are parted by a small mark; a wider arrow leads to the file itself.
-      if index == last && index > 0 {
-        row = row.child(Icon::new(IconName::ChevronRight).size_3());
-      } else if index > 0 {
-        row = row.child(div().child("›"));
-      }
-      let target = shown.clone();
-      let name = part.as_os_str().to_string_lossy().into_owned();
-      let step = Button::new(SharedString::from(format!("breadcrumb:{}", target.display())))
-        .ghost()
-        .xsmall()
-        .tooltip(tr("tabStripShowInExplorer"))
-        .on_click(cx.listener(move |_, _, _, cx| cx.emit(BreadcrumbClicked(target.clone()))));
-      row = row.child(if index == last {
-        step.child(div().font_weight(FontWeight::SEMIBOLD).text_color(cx.theme().foreground).child(name))
-      } else {
-        step.child(div().text_color(muted).child(name))
-      });
-    }
-    row
+      .child(crate::file_icons::render(path, cx))
+      .child(Breadcrumb::new().text_size(crate::theme::FONT_SIZE_SM).children(steps))
   }
 
   /// The tab bar, drawn by the panel itself so the first tab sits at the edge of the pane.
@@ -156,6 +138,8 @@ impl EditorPanel {
     });
     // Scroll only the tab list so group controls remain available when many files are open.
     strip(cx)
+      // The same height as the row of tabs of the side panel, so that the lines under the two meet.
+      .when(self.side_column, |row| row.h_10())
       .when(!self.strip_line || self.tabs.items.is_empty(), |row| row.border_b_0())
       .child(
         gpui_kit::component::h_flex()

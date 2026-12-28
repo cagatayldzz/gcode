@@ -3,7 +3,7 @@
 use crate::close_order::CloseOrder;
 use crate::disk_seen::SeenFiles;
 use crate::find_bar::FindBar;
-use crate::minimap::{line_styles, Minimap};
+use crate::line_styles::line_styles;
 use crate::model_viewer::ModelViewer;
 use crate::strings::{tr, trf};
 pub(crate) use crate::syntax::language_for;
@@ -120,7 +120,8 @@ struct ReadyFile {
   _theme: Subscription,
   /// The approved language server’s symbol overlay, allocated on the first result.
   semantic: Option<semantic_colors::SemanticColors>,
-  minimap: Entity<Minimap>,
+  /// The scroll limit last applied for the folded lines.
+  fold_limit: Rc<std::cell::Cell<Option<Pixels>>>,
   git: git_changes::GitChanges,
   git_preview: Option<git_changes::GitPreview>,
   dirty: bool,
@@ -280,6 +281,9 @@ pub(crate) struct EditorPanel {
   tabs: Tabs,
   /// Profile settings for the main and split tab strips.
   tab_preferences: Option<crate::settings::Store>,
+  /// The group stands in a column beside the side panel, so its strip is as low as the headers of the columns next to it rather
+  /// than as tall as the title band.
+  side_column: bool,
   /// The window shows the tabs in a row of its own over the side panel and the editor, so the panel leaves them out.
   tabs_above: bool,
   /// The strip of tabs stays drawn, with its line and its controls, while no file is open: the second group of a split has it, so
@@ -499,6 +503,7 @@ impl EditorPanel {
     Self {
       tabs: Tabs::default(),
       tab_preferences: None,
+      side_column: false,
       tabs_above: false,
       empty_strip: false,
       maximizing: None,
@@ -947,6 +952,11 @@ impl EditorPanel {
   /// Keeps the tab strip drawn while no file is open.
   pub(crate) fn set_empty_strip(&mut self, keep: bool) {
     self.empty_strip = keep;
+  }
+
+  /// Makes the strip as low as the headers beside it, for the group that is a column of the side panel.
+  pub(crate) fn set_side_column(&mut self) {
+    self.side_column = true;
   }
 
   /// Moves the tabs between the panel and the window's row.

@@ -9,6 +9,7 @@ use crate::{
   strings::{tr, trf},
   theme::{colors, FONT_SIZE, FONT_SIZE_SM},
 };
+use gpui_kit::component::tag::Tag;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
   component::{
@@ -78,18 +79,14 @@ pub(super) fn state_mark(entry: &Entry, cx: &App) -> (Icon, Hsla) {
 }
 
 /// A label as a small chip, with the dot in the color the repository gives it.
-pub(super) fn label_chip(name: &str, entry: &Entry, cx: &App) -> Div {
+pub(super) fn label_chip(name: &str, entry: &Entry, cx: &App) -> Tag {
   let palette = colors(cx);
   let color = entry.colors.get(name).and_then(|hex| u32::from_str_radix(hex.trim_start_matches('#'), 16).ok());
-  h_flex()
+  Tag::custom(crate::theme::raised(palette.surface_alt, cx), palette.text_secondary, transparent_black())
+    .small()
     .max_w_24()
     .gap_1()
-    .px_1p5()
-    .items_center()
-    .rounded_md()
-    .bg(crate::theme::raised(palette.surface_alt, cx))
     .text_size(FONT_SIZE_SM)
-    .text_color(palette.text_secondary)
     // The color is the repository's own data, not a color of the app.
     .children(color.map(|color| div().flex_none().size_1p5().rounded_full().bg(rgb(color))))
     .child(div().min_w_0().truncate().child(name.to_string()))
@@ -287,60 +284,17 @@ impl InboxPage {
     cx.notify();
   }
 
-  /// The filter button with its choices, in a system menu that stays open so that several can be made in one go.
+  /// The filter button with its choices, in a system menu that opens again after each one, so that several can be made.
   fn filter_menu(&self, button: Button, cx: &mut Context<Self>) -> impl IntoElement {
     let page = cx.entity().downgrade();
-    button.native_choices_menu(move |menu, _, cx| match page.upgrade() {
-      Some(entity) => entity.read(cx).filter_choices(menu, page.clone()),
-      None => menu,
+    button.native_choices_menu(move |menu, window, cx| {
+      let Some(entity) = page.upgrade() else { return menu };
+      // Copied out, since building the submenus needs the app mutably.
+      let inbox = entity.read(cx);
+      let filter = inbox.filter.clone();
+      let projects: BTreeSet<String> = inbox.entries.iter().map(|entry| entry.source.project.name()).collect();
+      filter_choices(menu, &filter, projects, page.clone(), window, cx)
     })
-  }
-
-  /// The rows of the filter menu: ticks for the choices that add up and for the age, of which one holds.
-  fn filter_choices(&self, menu: Menu, page: WeakEntity<Self>) -> Menu {
-    let filter = &self.filter;
-    let row = |words: SharedString, chosen: bool, apply: Rc<dyn Fn(&mut Filter)>| {
-      let page = page.clone();
-      PopupMenuItem::new(words).checked(chosen).on_click(move |_, _, cx| {
-        let _ = page.update(cx, |this, cx| this.choose(|filter| apply(filter), cx));
-      })
-    };
-    let mut menu = menu
-      .item(row(tr("viewAssignedToMe").into(), filter.assigned_to_me, Rc::new(|filter| filter.assigned_to_me = !filter.assigned_to_me)))
-      .separator()
-      .label(tr("toolUpdateCardUpdated"));
-    for (since, words) in [
-      (Since::Any, tr("inboxAnyTime")),
-      (Since::Day, tr("navigatorSessionsToday")),
-      (Since::Week, tr("navLast7Days")),
-      (Since::Month, tr("filterLast30Days")),
-    ] {
-      menu = menu.item(row(words.into(), filter.since == since, Rc::new(move |filter| filter.since = since)));
-    }
-    menu = menu.separator().label(tr("commonStatus"));
-    for (state, words) in [
-      (ItemState::Open, tr("commonOpen")),
-      (ItemState::Draft, tr("viewDraft")),
-      (ItemState::Closed, tr("viewClosed")),
-      (ItemState::Merged, tr("viewMerged")),
-    ] {
-      menu = menu.item(row(words.into(), filter.states.contains(&state), Rc::new(move |filter| filter.toggle_state(state))));
-    }
-    menu = menu
-      .separator()
-      .label(tr("viewType"))
-      .item(row(tr("commonIssues").into(), filter.issues, Rc::new(|filter| filter.issues = !filter.issues)))
-      .item(row(tr("inboxPullRequests").into(), filter.pulls, Rc::new(|filter| filter.pulls = !filter.pulls)));
-    let projects: BTreeSet<String> = self.entries.iter().map(|entry| entry.source.project.name()).collect();
-    if projects.len() > 1 {
-      menu = menu.separator().label(tr("commonProjects"));
-      for project in projects {
-        let chosen = filter.projects.contains(&project);
-        let name = project.clone();
-        menu = menu.item(row(project.into(), chosen, Rc::new(move |filter| filter.toggle_project(&name))));
-      }
-    }
-    menu.separator().item(row(tr("viewClearFilters").into(), false, Rc::new(|filter| *filter = Filter::default())))
   }
 
   /// The row under the last card, whose button shows the next `next` items.
@@ -381,13 +335,17 @@ impl InboxPage {
     let unread = issue.open && self.read.unread(&entry.key, &issue.updated);
     let kind = if issue.pull.is_some() { "inboxPullRequestNumber" } else { "inboxIssueNumber" };
     let look = avatar_look(&entry.source.project, false, cx);
+    // The project is told by its letter or icon alone, in a box as on the cards of the thread list, with a line around it while
+    // the card is chosen.
     let avatar = div()
       .flex_none()
       .size_4()
       .flex()
       .items_center()
       .justify_center()
-      .rounded_sm()
+      .rounded_md()
+      .bg(crate::theme::raised(palette.surface_alt, cx))
+      .when(chosen, |mark| mark.border_1().border_color(palette.control_border))
       .text_color(look.text)
       .when_some(look.fill, |mark, fill| mark.bg(fill))
       .child(match look.icon {
@@ -445,7 +403,7 @@ impl InboxPage {
           .gap_1p5()
           .items_center()
           .child(avatar)
-          .child(div().flex_1().min_w_0().truncate().text_size(FONT_SIZE_SM).text_color(muted).child(entry.source.name.clone()))
+          .child(div().flex_1())
           .children(issue.labels.iter().take(2).map(|label| label_chip(label, entry, cx)))
           .children(session),
       );
@@ -459,17 +417,63 @@ impl InboxPage {
         let _ = page.update(cx, |this, cx| this.start_each(&targets, cx));
       }))
     };
-    // The same line as between the rows of the Changes list parts the cards. It is on the wrapper, so that it spans the whole
-    // column while the fill of a card stays inset and rounded.
-    div()
-      .id(SharedString::from(entry.key.clone()))
-      .w_full()
-      .px_2()
-      .py_1()
-      .border_b_1()
-      .border_color(crate::theme::row_divider(&palette))
-      .child(card.native_context_menu(menu, cx))
+    // No line parts the cards: the room around them does, and the wrapper keeps the fill of a card inset and rounded.
+    div().id(SharedString::from(entry.key.clone())).w_full().px_2().py_0p5().child(card.native_context_menu(menu, cx))
   }
+}
+
+/// The rows of the filter menu: ticks for the choices that add up and for the age, of which one holds. Each kind of choice has a
+/// submenu of its own, so that the menu stays short however many projects there are.
+fn filter_choices(menu: Menu, filter: &Filter, projects: BTreeSet<String>, page: WeakEntity<InboxPage>, window: &mut Window, cx: &mut App) -> Menu {
+  let row = |words: SharedString, chosen: bool, apply: Rc<dyn Fn(&mut Filter)>| {
+    let page = page.clone();
+    PopupMenuItem::new(words).checked(chosen).on_click(move |_, _, cx| {
+      let _ = page.update(cx, |this, cx| this.choose(|filter| apply(filter), cx));
+    })
+  };
+  let menu = menu
+    .item(row(tr("viewAssignedToMe").into(), filter.assigned_to_me, Rc::new(|filter| filter.assigned_to_me = !filter.assigned_to_me)))
+    .separator()
+    .submenu(tr("toolUpdateCardUpdated"), window, cx, |menu, _, _| {
+      [
+        (Since::Any, tr("inboxAnyTime")),
+        (Since::Day, tr("navigatorSessionsToday")),
+        (Since::Week, tr("navLast7Days")),
+        (Since::Month, tr("filterLast30Days")),
+      ]
+      .into_iter()
+      .fold(menu, |menu, (since, words)| menu.item(row(words.into(), filter.since == since, Rc::new(move |filter| filter.since = since))))
+    })
+    .submenu(tr("commonStatus"), window, cx, |menu, _, _| {
+      [
+        (ItemState::Open, tr("commonOpen")),
+        (ItemState::Draft, tr("viewDraft")),
+        (ItemState::Closed, tr("viewClosed")),
+        (ItemState::Merged, tr("viewMerged")),
+      ]
+      .into_iter()
+      .fold(menu, |menu, (state, words)| {
+        menu.item(row(words.into(), filter.states.contains(&state), Rc::new(move |filter| filter.toggle_state(state))))
+      })
+    })
+    .submenu(tr("viewType"), window, cx, |menu, _, _| {
+      menu.item(row(tr("commonIssues").into(), filter.issues, Rc::new(|filter| filter.issues = !filter.issues))).item(row(
+        tr("inboxPullRequests").into(),
+        filter.pulls,
+        Rc::new(|filter| filter.pulls = !filter.pulls),
+      ))
+    });
+  let menu = if projects.len() > 1 {
+    menu.submenu(tr("commonProjects"), window, cx, |menu, _, _| {
+      projects.iter().fold(menu, |menu, project| {
+        let name = project.clone();
+        menu.item(row(project.clone().into(), filter.projects.contains(project), Rc::new(move |filter| filter.toggle_project(&name))))
+      })
+    })
+  } else {
+    menu
+  };
+  menu.separator().item(row(tr("viewClearFilters").into(), false, Rc::new(|filter| *filter = Filter::default())))
 }
 
 /// Whether a conversation can be started for the item: it is still open and has none yet.

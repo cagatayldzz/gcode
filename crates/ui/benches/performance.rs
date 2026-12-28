@@ -9,10 +9,10 @@ mod strings {
 #[allow(dead_code)]
 #[path = "../src/explorer.rs"]
 mod explorer;
-#[path = "../src/minimap/outline.rs"]
-mod outline;
+#[path = "../src/line_styles.rs"]
+mod line_styles;
 
-use gpui_kit::{base::input::Rope, component::highlighter::HighlightTheme};
+use gpui_kit::component::highlighter::HighlightTheme;
 use std::{
   collections::HashSet,
   fs,
@@ -130,8 +130,6 @@ fn benchmark(run: &mut Run, root: &Path, expanded: &HashSet<PathBuf>) {
   fs::create_dir(&scratch).unwrap();
   let source = root.join(LARGE_FILE);
   let text = fs::read_to_string(&source).unwrap();
-  let rope = Rope::from_str(&text);
-  let short_rope = Rope::from_str(&SOURCE.repeat(80));
   let unexpanded = HashSet::new();
   let literal = project_search::Options { query: "benchmark_marker".to_owned(), ..Default::default() };
   let regex =
@@ -146,12 +144,6 @@ fn benchmark(run: &mut Run, root: &Path, expanded: &HashSet<PathBuf>) {
   let config = scratch.join("preferences.json");
 
   let syntax_theme = HighlightTheme::default_light();
-  let sample = |text| outline::sample(text, "rust", &syntax_theme);
-  // Sparse previews keep source row identities so folded rows can be skipped.
-  let sampled = sample(&rope);
-  assert_eq!(sampled.len(), 640);
-  assert!(sampled.windows(2).all(|lines| lines[0].row < lines[1].row));
-  assert!(sample(&short_rope).iter().any(|line| line.text.contains(' ') && !line.colors.is_empty()));
   assert_eq!(explorer::rows(root, expanded).iter().filter(|row| row.depth == 1).count(), FOLDERS * (FILES_PER_FOLDER + 1));
   let found = project_search::search(root, &regex, &cancelled, None).unwrap();
   assert_eq!(found.files, FILES_PER_FOLDER);
@@ -189,7 +181,6 @@ fn benchmark(run: &mut Run, root: &Path, expanded: &HashSet<PathBuf>) {
     || ws_git::file_diff(root, Path::new(LARGE_FILE)).unwrap(),
   );
   fs::write(&source, &large).unwrap();
-  run.measure("minimap/short_buffer", || {}, || sample(black_box(&short_rope)));
   // A `.env` file of 8k settings and 8k comments (under the size limit): classified once when the file is read, then only sliced for each screenful that is drawn.
   let env_text: String =
     (0..LARGE_FILE_LINES / 3).map(|line| format!("NEXT_PUBLIC_KEY_{line}=value/{line}+abc==\n# https://example.com/{line}\n")).collect();
@@ -199,9 +190,8 @@ fn benchmark(run: &mut Run, root: &Path, expanded: &HashSet<PathBuf>) {
   run.measure(
     "highlight/dotenv_draw_one_screenful",
     || {},
-    || outline::line_styles(Language::Dotenv, black_box(&env_highlights), &screenful, &*syntax_theme),
+    || line_styles::line_styles(Language::Dotenv, black_box(&env_highlights), &screenful, &*syntax_theme),
   );
-  run.measure("minimap/24k_lines", || {}, || sample(black_box(&rope)));
   run.measure("git/working_tree_summary", || {}, || ws_git::summary(root).unwrap());
   run.measure("git/file_history", || {}, || ws_git::file_history(&root.join("timeline.rs"), 100).unwrap());
   run.measure("git/file_diff", || {}, || ws_git::file_diff(root, Path::new("timeline.rs")).unwrap());

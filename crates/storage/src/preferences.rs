@@ -244,8 +244,6 @@ pub struct Preferences {
   pub auto_save: bool,
   /// Reuse a temporary tab when files are opened with a single click.
   pub preview_editors: bool,
-  /// Hide the overview of the file at the right edge of the editor.
-  pub hide_minimap: bool,
   /// The one-time setup of the device pane (simulators and emulators) was completed.
   pub devices_ready: bool,
   /// The instructions the commit message generator follows besides its rules; `None` is the built-in text, `Some("")` none at all.
@@ -298,8 +296,6 @@ pub struct Preferences {
   pub favorite_commands: Vec<String>,
   /// Colors changed on top of the built-in appearances.
   pub theme_colors: crate::ThemeColors,
-  /// The groups of the thread list the user folded, by their fixed names (`recent`, `today`…).
-  pub collapsed_thread_groups: Vec<String>,
   /// The sidebar was hidden.
   pub sidebar_hidden: bool,
   /// Where the terminal panel was last shown.
@@ -322,7 +318,6 @@ impl Default for Preferences {
       explorer_font_size: DEFAULT_EXPLORER_FONT_SIZE,
       auto_save: false,
       preview_editors: true,
-      hide_minimap: false,
       devices_ready: false,
       commit_instructions: None,
       branch_after_turn: false,
@@ -348,7 +343,6 @@ impl Default for Preferences {
       persistent_terminals: true,
       favorite_commands: Vec::new(),
       theme_colors: Default::default(),
-      collapsed_thread_groups: Vec::new(),
       sidebar_hidden: false,
       terminal_dock: TerminalDock::default(),
       agents: Default::default(),
@@ -403,7 +397,6 @@ impl Preferences {
       explorer_font_size: font_size(root.get("explorer_font_size"), DEFAULT_EXPLORER_FONT_SIZE),
       auto_save: root.get("auto_save").and_then(Value::as_bool).unwrap_or(false),
       preview_editors: root.get("preview_editors").and_then(Value::as_bool).unwrap_or(true),
-      hide_minimap: root.get("hide_minimap").and_then(Value::as_bool).unwrap_or(false),
       devices_ready: root.get("devices_ready").and_then(Value::as_bool).unwrap_or(false),
       commit_instructions: root.get("commit_instructions").and_then(Value::as_str).map(str::to_owned),
       branch_after_turn: root.get("branch_after_turn").and_then(Value::as_bool).unwrap_or(false),
@@ -428,7 +421,6 @@ impl Preferences {
       keep_awake: root.get("keep_awake").and_then(Value::as_str).map(KeepAwake::from_name).unwrap_or_default(),
       persistent_terminals: root.get("persistent_terminals").and_then(Value::as_bool).unwrap_or(true),
       theme_colors: crate::theme_colors::valid_colors(root.get("theme_colors")),
-      collapsed_thread_groups: strings(root.get("collapsed_thread_groups")),
       sidebar_hidden: root.get("sidebar_hidden").and_then(Value::as_bool).unwrap_or(false),
       terminal_dock: root.get("terminal_dock").and_then(Value::as_str).map(TerminalDock::from_name).unwrap_or_default(),
       favorite_commands: strings(root.get("favorite_commands")),
@@ -458,7 +450,6 @@ impl Preferences {
       "explorer_font_size": self.explorer_font_size,
       "auto_save": self.auto_save,
       "preview_editors": self.preview_editors,
-      "hide_minimap": self.hide_minimap,
       "devices_ready": self.devices_ready,
       "commit_instructions": self.commit_instructions,
       "branch_after_turn": self.branch_after_turn,
@@ -481,7 +472,6 @@ impl Preferences {
       "persistent_terminals": self.persistent_terminals,
       "favorite_commands": self.favorite_commands,
       "theme_colors": self.theme_colors,
-      "collapsed_thread_groups": self.collapsed_thread_groups,
       "sidebar_hidden": self.sidebar_hidden,
       "terminal_dock": self.terminal_dock.name(),
       "agents": self.agents,

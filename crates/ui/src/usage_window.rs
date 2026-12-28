@@ -7,6 +7,7 @@ use crate::settings_window::look::{tile, Mark};
 use crate::strings::{tr, trf};
 use crate::theme::{colors, FONT_SIZE_SM};
 use crate::workspace::Workspace;
+use gpui_kit::component::table::{Table, TableBody, TableCell, TableHeader, TableRow};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
   component::{
@@ -484,26 +485,23 @@ impl UsageView {
       models
     };
     let whole = weight(&report.total);
-    let cells = |name: AnyElement, cost: String, share: String, tokens: String| {
-      h_flex()
-        .py_1p5()
-        .gap_3()
-        .border_b_1()
-        .border_color(palette.border)
-        .child(div().flex_1().min_w_0().child(name))
-        .child(h_flex().w_24().justify_end().child(cost))
-        .child(h_flex().w_16().justify_end().child(share))
-        .child(h_flex().w_16().justify_end().child(tokens))
+    // The name takes the room left; the three figures stand in columns of their own at the right.
+    let row = |name: AnyElement, cost: String, share: String, tokens: String| {
+      TableRow::new()
+        .child(TableCell::new().flex_1().min_w_0().child(name))
+        .child(TableCell::new().w_24().flex_none().justify_end().child(cost))
+        .child(TableCell::new().w_20().flex_none().justify_end().child(share))
+        .child(TableCell::new().w_20().flex_none().justify_end().child(tokens))
     };
     let head = if self.by_day { tr("usageWindowWhen") } else { tr("commonModel") };
-    let lines: Vec<Div> = rows
+    let lines: Vec<TableRow> = rows
       .into_iter()
       .map(|(name, agent, sum)| {
         let share = if whole > 0. { weight(&sum) / whole * 100. } else { 0. };
         let mark = agent.map(|agent| Icon::empty().path(self.look(agent, cx).1).size_3());
         let name = h_flex().gap_2().items_center().children(mark).child(div().truncate().child(name)).into_any_element();
         let cost = if sum.unpriced > 0 && sum.cost.total() == 0. { "—".to_string() } else { money(sum.cost.total()) };
-        cells(name, cost, format!("{share:.1}%"), short(sum.tokens.total()))
+        row(name, cost, format!("{share:.1}%"), short(sum.tokens.total()))
       })
       .collect();
     let view = cx.entity();
@@ -531,13 +529,18 @@ impl UsageView {
           .child(div().font_weight(FontWeight::SEMIBOLD).child(tr("usageWindowBreakdown")))
           .child(choice),
       )
-      .child(
-        cells(div().child(head).into_any_element(), tr("usageWindowCost").into(), tr("usageWindowShare").into(), tr("usageWindowTokens").into())
-          .text_size(FONT_SIZE_SM)
-          .text_color(muted),
-      )
       .when(lines.is_empty(), |table| table.child(div().py_3().text_color(muted).child(tr("usageWindowNothingUsed"))))
-      .children(lines)
+      .child(
+        Table::new()
+          .child(
+            TableHeader::new().child(
+              row(div().child(head).into_any_element(), tr("usageWindowCost").into(), tr("usageWindowShare").into(), tr("usageWindowTokens").into())
+                .text_size(FONT_SIZE_SM)
+                .text_color(muted),
+            ),
+          )
+          .child(TableBody::new().children(lines)),
+      )
   }
 }
 

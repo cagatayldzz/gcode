@@ -10,6 +10,7 @@ use crate::{
   settings_window::{card, row, section},
   theme::{colors, FONT_SIZE_SM},
 };
+use gpui_kit::component::input::{InputEvent, NumberInput, NumberInputEvent, StepAction};
 use gpui_kit::{
   component::{
     button::{Button, ButtonVariants as _},
@@ -36,6 +37,15 @@ const COUNTS: [(&str, &str, usize, usize); 3] = [
   ("Then one a month for", "Months that keep their newest backup after those.", 0, 60),
 ];
 
+/// The setting behind the retention count at `position` of [`COUNTS`].
+fn count_of(settings: &mut BackupSettings, position: usize) -> &mut usize {
+  match position {
+    0 => &mut settings.keep_newest,
+    1 => &mut settings.keep_weekly,
+    _ => &mut settings.keep_monthly,
+  }
+}
+
 /// Whether the destination can be written to.
 enum Access {
   /// No destination, or not looked at yet.
@@ -57,6 +67,9 @@ fn service_names(service: CloudService) -> (&'static str, &'static str) {
 
 /// The page: the settings, the state of the last backup and the sizes of the optional sections.
 pub(crate) struct BackupPage {
+  /// The fields of the retention counts, in the order of [`COUNTS`], and what listens to them.
+  counts: [Entity<InputState>; 3],
+  _counts_changes: Vec<Subscription>,
   settings: BackupSettings,
   state: BackupState,
   service: Option<Entity<BackupService>>,
@@ -96,8 +109,16 @@ impl BackupPage {
     let r2 = cx.new(|cx| crate::backup_r2::R2Section::new(window, cx));
     // The checklist at the top follows the connection.
     let _r2_changes = cx.observe(&r2, |_, _, cx| cx.notify());
+    let mut settings = BackupSettings::load(&data_dir());
+    let counts: [Entity<InputState>; 3] = std::array::from_fn(|position| {
+      let value = count_of(&mut settings, position).to_string();
+      cx.new(|cx| InputState::new(window, cx).default_value(value))
+    });
+    let _counts_changes = counts.iter().enumerate().flat_map(|(position, field)| Self::watch_count(position, field, window, cx)).collect();
     let mut page = Self {
-      settings: BackupSettings::load(&data_dir()),
+      settings,
+      counts,
+      _counts_changes,
       state: BackupState::load(&data_dir()),
       service,
       sizes: None,
@@ -250,31 +271,42 @@ impl BackupPage {
     }))
   }
 
-  /// A stepper that moves one of the retention counts.
-  fn stepper(
-    &self,
-    id: &'static str,
-    value: usize,
-    (low, high): (usize, usize),
-    set: fn(&mut BackupSettings, usize),
-    cx: &mut Context<Self>,
-  ) -> impl IntoElement {
-    h_flex()
-      .gap_2()
-      .items_center()
-      .child(Button::new(SharedString::from(format!("{id}-less"))).small().outline().label("−").disabled(value <= low).on_click(cx.listener(
-        move |this, _, _, cx| {
-          set(&mut this.settings, value.saturating_sub(1).max(low));
-          this.changed(cx);
-        },
-      )))
-      .child(Label::new(value.to_string()).w_8())
-      .child(Button::new(SharedString::from(format!("{id}-more"))).small().outline().label("+").disabled(value >= high).on_click(cx.listener(
-        move |this, _, _, cx| {
-          set(&mut this.settings, (value + 1).min(high));
-          this.changed(cx);
-        },
-      )))
+  /// Takes a retention count, from the buttons or from typing, and saves it when it changed.
+  fn keep_count(&mut self, position: usize, value: usize, cx: &mut Context<Self>) {
+    let (_, _, low, high) = COUNTS[position];
+    let count = count_of(&mut self.settings, position);
+    if (low..=high).contains(&value) && *count != value {
+      *count = value;
+      self.changed(cx);
+    }
+  }
+
+  /// Listens to the field of one retention count: its buttons, what is typed, and leaving it, which shows the kept value again.
+  fn watch_count(position: usize, field: &Entity<InputState>, window: &mut Window, cx: &mut Context<Self>) -> [Subscription; 2] {
+    let steps = cx.subscribe_in(field, window, move |this, field, event: &NumberInputEvent, window, cx| {
+      let NumberInputEvent::Step(action) = event;
+      let (_, _, low, high) = COUNTS[position];
+      let current = *count_of(&mut this.settings, position);
+      let next = match action {
+        StepAction::Increment => current.saturating_add(1).min(high),
+        StepAction::Decrement => current.saturating_sub(1).max(low),
+      };
+      this.keep_count(position, next, cx);
+      field.update(cx, |field, cx| field.set_value(next.to_string(), window, cx));
+    });
+    let typed = cx.subscribe_in(field, window, move |this, field, event: &InputEvent, window, cx| match event {
+      InputEvent::Change => {
+        if let Ok(value) = field.read(cx).value().trim().parse() {
+          this.keep_count(position, value, cx);
+        }
+      }
+      InputEvent::Blur => {
+        let kept = count_of(&mut this.settings, position).to_string();
+        field.update(cx, |field, cx| field.set_value(kept, window, cx));
+      }
+      _ => {}
+    });
+    [steps, typed]
   }
 
   /// The line that opens and closes a section, with a few words on what it holds.
@@ -582,15 +614,12 @@ impl Render for BackupPage {
       self.flag("backup-power", tr("backupNotWhileSaving"), self.settings.skip_on_battery_saver, |s, v| s.skip_on_battery_saver = v, cx),
       cx,
     )];
-    let steppers = [
-      ("backup-newest", self.settings.keep_newest, COUNTS[0], (|s: &mut BackupSettings, v| s.keep_newest = v) as fn(&mut BackupSettings, usize)),
-      ("backup-weekly-count", self.settings.keep_weekly, COUNTS[1], |s, v| s.keep_weekly = v),
-      ("backup-monthly-count", self.settings.keep_monthly, COUNTS[2], |s, v| s.keep_monthly = v),
-    ];
-    let retention: Vec<Div> = steppers
+    let retention: Vec<Div> = ["backup-newest", "backup-weekly-count", "backup-monthly-count"]
       .into_iter()
-      .map(|(id, value, (title, help, low, high), set)| {
-        let control = self.stepper(id, value, (low, high), set, cx);
+      .zip(COUNTS)
+      .zip(&self.counts)
+      .map(|((id, (title, help, ..)), field)| {
+        let control = div().id(id).test_support().w_32().flex_none().child(NumberInput::new(field).small().accessibility_label(tr(title)));
         row("icons/layers.svg", tr(title), tr(help), control, cx)
       })
       .collect();

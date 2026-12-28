@@ -2,6 +2,10 @@
 
 use crate::strings::{tr, trf};
 use crate::theme::{colors, project_color, row_divider, Colors, FONT_SIZE, FONT_SIZE_SM};
+use gpui_kit::component::{
+  progress::Progress,
+  tab::{Tab, TabBar},
+};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
   base::{text::CodeBlock, transition, Progress as BaseProgress, Transition},
@@ -892,41 +896,27 @@ pub(crate) struct Segment {
 /// What a [`segmented`] control does with the position that was chosen.
 pub(crate) type PickSegment = Rc<dyn Fn(usize, &mut App)>;
 
-/// A row of choices in one track, the chosen one raised. Each is named by `id` and its label.
-pub(crate) fn segmented(id: &'static str, segments: Vec<Segment>, chosen: usize, pick: PickSegment, cx: &App) -> Div {
+/// A row of choices in one track, the chosen one raised: the Kit's segmented tab bar, named by `id`.
+pub(crate) fn segmented(id: &'static str, segments: Vec<Segment>, chosen: usize, pick: PickSegment, cx: &App) -> TabBar {
   let palette = colors(cx);
   let accent = cx.theme().primary;
-  h_flex().p_1().gap_1().rounded_md().bg(palette.surface_alt).children(segments.into_iter().enumerate().map(|(position, segment)| {
-    let selected = position == chosen;
-    let pick = pick.clone();
-    h_flex()
-      .id(SharedString::from(format!("{id}-{}", segment.label)))
-      .test_support()
-      .keyboard_stop(cx)
-      .aria_label(segment.label)
+  TabBar::new(id).segmented().bg(palette.surface_alt).selected_index(chosen).on_click(move |position, _, cx| pick(*position, cx)).children(
+    segments.into_iter().enumerate().map(|(position, segment)| {
       // As wide as its label, plus an equal share of any room left: equal widths would cut the longer labels short.
-      .flex_auto()
-      .min_w_0()
-      .h_8()
-      .px_2p5()
-      .gap_1p5()
-      .items_center()
-      .justify_center()
-      .rounded_md()
-      .cursor_pointer()
-      .border_1()
-      .border_color(if selected { palette.border } else { gpui_kit::transparent_black() })
-      .when(selected, |choice| choice.bg(palette.background).shadow_xs())
-      .when(!selected, |choice| choice.text_color(palette.text_secondary).hover(|choice| choice.bg(palette.hover)))
-      .child(Icon::empty().path(segment.icon).size_4().flex_none().when(selected, |icon| icon.text_color(accent)))
-      // A translated label can be longer than its share of the track: it is cut with an ellipsis.
-      .child(div().min_w_0().truncate().text_size(FONT_SIZE_SM).font_weight(FontWeight::MEDIUM).child(segment.label))
-      .on_click(move |_, _, cx| pick(position, cx))
-  }))
+      Tab::new().cursor_pointer().flex_auto().aria_label(segment.label).child(
+        h_flex()
+          .gap_1p5()
+          .items_center()
+          .justify_center()
+          .child(Icon::empty().path(segment.icon).size_4().flex_none().when(position == chosen, |icon| icon.text_color(accent)))
+          .child(div().text_size(FONT_SIZE_SM).child(segment.label)),
+      )
+    }),
+  )
 }
 
 /// How much of a limit is used: the name and the share over a bar that warns as it fills, with when it starts again under it.
-pub(crate) fn usage_meter(title: &'static str, used: f64, note: Option<String>, cx: &App) -> Div {
+pub(crate) fn usage_meter(id: SharedString, title: &'static str, used: f64, note: Option<String>, cx: &App) -> Div {
   let palette = colors(cx);
   let share = used.clamp(0., 1.) as f32;
   let tint = match share {
@@ -945,15 +935,7 @@ pub(crate) fn usage_meter(title: &'static str, used: f64, note: Option<String>, 
         .child(div().text_color(palette.text_secondary).child(title))
         .child(div().font_weight(FontWeight::SEMIBOLD).child(format!("{}%", (used * 100.).round()))),
     )
-    .child(
-      div()
-        .h_1p5()
-        .w_full()
-        .rounded_full()
-        .overflow_hidden()
-        .bg(palette.surface_alt)
-        .child(div().h_full().w(relative(share)).rounded_full().bg(tint)),
-    )
+    .child(Progress::new(id).small().color(tint).value(share * 100.).accessibility_label(title))
     .children(note.map(|note| div().truncate().text_size(FONT_SIZE_SM).text_color(palette.text_secondary).child(note)))
 }
 

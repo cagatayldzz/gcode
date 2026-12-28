@@ -28,20 +28,6 @@ impl Workspace {
     self.offer_undo(message.into(), vec![(chat, before)], window, cx);
   }
 
-  /// Archives or restores several conversations at once; one Undo takes all of them back.
-  pub(super) fn archive_chats(&mut self, chats: &[Entity<crate::chat::Chat>], archived: bool, window: &mut Window, cx: &mut Context<Self>) {
-    let mut undo = Vec::new();
-    for chat in chats {
-      undo.push((chat.clone(), chat.read(cx).conversation.archived));
-      chat.update(cx, |chat, cx| chat.set_archived(archived, cx));
-    }
-    // Threads that left the list are no longer picked.
-    self.picked.clear();
-    let message = trf(if archived { "threadGroupsArchived" } else { "threadGroupsRestored" }, &[&chats.len()]);
-    self.offer_undo(message.into(), undo, window, cx);
-    cx.notify();
-  }
-
   /// Moves a conversation that was started in the wrong project to another one. It is refused while the assistant is busy, and
   /// while work waits in the old project, which the conversation could no longer commit or discard from the new one.
   pub(super) fn move_chat_to_project(&mut self, chat: Entity<crate::chat::Chat>, project: PathBuf, window: &mut Window, cx: &mut Context<Self>) {

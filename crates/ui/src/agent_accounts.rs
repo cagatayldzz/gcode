@@ -203,7 +203,9 @@ impl AgentAccountsPage {
         let limit = limit?;
         let resets =
           resets.map(|at| trf("agentAccountsResetsAt", &[&at])).or_else(|| (limit.resets_at > 0).then(|| crate::chat::remaining(limit.resets_at)));
-        Some(usage_meter(title, limit.used, resets, cx).flex_1())
+        // Named by the account and the window of time, so that the bars of two accounts keep their own animation.
+        let id = SharedString::from(format!("usage-{}-{}-{title}", assistant.id, key.1.as_deref().unwrap_or("builtin")));
+        Some(usage_meter(id, title, limit.used, resets, cx).flex_1())
       })
       .collect();
     // A line in place of the bars while the answer is awaited, so that the card does not look finished without them.

@@ -1,12 +1,14 @@
 //! The changes and the code shown inside the panel at the right, apart from those of the main area, and the list of what the
 //! panel can open.
 
+use super::beside::Beside;
 use super::browser_pane::surface_tab;
 use super::side_panel::SideOwner;
 use super::*;
 use crate::components::KeyboardStop as _;
 use crate::components::{surface_column, Surface};
 use crate::explorer;
+use crate::menu::MenuOnRightClick as _;
 use crate::quick_open::{FileChosen, QuickOpen};
 use crate::side_diff::{CommitAsk, SideDiff};
 use crate::strings::{tr, trf, trn};
@@ -112,8 +114,8 @@ impl Workspace {
 
   /// Whether the changes are what the panel shows now: it is open, and no shell or page was chosen over them.
   pub(super) fn side_diff_shown(&self, cx: &App) -> bool {
-    let chosen = self.side(cx).is_some_and(|side| side.open && side.browser.is_none() && side.view == Some(SideView::Diff));
-    chosen && self.shown_side_shell(cx).is_none()
+    let main = self.side_page(cx).is_none() && self.shown_side_shell(cx).is_none() && self.side_main_view(cx) == Some(SideView::Diff);
+    self.side_open(cx) && (main || self.beside(cx) == Some(Beside::View(SideView::Diff)))
   }
 
   /// The column of the file chosen in the panel's changes.
@@ -125,10 +127,16 @@ impl Workspace {
   /// The column at the right of the panel: the diff of the file chosen in the changes, or the files open from the tree.
   pub(super) fn side_file_column(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
     let side = self.side(cx)?;
-    if !side.open || side.browser.is_some() || side.shell.is_some() {
+    if !side.open {
       return None;
     }
-    if side.view? == SideView::Diff {
+    // The column belongs to the view the panel shows, else to the one in the second panel.
+    let covered = self.side_page(cx).is_some() || self.shown_side_shell(cx).is_some();
+    let beside = match self.beside(cx) {
+      Some(Beside::View(view)) => Some(view),
+      _ => None,
+    };
+    if self.side_main_view(cx).filter(|_| !covered).or(beside)? == SideView::Diff {
       return self.side_diff_column(cx);
     }
     let code = self.side_views.code.get(&self.view_key(cx)?)?;
@@ -247,8 +255,12 @@ impl Workspace {
 
   /// Puts one of the panel's views on screen, over the shells, pages and devices.
   fn select_side_view(&mut self, view: SideView, window: &mut Window, cx: &mut Context<Self>) {
+    // A view in the second panel is on screen already; the panel keeps what it shows.
+    let beside = self.beside(cx) == Some(Beside::View(view));
     let Some(side) = self.side_mut(cx) else { return };
-    (side.view, side.browser, side.shell) = (Some(view), None, None);
+    if !beside {
+      (side.view, side.browser, side.shell) = (Some(view), None, None);
+    }
     // The keyboard does not stay with a shell that left the screen.
     self.focus_handle.focus(window, cx);
     let Some(key) = self.view_key(cx) else { return };
@@ -268,7 +280,7 @@ impl Workspace {
 
   /// Reads the changes again while the panel's diff is the view on screen.
   pub(super) fn reload_side_diff(&mut self, cx: &mut Context<Self>) {
-    if self.side(cx).and_then(|side| side.view) != Some(SideView::Diff) {
+    if self.side(cx).and_then(|side| side.view) != Some(SideView::Diff) && self.beside(cx) != Some(Beside::View(SideView::Diff)) {
       return;
     }
     let Some(key) = self.view_key(cx) else { return };
@@ -294,7 +306,11 @@ impl Workspace {
     if self.side_views.code.contains_key(&key) {
       return;
     }
-    let editor = cx.new(|cx| EditorPanel::side_preview(window, cx));
+    let editor = cx.new(|cx| {
+      let mut editor = EditorPanel::side_preview(window, cx);
+      editor.set_side_column();
+      editor
+    });
     // The column of the files is drawn by the window, which has to hear when the first one opens and the last one closes.
     let watch = cx.observe(&editor, |_, _, cx| cx.notify());
     let view = CodeView {
@@ -370,7 +386,8 @@ impl Workspace {
         if let Some(code) = self.side_views.code.get_mut(&key) {
           code.finder = None;
         }
-        if let Some(side) = self.side_mut(cx) {
+        let beside = self.beside(cx) == Some(Beside::View(SideView::Code));
+        if let Some(side) = self.side_mut(cx).filter(|_| !beside) {
           (side.view, side.browser, side.shell) = (Some(SideView::Code), None, None);
         }
         let focus = editor.read(cx).focus_handle(cx);
@@ -387,6 +404,10 @@ impl Workspace {
       SideView::Diff => drop(self.side_views.diffs.remove(key)),
       SideView::Code => drop(self.side_views.code.remove(key)),
     }
+    // Opened again, it starts in the panel.
+    if let Some(side) = self.side_panels.get_mut(&key.0).filter(|side| side.beside == Some(Beside::View(view))) {
+      side.beside = None;
+    }
     let other = if view == SideView::Diff { SideView::Code } else { SideView::Diff };
     let next = self.side_views.has(key, other).then_some(other);
     if let Some(side) = self.side_panels.get_mut(&key.0).filter(|side| side.view == Some(view)) {
@@ -399,13 +420,14 @@ impl Workspace {
   /// The tabs of the panel's views for the project in view. `active` is false while a shell or a page is on screen.
   pub(super) fn side_view_tabs(&self, active: bool, cx: &mut Context<Self>) -> Vec<AnyElement> {
     let Some(key) = self.view_key(cx) else { return Vec::new() };
-    let shown = self.side(cx).and_then(|side| side.view);
+    let shown = self.side_main_view(cx);
+    let beside = self.beside(cx);
     [
       (SideView::Diff, "side-diff", "icons/file-diff.svg", tr("commonDiff"), "side-diff-close"),
       (SideView::Code, "side-code", "icons/code-xml.svg", tr("commonCode"), "side-code-close"),
     ]
     .into_iter()
-    .filter(|(view, ..)| self.side_views.has(&key, *view))
+    .filter(|(view, ..)| self.side_views.has(&key, *view) && beside != Some(Beside::View(*view)))
     .map(|(view, id, icon, title, close_id)| {
       let closed = key.clone();
       let close = Button::new(close_id).ghost().xsmall().icon(IconName::Close).accessibility_label(tr("sideViewsCloseTheView")).on_click(
@@ -416,15 +438,25 @@ impl Workspace {
       );
       surface_tab(id, icon, title.into(), active && shown == Some(view), close, cx)
         .on_click(cx.listener(move |this, _, window, cx| this.select_side_view(view, window, cx)))
-        .into_any_element()
+        .native_context_menu(self.beside_menu(Beside::View(view), cx), cx)
     })
     .collect()
   }
 
   /// The view on screen when no shell or page is: `None` while the project has not opened the chosen one.
   pub(super) fn render_side_view(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    self.render_side_view_of(self.side_main_view(cx)?, cx)
+  }
+
+  /// Whether the panel on screen has the tab of a view.
+  pub(super) fn has_side_view(&self, view: SideView, cx: &App) -> bool {
+    self.view_key(cx).is_some_and(|key| self.side_views.has(&key, view))
+  }
+
+  /// One view of the panel, wherever it is drawn.
+  pub(super) fn render_side_view_of(&self, view: SideView, cx: &mut Context<Self>) -> Option<AnyElement> {
     let key = self.view_key(cx)?;
-    match self.side(cx)?.view? {
+    match view {
       SideView::Diff => self.side_views.diffs.get(&key).map(|(diff, _)| diff.clone().into_any_element()),
       SideView::Code => self.side_views.code.get(&key).map(|code| self.render_side_code(key.1.clone(), code, cx)),
     }

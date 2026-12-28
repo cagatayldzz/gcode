@@ -148,7 +148,7 @@ file; `ProjectIndex::open` uses the saved one while nothing changed, else walks 
 | `preferences.json` | `Preferences` | on each settings change |
 | `editor-recovery/<path-hash>.json` | Unsaved text, file path and original disk version | background checkpoints about every 500 ms while changes are pending, and before normal quit |
 
-`preferences.json` also keeps `enabled_language_servers` (the families whose server the user turned on; none by default), `offered_language_servers` (the families offered once) and `language_server_programs` (see editor) and `agent_environment`, the names of inherited credential-like variables that agent sessions may keep (see terminal). Also: `shell_integration`, `command_finished_notice` (announce a long terminal command that ended while the user was elsewhere; on by default), `favorite_commands`, `theme_colors` (changed colors as `light.text: "#rrggbb"`), `collapsed_thread_groups` (the folded groups of the thread list: `pinned`, `working`, `recent`, `today`, `yesterday`, `last-week`, `older`), `sidebar_hidden`, `terminal_dock` (`right`, `bottom` or `full`) and `experiments` (the names of the experimental features turned on in Settings → Experimental; none by default). It no longer keeps approvals of language servers: the `language_projects` list of older versions is moved into the trusted projects of `trust.json` at start, and emptied once that is saved.
+`preferences.json` also keeps `enabled_language_servers` (the families whose server the user turned on; none by default), `offered_language_servers` (the families offered once) and `language_server_programs` (see editor) and `agent_environment`, the names of inherited credential-like variables that agent sessions may keep (see terminal). Also: `shell_integration`, `command_finished_notice` (announce a long terminal command that ended while the user was elsewhere; on by default), `favorite_commands`, `theme_colors` (changed colors as `light.text: "#rrggbb"`), `sidebar_hidden`, `terminal_dock` (`right`, `bottom` or `full`) and `experiments` (the names of the experimental features turned on in Settings → Experimental; none by default). It no longer keeps approvals of language servers: the `language_projects` list of older versions is moved into the trusted projects of `trust.json` at start, and emptied once that is saved.
 
 ## The config folder of a project
 
@@ -195,7 +195,6 @@ editor as an unsaved edit.
   "window_opacity": 100,
   "auto_save": false,
   "preview_editors": true,
-  "hide_minimap": false,
   "commit_instructions": null,
   "branch_after_turn": false,
   "merge_after_turn": false,
@@ -360,7 +359,7 @@ create|verify|restore` runs all of it (the app will call the same functions). Th
 - **Automatic backups** (`backup_schedule.rs`): `due` decides from the settings, the state and the clock (a parameter, so a test sets it) whether a
   trigger (quit, timer, change) runs a backup; a failure waits an hour and a burst of changes five minutes. `prune_plan` keeps the newest N, the
   newest of each of the latest weeks and months, and only archives named `<name>-auto-<date>-<seconds>.json`. `write_atomically` writes a hidden
-  temporary file and renames it. `health` and `reminder_due` give the status bar and the quiet reminder. The app-wide owner is
+  temporary file and renames it. `health` gives the state the Backup page shows and `reminder_due` the quiet reminder. The app-wide owner is
   `BackupService` (`crates/ui/src/backup_service.rs`); the engine call is `ws_hosting::backup::scheduled`.
 - The password is read from the terminal without echo, from a file (`--password-file`, which may be `/dev/fd/N`) or from the standard input
   (`--password-stdin`), never from an argument.

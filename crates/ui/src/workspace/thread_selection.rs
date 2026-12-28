@@ -126,12 +126,9 @@ impl Workspace {
   /// click, which clears the selection and opens the thread.
   pub(super) fn pick_thread(&mut self, chat: &Entity<Chat>, modifiers: Modifiers, window: &mut Window, cx: &mut Context<Self>) -> bool {
     if modifiers.shift {
-      let (now, zone) = (jiff::Timestamp::now(), jiff::tz::TimeZone::system());
       let listed: Vec<Entity<Chat>> = self
         .listed_sessions(cx)
         .into_iter()
-        // A range covers the rows on screen, not those of a folded group.
-        .filter(|session| !self.thread_group_folded(super::navigator_sessions::group_of(session, now, &zone), cx))
         .filter_map(|session| match session.target {
           Target::Chat(chat) => Some(chat),
           _ => None,

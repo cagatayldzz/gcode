@@ -10,11 +10,12 @@ use crate::{
 use gpui_kit::{
   component::{
     button::{Button, ButtonVariants as _},
+    color_picker::{ColorPicker, ColorPickerEvent, ColorPickerState},
     h_flex,
-    input::InputState,
+    input::{InputEvent, InputState},
     label::Label,
     switch::Switch,
-    v_flex, ActiveTheme as _, Sizable as _, WindowExt as _,
+    v_flex, ActiveTheme as _, Colorize as _, Sizable as _, WindowExt as _,
   },
   *,
 };
@@ -28,22 +29,51 @@ pub(crate) struct ThemeEditor {
   /// One field per color, in the order of [`THEME_TOKENS`].
   fields: Vec<Entity<InputState>>,
   notice: Option<(Feedback, SharedString)>,
+  /// One color picker per field, in the same order, and what keeps the two in step.
+  pickers: Vec<Entity<ColorPickerState>>,
+  _changes: Vec<Subscription>,
 }
 
 impl ThemeEditor {
   /// Edit the appearance that is showing.
   pub(crate) fn new(settings: Entity<SettingsModel>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-    let fields = THEME_TOKENS.iter().map(|_| cx.new(|cx| InputState::new(window, cx).placeholder("#rrggbb"))).collect();
-    let mut this = Self { settings, dark: cx.theme().is_dark(), fields, notice: None };
+    let fields: Vec<Entity<InputState>> = THEME_TOKENS.iter().map(|_| cx.new(|cx| InputState::new(window, cx).placeholder("#rrggbb"))).collect();
+    let pickers: Vec<Entity<ColorPickerState>> = THEME_TOKENS.iter().map(|_| cx.new(|cx| ColorPickerState::new(window, cx))).collect();
+    let mut changes = Vec::new();
+    for (field, picker) in fields.iter().zip(&pickers) {
+      // A picked color is written into the field, from where Apply takes it like a typed one.
+      let target = field.clone();
+      changes.push(cx.subscribe_in(picker, window, move |_, _, event: &ColorPickerEvent, window, cx| {
+        let ColorPickerEvent::Change(Some(color)) = event else { return };
+        // A theme color has no transparency, so only the six digits of the color are kept.
+        let hex: String = color.to_hex().chars().take(7).collect();
+        target.update(cx, |field, cx| field.set_value(hex, window, cx));
+      }));
+      // A color typed into the field shows in the picker once it is complete.
+      let target = picker.clone();
+      changes.push(cx.subscribe_in(field, window, move |_, field, event: &InputEvent, window, cx| {
+        let value = field.read(cx).value().trim().to_owned();
+        if matches!(event, InputEvent::Change) && is_color(&value) {
+          if let Ok(color) = Hsla::parse_hex(&value) {
+            target.update(cx, |picker, cx| picker.set_value(color, window, cx));
+          }
+        }
+      }));
+    }
+    let mut this = Self { settings, dark: cx.theme().is_dark(), fields, pickers, notice: None, _changes: changes };
     this.fill(window, cx);
     this
   }
 
   /// The fields show what is set for the edited appearance; an empty one uses the built-in color.
   fn fill(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-    let colors = self.settings.read(cx).preferences.theme_colors.clone();
+    let preferences = &self.settings.read(cx).preferences;
+    let (colors, palette) = (preferences.theme_colors.clone(), preferences.palette);
     let mode = if self.dark { "dark" } else { "light" };
-    for (field, token) in self.fields.iter().zip(THEME_TOKENS) {
+    for ((field, picker), token) in self.fields.iter().zip(&self.pickers).zip(THEME_TOKENS) {
+      // The picker shows the color in use, which is the built-in one while the field is empty.
+      let shown = default_color(palette, self.dark, token, &colors);
+      picker.update(cx, |picker, cx| picker.set_value(shown, window, cx));
       let value = colors.get(&format!("{mode}.{token}")).cloned().unwrap_or_default();
       field.update(cx, |field, cx| field.set_value(value, window, cx));
     }
@@ -135,11 +165,10 @@ impl Render for ThemeEditor {
       .filter(|(_, ratio, least)| ratio < least)
       .map(|(name, ratio, least)| trf("themeHardReadNameRatio", &[&name, &format_args!("{:.1}", ratio), &format_args!("{:.1}", least)]))
       .collect();
-    let rows = self.fields.iter().zip(THEME_TOKENS).map(|(field, token)| {
-      let shown = default_color(preferences.palette, self.dark, token, &preferences.theme_colors);
+    let rows = self.fields.iter().zip(&self.pickers).zip(THEME_TOKENS).map(|((field, picker), token)| {
       h_flex()
         .gap_2()
-        .child(div().size_4().flex_none().rounded_md().border_1().border_color(cx.theme().border).bg(shown))
+        .child(ColorPicker::new(picker).small().accessibility_label(token.replace('_', " ")))
         .child(div().w_32().flex_none().child(Label::new(token.replace('_', " ")).text_size(FONT_SIZE_SM)))
         .child(div().flex_1().child(soft_input(field, cx)))
     });

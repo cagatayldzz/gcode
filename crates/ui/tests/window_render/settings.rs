@@ -31,9 +31,15 @@ fn the_trust_page_lists_a_trusted_project_and_revokes_it(cx: &mut TestAppContext
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
     // A menu entry is a plain element, so it is found through the label inside it and clicked there.
-    let page = gpui_kit::ElementId::from("settings-page-Trust");
-    let point =
-      window.elements().into_iter().find(|element| element.path().contains(&page)).expect("the line of Trust is in the menu").bounds().center();
+    // The line's id is scoped by the menu around it, so it is found by name.
+    let page = "settings-page-Trust";
+    let point = window
+      .elements()
+      .into_iter()
+      .find(|element| format!("{:?}", element.path()).contains(page))
+      .expect("the line of Trust is in the menu")
+      .bounds()
+      .center();
     window.pointer_move(point, None, cx);
     window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
     window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
@@ -247,8 +253,9 @@ fn settings_open_in_a_modal_that_the_command_and_escape_close(cx: &mut TestAppCo
     assert!(window.try_find("code-view").is_some(), "the rail stays");
     assert!(window.try_find("settings-view").is_some(), "Settings are a modal over it");
     // A menu entry is a plain element, so it is found through the label inside it and clicked there.
-    let page = gpui_kit::ElementId::from("settings-page-Appearance");
-    let entry = window.elements().into_iter().find(|element| element.path().contains(&page)).expect("Appearance is in the menu");
+    // The line's id is scoped by the menu around it, so it is found by name.
+    let page = "settings-page-Appearance";
+    let entry = window.elements().into_iter().find(|element| format!("{:?}", element.path()).contains(page)).expect("Appearance is in the menu");
     let point = entry.bounds().center();
     window.pointer_move(point, None, cx);
     window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
@@ -404,7 +411,7 @@ fn the_sections_of_the_backup_page_open_and_close(cx: &mut TestAppContext) {
   draw_every_window(cx);
   cx.update_window(handle, |_, window, cx| {
     let shows = |window: &gpui_kit::Window, part: &str| window.elements().iter().any(|element| format!("{:?}", element.path()).contains(part));
-    for (section, inside) in [("backup-options", "backup-newest-less"), ("backup-included", "backup-history")] {
+    for (section, inside) in [("backup-options", "backup-newest"), ("backup-included", "backup-history")] {
       window.render_frame(cx);
       assert!(!shows(window, inside), "{section} starts closed");
       // The sections are at the foot of the page, below what the window shows at first.

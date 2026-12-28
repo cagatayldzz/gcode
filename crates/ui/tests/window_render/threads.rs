@@ -765,6 +765,54 @@ fn every_thread_has_a_right_panel_of_its_own(cx: &mut TestAppContext) {
   assert_eq!(tabs(cx), (true, true, false), "the draft has what it had");
 }
 
+/// A tab of the right panel moves into a second panel by its right click menu, and comes back with the cross there.
+#[gpui_kit::test]
+fn a_tab_of_the_right_panel_moves_to_a_second_one(cx: &mut TestAppContext) {
+  use gpui_kit::test::TestEventExt as _;
+
+  let (_data, handle) = open_window_with_project_trust(cx, true);
+  cx.dispatch_action(handle, ws_ui::NewThread);
+  draw_every_window(cx);
+  let press = |cx: &mut TestAppContext, id: &'static str| {
+    cx.update_window(handle, |_, window, cx| {
+      window.render_frame(cx);
+      window.click(id, cx);
+    })
+    .unwrap();
+    draw_every_window(cx);
+  };
+  let shown = |cx: &mut TestAppContext| {
+    cx.update_window(handle, |_, window, cx| {
+      window.render_frame(cx);
+      (window.try_find("side-diff-close").is_some(), window.try_find("side-code-close").is_some(), window.try_find("beside-back").is_some())
+    })
+    .unwrap()
+  };
+  press(cx, "composer-side-button");
+  press(cx, "side-surface-diff");
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    // The cross lies inside the tab, which the right click reaches through it.
+    let point = window.try_find("side-diff-close").expect("the tab of the changes").bounds().center();
+    window.pointer_move(point, None, cx);
+    window.pointer_down(point, gpui_kit::MouseButton::Right, cx);
+    window.pointer_up(point, gpui_kit::MouseButton::Right, cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  for key in ["down", "enter"] {
+    cx.update_window(handle, |_, window, cx| {
+      window.render_frame(cx);
+      window.dispatch_keystroke(gpui_kit::Keystroke::parse(key).unwrap(), cx);
+    })
+    .unwrap();
+    draw_every_window(cx);
+  }
+  assert_eq!(shown(cx), (false, false, true), "the changes are in the second panel");
+  press(cx, "beside-back");
+  assert_eq!(shown(cx), (true, false, false), "and back in the panel");
+}
+
 /// Asking for another terminal while a new conversation is shown adds it to the drawer and leaves the conversation on screen.
 #[gpui_kit::test]
 fn a_new_terminal_keeps_the_conversation_on_screen(cx: &mut TestAppContext) {
@@ -1832,26 +1880,4 @@ fn an_activated_notification_opens_its_conversation(cx: &mut TestAppContext) {
     assert!(shows_chat(window), "the conversation is shown");
   })
   .unwrap();
-}
-
-/// A heading of the list folds its group, and the group stays folded after a restart.
-#[gpui_kit::test]
-fn a_folded_thread_group_hides_its_threads_and_is_remembered(cx: &mut TestAppContext) {
-  use gpui_kit::test::TestQueryExt as _;
-  let (data, _repository, handle) = open_project_with_thread(cx, serde_json::json!({ "pinned": true }));
-  cx.update_window(handle, |_, window, cx| window.click("activity-toggle", cx)).unwrap();
-  draw_every_window(cx);
-  cx.update_window(handle, |_, window, cx| {
-    window.render_frame(cx);
-    window.click("thread-group-pinned", cx);
-  })
-  .unwrap();
-  draw_every_window(cx);
-  cx.update_window(handle, |_, window, cx| {
-    window.render_frame(cx);
-    assert!(!window.elements().iter().any(|element| format!("{:?}", element.path()).contains("nav-session-")));
-  })
-  .unwrap();
-  let saved = ws_storage::Preferences::load(&data.path().join("preferences.json"));
-  assert_eq!(saved.collapsed_thread_groups, ["pinned"]);
 }
