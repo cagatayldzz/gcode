@@ -81,7 +81,7 @@ The desktop app is validated on Apple Silicon with macOS 15 or later. Releases a
 
 ## Run from source
 
-On Apple Silicon with macOS 15 or later, install the Xcode Command Line Tools, Rust 1.100.1, Bun and Git. [Development setup](apps/gcode-web/development/index.md)
+On Apple Silicon with macOS 15 or later, install the Xcode Command Line Tools, Rust 1.101.0, Bun and Git. [Development setup](apps/gcode-web/development/index.md)
 
 ```sh
 git clone https://github.com/cagatayldzz/gcode.git
