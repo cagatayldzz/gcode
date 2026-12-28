@@ -5,7 +5,7 @@ use super::{
   TITLE_BAR_INSET, TOOLBAR_HEIGHT,
 };
 use crate::strings::{tr, trf};
-use crate::theme::{colors, DEVELOPMENT_COLOR, FONT_SIZE, FONT_SIZE_XS};
+use crate::theme::{colors, FONT_SIZE};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
   component::{
@@ -14,7 +14,6 @@ use gpui_kit::{
     h_flex,
     resizable::{h_resizable, resizable_panel, v_resizable},
     spinner::Spinner,
-    tag::Tag,
     v_flex, ActiveTheme, Icon, Sizable as _, TitleBar,
   },
   *,
@@ -582,15 +581,6 @@ impl Render for Workspace {
                   .size_full()
                   .relative()
                   .items_center()
-                  // A development build says so beside the project, in the orange of its Dock icon, to tell it apart from the installed app.
-                  .children(cfg!(debug_assertions).then(|| {
-                    Tag::custom(rgb(DEVELOPMENT_COLOR).into(), white(), transparent_black())
-                      .small()
-                      .flex_none()
-                      .mr_2()
-                      .text_size(FONT_SIZE_XS)
-                      .child("DEV")
-                  }))
                   .child(keep(div().h_full().flex_none()).child(self.render_project_switcher(cx)))
                   .children(layout.map(|layout| keep(div()).absolute().top_0().bottom_0().right_2().flex().items_center().child(layout)))
               }),

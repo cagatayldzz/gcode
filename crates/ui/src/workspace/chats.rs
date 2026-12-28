@@ -186,6 +186,8 @@ impl Workspace {
         cx.notify();
       }
       // The diff opens in the panel beside the conversation, so that reviewing does not leave it.
+      // While it is on screen the same button closes the panel; over another tab of an open panel it brings the diff forward.
+      ChatEvent::Review if this.side_diff_shown(cx) => this.set_side_open(false, cx),
       ChatEvent::Review => {
         let project = chat.read(cx).conversation.project.clone();
         this.open_chat_project(project, window, cx);
