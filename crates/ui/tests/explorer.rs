@@ -8,6 +8,8 @@ mod strings {
   pub use ws_ui::strings::{tr, trf, trn};
 }
 
+// The test reaches only part of the file actions; the rest is for the interface.
+#[allow(dead_code)]
 #[path = "../src/explorer.rs"]
 mod explorer;
 
@@ -93,7 +95,7 @@ fn entries_ignored_by_git_are_marked_and_their_children_inherit_it() {
 }
 
 #[test]
-fn names_are_sorted_without_case_grouping_and_numbers_sort_by_value() {
+fn names_are_sorted_byte_by_byte_as_git_lists_them() {
   let root = tempfile::tempdir().unwrap();
   for folder in ["scripts", ".cargo", "apps", "Docs", "HexumiTests", "changelog", "build", "Hexumi"] {
     fs::create_dir(root.path().join(folder)).unwrap();
@@ -106,21 +108,21 @@ fn names_are_sorted_without_case_grouping_and_numbers_sort_by_value() {
     names,
     [
       ".cargo",
-      "apps",
-      "build",
-      "changelog",
       "Docs",
       "Hexumi",
       "HexumiTests",
+      "apps",
+      "build",
+      "changelog",
       "scripts",
       ".gitignore",
       "AGENTS.md",
+      "README.md",
       "package.json",
       "project.yml",
-      "README.md",
-      "v2.md",
       "v02.md",
-      "v10.md"
+      "v10.md",
+      "v2.md"
     ]
   );
 }
