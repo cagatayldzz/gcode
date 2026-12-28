@@ -2,7 +2,10 @@
 
 use crate::strings::{tr, trf};
 use crate::updates::{UpdateState, UPDATES_ENABLED};
-use gpui_kit::{component::h_flex, *};
+use gpui_kit::{
+  component::{h_flex, resizable::ResizableState},
+  *,
+};
 use std::collections::HashMap;
 use ws_commitgen::Config;
 use ws_hosting::Accounts;
@@ -51,6 +54,18 @@ pub(crate) fn settings_split(menu: impl IntoElement, body: impl IntoElement, cx:
 /// row over them have the same width, so the vertical lines stay in one place when the view changes.
 pub(crate) fn sidebar_width(model: &Entity<SettingsModel>, cx: &App) -> Pixels {
   model.read(cx).preferences.sidebar_width.map_or(SIDEBAR_WIDTH, |width| px(width as f32)).clamp(SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH)
+}
+
+/// Keeps the width the user dragged a left column to, so that every view has it and it comes back at the next start. The column is
+/// the first panel of the split whose drag has ended.
+pub(crate) fn remember_sidebar_width(model: &Entity<SettingsModel>, split: &Entity<ResizableState>, cx: &mut App) {
+  let Some(width) = split.read(cx).sizes().first().map(|width| f32::from(*width).round() as u32) else { return };
+  if model.read(cx).preferences.sidebar_width != Some(width) {
+    model.update(cx, |model, cx| {
+      model.preferences.sidebar_width = Some(width);
+      cx.notify();
+    });
+  }
 }
 
 /// The id an extension's button has in the activity bar.

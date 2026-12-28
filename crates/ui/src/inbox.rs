@@ -9,8 +9,8 @@ use crate::{chat::Chat, inbox_filter::Filter, settings::SettingsModel, strings::
 use data::{Entry, Listing};
 use gpui_kit::{
   component::{
-    h_flex,
     input::{InputEvent, InputState, TextareaState},
+    resizable::{h_resizable, resizable_panel},
   },
   *,
 };
@@ -264,11 +264,18 @@ impl Render for InboxPage {
   /// The list beside the chosen item. No title row stands over them: the rail already shows that the Inbox is chosen.
   fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let width = crate::settings::sidebar_width(&self.settings, cx);
-    h_flex()
-      .size_full()
-      .items_start()
-      .text_size(crate::theme::FONT_SIZE)
-      .child(div().w(width).h_full().flex_none().child(self.render_list(cx)))
-      .child(div().flex_1().min_w_0().h_full().child(self.render_detail(cx)))
+    let settings = self.settings.clone();
+    // The list's edge is dragged like the sidebar's, and both have the one width.
+    let split = h_resizable("inbox-split")
+      .on_resize(move |state, _, cx| crate::settings::remember_sidebar_width(&settings, state, cx))
+      .child(
+        resizable_panel()
+          .size(width)
+          .size_range(crate::settings::SIDEBAR_MIN_WIDTH..crate::settings::SIDEBAR_MAX_WIDTH)
+          .fixed()
+          .child(self.render_list(cx)),
+      )
+      .child(resizable_panel().child(div().size_full().min_w_0().child(self.render_detail(cx))));
+    div().size_full().text_size(crate::theme::FONT_SIZE).child(split)
   }
 }

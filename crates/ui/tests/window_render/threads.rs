@@ -1721,6 +1721,10 @@ fn a_file_changed_by_a_command_is_listed_in_the_changes(cx: &mut TestAppContext)
     assert!(listed("side-diff-file-notes.txt") && !listed("side-diff-file-other.txt"));
   })
   .unwrap();
+  // The same button closes the panel while the changes are on screen.
+  cx.update_window(handle, |_, window, cx| window.click("chat-changes", cx)).unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, _| assert!(window.try_find("side-diff-file-notes.txt").is_none())).unwrap();
 }
 
 /// A file that a command removes and a later one writes again is not recorded among the changes of the turn.

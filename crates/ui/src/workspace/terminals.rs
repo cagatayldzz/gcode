@@ -231,6 +231,10 @@ impl Workspace {
     cx: &mut Context<Self>,
   ) -> Entity<Terminal> {
     let terminal = cx.new(|cx| Terminal::new(started, cx));
+    // The computer's own shells are the ones started for the home folder, also when they are picked up again from the host.
+    if std::env::home_dir().is_some_and(|home| home == root) {
+      terminal.update(cx, |terminal, _| terminal.on_rail = true);
+    }
     let mut subscriptions = Vec::new();
     // However the pane goes (closed, or its project removed), what follows it goes too.
     let id = terminal.entity_id();

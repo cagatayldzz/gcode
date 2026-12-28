@@ -25,7 +25,8 @@ const SYSTEM_ROW: Pixels = px(24.);
 const SYSTEM_LINE: Pixels = px(11.);
 const SYSTEM_PADDING: Pixels = px(5.);
 
-/// The space between a button and the system menu that opens above or under it.
+/// The space between a button and the system menu that opens above or under it. The system draws a menu's padding above the
+/// point it is given, so what is seen between the two is this and that padding.
 const SYSTEM_GAP: Pixels = px(4.);
 
 /// The size of the letters in the system's menus, and the room beside them, for the same reason as the heights: the margin at
@@ -399,7 +400,8 @@ impl RenderOnce for DropdownButton {
         let (x, y) = match anchor {
           // The system hangs a menu down and to the right of the point it is given, so this one starts its own width before
           // the button's right edge.
-          Anchor::TopRight => (button.right() - menu.system_width(window), button.bottom() + SYSTEM_GAP),
+          // Its padding reaches up from that point, so it is added twice to leave the same space as above a button.
+          Anchor::TopRight => (button.right() - menu.system_width(window), button.bottom() + SYSTEM_GAP + SYSTEM_PADDING * 2.),
           // And one above the button starts its own height over it, with the left or the right edges in line.
           _ => {
             let x = if anchor == Anchor::BottomLeft { button.left() } else { button.right() - menu.system_width(window) };

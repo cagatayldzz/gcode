@@ -112,15 +112,7 @@ impl Workspace {
     let settings = self.settings.clone();
     let split = h_resizable("navigator-split")
       // The width is saved when the drag ends, so that it comes back at the next start.
-      .on_resize(move |state, _, cx| {
-        let Some(width) = state.read(cx).sizes().first().map(|width| f32::from(*width).round() as u32) else { return };
-        if settings.read(cx).preferences.sidebar_width != Some(width) {
-          settings.update(cx, |model, cx| {
-            model.preferences.sidebar_width = Some(width);
-            cx.notify();
-          });
-        }
-      })
+      .on_resize(move |state, _, cx| crate::settings::remember_sidebar_width(&settings, state, cx))
       .child(
         resizable_panel()
           .size(crate::settings::sidebar_width(&self.settings, cx))

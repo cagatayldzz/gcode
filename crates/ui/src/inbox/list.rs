@@ -114,8 +114,9 @@ impl InboxPage {
     v_flex()
       .size_full()
       .min_h_0()
-      .border_r_1()
-      .border_color(palette.border)
+      // No border on the right: the split's handle draws the line to the item, and a second one would double it.
+      // It stands where the thread column does, so it has that column's fill rather than the lighter one of the content.
+      .bg(crate::theme::surface(palette.rail, cx))
       .child(self.render_header(loading, cx))
       .children(failures)
       .children(empty)

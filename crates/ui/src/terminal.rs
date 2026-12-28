@@ -147,6 +147,8 @@ pub(crate) struct Terminal {
   /// A redraw for new output was asked for and the terminal has not been drawn since. While it is not on screen it is never drawn,
   /// so its output asks for no further redraws; showing it draws the newest screen anyway.
   awaiting_draw: bool,
+  /// Set for the computer's own terminal, whose page is reached from the rail and has the rail's fill.
+  pub(crate) on_rail: bool,
   _events_task: Task<()>,
   _activity_task: Option<Task<()>>,
 }
@@ -423,6 +425,7 @@ impl Terminal {
       exit_status: None,
       lent: Default::default(),
       awaiting_draw: false,
+      on_rail: false,
       _events_task: events_task,
       _activity_task: activity_task,
     }
