@@ -30,6 +30,11 @@ struct RootView: View {
     }
     .onChange(of: session.overview, initial: true) { arrive() }
     .onChange(of: model.link) { arrive() }
+    // The computer lists the projects switched to as its recent ones.
+    .onChange(of: model.navigation.project) { _, project in
+      guard let project, session.supports(.openProject) else { return }
+      Task { _ = try? await session.read(.managed(.open(project)), as: Nothing.self) }
+    }
     .onChange(of: session.host, initial: true) { model.navigation.hide(unless: session.supports) }
     // Goes to the conversation of an opened notification, also one that started the app.
     .onChange(of: model.route, initial: true) { follow(model.route) }

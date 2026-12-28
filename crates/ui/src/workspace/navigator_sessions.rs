@@ -2,6 +2,7 @@
 //! the running ones first, then the other unfinished ones, then the done ones by day, the latest begun on top. The filter stands at the end of the search field, the project filter under it.
 
 use super::activity::{Session, Target};
+use super::thread_groups::ThreadGroup;
 use super::*;
 use crate::components::KeyboardStop as _;
 use crate::mentions::readable_title;
@@ -20,9 +21,9 @@ impl Workspace {
   pub(super) fn render_navigator(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let cards = self.render_session_cards(cx);
     // With nothing to list, a note says why and what to do, instead of an empty column.
-    let list = if cards.is_empty() { self.render_no_threads(cx) } else { v_flex().gap_1().children(cards).into_any_element() };
+    let list = if cards.is_empty() { self.render_no_threads(cx) } else { v_flex().children(cards).into_any_element() };
     // The handle ties the list to the scrollbar laid over it, which shows how far down a long list is and can be dragged.
-    let list = div().id("navigator-sessions").size_full().overflow_y_scroll().track_scroll(&self.navigator_scroll).px_2().pb_2().child(list);
+    let list = div().id("navigator-sessions").size_full().overflow_y_scroll().track_scroll(&self.navigator_scroll).pb_2().child(list);
     let rail = crate::theme::surface(colors(cx).rail, cx);
     v_flex()
       .id("navigator")
@@ -281,37 +282,34 @@ impl Workspace {
     sessions
   }
 
-  /// The cards of those sessions.
+  /// The cards of those sessions, under a heading for each group. A folded group shows its heading only.
   fn render_session_cards(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
-    let sessions = self.listed_sessions(cx);
-    // A heading opens each group, so that the list can be scanned.
-    let muted = cx.theme().muted_foreground;
     // The days are those of the user's clock, read once for the whole list.
     let zone = jiff::tz::TimeZone::system();
     let now = jiff::Timestamp::now();
-    let mut shown = None;
-    let mut cards = Vec::new();
-    for session in sessions {
-      // What runs stands apart from what stopped. Unfinished work stays together however old it is; only finished sessions are
-      // parted by the day they began.
-      let period = if session.pinned {
-        tr("navPinned")
-      } else if running(&session) {
-        tr("commonWorkingNow")
-      } else if !session.status.finished() {
-        tr("navRecent")
-      } else {
-        period_of(session.started, now, &zone)
-      };
-      if shown != Some(period) {
-        // A hairline parts two stretches; the rows of one stretch stand by themselves.
-        if shown.is_some() {
-          cards.push(div().flex_none().h_px().mx_2().bg(colors(cx).border).into_any_element());
-        }
-        shown = Some(period);
-        cards.push(div().px_2().pt_2().text_xs().text_color(muted).child(period).into_any_element());
+    // The list is sorted so that the threads of a group follow each other.
+    let mut groups: Vec<(ThreadGroup, Vec<Session>)> = Vec::new();
+    for session in self.listed_sessions(cx) {
+      let group = group_of(&session, now, &zone);
+      match groups.last_mut() {
+        Some((last, sessions)) if *last == group => sessions.push(session),
+        _ => groups.push((group, vec![session])),
       }
-      cards.push(self.render_session_card(session, cx));
+    }
+    let shown: Vec<ThreadGroup> = groups.iter().map(|(group, _)| *group).collect();
+    let mut cards = Vec::new();
+    for (group, sessions) in groups {
+      cards.push(self.thread_group_row(group, &sessions, shown.clone(), cx));
+      if self.thread_group_folded(group, cx) {
+        continue;
+      }
+      for session in sessions {
+        // The same line as between the rows of the Changes list parts the cards. It is drawn on a wrapper, so that it spans the
+        // whole column while the fill of a card stays inset and rounded.
+        let card = self.render_session_card(session, cx);
+        let divider = crate::theme::row_divider(&colors(cx));
+        cards.push(div().flex_none().w_full().px_2().py_1().border_b_1().border_color(divider).child(card).into_any_element());
+      }
     }
     cards
   }
@@ -448,6 +446,10 @@ impl Workspace {
       }
     };
     let picked = matches!(&target, Target::Chat(chat) if self.picked.chats.contains(chat));
+    // A command left running in the project's terminals, such as a development server, is told on its threads. A terminal's own
+    // card already says so with the mark of its status.
+    let terminal_runs = !matches!(target, Target::Terminal { .. }) && self.project_has_terminal_activity(&root, cx);
+    let terminal_tint = cx.theme().primary;
     let (open_target, open_root) = (target.clone(), root.clone());
     // A right click: the project's settings, and for a conversation or a draft its deletion.
     let menu = {
@@ -623,6 +625,8 @@ impl Workspace {
                   .child(div().size_4().flex().flex_none().items_center().justify_center().child(small_icon(project_icon, muted)))
                   .child(div().max_w_24().truncate().child(project_name)),
               )
+              // Beside the project, since its terminals are shared by all of its threads.
+              .when(terminal_runs, |line| line.child(crate::components::running_terminal_mark(terminal_tint)))
               // It takes the room that is left, so that the branch is what gets cut in a narrow column.
               .child(h_flex().flex_1().min_w_0().gap_1().items_center().children(branch.map(|branch| {
                 h_flex()
@@ -688,20 +692,34 @@ fn running(session: &Session) -> bool {
   matches!(session.state, SessionState::Working | SessionState::NeedsYou)
 }
 
-/// The heading of a done session begun at `started` (seconds since the epoch), by the calendar days of `zone` as seen at `now`.
-fn period_of(started: u64, now: jiff::Timestamp, zone: &jiff::tz::TimeZone) -> &'static str {
+/// The group a session is listed in. What runs stands apart from what stopped. Unfinished work stays together however old it
+/// is; only finished sessions are parted by the day they began.
+pub(super) fn group_of(session: &Session, now: jiff::Timestamp, zone: &jiff::tz::TimeZone) -> ThreadGroup {
+  if session.pinned {
+    ThreadGroup::Pinned
+  } else if running(session) {
+    ThreadGroup::Working
+  } else if !session.status.finished() {
+    ThreadGroup::Recent
+  } else {
+    period_of(session.started, now, zone)
+  }
+}
+
+/// The group of a done session begun at `started` (seconds since the epoch), by the calendar days of `zone` as seen at `now`.
+fn period_of(started: u64, now: jiff::Timestamp, zone: &jiff::tz::TimeZone) -> ThreadGroup {
   const WEEK: i64 = 7 * 24 * 60 * 60;
   let today = zone.to_datetime(now).date();
   // A time beyond what a moment can hold is simply old.
-  let Some(then) = i64::try_from(started).ok().and_then(|second| jiff::Timestamp::from_second(second).ok()) else { return tr("commonOlder") };
+  let Some(then) = i64::try_from(started).ok().and_then(|second| jiff::Timestamp::from_second(second).ok()) else { return ThreadGroup::Older };
   let day = zone.to_datetime(then).date();
   if day == today {
-    tr("navigatorSessionsToday")
+    ThreadGroup::Today
   } else if today.yesterday().is_ok_and(|yesterday| day == yesterday) {
-    tr("navYesterday")
+    ThreadGroup::Yesterday
   } else if now.as_second() - then.as_second() < WEEK {
-    tr("navLast7Days")
+    ThreadGroup::LastWeek
   } else {
-    tr("commonOlder")
+    ThreadGroup::Older
   }
 }

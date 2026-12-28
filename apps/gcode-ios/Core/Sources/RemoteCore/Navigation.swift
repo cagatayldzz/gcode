@@ -40,6 +40,21 @@ public struct Selections: Codable, Equatable, Sendable {
   public var terminal: TerminalRef?
   /// The note open in the Notes area.
   public var note: NoteRef?
+  /// The files open as tabs, in the order they were opened. Optional so that what an earlier version kept is still read.
+  public var tabs: [FileRef]?
+
+  /// Adds a file to the tabs.
+  public mutating func opened(_ file: FileRef) {
+    if tabs?.contains(file) != true { tabs = (tabs ?? []) + [file] }
+  }
+
+  /// Closes a tab and returns the one to show instead.
+  public mutating func close(_ file: FileRef) -> FileRef? {
+    guard let at = tabs?.firstIndex(of: file) else { return nil }
+    tabs?.remove(at: at)
+    let rest = tabs ?? []
+    return rest.isEmpty ? nil : rest[min(at, rest.count - 1)]
+  }
 }
 
 /// Where the user is, so that moving between the areas and projects, and starting the app again, leads back there. It belongs to
@@ -64,12 +79,26 @@ public struct Navigation: Codable, Equatable, Sendable {
   /// Notes written and not saved on the computer. Optional so that what an earlier version kept is still read.
   private var noteDrafts: [String: NoteDraft]?
 
+  /// Optional so that what an earlier version kept is still read.
+  private var newDrafts: [String: String]?
+
   public init() {}
 
   /// The selections of the current project.
   public var selections: Selections {
     get { projects[project ?? ""] ?? Selections() }
     set { projects[project ?? ""] = newValue }
+  }
+
+  /// The first message being written for a new conversation in a project, so that switching projects keeps each one's own.
+  public func newDraft(in project: String) -> String {
+    newDrafts?[project] ?? ""
+  }
+
+  public mutating func setNewDraft(_ text: String, in project: String) {
+    var drafts = newDrafts ?? [:]
+    drafts[project] = text.isEmpty ? nil : text
+    newDrafts = drafts
   }
 
   public func draft(of thread: String) -> String {

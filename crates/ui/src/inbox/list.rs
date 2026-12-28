@@ -452,7 +452,16 @@ impl InboxPage {
         let _ = page.update(cx, |this, cx| this.start_each(&targets, cx));
       }))
     };
-    div().id(SharedString::from(entry.key.clone())).w_full().px_2().py_0p5().child(card.native_context_menu(menu, cx))
+    // The same line as between the rows of the Changes list parts the cards. It is on the wrapper, so that it spans the whole
+    // column while the fill of a card stays inset and rounded.
+    div()
+      .id(SharedString::from(entry.key.clone()))
+      .w_full()
+      .px_2()
+      .py_1()
+      .border_b_1()
+      .border_color(crate::theme::row_divider(&palette))
+      .child(card.native_context_menu(menu, cx))
   }
 }
 

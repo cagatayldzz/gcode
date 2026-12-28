@@ -1,0 +1,32 @@
+{
+  "projects": {
+    "projects": [{ "path": "/work/app", "name": "App", "favorite": true, "trusted": false }],
+    "recent": ["/work/app"],
+    "destinations": [{ "path": "/work", "name": "work" }],
+    "importable": [{ "path": "/work/tool", "name": "tool" }],
+    "templates": ["Service"],
+    "tasks": [
+      { "id": "task-1", "name": "app", "state": "running", "progress": "Receiving objects: 45%", "error": null, "project": null, "cancellable": true },
+      { "id": "task-2", "name": "other", "state": "failed", "progress": "", "error": "Repository not found.", "project": null, "cancellable": false }
+    ]
+  },
+  "actions": {
+    "trusted": true,
+    "actions": [
+      { "name": "Test", "command": "cargo test", "run": { "state": "exited", "code": 1, "output": "1 failed" } },
+      { "name": "Serve", "command": "bun dev", "run": null }
+    ]
+  },
+  "requests": [
+    { "id": 1, "method": "projects" },
+    { "id": 1, "method": "favorite", "project": "/work/app", "favorite": true },
+    { "id": 1, "method": "open_project", "project": "/work/app" },
+    { "id": 1, "method": "clone_project", "destination": "/work", "url": "https://example.com/app.git", "task": "task-1" },
+    { "id": 1, "method": "create_project", "destination": "/work", "name": "new", "task": "task-2", "template": "Service" },
+    { "id": 1, "method": "import_project", "path": "/work/tool" },
+    { "id": 1, "method": "cancel_task", "task": "task-1" },
+    { "id": 1, "method": "actions", "project": "/work/app" },
+    { "id": 1, "method": "run_action", "project": "/work/app", "name": "Test", "command": "cargo test" },
+    { "id": 1, "method": "stop_action", "project": "/work/app", "name": "Test" }
+  ]
+}

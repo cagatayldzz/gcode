@@ -38,11 +38,15 @@ struct NewThreadView: View {
         }
       }
       .failureAlert()
+      // Each project keeps what was written for it, also after the sheet is closed.
+      .onChange(of: project) { text = model.navigation.newDraft(in: project) }
+      .onChange(of: text) { model.navigation.setNewDraft(text, in: project) }
       .onAppear {
         if project.isEmpty {
           let listed = session.overview?.projects ?? []
           let current = listed.first { $0.path == model.navigation.project }
           project = (current ?? listed.first)?.path ?? ""
+          text = model.navigation.newDraft(in: project)
         }
       }
     }
@@ -52,6 +56,7 @@ struct NewThreadView: View {
     sending = true
     Task {
       if let thread = await session.start(project: project, text: text) {
+        model.navigation.setNewDraft("", in: project)
         dismiss()
         started(thread)
       }

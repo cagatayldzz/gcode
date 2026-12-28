@@ -7,6 +7,7 @@ struct ThreadListView: View {
   @Environment(Session.self) private var session
   @State private var query = ""
   @State private var settings = false
+  @State private var projects = false
 
   var body: some View {
     @Bindable var model = model
@@ -40,6 +41,11 @@ struct ThreadListView: View {
         ToolbarItem(placement: .topBarLeading) {
           Button("Settings", systemImage: "gearshape") { settings = true }
         }
+        if session.supports(.projects) {
+          ToolbarItem(placement: .topBarTrailing) {
+            Button("Projects", systemImage: "folder") { projects = true }
+          }
+        }
         if session.supports(.start) {
           ToolbarItem(placement: .topBarTrailing) {
             Button("New conversation", systemImage: "square.and.pencil") { model.composing = true }
@@ -48,11 +54,12 @@ struct ThreadListView: View {
         }
       }
       .sheet(isPresented: $settings) { SettingsView() }
+      .sheet(isPresented: $projects) { ProjectsView() }
     } detail: { thread in
       ThreadView(thread: thread)
     }
     // A notification leads to its conversation, past the settings.
-    .onChange(of: model.route) { settings = false }
+    .onChange(of: model.route) { (settings, projects) = (false, false) }
   }
 
   private var groups: [(title: String, threads: [ThreadSummary])] {
