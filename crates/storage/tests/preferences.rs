@@ -54,6 +54,7 @@ fn preferences_survive_a_save_and_load() {
     keep_awake: ws_storage::KeepAwake::Agent,
     persistent_terminals: false,
     favorite_commands: vec!["Settings".into()],
+    collapsed_thread_groups: vec!["today".into()],
     sidebar_hidden: true,
     terminal_dock: ws_storage::TerminalDock::Bottom,
     theme_colors: [("dark.text".to_string(), "#abcdef".to_string())].into(),

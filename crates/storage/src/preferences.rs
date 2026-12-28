@@ -298,6 +298,8 @@ pub struct Preferences {
   pub favorite_commands: Vec<String>,
   /// Colors changed on top of the built-in appearances.
   pub theme_colors: crate::ThemeColors,
+  /// The groups of the thread list the user folded, by their fixed names (`recent`, `today`…).
+  pub collapsed_thread_groups: Vec<String>,
   /// The sidebar was hidden.
   pub sidebar_hidden: bool,
   /// Where the terminal panel was last shown.
@@ -346,6 +348,7 @@ impl Default for Preferences {
       persistent_terminals: true,
       favorite_commands: Vec::new(),
       theme_colors: Default::default(),
+      collapsed_thread_groups: Vec::new(),
       sidebar_hidden: false,
       terminal_dock: TerminalDock::default(),
       agents: Default::default(),
@@ -425,6 +428,7 @@ impl Preferences {
       keep_awake: root.get("keep_awake").and_then(Value::as_str).map(KeepAwake::from_name).unwrap_or_default(),
       persistent_terminals: root.get("persistent_terminals").and_then(Value::as_bool).unwrap_or(true),
       theme_colors: crate::theme_colors::valid_colors(root.get("theme_colors")),
+      collapsed_thread_groups: strings(root.get("collapsed_thread_groups")),
       sidebar_hidden: root.get("sidebar_hidden").and_then(Value::as_bool).unwrap_or(false),
       terminal_dock: root.get("terminal_dock").and_then(Value::as_str).map(TerminalDock::from_name).unwrap_or_default(),
       favorite_commands: strings(root.get("favorite_commands")),
@@ -477,6 +481,7 @@ impl Preferences {
       "persistent_terminals": self.persistent_terminals,
       "favorite_commands": self.favorite_commands,
       "theme_colors": self.theme_colors,
+      "collapsed_thread_groups": self.collapsed_thread_groups,
       "sidebar_hidden": self.sidebar_hidden,
       "terminal_dock": self.terminal_dock.name(),
       "agents": self.agents,

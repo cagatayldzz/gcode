@@ -11,7 +11,7 @@ pub(crate) fn threads_dir() -> PathBuf {
 }
 
 /// The conversation the last change touched, and whether it was archived before.
-pub(super) type Undo = (Entity<crate::chat::Chat>, bool);
+pub(super) type Undo = Vec<(Entity<crate::chat::Chat>, bool)>;
 
 /// Identifies the notification that offers the undo, so that a newer change replaces the offer of the one before it.
 struct UndoOffer;
@@ -25,7 +25,21 @@ impl Workspace {
     let before = chat.read(cx).conversation.archived;
     chat.update(cx, |chat, cx| chat.set_archived(archived, cx));
     let message = if archived { tr("commonArchived") } else { tr("navigatorRestored") };
-    self.offer_undo(message.into(), (chat, before), window, cx);
+    self.offer_undo(message.into(), vec![(chat, before)], window, cx);
+  }
+
+  /// Archives or restores several conversations at once; one Undo takes all of them back.
+  pub(super) fn archive_chats(&mut self, chats: &[Entity<crate::chat::Chat>], archived: bool, window: &mut Window, cx: &mut Context<Self>) {
+    let mut undo = Vec::new();
+    for chat in chats {
+      undo.push((chat.clone(), chat.read(cx).conversation.archived));
+      chat.update(cx, |chat, cx| chat.set_archived(archived, cx));
+    }
+    // Threads that left the list are no longer picked.
+    self.picked.clear();
+    let message = trf(if archived { "threadGroupsArchived" } else { "threadGroupsRestored" }, &[&chats.len()]);
+    self.offer_undo(message.into(), undo, window, cx);
+    cx.notify();
   }
 
   /// Moves a conversation that was started in the wrong project to another one. It is refused while the assistant is busy, and
@@ -90,8 +104,10 @@ impl Workspace {
   fn undo_navigator_change(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     self._navigator_undo_expiry = None;
     window.remove_notification::<UndoOffer>(cx);
-    let Some((chat, archived)) = self.navigator_undo.take() else { return };
-    chat.update(cx, |chat, cx| chat.set_archived(archived, cx));
+    let Some(undo) = self.navigator_undo.take() else { return };
+    for (chat, archived) in undo {
+      chat.update(cx, |chat, cx| chat.set_archived(archived, cx));
+    }
     cx.notify();
   }
 
