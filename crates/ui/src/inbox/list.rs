@@ -1,9 +1,9 @@
-//! The left column of the inbox: the connected services, the search field with its menus, and one card for each item.
+//! The left column of the inbox: the search field with its filter, the connected services, and one card for each item.
 
 use super::{data::Entry, InboxEvent, InboxPage, PAGE};
 use crate::{
   chat::Chat,
-  components::{avatar_look, soft_input},
+  components::{avatar_look, filter_input},
   inbox_filter::{Filter, ItemState, Since},
   menu::{Menu, MenuButton as _, MenuOnRightClick as _},
   strings::{tr, trf},
@@ -13,15 +13,12 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
   component::{
     button::{Button, ButtonVariants as _},
-    checkbox::Checkbox,
     empty::{Empty, EmptyDescription, EmptyHeader},
     h_flex,
     menu::PopupMenuItem,
-    popover::Popover,
-    radio::Radio,
     scroll::ScrollableElement as _,
-    separator::Separator,
     spinner::Spinner,
+    tab::{Tab, TabBar},
     v_flex, ActiveTheme as _, Icon, Selectable as _, Sizable as _,
   },
   *,
@@ -32,6 +29,14 @@ use std::{
   sync::Arc,
 };
 use ws_hosting::Provider;
+
+/// The services an account can be connected to, in the order the page lists them.
+const PROVIDERS: [Provider; 3] = [Provider::GitHub, Provider::GitLab, Provider::AzureDevOps];
+
+/// A square button of the column's head, with its name as the tooltip.
+fn header_button(id: &'static str, icon: &'static str, tooltip: &'static str) -> Button {
+  Button::new(id).ghost().small().cursor_pointer().icon(Icon::empty().path(icon)).tooltip(tooltip).accessibility_label(tooltip)
+}
 
 /// How many seconds ago a service's date was; `None` when it cannot be read.
 pub(super) fn age_of(date: &str, now: i64) -> Option<u64> {
@@ -113,8 +118,7 @@ impl InboxPage {
       .min_h_0()
       .border_r_1()
       .border_color(palette.border)
-      .child(self.render_connections(cx))
-      .child(self.render_search(loading, cx))
+      .child(self.render_header(loading, cx))
       .children(failures)
       .children(empty)
       .when(!visible.is_empty(), |column| {
@@ -153,75 +157,100 @@ impl InboxPage {
       })
   }
 
-  /// A button for each connected service, which narrows the list to it, and the menu that leads to connecting one.
-  fn render_connections(&self, cx: &mut Context<Self>) -> Div {
-    let accounts = &self.settings.read(cx).accounts.items;
-    let connected: Vec<Provider> = [Provider::GitHub, Provider::GitLab, Provider::AzureDevOps]
-      .into_iter()
-      .filter(|provider| accounts.iter().any(|account| account.provider == *provider))
-      .collect();
-    let chips = connected.clone().into_iter().map(|provider| {
-      Button::new(SharedString::from(format!("inbox-service-{}", provider.label())))
-        .ghost()
-        .small()
-        .cursor_pointer()
-        .selected(self.provider == Some(provider))
-        .icon(Icon::empty().path(crate::connections::provider_icon(provider)))
-        .label(provider.label())
-        .on_click(cx.listener(move |this, _, _, cx| {
-          this.provider = (this.provider != Some(provider)).then_some(provider);
-          this.first_page();
-          cx.notify();
-        }))
-    });
-    let page = cx.entity().downgrade();
-    let add = Button::new("inbox-add-connection")
-      .ghost()
-      .small()
-      .cursor_pointer()
-      .icon(Icon::empty().path("icons/plus.svg"))
-      .label(tr("inboxAddConnection"))
-      .native_dropdown_menu(move |menu, _, _| {
-        let connected = connected.clone();
-        [Provider::GitHub, Provider::GitLab, Provider::AzureDevOps].into_iter().fold(menu.label(tr("settingsNameConnections")), |menu, provider| {
-          let key = if connected.contains(&provider) { "inboxManageService" } else { "inboxConnectService" };
-          let page = page.clone();
-          menu.item(
-            PopupMenuItem::new(trf(key, &[&provider.label()])).icon(Icon::empty().path(crate::connections::provider_icon(provider))).on_click(
-              move |_, _, cx| {
-                let _ = page.update(cx, |_, cx| cx.emit(InboxEvent::Accounts));
-              },
-            ),
-          )
-        })
-      });
-    h_flex().flex_none().flex_wrap().p_2().gap_1().border_b_1().border_color(colors(cx).border).children(chips).child(add)
-  }
-
-  /// The search field, the filter menu, the button that marks all as read and the one that asks again.
-  fn render_search(&self, loading: bool, cx: &mut Context<Self>) -> Div {
+  /// The head of the column: the search field with the filter beside it, and under them the services and what acts on the list.
+  fn render_header(&self, loading: bool, cx: &mut Context<Self>) -> Div {
     let filtered = self.filter != Filter::default();
-    let button = |id: &'static str, icon: &'static str, tooltip: &'static str| {
-      Button::new(id).ghost().small().cursor_pointer().icon(Icon::empty().path(icon)).tooltip(tooltip).accessibility_label(tooltip)
-    };
     let refresh = match loading {
       true => div().px_2().child(Spinner::new().small()).into_any_element(),
-      false => button("inbox-refresh", "icons/refresh-cw.svg", tr("commonRefresh"))
+      false => header_button("inbox-refresh", "icons/refresh-cw.svg", tr("commonRefresh"))
         .on_click(cx.listener(|this, _, _, cx| this.ask_again(cx)))
         .into_any_element(),
     };
-    h_flex()
-      .flex_none()
-      .px_2()
-      .py_1()
+    let search = h_flex()
       .gap_1()
       .items_center()
-      .border_b_1()
-      .border_color(colors(cx).border)
-      .child(div().flex_1().min_w_0().child(soft_input(&self.search, cx)))
-      .child(self.filter_menu(button("inbox-filter-menu", "icons/list-filter.svg", tr("commonFilter")).selected(filtered), cx))
-      .child(button("inbox-mark-read", "icons/check-check.svg", tr("inboxMarkRead")).on_click(cx.listener(|this, _, _, cx| this.mark_all(cx))))
+      .child(div().flex_1().min_w_0().child(filter_input(&self.search, cx)))
+      .child(self.filter_menu(header_button("inbox-filter-menu", "icons/list-filter.svg", tr("commonFilter")).selected(filtered), cx));
+    let actions = h_flex()
+      .gap_1()
+      .items_center()
+      .child(self.render_services(cx))
+      .child(div().flex_1())
+      .child(header_button("inbox-mark-read", "icons/check-check.svg", tr("inboxMarkRead")).on_click(cx.listener(|this, _, _, cx| this.mark_all(cx))))
       .child(refresh)
+      .child(self.add_connection(cx));
+    v_flex().flex_none().p_2().gap_2().border_b_1().border_color(colors(cx).border).child(search).child(actions)
+  }
+
+  /// The connected services that the page knows, in their fixed order.
+  fn connected(&self, cx: &App) -> Vec<Provider> {
+    let accounts = &self.settings.read(cx).accounts.items;
+    PROVIDERS.into_iter().filter(|provider| accounts.iter().any(|account| account.provider == *provider)).collect()
+  }
+
+  /// With several services, a switch that narrows the list to one of them; with a single one, its name, as there is nothing to
+  /// choose; with none, nothing.
+  fn render_services(&self, cx: &mut Context<Self>) -> AnyElement {
+    let connected = self.connected(cx);
+    match connected.as_slice() {
+      [] => div().into_any_element(),
+      [only] => h_flex()
+        .px_1()
+        .gap_1p5()
+        .items_center()
+        .text_color(cx.theme().muted_foreground)
+        .child(Icon::empty().path(crate::connections::provider_icon(*only)).size_3p5())
+        .child(only.label())
+        .into_any_element(),
+      _ => {
+        // The first tab lists every service; the others follow the order of `connected`.
+        let selected = self.provider.and_then(|chosen| connected.iter().position(|provider| *provider == chosen)).map_or(0, |at| at + 1);
+        let tabs = connected.iter().map(|provider| {
+          Tab::new().cursor_pointer().icon(Icon::empty().path(crate::connections::provider_icon(*provider))).aria_label(provider.label())
+        });
+        let all = Tab::new().cursor_pointer().label(tr("commonAll"));
+        let tabs: Vec<Tab> = std::iter::once(all).chain(tabs).collect();
+        TabBar::new("inbox-services")
+          .segmented()
+          .small()
+          .flex_none()
+          .bg(crate::theme::raised(colors(cx).surface_alt, cx))
+          .selected_index(selected)
+          .on_click(cx.listener(move |this, index: &usize, _, cx| {
+            this.provider = index.checked_sub(1).and_then(|at| connected.get(at).copied());
+            this.first_page();
+            cx.notify();
+          }))
+          .children(tabs)
+          .into_any_element()
+      }
+    }
+  }
+
+  /// The button that leads to connecting a service. It says so in words while none is connected.
+  fn add_connection(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    let connected = self.connected(cx);
+    let page = cx.entity().downgrade();
+    let button = match connected.is_empty() {
+      true => Button::new("inbox-add-connection")
+        .ghost()
+        .small()
+        .cursor_pointer()
+        .icon(Icon::empty().path("icons/plus.svg"))
+        .label(tr("inboxAddConnection")),
+      false => header_button("inbox-add-connection", "icons/plus.svg", tr("inboxAddConnection")),
+    };
+    button.native_dropdown_menu(move |menu, _, _| {
+      PROVIDERS.into_iter().fold(menu.label(tr("settingsNameConnections")), |menu, provider| {
+        let key = if connected.contains(&provider) { "inboxManageService" } else { "inboxConnectService" };
+        let page = page.clone();
+        menu.item(PopupMenuItem::new(trf(key, &[&provider.label()])).icon(Icon::empty().path(crate::connections::provider_icon(provider))).on_click(
+          move |_, _, cx| {
+            let _ = page.update(cx, |_, cx| cx.emit(InboxEvent::Accounts));
+          },
+        ))
+      })
+    })
   }
 
   /// Asks the window for the projects again, which lists them anew.
@@ -240,100 +269,60 @@ impl InboxPage {
     cx.notify();
   }
 
-  /// The filter button with its choices. They are in a popover rather than a system menu, which closes on every choice, so that
-  /// several can be made in one go; it closes on a click outside it or Escape.
+  /// The filter button with its choices, in a system menu that stays open so that several can be made in one go.
   fn filter_menu(&self, button: Button, cx: &mut Context<Self>) -> impl IntoElement {
-    let page = cx.entity();
-    Popover::new("inbox-filter-popover")
-      .p_1()
-      .rounded_md()
-      .open(self.filter_open)
-      .on_open_change({
-        let page = page.clone();
-        move |open, _, cx| {
-          let open = *open;
-          page.update(cx, |this, cx| {
-            this.filter_open = open;
-            cx.notify();
-          })
-        }
-      })
-      .trigger(button)
-      .content(move |_, _, cx| page.update(cx, |this, cx| this.render_filter_choices(cx)))
+    let page = cx.entity().downgrade();
+    button.native_choices_menu(move |menu, _, cx| match page.upgrade() {
+      Some(entity) => entity.read(cx).filter_choices(menu, page.clone()),
+      None => menu,
+    })
   }
 
-  /// The choices of the filter: boxes for those that add up, dots for the age, of which one holds.
-  fn render_filter_choices(&self, cx: &mut Context<Self>) -> impl IntoElement {
-    let muted = cx.theme().muted_foreground;
-    let page = cx.entity().downgrade();
+  /// The rows of the filter menu: ticks for the choices that add up and for the age, of which one holds.
+  fn filter_choices(&self, menu: Menu, page: WeakEntity<Self>) -> Menu {
     let filter = &self.filter;
-    let change = |change: Arc<dyn Fn(&mut Filter)>| {
+    let row = |words: SharedString, chosen: bool, apply: Rc<dyn Fn(&mut Filter)>| {
       let page = page.clone();
-      move |_: &bool, _: &mut Window, cx: &mut App| {
-        let _ = page.update(cx, |this, cx| this.choose(|filter| change(filter), cx));
-      }
+      PopupMenuItem::new(words).checked(chosen).on_click(move |_, _, cx| {
+        let _ = page.update(cx, |this, cx| this.choose(|filter| apply(filter), cx));
+      })
     };
-    let check = |id: String, words: SharedString, chosen: bool, apply: Arc<dyn Fn(&mut Filter)>| {
-      div().px_2().py_1().child(Checkbox::new(SharedString::from(id)).label(words).checked(chosen).on_click(change(apply)))
-    };
-    let heading = |words: &'static str| div().px_2().pt_1().text_size(FONT_SIZE_SM).text_color(muted).child(words);
-    let mut choices = v_flex()
-      .id("inbox-filter-choices")
-      .w_56()
-      .max_h_128()
-      .overflow_y_scroll()
-      .text_size(FONT_SIZE)
-      .child(heading(tr("inboxFilter")))
-      .child(check(
-        "inbox-filter-mine".into(),
-        tr("viewAssignedToMe").into(),
-        filter.assigned_to_me,
-        Arc::new(|filter| filter.assigned_to_me = !filter.assigned_to_me),
-      ))
-      .child(Separator::horizontal())
-      .child(heading(tr("toolUpdateCardUpdated")));
-    for (id, since, words) in [
-      ("any", Since::Any, tr("inboxAnyTime")),
-      ("day", Since::Day, tr("navigatorSessionsToday")),
-      ("week", Since::Week, tr("navLast7Days")),
-      ("month", Since::Month, tr("filterLast30Days")),
+    let mut menu = menu
+      .item(row(tr("viewAssignedToMe").into(), filter.assigned_to_me, Rc::new(|filter| filter.assigned_to_me = !filter.assigned_to_me)))
+      .separator()
+      .label(tr("toolUpdateCardUpdated"));
+    for (since, words) in [
+      (Since::Any, tr("inboxAnyTime")),
+      (Since::Day, tr("navigatorSessionsToday")),
+      (Since::Week, tr("navLast7Days")),
+      (Since::Month, tr("filterLast30Days")),
     ] {
-      let pick = change(Arc::new(move |filter| filter.since = since));
-      let radio = Radio::new(SharedString::from(format!("inbox-filter-since-{id}"))).label(words).checked(filter.since == since).on_click(pick);
-      choices = choices.child(div().px_2().py_1().child(radio));
+      menu = menu.item(row(words.into(), filter.since == since, Rc::new(move |filter| filter.since = since)));
     }
-    choices = choices.child(Separator::horizontal()).child(heading(tr("commonStatus")));
-    for (id, state, words) in [
-      ("open", ItemState::Open, tr("commonOpen")),
-      ("draft", ItemState::Draft, tr("viewDraft")),
-      ("closed", ItemState::Closed, tr("viewClosed")),
-      ("merged", ItemState::Merged, tr("viewMerged")),
+    menu = menu.separator().label(tr("commonStatus"));
+    for (state, words) in [
+      (ItemState::Open, tr("commonOpen")),
+      (ItemState::Draft, tr("viewDraft")),
+      (ItemState::Closed, tr("viewClosed")),
+      (ItemState::Merged, tr("viewMerged")),
     ] {
-      let apply = Arc::new(move |filter: &mut Filter| filter.toggle_state(state));
-      choices = choices.child(check(format!("inbox-filter-state-{id}"), words.into(), filter.states.contains(&state), apply));
+      menu = menu.item(row(words.into(), filter.states.contains(&state), Rc::new(move |filter| filter.toggle_state(state))));
     }
-    choices = choices
-      .child(Separator::horizontal())
-      .child(heading(tr("viewType")))
-      .child(check("inbox-filter-issues".into(), tr("commonIssues").into(), filter.issues, Arc::new(|filter| filter.issues = !filter.issues)))
-      .child(check("inbox-filter-pulls".into(), tr("inboxPullRequests").into(), filter.pulls, Arc::new(|filter| filter.pulls = !filter.pulls)));
+    menu = menu
+      .separator()
+      .label(tr("viewType"))
+      .item(row(tr("commonIssues").into(), filter.issues, Rc::new(|filter| filter.issues = !filter.issues)))
+      .item(row(tr("inboxPullRequests").into(), filter.pulls, Rc::new(|filter| filter.pulls = !filter.pulls)));
     let projects: BTreeSet<String> = self.entries.iter().map(|entry| entry.source.project.name()).collect();
     if projects.len() > 1 {
-      choices = choices.child(Separator::horizontal()).child(heading(tr("commonProjects")));
-      for project in &projects {
+      menu = menu.separator().label(tr("commonProjects"));
+      for project in projects {
+        let chosen = filter.projects.contains(&project);
         let name = project.clone();
-        let apply = Arc::new(move |filter: &mut Filter| filter.toggle_project(&name));
-        choices = choices.child(check(format!("inbox-filter-project-{project}"), project.clone().into(), filter.projects.contains(project), apply));
+        menu = menu.item(row(project.into(), chosen, Rc::new(move |filter| filter.toggle_project(&name))));
       }
     }
-    choices.child(Separator::horizontal()).child(
-      Button::new("inbox-filter-clear")
-        .ghost()
-        .small()
-        .cursor_pointer()
-        .label(tr("viewClearFilters"))
-        .on_click(cx.listener(|this, _, _, cx| this.choose(|filter| *filter = Filter::default(), cx))),
-    )
+    menu.separator().item(row(tr("viewClearFilters").into(), false, Rc::new(|filter| *filter = Filter::default())))
   }
 
   /// The row under the last card, whose button shows the next `next` items.

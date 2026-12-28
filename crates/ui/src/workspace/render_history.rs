@@ -23,7 +23,7 @@ pub(super) struct CommitMarks {
 }
 
 impl Workspace {
-  /// A list of commits: the subject, who made it and when, the tags on it, and an arrow while the remote does not have it yet.
+  /// A list of commits: who made each and when, its subject, then its short id, tags and an arrow while the remote does not have it.
   /// `more` scrolls under the last commit: the button for a further page.
   pub(super) fn commit_list(&self, commits: &[CommitInfo], more: Option<AnyElement>, cx: &mut Context<Self>) -> AnyElement {
     let theme = cx.theme().clone();
@@ -69,21 +69,34 @@ impl Workspace {
       .relative()
       .w_full()
       .min_w_0()
-      .gap_2()
-      .py_1p5()
-      .items_center()
+      .py_2()
       // An unfolded row has no line under it: the line moves below its files, which belong to it.
       .when(open, |row| row.border_b_0())
       .when(selected, |row| row.bg(palette.selected))
       .hover(|row| row.bg(if selected { palette.selected_hover } else { palette.hover }))
       .child(
+        // Three lines, as an inbox card has: who and when, the subject on a line of its own, then where the commit stands.
         v_flex()
           .flex_1()
           .min_w_0()
-          .gap_0p5()
-          .child(Label::new(commit.summary.clone()).font_weight(FontWeight::MEDIUM).overflow_hidden().whitespace_nowrap().text_ellipsis())
+          .gap_1()
           .child(
             h_flex()
+              .h_5()
+              .min_w_0()
+              .gap_1p5()
+              .items_center()
+              .text_size(FONT_SIZE_SM)
+              .text_color(theme.muted_foreground)
+              .child(h_flex().flex_none().items_center().children(avatars))
+              .child(div().flex_1().min_w_0().truncate().child(names.join(", ")))
+              .child(div().flex_none().child(ago_short(commit.time))),
+          )
+          .child(div().w_full().truncate().font_weight(FontWeight::SEMIBOLD).child(commit.summary.clone()))
+          .child(
+            // A fixed height, so rows with and without marks are equally tall.
+            h_flex()
+              .h_5()
               .min_w_0()
               .gap_1p5()
               .items_center()
@@ -91,71 +104,62 @@ impl Workspace {
               .when(commit.parents.len() > 1, |line| {
                 line.child(Icon::empty().path("icons/git-merge.svg").size_3p5().flex_none().text_color(theme.muted_foreground))
               })
-              .child(h_flex().flex_none().items_center().children(avatars))
-              .child(
-                Label::new(format!("{} · {}", names.join(", "), ago_long(commit.time)))
+              .child(div().flex_none().text_size(FONT_SIZE_SM).text_color(theme.muted_foreground).child(commit.short.clone()))
+              // Takes the width that is left, which keeps the marks at the right edge.
+              .child(div().flex_1())
+              .children(commit.tags.iter().take(2).map(|tag| {
+                div()
                   .min_w_0()
+                  .max_w_24()
+                  .truncate()
+                  .px_1p5()
+                  .rounded_md()
+                  .bg(palette.hover)
                   .text_size(FONT_SIZE_SM)
                   .text_color(theme.muted_foreground)
-                  .overflow_hidden()
-                  .whitespace_nowrap()
-                  .text_ellipsis(),
+                  .child(tag.clone())
+              }))
+              // The checked-out branch, on the commit it stands on.
+              .children(branch.map(|branch| {
+                h_flex()
+                  .min_w_0()
+                  .max_w_32()
+                  .px_1p5()
+                  .gap_1()
+                  .items_center()
+                  .rounded_md()
+                  .bg(palette.accent)
+                  .text_size(FONT_SIZE_SM)
+                  .text_color(palette.on_accent)
+                  .child(Icon::empty().path("icons/git-branch.svg").size_3().flex_none())
+                  .child(div().min_w_0().truncate().child(branch))
+              }))
+              // Where the remote's branch stands.
+              .when(published, |line| line.child(Icon::empty().path("icons/cloud.svg").size_3p5().flex_none().text_color(palette.modified)))
+              .when(commit.unpushed, |line| {
+                line.child(
+                  div()
+                    .id(SharedString::from(format!("unpushed-{}", commit.id)))
+                    .size_5()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .justify_center()
+                    .rounded_full()
+                    .bg(palette.hover)
+                    .tooltip(|window, cx| Tooltip::new(tr("historyNotPushedYet")).build(window, cx))
+                    .child(Icon::empty().path("icons/arrow-up.svg").size_4().text_color(theme.muted_foreground)),
+                )
+              })
+              // The arrow says that there is more under the row, and turns up while that is shown.
+              .child(
+                Icon::empty()
+                  .path(if open { "icons/chevron-up.svg" } else { "icons/chevron-down.svg" })
+                  .size_4()
+                  .flex_none()
+                  .text_color(theme.muted_foreground),
               ),
           ),
-      )
-      .children(commit.tags.iter().take(2).map(|tag| {
-        div()
-          .flex_none()
-          .max_w_24()
-          .overflow_hidden()
-          .whitespace_nowrap()
-          .text_ellipsis()
-          .px_1p5()
-          .rounded_md()
-          .bg(palette.hover)
-          .text_size(FONT_SIZE_SM)
-          .text_color(theme.muted_foreground)
-          .child(tag.clone())
-      }))
-      // The checked-out branch, on the commit it stands on.
-      .children(branch.map(|branch| {
-        h_flex()
-          .flex_none()
-          .max_w_32()
-          .px_1p5()
-          .gap_1()
-          .items_center()
-          .rounded_md()
-          .bg(palette.accent)
-          .text_size(FONT_SIZE_SM)
-          .text_color(palette.on_accent)
-          .child(Icon::empty().path("icons/git-branch.svg").size_3().flex_none())
-          .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(branch))
-      }))
-      // Where the remote's branch stands.
-      .when(published, |row| row.child(Icon::empty().path("icons/cloud.svg").size_3p5().flex_none().text_color(palette.modified)))
-      .when(commit.unpushed, |row| {
-        row.child(
-          div()
-            .id(SharedString::from(format!("unpushed-{}", commit.id)))
-            .size_5()
-            .flex()
-            .flex_none()
-            .items_center()
-            .justify_center()
-            .rounded_full()
-            .bg(palette.hover)
-            .tooltip(|window, cx| Tooltip::new(tr("historyNotPushedYet")).build(window, cx))
-            .child(Icon::empty().path("icons/arrow-up.svg").size_4().text_color(theme.muted_foreground)),
-        )
-      })
-      // The arrow says that there is more under the row, and turns up while that is shown.
-      .child(
-        Icon::empty()
-          .path(if open { "icons/chevron-up.svg" } else { "icons/chevron-down.svg" })
-          .size_4()
-          .flex_none()
-          .text_color(theme.muted_foreground),
       )
       // A click shows the commit and unfolds its files; another one folds them.
       .on_click(cx.listener(move |this, _, _, cx| {
