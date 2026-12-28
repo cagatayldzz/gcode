@@ -1,5 +1,5 @@
 //! The Git tab of the side panel: the branch with its actions, the choice between what is uncommitted and a comparison with another
-//! branch, the commit box, the changed files; the comparison and the graph of commits are its other views.
+//! branch, the changed files, the commit box; the comparison and the graph of commits are its other views.
 
 use super::*;
 use crate::menu::MenuButton as _;
@@ -366,12 +366,14 @@ impl Workspace {
     )
   }
 
-  /// The bar over the diff: the message and, beside it, the one main button, which commits (and pushes, where there is a remote),
-  /// with the other ways to commit behind its arrow. It is there only while there is something to commit.
-  pub(super) fn render_commit_bar(&self, git: &Summary, cx: &mut Context<Self>) -> Option<AnyElement> {
+  /// Under the changed files, at the bottom of the panel: the message and the one main button, which commits (and pushes, where
+  /// there is a remote), with the other ways to commit behind its arrow. With nothing to commit it is the next step of the branch
+  /// instead, and nothing when none is due.
+  fn render_commit_box(&self, git: &Summary, cx: &mut Context<Self>) -> Option<AnyElement> {
     let palette = colors(cx);
+    let area = v_flex().flex_none().px_3().py_2().gap_1p5().border_t_1().border_color(palette.border);
     if git.changed() == 0 {
-      return None;
+      return self.render_next_step(git, cx).map(|button| area.child(button).into_any_element());
     }
     let chosen = git.changes.iter().filter(|change| !self.excluded.contains(&change.path)).count();
     let staged = git.changes.iter().filter(|change| change.staged).count();
@@ -392,6 +394,7 @@ impl Workspace {
       .small()
       .when(filled, |button| button.primary())
       .when(!filled, |button| button.border_color(palette.border))
+      .flex_1()
       .cursor_pointer()
       .icon(IconName::Check)
       .label(label)
@@ -409,8 +412,8 @@ impl Workspace {
       .dropdown_caret(true)
       .accessibility_label(tr("gitPanelOtherWays"))
       .tooltip(tr("gitPanelOtherWays"))
-      // The arrow is near the top of the window, so its menu opens under it.
-      .native_dropdown_menu_with_anchor(Anchor::TopRight, move |menu: crate::menu::Menu, window, cx| {
+      // The arrow is at the bottom of the window, so its menu opens over it.
+      .native_dropdown_menu_with_anchor(Anchor::BottomRight, move |menu: crate::menu::Menu, window, cx| {
         let item = |label: String, icon: &'static str, run: fn(&mut Workspace, &mut Window, &mut Context<Workspace>)| {
           let workspace = workspace.clone();
           PopupMenuItem::new(label)
@@ -455,23 +458,12 @@ impl Workspace {
           })
       });
     Some(
-      h_flex()
-        .id("commit-bar")
+      area
+        .id("commit-box")
         .test_support()
-        .flex_none()
-        .w_full()
-        .px_3()
-        .py_2()
-        .gap_2()
-        // A longer message grows the box downwards while the button stays level with its first line.
-        .items_start()
-        .border_b_1()
-        .border_color(palette.border)
         .child(
           div()
             .relative()
-            .flex_1()
-            .min_w_0()
             .rounded(cx.theme().radius)
             .border_1()
             .border_color(palette.border)
@@ -479,7 +471,7 @@ impl Workspace {
             .child(gpui_kit::component::input::Textarea::new(&self.commit_message).small().appearance(false).pr_8())
             .children(self.commit_generate_control(chosen, cx)),
         )
-        .child(h_flex().flex_none().gap_1().child(commit).child(caret))
+        .child(h_flex().w_full().gap_1().child(commit).child(caret))
         .into_any_element(),
     )
   }
@@ -711,15 +703,7 @@ impl Workspace {
       );
     let body = match view {
       GitView::Changes => {
-        // With nothing to commit the next step of the branch is offered here; the message and its button are over the diff.
-        let next = (git.changed() == 0).then(|| self.render_next_step(git, cx)).flatten();
-        v_flex()
-          .flex_1()
-          .min_h_0()
-          // No padding above: the view switch already leaves that room.
-          .children(next.map(|button| v_flex().flex_none().px_3().pb_2().child(button)))
-          .child(self.render_changed_files(git, window, cx))
-          .into_any_element()
+        v_flex().flex_1().min_h_0().child(self.render_changed_files(git, window, cx)).children(self.render_commit_box(git, cx)).into_any_element()
       }
       GitView::History => self.render_branch_comparison(cx),
       GitView::Graph => self.render_graph(cx),

@@ -25,13 +25,13 @@ mode leaves it out.
 
 **Git tab** (`workspace/git_panel.rs`). The branch button (the branch menu) with the sync, list/tree and `…` buttons at its right; then
 **Uncommitted**, **Branch** (a comparison with another branch) or **History**. Uncommitted lists the changed files with their added and
-removed lines, each with a box, under a filter (only for a long list). Across the top of the diff (or of the page of all changes) lie the message and, beside it, one main button:
-**Commit & Push** (**Commit** without a remote) for the ticked files, with the other ways to commit in the menu beside it. Without a message nothing is committed: the button is disabled. With a clean tree that bar is gone and the panel offers the branch's next step under the view switch: publish, pull or push, and no button when none is due.
+removed lines, each with a box, under a filter (only for a long list). Under the files, at the bottom of the panel, are the message and one main button:
+**Commit & Push** (**Commit** without a remote) for the ticked files, with the other ways to commit in the menu beside it. Without a message nothing is committed: the button is disabled. With a clean tree the branch's next step takes their place: publish, pull or push, and no button when none is due.
 A side of the comparison lists 50 commits and a button under them reads the next 50; the tabs count them all.
 **History** lists the
-commits without a graph (*Commit Graph* draws one), each drawn as in **Branch**: the message over the author and age, a merge marked before
-them, then the marks and an arrow that shows whether its files are unfolded. A search field is over them and an always visible
-scrollbar. The commit under the pointer has a card with its short hash and whole message beside its row, level with the row's top. Commits not pushed yet come first under their own heading and are marked with an arrow. A commit unfolds into its files, on a card under it;
+commits without a graph (*Commit Graph* draws one), each drawn as in **Branch** on three lines: the author and age; the message; then a
+merge mark and the short hash, with the tags, branch and push marks at the right and an arrow that shows whether its files are unfolded. A search field is over them and an always visible
+scrollbar. A commit the pointer rests on for a moment has a card with its short hash and whole message fade in beside its row, level with the row's top. Commits not pushed yet come first under their own heading and are marked with an arrow. A commit unfolds into its files, on a card under it;
 its actions are in the right-click menu. Lists scroll under the Kit's scrollbar (`components::scrolling_row`). A file or a commit chosen
 there fills the editor's place.
 
