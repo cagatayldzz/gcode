@@ -11727,6 +11727,7 @@ dependencies = [
 name = "ws-index"
 version = "0.1.0"
 dependencies = [
+ "globset",
  "ignore",
  "notify",
  "regex",
@@ -11780,19 +11781,25 @@ name = "ws-remote"
 version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
+ "futures",
  "image",
  "rcgen",
  "ring",
  "rustls",
  "serde",
  "serde_json",
+ "sha2",
  "tempfile",
+ "ws-activity",
  "ws-conversation",
  "ws-devices",
  "ws-git",
  "ws-hosting",
+ "ws-index",
+ "ws-language",
  "ws-product",
  "ws-storage",
+ "ws-terminal",
 ]
 
 [[package]]

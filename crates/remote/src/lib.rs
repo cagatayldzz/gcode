@@ -2,23 +2,36 @@
 //! certificate of its own; the phone learns the certificate's fingerprint and a secret from the pairing link, so that it talks to
 //! this computer only and only a paired phone is answered. Every message is one JSON object on a line. A phone that watches a
 //! conversation is sent what changes in it instead of asking again. It can also look at files, the repository, terminals, the
-//! usage of the accounts and the settings, all read-only.
+//! usage of the accounts and the settings. Typing into and opening terminals needs a switch of its own.
+//! It can edit a file it was shown, and a save never replaces what it has not seen.
 
 // Reading folders, files and repository state for a phone.
 mod browse;
 mod change;
+// The rows of a terminal as a phone is sent them.
+mod console;
 // The simulators and emulators a phone views and controls.
 mod devices;
+// Opening and saving a file a phone edits.
+mod edit;
+// Searching and replacing across a folder.
+mod find;
 // What a phone is told about the computer: usage and settings.
 mod host_summary;
 // Pull requests and workflow runs of a project.
 mod hosting;
 mod identity;
+// What a phone asks a language server, and the edits it previews and applies.
+mod language;
+// Making, moving and deleting the entries of a folder.
+mod manage;
 mod pairing;
 // A picture the phone sends with a message.
 mod picture;
 // Development servers the user shared, and the pipes to them.
 mod preview;
+// What a phone may do to the list of projects.
+mod projects;
 mod protocol;
 mod review;
 mod server;
@@ -26,20 +39,27 @@ mod signal;
 mod wire;
 
 pub use browse::{file, folder, git_state, BrowseError, FILE_LIMIT, FOLDER_LIMIT};
+pub use console::{console_rows, HISTORY_LIMIT};
 pub use devices::{Hub, Limits, VIDEO_LIMIT};
+pub use edit::{buffer, save, version, versions, Desktop, Edit, Encoding, Eol, SaveError, BINARY_PAGE, EDIT_LIMIT, IMAGE_LIMIT, PAGE};
+pub use find::{replace, replace_preview, search_words, Reviewed, SearchQuery, MATCH_LIMIT, REPLACE_FILES};
 pub use host_summary::{
   encoded, limit_windows, AccountUsage, AssistantSettings, AssistantTotals, GeneralSettings, LanguageStatus, LimitState, LimitWindow, ProfileEntry,
   SettingsSummary, Totals, UsageSummary,
 };
 pub use hosting::hosted;
 pub use identity::{Identity, DEFAULT_PORT};
+pub use language::{LanguageContext, LanguageError, Languages, PlanInfo};
+pub use manage::{apply_change, plan_change, slot, ChangeError, FileChange};
 pub use pairing::{local_hosts, pairing_link};
 pub use picture::{save_picture, PICTURE_LIMIT};
 pub use preview::{Previews, TUNNELS};
+pub use projects::{approved_folders, clone_source, destination, importable, save_approved_folders, ProjectRefusal};
 pub use protocol::{
-  AutomationDraft, Call, Decision, DeviceAction, LineNote, Method, Place, TouchStroke, Verdict, CAPABILITIES, OLDEST_PHONE_VERSION, PROTOCOL_VERSION,
+  AutomationDraft, Call, Decision, DeviceAction, LanguageAction, LineNote, Method, Place, ShellKind, TouchStroke, Typed, Verdict, CAPABILITIES,
+  OLDEST_PHONE_VERSION, PROTOCOL_VERSION,
 };
 pub use review::{Refusal, Review, PREVIEW_LIMIT, REVIEW_LIMIT};
 pub use server::Server;
-pub use signal::Signal;
+pub use signal::{Cancel, Signal};
 pub use wire::{automation, automations, detail, overview, review_of, status_name, summary};

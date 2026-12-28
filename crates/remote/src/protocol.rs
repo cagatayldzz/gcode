@@ -4,7 +4,7 @@
 //! After `watch` the connection only carries the computer's lines: the conversation, then each `change` to it, and a `ping` while
 //! there is none.
 
-use crate::Signal;
+use crate::{Cancel, Edit, FileChange, Reviewed, SearchQuery, Signal};
 use serde::Deserialize;
 use serde_json::Value;
 use std::sync::mpsc::Sender;
@@ -64,6 +64,32 @@ pub const CAPABILITIES: &[&str] = &[
   "editnote",
   "pinnote",
   "deletenote",
+  "buffer",
+  "save",
+  "history",
+  "version",
+  "shells",
+  "open_shell",
+  "close_shell",
+  "shell_input",
+  "console",
+  "projects",
+  "favorite",
+  "open_project",
+  "clone_project",
+  "create_project",
+  "import_project",
+  "cancel_task",
+  "actions",
+  "run_action",
+  "stop_action",
+  "language",
+  "apply_edit",
+  "search",
+  "replace_preview",
+  "replace",
+  "plan_change",
+  "change_file",
 ];
 
 /// Whose folder a look at files or the repository means: a listed project's, or the one a conversation works in.
@@ -123,6 +149,80 @@ pub enum DeviceAction {
   Install {
     project: String,
     build: String,
+  },
+}
+
+/// What a new terminal runs.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum ShellKind {
+  /// The login shell, in a tab of its own or in a pane split off the terminal `split`.
+  Shell {
+    #[serde(default)]
+    split: Option<String>,
+    /// The new pane goes below instead of beside.
+    #[serde(default)]
+    down: bool,
+  },
+  /// One of the project's listed tasks, by the id it was listed with.
+  Task { task: String },
+  /// A saved SSH connection, by its name. A phone cannot write a destination of its own.
+  Ssh { profile: String },
+}
+
+/// What a phone types: text, a named key, or both in that order.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+pub struct Typed {
+  /// Pasted as it is, inside paste markers when the program asked for them.
+  #[serde(default)]
+  pub text: Option<String>,
+  /// A key name such as `enter`, `up`, `tab` or a single letter.
+  #[serde(default)]
+  pub key: Option<String>,
+  #[serde(default)]
+  pub control: bool,
+  #[serde(default)]
+  pub alt: bool,
+  #[serde(default)]
+  pub shift: bool,
+}
+
+/// What a phone asks the language server about a file. Lines and columns start at 0 and columns count UTF-16 units.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(tag = "action", rename_all = "lowercase")]
+pub enum LanguageAction {
+  /// The problems of the file.
+  Diagnostics,
+  Completion {
+    line: u32,
+    column: u32,
+  },
+  Hover {
+    line: u32,
+    column: u32,
+  },
+  /// The declarations of the project named like `query`.
+  Symbols {
+    query: String,
+  },
+  Definition {
+    line: u32,
+    column: u32,
+  },
+  References {
+    line: u32,
+    column: u32,
+  },
+  /// A preview of giving the symbol there a new name.
+  Rename {
+    line: u32,
+    column: u32,
+    name: String,
+  },
+  /// Previews of the fixes offered for the line.
+  Fixes {
+    line: u32,
+    column: u32,
   },
 }
 
@@ -236,6 +336,39 @@ pub enum Method {
   Terminals { project: String },
   /// What one of those terminals shows.
   Screen { project: String, terminal: String },
+  /// The terminals of a listed project (or the home folder) with their tabs, and what can be started there.
+  Shells { project: String },
+  /// Opens a terminal. `request` is an id of the phone's own: sending it again answers with the same terminal.
+  #[serde(rename = "open_shell")]
+  OpenShell {
+    project: String,
+    request: String,
+    #[serde(flatten)]
+    what: ShellKind,
+  },
+  /// Ends a terminal and what runs in it.
+  #[serde(rename = "close_shell")]
+  CloseShell { project: String, terminal: String },
+  /// Keys or text for a terminal.
+  #[serde(rename = "shell_input")]
+  ShellInput {
+    project: String,
+    terminal: String,
+    #[serde(flatten)]
+    typed: Typed,
+  },
+  /// The rows of a terminal with up to `history` rows above its screen, followed by what changes until the phone closes the
+  /// connection. With `columns` and `lines` the terminal takes the phone's size while it is followed.
+  Console {
+    project: String,
+    terminal: String,
+    #[serde(default)]
+    history: u32,
+    #[serde(default)]
+    columns: Option<u16>,
+    #[serde(default)]
+    lines: Option<u16>,
+  },
   /// The simulators and emulators of the computer and what is missing for them.
   Devices,
   /// Does something with one device.
@@ -360,6 +493,125 @@ pub enum Method {
   PinNote { project: String, note: String, pinned: bool },
   /// Deletes a note that still has this revision.
   DeleteNote { project: String, note: String, revision: String },
+  /// One file to show or edit; `page` picks a part of a large or binary one.
+  Buffer {
+    #[serde(flatten)]
+    place: Place,
+    path: String,
+    #[serde(default)]
+    page: u64,
+  },
+  /// New contents for a file, refused as a conflict when it is no longer what the phone saw.
+  Save {
+    #[serde(flatten)]
+    place: Place,
+    path: String,
+    #[serde(flatten)]
+    edit: Edit,
+  },
+  /// The earlier versions of a file that saves replaced.
+  History {
+    #[serde(flatten)]
+    place: Place,
+    path: String,
+  },
+  /// The text of one of them.
+  Version {
+    #[serde(flatten)]
+    place: Place,
+    path: String,
+    saved: u64,
+  },
+  /// The projects with their favorites and recent ones, what a new one can be made of and the work of making one.
+  Projects,
+  /// Stars or unstars a listed project.
+  Favorite { project: String, favorite: bool },
+  /// Says that the phone switched to a listed project, which puts it among the recent ones. The computer's windows stay as they are.
+  #[serde(rename = "open_project")]
+  OpenProject { project: String },
+  /// Clones a repository into an approved folder. The phone names the task, so that sending the request again starts no second one.
+  #[serde(rename = "clone_project")]
+  CloneProject { destination: String, url: String, task: String },
+  /// Makes a new project in an approved folder, empty or copied from one of the computer's templates.
+  #[serde(rename = "create_project")]
+  CreateProject {
+    destination: String,
+    name: String,
+    task: String,
+    #[serde(default)]
+    template: Option<String>,
+  },
+  /// Lists a repository that `projects` offered for import.
+  #[serde(rename = "import_project")]
+  ImportProject { path: String },
+  /// Stops a running clone.
+  #[serde(rename = "cancel_task")]
+  CancelTask { task: String },
+  /// The actions of a listed project and how their last runs stand.
+  Actions { project: String },
+  /// Runs an action. The command is the one the phone showed; an action that changed since is not run.
+  #[serde(rename = "run_action")]
+  RunAction { project: String, name: String, command: String },
+  /// Stops a running action.
+  #[serde(rename = "stop_action")]
+  StopAction { project: String, name: String },
+  /// Asks the language server about a file as it was read: `version` is the one the `file` answer named.
+  Language {
+    #[serde(flatten)]
+    place: Place,
+    path: String,
+    version: String,
+    #[serde(flatten)]
+    action: LanguageAction,
+  },
+  /// Writes a previewed rename or fix, unless one of its files changed since.
+  #[serde(rename = "apply_edit")]
+  ApplyEdit { plan: String },
+  /// Looks for text below a place. The server sends what it finds on this connection, which the phone closes to stop.
+  Search {
+    #[serde(flatten)]
+    place: Place,
+    #[serde(flatten)]
+    query: SearchQuery,
+  },
+  /// What replacing the matches would change, with the revision of every file.
+  #[serde(rename = "replace_preview")]
+  ReplacePreview {
+    #[serde(flatten)]
+    place: Place,
+    #[serde(flatten)]
+    query: SearchQuery,
+    replacement: String,
+    #[serde(default)]
+    preserve_case: bool,
+  },
+  /// Writes the replacement into the previewed files that still have their revision.
+  Replace {
+    #[serde(flatten)]
+    place: Place,
+    #[serde(flatten)]
+    query: SearchQuery,
+    replacement: String,
+    #[serde(default)]
+    preserve_case: bool,
+    files: Vec<Reviewed>,
+  },
+  /// What making, moving or deleting an entry would meet.
+  #[serde(rename = "plan_change")]
+  PlanChange {
+    #[serde(flatten)]
+    place: Place,
+    change: FileChange,
+  },
+  /// Does it, while the entry still has the planned revision.
+  #[serde(rename = "change_file")]
+  ChangeFile {
+    #[serde(flatten)]
+    place: Place,
+    change: FileChange,
+    #[serde(default)]
+    revision: String,
+  },
 }
 
 // Sorting requests.
@@ -387,6 +639,8 @@ pub struct Call {
   pub method: Method,
   /// The answer, or a sentence for the user that says why there is none.
   pub reply: Sender<Result<Value, String>>,
-  /// With `Watch` only: what the application raises when the conversation changes.
+  /// With `Watch` and the first `Console` of a connection: what the application raises when what is followed changes.
   pub changes: Option<Signal>,
+  /// Raised when the phone stops waiting, for work that can be given up.
+  pub cancel: Cancel,
 }

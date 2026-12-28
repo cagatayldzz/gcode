@@ -10,6 +10,9 @@ const ITEMS: &str = "items";
 /// The reply as far as it has arrived.
 const WRITING: &str = "writing";
 
+/// The rows of a followed terminal.
+const ROWS: &str = "rows";
+
 /// How many entries before the listed ones are left out.
 const EARLIER: &str = "earlier";
 
@@ -30,6 +33,10 @@ pub(crate) fn between(old: &Value, new: &Value) -> Option<Map<String, Value>> {
         let edit = grown.map_or_else(|| json!({ "set": text }), |added| json!({ "append": added }));
         change.insert(name.clone(), edit);
       }
+      // A terminal mostly drops rows at the top and writes at the bottom.
+      ROWS => {
+        change.insert(name.clone(), rows(before, value));
+      }
       ITEMS => {
         let before: HashMap<u64, &Value> = entries(before).collect();
         let changed: Vec<Value> =
@@ -47,6 +54,25 @@ pub(crate) fn between(old: &Value, new: &Value) -> Option<Map<String, Value>> {
     }
   }
   (!change.is_empty()).then_some(change)
+}
+
+/// The new rows as: drop `drop` rows from the start of the old ones, keep the next `keep`, then add `add`.
+fn rows(old: &Value, new: &Value) -> Value {
+  let empty = Vec::new();
+  let (old, new) = (old.as_array().unwrap_or(&empty), new.as_array().unwrap_or(&empty));
+  let matching = |drop: usize| old[drop..].iter().zip(new).take_while(|(old, new)| old == new).count();
+  // The shift that keeps the most; the smallest of equal ones.
+  let mut best = (0, 0);
+  for drop in 0..old.len() {
+    if old.len() - drop <= best.1 {
+      break;
+    }
+    let keep = matching(drop);
+    if keep > best.1 {
+      best = (drop, keep);
+    }
+  }
+  json!({ "drop": best.0, "keep": best.1, "add": new[best.1..] })
 }
 
 /// The entries of a list with their positions.

@@ -18,6 +18,9 @@ const TOKEN_LENGTH: usize = 32;
 pub struct Identity {
   /// Whether the user switched mobile access on.
   pub enabled: bool,
+  /// Whether paired phones may type into terminals and open them. Off until the user says so.
+  #[serde(default)]
+  pub terminals: bool,
   pub port: u16,
   /// The pairing secret, as hex.
   pub token: String,
@@ -30,7 +33,14 @@ impl Identity {
   /// A new identity, switched off.
   pub fn generate(port: u16) -> io::Result<Self> {
     let made = rcgen::generate_simple_self_signed(vec!["localhost".to_string()]).map_err(io::Error::other)?;
-    Ok(Self { enabled: false, port, token: new_token()?, certificate: hex(made.cert.der()), key: hex(&made.signing_key.serialize_der()) })
+    Ok(Self {
+      enabled: false,
+      terminals: false,
+      port,
+      token: new_token()?,
+      certificate: hex(made.cert.der()),
+      key: hex(&made.signing_key.serialize_der()),
+    })
   }
 
   /// Reads the identity, making and saving one when there is none. A damaged file is replaced, which only means pairing again.
