@@ -1,4 +1,4 @@
-# Added to the Cargo configuration of the slow platform builds (the Windows and Linux tests of the release), which have no build cache.
+# Added to the Cargo configuration of the slow platform builds (the Windows and Linux tests of the release).
 # Dependencies are optimized in development builds (see Cargo.toml) so that syntax highlighting stays fast to use, but that makes a
 # build from nothing take most of an hour on a runner. These jobs only check that the app starts and that the system parts work,
 # so here the dependencies are not optimized.

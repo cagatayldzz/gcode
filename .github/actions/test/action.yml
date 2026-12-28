@@ -19,14 +19,24 @@ runs:
       # With no name, rustup installs what rust-toolchain.toml says (version and components).
       run: rustup toolchain install
 
-    # macOS: the full workspace, interface included.
+    # macOS: the full workspace, interface included. The cache is saved after a failure only once everything has compiled (the
+    # second step below): a run cancelled while compiling used to save a partial cache, and a cache is never written again under
+    # the same key, so every later release compiled most dependencies again.
     - uses: Swatinem/rust-cache@v2
       if: inputs.target == 'macos'
       with:
-        shared-key: core-macos
-        cache-on-failure: true
+        shared-key: test-macos
         # The workspace's own crates are left out of the cache: restoring them took longer than building them.
         cache-workspace-crates: false
+    - name: Compile the full workspace and its tests
+      if: inputs.target == 'macos'
+      shell: bash
+      run: bash scripts/ci/test-workspace.sh full build
+    # What rust-cache reads when the job ends: from here on a failing test still leaves a complete cache.
+    - name: Keep the compiled dependencies if a test fails
+      if: inputs.target == 'macos'
+      shell: bash
+      run: echo "CACHE_ON_FAILURE=true" >> "$GITHUB_ENV"
     - name: Test the full workspace, including the headless interface
       if: inputs.target == 'macos'
       shell: bash
@@ -57,14 +67,21 @@ runs:
       shell: bash
       run: bash scripts/ci/test-workspace.sh core
 
-    # Linux and Windows: only the parts that differ between systems. No Rust cache on purpose: the repository has 10 GB of
-    # cache and drops the oldest entries beyond that, so the room goes to the release and CI builds.
+    # Linux and Windows: only the parts that differ between systems.
     - name: Do not optimize the dependencies
       if: inputs.target == 'linux' || inputs.target == 'windows'
       shell: bash
       run: |
         mkdir -p ~/.cargo
         cat scripts/ci/quick-profile.toml >> ~/.cargo/config.toml
+
+    # Windows compiles the app's whole dependency tree, which took most of the job without a cache. Saved only by a run that
+    # passed, so it is never partial. Linux has none: it is quick enough, and the repository has only 10 GB of cache.
+    - uses: Swatinem/rust-cache@v2
+      if: inputs.target == 'windows'
+      with:
+        shared-key: test-windows
+        cache-workspace-crates: false
 
     # The terminal, backup and restore tests are not repeated for Linux: the core target runs them on the same system.
     - name: Build the app
@@ -93,8 +110,8 @@ runs:
         cargo test --locked -p ws-storage --test backup --test restore --test backup_schedule
         cargo test --locked -p ws-hosting --test secrets_backup --test scheduled_backup
         cargo test --locked -p ws-cli --test backup --test backup_end_to_end
-    # The first step that builds the app's whole dependency tree (the editor, its grammars and the window toolkit). Nothing is
-    # cached here, so without the quick profile above it took 14, 17 and then 20 minutes.
+    # The first step that builds the app's whole dependency tree (the editor, its grammars and the window toolkit). Without a
+    # cache and without the quick profile above it took 14, 17 and then 20 minutes.
     - name: Test the clipboard
       if: inputs.target == 'windows'
       shell: bash

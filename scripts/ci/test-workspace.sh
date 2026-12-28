@@ -45,6 +45,8 @@ case "${2:-test}" in
   check) cargo check "${flags[@]}" "${selection[@]}" --all-targets ;;
   lint) cargo clippy "${flags[@]}" "${selection[@]}" --all-targets -- -D warnings ;;
   test) cargo test "${flags[@]}" "${selection[@]}" ;;
+  # The tests compiled and not run, so that a caller can tell a failed build from a failed test.
+  build) cargo test "${flags[@]}" "${selection[@]}" --no-run ;;
   # Only that it compiles: what the oldest supported compiler is asked.
   check) cargo check "${flags[@]}" "${selection[@]}" --all-targets ;;
   # The tests with generated input; PROPTEST_CASES says how many cases each tries.
@@ -54,5 +56,5 @@ case "${2:-test}" in
     cargo llvm-cov "${flags[@]}" "${selection[@]}" --lcov --output-path coverage.lcov
     cargo llvm-cov report --summary-only
     ;;
-  *) echo "Expected lint, test, check, fuzz or coverage." >&2; exit 2 ;;
+  *) echo "Expected lint, test, build, check, fuzz or coverage." >&2; exit 2 ;;
 esac

@@ -1056,11 +1056,16 @@ fn scrolling_up_in_a_conversation_holds_while_the_reply_goes_on(cx: &mut TestApp
     })
     .unwrap()
   };
+  // A streaming reply is drawn at most once a frame, timed by the app's clock, which in a test moves only when it is told to.
+  let wait = |cx: &mut TestAppContext| {
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    cx.executor().advance_clock(std::time::Duration::from_millis(20));
+  };
   // Draws until the list has moved away from `before`, as it does when more of the reply arrives while the end is followed.
   let moved_from = |cx: &mut TestAppContext, before: f32| {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
     loop {
-      std::thread::sleep(std::time::Duration::from_millis(20));
+      wait(cx);
       match place(cx) {
         Some(now) if now < before - 1. => return now,
         _ => assert!(std::time::Instant::now() < deadline, "the list did not follow the reply"),
@@ -1081,7 +1086,7 @@ fn scrolling_up_in_a_conversation_holds_while_the_reply_goes_on(cx: &mut TestApp
   let go_on = |cx: &mut TestAppContext, file: &str| {
     fs::write(project.join(file), "").unwrap();
     for _ in 0..50 {
-      std::thread::sleep(std::time::Duration::from_millis(20));
+      wait(cx);
       draw_every_window(cx);
     }
   };

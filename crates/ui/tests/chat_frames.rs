@@ -412,3 +412,51 @@ fn copying_an_answer_takes_every_reply_of_its_turn(cx: &mut TestAppContext) {
   .unwrap();
   assert_eq!(cx.read_from_clipboard().and_then(|item| item.text()), Some(format!("{first}\n\n{second}")));
 }
+
+/// Prints the time of a frame with one very long sent message and one very long reply in sight.
+#[gpui_kit::test]
+#[ignore = "a measurement, not a check"]
+fn measure_the_time_of_a_frame_with_a_long_message(cx: &mut TestAppContext) {
+  let log: String = (0..2100).map(|line| format!("2026-01-01T00:00:00.000Z test a_line_of_a_runner_log_number_{line} ... ok\n")).collect();
+  let kind = std::env::var("CHAT_KIND").unwrap_or_else(|_| "user".into());
+  let (handle, _data, _turn) = open_items(vec![serde_json::json!({ "kind": kind, "text": log, "at": 1 })], cx);
+  let mut times: Vec<f64> = (0..FRAMES)
+    .map(|_| {
+      cx.update_window(handle, |_, window, cx| {
+        window.refresh();
+        let start = Instant::now();
+        drop(window.draw(cx));
+        start.elapsed().as_secs_f64() * 1_000.
+      })
+      .unwrap()
+    })
+    .collect();
+  times.sort_by(f64::total_cmp);
+  println!("{kind}: median {:.2} ms, slowest {:.2} ms", times[FRAMES / 2], times[FRAMES - 1]);
+}
+
+/// A very long sent message shows its start, and all of it only in pieces of which those in sight are drawn.
+#[gpui_kit::test]
+fn a_long_sent_message_is_folded(cx: &mut TestAppContext) {
+  let log: String = (0..500).map(|line| format!("line {line} of a log\n")).collect();
+  let (handle, _data, _turn) = open_items(vec![serde_json::json!({ "kind": "user", "text": log, "at": 1 })], cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("chat-message-text-0").is_none(), "only the start is shown");
+    window.click("chat-message-all-0", cx);
+  })
+  .unwrap();
+  draw(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("chat-message-text-0").is_some(), "the whole message has a box of its own");
+    window.click("chat-message-all-0", cx);
+  })
+  .unwrap();
+  draw(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("chat-message-text-0").is_none(), "folded again");
+  })
+  .unwrap();
+}

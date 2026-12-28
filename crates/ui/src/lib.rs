@@ -90,6 +90,8 @@ mod keymap_view;
 pub mod large_file;
 
 pub mod limit_quiet;
+// How a very long sent message is cut up for drawing; public for its tests.
+pub mod long_text;
 mod pull_request_review;
 mod remote;
 mod return_trace;
@@ -497,6 +499,11 @@ pub fn init(cx: &mut App) {
   // Automatic backups run from one owner for the whole app.
   backup_service::BackupService::start(cx);
   syntax::register_highlights();
+  // Enter confirms a dialog. Since 1.1 the Kit focuses a dialog's first control, which in a question is *Cancel*, and leaves
+  // Enter to it, so Enter after "Delete?" or "Trust this project?" cancelled. This is bound here and not with the app's
+  // shortcuts because it corrects how the Kit's dialogs behave, which the interface and its tests rely on. A text box keeps
+  // its Enter: its own binding is deeper than this one. It must be bound after the Kit's own keys, as the later one wins.
+  cx.bind_keys([KeyBinding::new("enter", gpui_kit::base::actions::Confirm { secondary: false }, Some("DialogContent"))]);
   profiles::init(cx);
   // Activating a notification of the system comes back to what it was about.
   workspace::init_system_alerts(cx);

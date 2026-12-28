@@ -79,7 +79,8 @@ fn a_phone_reads_a_run_it_was_not_there_for(cx: &mut TestAppContext) {
   std::env::set_var(ws_product::env_name("DATA_DIR"), root);
   let project = root.join("project");
   fs::create_dir(&project).unwrap();
-  fs::write(root.join("projects.json"), serde_json::json!({ "projects": [{ "path": project }], "active": project }).to_string()).unwrap();
+  fs::write(root.join("projects.json"), serde_json::json!({ "projects": [{ "path": project, "listed": true }], "active": project }).to_string())
+    .unwrap();
   let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
   let mut preferences = ws_storage::Preferences { welcome_shown: true, ..Default::default() };
   let program = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/claude_turns.sh");
@@ -161,7 +162,8 @@ fn a_phone_cannot_name_a_folder_of_its_own(cx: &mut TestAppContext) {
   std::env::set_var(ws_product::env_name("DATA_DIR"), root);
   let project = root.join("project");
   fs::create_dir(&project).unwrap();
-  fs::write(root.join("projects.json"), serde_json::json!({ "projects": [{ "path": project }], "active": project }).to_string()).unwrap();
+  fs::write(root.join("projects.json"), serde_json::json!({ "projects": [{ "path": project, "listed": true }], "active": project }).to_string())
+    .unwrap();
   ws_storage::Preferences { welcome_shown: true, ..Default::default() }.save(&root.join("preferences.json")).unwrap();
   cx.executor().allow_parking();
   switch_extension(cx, root, true);

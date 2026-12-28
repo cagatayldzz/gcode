@@ -29,6 +29,19 @@ const SHOWN_CHANGES: usize = 3;
 /// How many rows the unfolded list of a card shows at once; the others are reached by scrolling it.
 const OPEN_CHANGES_ROWS: usize = 12;
 
+/// How tall the box is in which a long sent message is read whole, in rems.
+const OPEN_MESSAGE_HEIGHT: f32 = 24.;
+
+/// How far above and below that box the text is laid out ahead, in pixels, as the list takes them.
+const OPEN_MESSAGE_OVERDRAW: f32 = 200.;
+
+/// A long sent message that is shown whole: its words, cut into pieces of which only those in sight are drawn.
+pub(super) struct OpenMessage {
+  words: SharedString,
+  pieces: Rc<[Range<usize>]>,
+  list: ListState,
+}
+
 /// When something was said, as a person would say it: "today at 9:47 PM", "yesterday at 9:47 PM", or the date and the time.
 /// The second text is the full date, for a tooltip. The times are the computer's local time.
 pub(super) fn said_at(at: u64) -> (String, String) {
@@ -262,14 +275,7 @@ impl Chat {
         crate::attachment_view::tile(&format!("chat-sent-{at}"), &path, numbered.then_some(index + 1), None, Some(open), cx)
       })
       .collect();
-    // A reply quotes the words; a message of attachments alone is named by their marks.
-    let quoted = match words.is_empty() {
-      true => {
-        attached.iter().enumerate().map(|(index, path)| crate::attachment_marks::mark(Kind::drawn(path), index + 1)).collect::<Vec<_>>().join(" ")
-      }
-      false => words.clone(),
-    };
-    let reply = self.reply_button(format!("chat-reply-own-{at}"), move |_| quoted.clone(), tr("turnsReplyMessage"), cx);
+    let reply = self.reply_button(format!("chat-reply-own-{at}"), move |chat| chat.quoted_message(at), tr("turnsReplyMessage"), cx);
     // Only the last message can be taken back, and only while nothing waits behind it.
     let undo = (self.later.is_empty() && self.conversation.withdrawable() == Some(at)).then(|| {
       Button::new(SharedString::from(format!("chat-undo-{at}")))
@@ -307,26 +313,7 @@ impl Chat {
       // Pictures and videos are a block of their own above the text bubble, so that many of them sit side by side.
       .children(gallery)
       .when(!tiles.is_empty(), |column| column.child(h_flex().gap_2().flex_wrap().justify_end().children(tiles)))
-      .when(!words.is_empty(), |column| {
-        column.child(div().max_w(rems(32.)).px_4().py_2p5().rounded_md().bg(cx.theme().primary.opacity(0.14)).child(v_flex().gap_1p5().children(
-          cite::parts(&words).into_iter().enumerate().map(|(index, part)| {
-            match part {
-              cite::Part::Words(words) => crate::attachment_view::marked_words(format!("chat-words-{at}-{index}"), words, &attached, cx),
-              // A quote is a quiet line of its own above the words about it.
-              cite::Part::Quote(quote) => div()
-                .px_2p5()
-                .py_1()
-                .rounded_md()
-                .bg(cx.theme().foreground.opacity(0.08))
-                .text_size(FONT_SIZE_SM)
-                .text_color(muted)
-                .truncate()
-                .child(quote.split_whitespace().collect::<Vec<_>>().join(" "))
-                .into_any_element(),
-            }
-          }),
-        )))
-      })
+      .when(!words.is_empty(), |column| column.child(self.render_words(at, &words, &attached, cx)))
       // Out of sight until the message is pointed at. They keep their room, so that nothing moves when they show.
       .child(
         h_flex()
@@ -336,16 +323,126 @@ impl Chat {
           .opacity(0.)
           .group_hover(group, |row| row.opacity(1.))
           .child(div().pr_1().child(said(format!("chat-said-{at}"), when, cx)))
-          .child({
-            let sent = text.to_string();
-            self.copy_button(format!("chat-copy-{at}"), move |_| sent.clone(), cx)
-          })
+          .child(self.copy_button(format!("chat-copy-{at}"), move |chat| chat.sent_message(at), cx))
           .child(edit)
           .child(reply)
           .children(restore)
           .children(undo),
       )
       .into_any_element()
+  }
+
+  /// The message of the user at `at` as it was sent; empty when there is none any more.
+  fn sent_message(&self, at: usize) -> String {
+    match self.conversation.items.get(at) {
+      Some(Item::User { text, .. }) => text.clone(),
+      _ => String::new(),
+    }
+  }
+
+  /// What a reply to the message at `at` quotes: its words, or the marks of its attachments when it has no words.
+  fn quoted_message(&self, at: usize) -> String {
+    let (attached, words) = split_attachments(&self.sent_message(at), &self.conversation.folder);
+    if !words.is_empty() {
+      return words;
+    }
+    attached.iter().enumerate().map(|(index, path)| crate::attachment_marks::mark(Kind::drawn(path), index + 1)).collect::<Vec<_>>().join(" ")
+  }
+
+  /// The bubble with the words of the message at `at`. A long message shows its start, or all of it in a box of its own.
+  fn render_words(&self, at: usize, words: &str, attached: &[PathBuf], cx: &mut Context<Self>) -> AnyElement {
+    let bubble = div().max_w(rems(32.)).px_4().py_2p5().rounded_md().bg(cx.theme().primary.opacity(0.14));
+    let Some(preview) = crate::long_text::preview(words) else {
+      return bubble.child(Self::render_parts(at, words, attached, cx)).into_any_element();
+    };
+    // What was opened belongs to these words only; another message may stand at this position since.
+    let open = self.open_messages.get(&at).filter(|open| open.words.as_ref() == words);
+    let label = match open {
+      Some(_) => tr("turnsShowLessOfMessage").to_string(),
+      None => trn(words.lines().count(), "turnsShowMessageLine", "turnsShowMessageLines"),
+    };
+    let toggle = Button::new(SharedString::from(format!("chat-message-all-{at}")))
+      .ghost()
+      .xsmall()
+      .label(label)
+      .on_click(cx.listener(move |this, _, _, cx| this.toggle_message(at, cx)));
+    let body = match open {
+      Some(open) => Self::render_open_message(at, open, attached.to_vec(), cx),
+      None => Self::render_parts(at, preview, attached, cx),
+    };
+    // An opened message takes the full width of a bubble, as its pieces are measured one by one.
+    bubble
+      .when(open.is_some(), |bubble| bubble.w_full())
+      .child(v_flex().gap_1p5().child(body).child(h_flex().justify_end().child(toggle)))
+      .into_any_element()
+  }
+
+  /// The words of a sent message with the passages it quotes set apart.
+  fn render_parts(at: usize, shown: &str, attached: &[PathBuf], cx: &App) -> AnyElement {
+    let muted = cx.theme().muted_foreground;
+    let parts = cite::parts(shown).into_iter().enumerate().map(|(index, part)| {
+      match part {
+        cite::Part::Words(words) => crate::attachment_view::marked_words(format!("chat-words-{at}-{index}"), words, attached, cx),
+        // A quote is a quiet line of its own above the words about it.
+        cite::Part::Quote(quote) => div()
+          .px_2p5()
+          .py_1()
+          .rounded_md()
+          .bg(cx.theme().foreground.opacity(0.08))
+          .text_size(FONT_SIZE_SM)
+          .text_color(muted)
+          .truncate()
+          .child(quote.split_whitespace().collect::<Vec<_>>().join(" "))
+          .into_any_element(),
+      }
+    });
+    v_flex().gap_1p5().children(parts.collect::<Vec<_>>()).into_any_element()
+  }
+
+  /// The whole of a long message, in a box that scrolls and draws only the pieces in sight.
+  fn render_open_message(at: usize, open: &OpenMessage, attached: Vec<PathBuf>, cx: &mut Context<Self>) -> AnyElement {
+    let (words, pieces) = (open.words.clone(), open.pieces.clone());
+    let text = list(
+      open.list.clone(),
+      cx.processor(move |_, index: usize, _, cx| match pieces.get(index) {
+        Some(piece) => {
+          let shown = words[piece.clone()].to_string();
+          crate::attachment_view::marked_words(format!("chat-words-{at}-piece-{index}"), shown, &attached, cx)
+        }
+        None => div().into_any_element(),
+      }),
+    )
+    .size_full();
+    let scrollbar = Scrollbar::new(&crate::components::ListScrollbar(open.list.clone()))
+      .id(SharedString::from(format!("chat-message-scrollbar-{at}")))
+      .axis(ScrollbarAxis::Vertical)
+      .mode(ScrollbarMode::Scrolling)
+      .viewport_from_layout();
+    div()
+      .id(SharedString::from(format!("chat-message-text-{at}")))
+      .test_support()
+      .relative()
+      .w_full()
+      .h(rems(OPEN_MESSAGE_HEIGHT))
+      // The transcript around the message would scroll along with the text otherwise.
+      .on_scroll(|_, _, cx| cx.stop_propagation())
+      .child(text)
+      .child(div().absolute().inset_0().child(scrollbar))
+      .into_any_element()
+  }
+
+  /// Shows the whole of the long message at `at`, or its start again.
+  fn toggle_message(&mut self, at: usize, cx: &mut Context<Self>) {
+    // Unfolding must not push its own line out of sight.
+    self.list.pause_following_tail();
+    let (_, words) = split_attachments(&self.sent_message(at), &self.conversation.folder);
+    // One that was opened for other words is replaced, not closed.
+    if self.open_messages.remove(&at).is_none_or(|open| open.words.as_ref() != words) {
+      let pieces: Rc<[Range<usize>]> = crate::long_text::pieces(&words).into();
+      let list = ListState::new(pieces.len(), ListAlignment::Top, px(OPEN_MESSAGE_OVERDRAW));
+      self.open_messages.insert(at, OpenMessage { words: words.into(), pieces, list });
+    }
+    cx.notify();
   }
 
   /// The small square that leads a line of the work. It holds `mark`, which gives way to an arrow while the line `group` is pointed

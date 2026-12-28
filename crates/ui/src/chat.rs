@@ -210,6 +210,8 @@ pub(crate) struct Chat {
   open_turns: HashSet<usize>,
   /// The turns whose whole list of changed files the user asked for, by the position of their first entry.
   open_changes: HashMap<usize, UniformListScrollHandle>,
+  /// The long sent messages that are shown whole, by the position of their item.
+  open_messages: HashMap<usize, turns::OpenMessage>,
   /// The thoughts the user unfolded, by their position.
   open_thoughts: HashSet<usize>,
   /// The line of the outline under the pointer.
