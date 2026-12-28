@@ -29,7 +29,7 @@ The release is signed and notarized. To build from source, follow the [developme
 | Area | What you can do there |
 | --- | --- |
 | **Title band** (top) | The project button opens the menu of projects (favorites first), the branch button beside it opens the branch menu, and a count shows the commits waiting to be pushed. The open files have their tabs here. |
-| **Rail** (left edge) | **Activity** (conversations with assistants in every project), **Code** (the folder tree and editor), **Git** and **Terminal** (shells that belong to no project), then **Extensions** and the buttons of the extensions you switched on. Your profile's mark at the bottom holds the profiles and **Settings**. |
+| **Rail** (left edge) | **Inbox** (issues and pull requests of every project), **Activity** (conversations with assistants in every project), **Code** (the folder tree and editor), **Git** and **Terminal** (shells that belong to no project), then **Extensions** and the buttons of the extensions you switched on. Your profile's mark at the bottom holds the profiles and **Settings**. |
 | **Side panel** | The folder tree, the Git views or the list of threads, depending on the button chosen. Drag the divider to resize it; `⌥⌘B` hides it. |
 | **Command palette** (`⇧⌘P`) | Find a project or run any command. |
 | **Main area** | A file, a diff, a conversation or a terminal. |

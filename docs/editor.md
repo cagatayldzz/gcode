@@ -215,6 +215,13 @@ create, rename or delete a file, or to write elsewhere, is refused whole. The ed
 from (`ws_language::stale_file`); open files change through the editor so undo works, the others are written to disk. **Find All
 References** lists every use of the symbol under the cursor.
 
+## Project search
+
+Search and replace across a project (`ws_index::search`, `workspace/search.rs`) takes include and exclude globs and has case-sensitive,
+whole-word, regular-expression and preserve-case switches. It skips what the Git ignore rules skip. A replacement is planned before any
+file is written, and one that is too large is refused. The iPhone app uses the same engine. See the
+[user guide](../apps/gcode-web/guide/search.md).
+
 ## Large files
 
 A file opens up to 2 MiB (16 MiB when a definition leads to it). From 1 MiB (`ws_ui::large_file`) the minimap is not built and the file is not sent to a language server; Everything else keeps working.
