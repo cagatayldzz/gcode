@@ -1,7 +1,7 @@
 # Screen list
 
 The plan of the catalog: 231 screens, taken from the interface code in `crates/ui` and `extensions/`.
-Open `index.html` to see them; `bash design/build.sh` packs them into one file.
+Open `index.html` to see them; `bash docs/design/build.sh` packs them into one file.
 They are HTML mock-ups with invented sample data, not captures of the running application.
 
 ## Start (6)

@@ -70,6 +70,7 @@ Rendering is a pure function of state: **no state changes and no focus requests 
 
 ## Where to read next
 
+- [Screen catalog](./design/SCREENS.md) — HTML mock-ups of the interface
 - [Code map](./code-map.md) — what lives where, file by file
 - [Window layout](./window-layout.md) — how the window is composed
 - [Workspace & state](./workspace.md) — projects, switching, the refresh loop

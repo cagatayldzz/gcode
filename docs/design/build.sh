@@ -1,11 +1,11 @@
 #!/bin/bash
-# Packs the catalog into one self-contained file, design/dist/screens.html, that can be uploaded or shared as it is.
-#   bash design/build.sh
+# Packs the catalog into one self-contained file, docs/design/dist/screens.html, that can be uploaded or shared as it is.
+#   bash docs/design/build.sh
 
 set -euo pipefail
 
 dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-name="$("$dir/../scripts/lib/product.sh" name)"
+name="$("$dir/../../scripts/lib/product.sh" name)"
 out="$dir/dist/screens.html"
 mkdir -p "$dir/dist"
 
