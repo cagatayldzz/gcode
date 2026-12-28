@@ -128,6 +128,7 @@ impl Workspace {
         }
         window.push_notification(crate::failure(tr("chatsConversationRunning")), cx);
       }
+      ChatEvent::Closed => window.push_notification(crate::failure(tr("chatsConversationClosed")), cx),
       ChatEvent::Branch => this.branch_thread(chat, window, cx),
       ChatEvent::RenameBranch => this.ask_branch_name(chat.clone(), window, cx),
       ChatEvent::Changed => {

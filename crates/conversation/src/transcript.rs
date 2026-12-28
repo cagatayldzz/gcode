@@ -29,6 +29,8 @@ pub enum Status {
   PullRequest,
   /// Its work was merged or taken back, or the user marked its talk as done. A new message starts over.
   Done,
+  /// The user closed a finished conversation: it takes no more messages until it is reopened.
+  Closed,
   /// It was only talk: no code was changed. It stays open until the user marks it as done.
   Chat,
 }
@@ -36,7 +38,7 @@ pub enum Status {
 // The statuses in their order and with their names.
 impl Status {
   /// The statuses the user is told apart and can filter by, in the order a conversation goes through them.
-  pub const SHOWN: [Self; 4] = [Self::Working, Self::Approval, Self::Chat, Self::Done];
+  pub const SHOWN: [Self; 5] = [Self::Working, Self::Approval, Self::Chat, Self::Done, Self::Closed];
 
   /// The status as the user is told it. The finer ones decide what can be done next: whatever waits for the user needs their
   /// approval. Talk that changed no code stays open, and a draft stays apart, since nothing was sent yet.
@@ -46,6 +48,7 @@ impl Status {
       Self::Working => Self::Working,
       Self::Approval | Self::Changed | Self::PullRequest => Self::Approval,
       Self::Done => Self::Done,
+      Self::Closed => Self::Closed,
       Self::Chat => Self::Chat,
     }
   }
@@ -56,6 +59,7 @@ impl Status {
       Self::Draft => "Draft",
       Self::Working => "Working",
       Self::Done => "Done",
+      Self::Closed => "Closed",
       Self::Chat => "Open",
       _ => "Needs approval",
     }
@@ -67,6 +71,7 @@ impl Status {
       Self::Draft => "Nothing was sent yet.",
       Self::Working => "The assistant is at work.",
       Self::Done => "The work is finished. A new message starts it again.",
+      Self::Closed => "It is closed. Reopen it to write again.",
       Self::Chat => "Mark it as done once you are finished with it.",
       _ => "It waits for your approval.",
     }
@@ -74,7 +79,7 @@ impl Status {
 
   /// Whether nothing is left to happen until the user writes again.
   pub fn finished(self) -> bool {
-    self == Self::Done
+    matches!(self, Self::Done | Self::Closed)
   }
 }
 
@@ -369,6 +374,8 @@ pub struct Conversation {
   pub carried: bool,
   /// The user marked it as done, whether it was talk or work not merged. A new message opens it again.
   pub marked_done: bool,
+  /// The user closed it once it was done: no message is taken until it is reopened.
+  pub closed: bool,
   /// Set aside by the user: hidden from the active list and the board, and listed under Archived.
   pub archived: bool,
   /// Kept at the top of the sessions list.
@@ -446,7 +453,7 @@ impl Conversation {
     }
     self.items.push(Item::User { text: message.to_string(), at: now() });
     // Going on with a conversation takes back that the user was finished with it.
-    self.marked_done = false;
+    (self.marked_done, self.closed) = (false, false);
     (self.working, self.unseen, self.updated) = (true, false, now());
   }
 
@@ -650,6 +657,9 @@ impl Conversation {
       Status::Working
     } else if self.pushing {
       Status::PullRequest
+    } else if self.closed && !self.items.is_empty() {
+      // Like the mark of done, it never hides what still runs or asks.
+      Status::Closed
     } else if self.marked_done && !self.items.is_empty() {
       // The user's word counts over work that waits for approval, which stays where it is and can be opened again. It is only read
       // after what still runs or asks, so that it never hides any of that.
@@ -703,9 +713,9 @@ impl Conversation {
       (_, Status::Changed) => IssueStage::InProgress,
       (_, Status::PullRequest) if self.open_branch().is_some_and(|branch| branch.pull_request.is_some()) => IssueStage::InReview,
       // The assistant found the issue resolved in what was pushed, also when the app did not push it or nothing had to change.
-      (_, Status::Done | Status::Chat) if !self.discarded && self.issue_check.resolved.is_some() => IssueStage::Done,
+      (_, Status::Done | Status::Closed | Status::Chat) if !self.discarded && self.issue_check.resolved.is_some() => IssueStage::Done,
       // Finished means a commit reached the base, with or without a pull request: discarded work also ends as done.
-      (_, Status::Done) if !self.discarded && self.delivered.is_some() => IssueStage::Done,
+      (_, Status::Done | Status::Closed) if !self.discarded && self.delivered.is_some() => IssueStage::Done,
       _ => return None,
     };
     (self.issue_stage != Some(next)).then_some(next)

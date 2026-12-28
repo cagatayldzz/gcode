@@ -26,6 +26,9 @@ impl EventEmitter<TextStreamed> for Chat {}
 impl Chat {
   /// Sends a message written on the phone, queues it while the assistant works, or takes it as the answer to a waiting question.
   pub(crate) fn remote_send(&mut self, message: String, cx: &mut Context<Self>) -> Result<(), String> {
+    if self.conversation.closed {
+      return Err(tr("chatsConversationClosed").to_string());
+    }
     let asked = self.conversation.waiting.iter().find(|request| request.tool == QUESTION_TOOL).map(|request| request.id.clone());
     if let Some(id) = asked {
       self.send_answers(&id, Some(&message), cx);

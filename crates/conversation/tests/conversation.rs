@@ -295,6 +295,19 @@ fn work_that_waits_for_approval_can_be_marked_done() {
   assert_eq!(work.board_status(), Status::Changed);
 }
 
+/// A closed conversation is finished and offers no choice about done; reopened, it is done as it was before.
+#[test]
+fn a_closed_conversation_stays_closed_until_reopened() {
+  let mut talk = Conversation::new("/project".into(), "/project".into(), "helper");
+  turn(&mut talk, None);
+  talk.marked_done = true;
+  talk.closed = true;
+  assert_eq!(talk.board_status(), Status::Closed);
+  assert!(talk.board_status().finished() && !talk.closable() && !talk.awaits_user());
+  talk.closed = false;
+  assert_eq!(talk.board_status(), Status::Done);
+}
+
 /// Only a turn that wrote inside the working folder counts as changed code; talking and notes elsewhere do not.
 #[test]
 fn a_conversation_that_changed_code_says_so() {

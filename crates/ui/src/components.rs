@@ -749,6 +749,8 @@ pub(crate) fn status_look(status: ws_conversation::Status, conflicted: bool, cx:
     Status::Draft => ("status/draft.svg", theme.muted_foreground),
     Status::Working => ("status/in-progress.svg", theme.warning),
     Status::Done => ("status/done.svg", theme.success),
+    // Gray: nothing more happens here.
+    Status::Closed => ("status/closed.svg", theme.muted_foreground),
     // Blue, so that a conversation that only talked stands out from a draft's gray mark.
     Status::Chat => ("status/open.svg", theme.blue),
     _ => ("status/in-review.svg", theme.primary),

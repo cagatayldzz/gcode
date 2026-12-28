@@ -65,6 +65,11 @@ impl Chat {
 
   /// Adds a line to the message being written.
   pub(crate) fn add_to_message(&mut self, line: &str, window: &mut Window, cx: &mut Context<Self>) {
+    // There is no box to add to, so the user is told instead of the line getting lost unseen.
+    if self.conversation.closed {
+      cx.emit(ChatEvent::Closed);
+      return;
+    }
     self.input.update(cx, |input, cx| {
       let text = crate::components::with_line(&input.value(), line);
       crate::message_box::write(input, text, window, cx);
@@ -472,6 +477,18 @@ impl Chat {
     let branch = self.conversation.own_branch().map(|name| SharedString::from(name.to_owned())).or_else(|| self.checked_out.clone());
     // Outside a repository there is no branch for the work, whatever name was kept.
     let branch = branch.filter(|_| self.checked_out.is_some());
+    // A branch of its own is shown after the one it goes on from: where its commits are merged, or before the first commit the one
+    // checked out. When both are the same, one name says it.
+    let base = self.conversation.branch.as_ref().map(|work| work.base.as_str()).or(self.checked_out.as_deref());
+    let branch = branch.map(|name| match base.filter(|base| *base != name.as_ref()) {
+      Some(base) => SharedString::from(format!("{base} \u{2192} {name}")),
+      None => name,
+    });
+    // A line parts the limits from the branch. It is the edge of the meter's holder, so that an empty meter draws none.
+    let meter = self.usage_meter.clone().map(|meter| {
+      let parted = branch.is_some();
+      div().when(parted, |holder| holder.pl_3().border_l_1().border_color(colors(cx).border)).child(meter)
+    });
     let (used, window) = (self.conversation.context_used, self.conversation.context_window);
     let context = (window > 0).then(|| {
       let percent = (used.saturating_mul(100) / window).min(100);
@@ -494,7 +511,7 @@ impl Chat {
       .children(folder.map(|folder| place("icons/folder.svg", folder)))
       .children(branch.map(|branch| place("icons/git-branch.svg", branch)))
       // Placed by the window, which knows the account and its limits.
-      .children(self.usage_meter.clone())
+      .children(meter)
       // The issue the conversation was started from, which its first message names.
       .children(
         self

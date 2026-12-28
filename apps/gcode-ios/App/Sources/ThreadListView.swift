@@ -74,6 +74,7 @@ struct ThreadListView: View {
       ("Working", rest.filter { $0.status == .working }),
       ("Open", rest.filter { $0.status == .open || $0.status == .draft }),
       ("Done", rest.filter { $0.status == .done }),
+      ("Closed", rest.filter { $0.status == .closed }),
     ].filter { !$0.threads.isEmpty }
   }
 }
@@ -122,6 +123,7 @@ struct StatusIcon: View {
     case .changed: icon("plusminus.circle.fill", .orange, "Changes need approval")
     case .pullRequest: icon("arrow.triangle.pull", .purple, "Pull request")
     case .done: icon("checkmark.circle.fill", .green, "Done")
+    case .closed: icon("xmark.circle.fill", .secondary, "Closed")
     case .draft, .open: icon("bubble.left", .secondary, "Open")
     }
   }

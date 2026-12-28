@@ -129,13 +129,16 @@ impl Render for Chat {
         .pt_2()
         .pb_6()
         .children(self.render_base_state(cx).into_iter().map(|strip| column().child(strip)))
-        .child(column().child(self.render_box(window, cx))),
+        // A closed conversation is only read, so it has no message box.
+        .children((!self.conversation.closed).then(|| column().child(self.render_box(window, cx)))),
     );
     // The header runs over the whole width.
     v_flex()
       .id("chat-view")
       .size_full()
       .bg(crate::theme::surface(cx.theme().background, cx))
+      // Without a message box the view holds the keyboard, so that the window's keys keep working.
+      .when(self.conversation.closed, |view| view.track_focus(&self.closed_focus))
       // Pictures dropped on the conversation wait above the text; other files become mentions.
       .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| this.dropped(paths.paths(), window, cx)))
       .child(self.render_header(cx))

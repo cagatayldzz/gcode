@@ -818,6 +818,7 @@
   "commonVersion": "Version",
   "extensionsPublisher": "Publisher",
   "commonStatus": "Status",
+  "chatsConversationClosed": "This conversation is closed. Reopen it to send messages.",
   "extensionsApplies": "Applies",
   "extensionsAfterARestart": "After a restart",
   "extensionsAtOnce": "At once",

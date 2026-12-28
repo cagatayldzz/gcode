@@ -89,6 +89,7 @@ const CONVERSATION: Shape = Shape::Fields(&[
   ("adopted_at", Shape::Value),
   ("handoff", Shape::Value),
   ("marked_done", Shape::Value),
+  ("closed", Shape::Value),
   ("archived", Shape::Value),
   ("restored", Shape::Value),
   ("pinned", Shape::Value),

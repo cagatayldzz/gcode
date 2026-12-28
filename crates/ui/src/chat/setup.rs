@@ -94,6 +94,7 @@ impl Chat {
       turn: None,
       checkpoint: None,
       input,
+      closed_focus: cx.focus_handle(),
       pasted: Vec::new(),
       list,
       rows: Default::default(),

@@ -86,6 +86,8 @@ pub(crate) enum ChatEvent {
   Connect,
   /// A message cannot be sent before the user agreed to something; it was not added to the conversation.
   Held(String, crate::trust_gate::Permission),
+  /// Something was to be written to a closed conversation; it was dropped.
+  Closed,
   /// The user asked to go on from this conversation in a new one.
   Branch,
   /// The user asked to change the name of the conversation's branch.
@@ -189,6 +191,8 @@ pub(crate) struct Chat {
   /// The running save of the files before a turn; nothing is written to the assistant until it is done.
   checkpoint: Option<Task<()>>,
   input: Entity<TextareaState>,
+  /// Holds the keyboard while the conversation is closed and has no message box.
+  closed_focus: FocusHandle,
   /// The long pastes behind the marks in the box (see `pasted.rs`). They stay after sending, so that a message taken back or edited
   /// shows its marks again.
   pasted: Vec<String>,
@@ -401,9 +405,13 @@ impl Chat {
     self.input.read(cx).value()
   }
 
-  /// The keyboard goes to the message box.
+  /// The keyboard goes to the message box, or to the view itself while the conversation is closed and has none.
   pub fn focus(&self, window: &mut Window, cx: &mut App) {
-    self.input.read(cx).focus_handle(cx).focus(window, cx);
+    if self.conversation.closed {
+      self.closed_focus.focus(window, cx);
+    } else {
+      self.input.read(cx).focus_handle(cx).focus(window, cx);
+    }
   }
 
   /// Shows the newest message: the list goes to its end and stays there while late content, such as a long reply, is laid out.

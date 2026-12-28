@@ -225,7 +225,8 @@ impl Chat {
           .opacity(0.6)
           .hover(|row| row.opacity(1.))
           .child(self.copy_button(format!("chat-copy-{answered}"), replies, cx))
-          .child(reply)
+          // A closed conversation is not written to, so it offers no reply.
+          .children((!self.conversation.closed).then_some(reply))
           .child(self.answer_menu(answered, replied, asked, last, cx))
           .into_any_element(),
       );
@@ -265,7 +266,9 @@ impl Chat {
       .collect();
     let reply = self.reply_button(format!("chat-reply-own-{at}"), move |chat| chat.quoted_message(at), tr("turnsReplyMessage"), cx);
     // Only the last message can be taken back, and only while nothing waits behind it.
-    let undo = (self.later.is_empty() && self.conversation.withdrawable() == Some(at)).then(|| {
+    // What writes to the conversation is left out while it is closed.
+    let open = !self.conversation.closed;
+    let undo = (open && self.later.is_empty() && self.conversation.withdrawable() == Some(at)).then(|| {
       Button::new(SharedString::from(format!("chat-undo-{at}")))
         .ghost()
         .xsmall()
@@ -312,8 +315,8 @@ impl Chat {
           .group_hover(group, |row| row.opacity(1.))
           .child(div().pr_1().child(said(format!("chat-said-{at}"), when, cx)))
           .child(self.copy_button(format!("chat-copy-{at}"), move |chat| chat.sent_message(at), cx))
-          .child(edit)
-          .child(reply)
+          .children(open.then_some(edit))
+          .children(open.then_some(reply))
           .children(restore)
           .children(undo),
       )
@@ -547,7 +550,8 @@ impl Chat {
   /// The button after the actions of an answer: when it was given, asking again and, for the last one, going on in a new thread.
   fn answer_menu(&self, answered: usize, replied: u64, asked: Option<usize>, last: bool, cx: &mut Context<Self>) -> impl IntoElement {
     let chat = cx.entity().downgrade();
-    let working = self.conversation.working;
+    // Asking again is sending, which neither a running turn nor a closed conversation takes.
+    let working = self.conversation.working || self.conversation.closed;
     // The time starts the menu as its heading, so its first letter is a capital.
     let mut when = said_at(replied).0;
     if let Some(first) = when.get_mut(..1) {

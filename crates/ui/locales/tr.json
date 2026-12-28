@@ -817,6 +817,7 @@
   "extensionsIdentifier": "Tanımlayıcı",
   "commonVersion": "Sürüm",
   "extensionsPublisher": "Yayımcı",
+  "chatsConversationClosed": "Bu sohbet kapatıldı. Mesaj göndermek için yeniden açın.",
   "commonStatus": "Durum",
   "extensionsApplies": "Uygulanma",
   "extensionsAfterARestart": "Yeniden başlatınca",

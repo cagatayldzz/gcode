@@ -29,6 +29,7 @@ pub fn status_name(status: Status) -> &'static str {
     Status::Changed => "changed",
     Status::PullRequest => "pull_request",
     Status::Done => "done",
+    Status::Closed => "closed",
     Status::Chat => "open",
   }
 }

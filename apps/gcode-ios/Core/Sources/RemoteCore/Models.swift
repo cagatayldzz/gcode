@@ -11,7 +11,7 @@ public struct Project: Decodable, Hashable, Sendable, Identifiable {
 public enum ThreadStatus: String, Decodable, Sendable {
   case draft, working, approval, changed
   case pullRequest = "pull_request"
-  case done, open
+  case done, closed, open
 
   public init(from decoder: Decoder) throws {
     let name = try decoder.singleValueContainer().decode(String.self)
