@@ -122,7 +122,8 @@ impl Render for Terminal {
       .relative()
       .size_full()
       .overflow_hidden()
-      .bg(crate::theme::surface(color(palette.background), cx))
+      // The computer's own terminal is a page of the rail; a project's shells are part of the content and take its fill.
+      .bg(crate::theme::surface(if self.on_rail { colors(cx).rail } else { color(palette.background) }, cx))
       .hover_listener_mode(HoverListenerMode::InputModalityIndependent)
       .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
         this.hovered = *hovered;
