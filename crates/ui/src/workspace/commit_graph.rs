@@ -14,6 +14,9 @@ const LANE_WIDTH: Pixels = px(8.);
 /// Lanes beyond this are drawn over the last one, so a wide history still leaves room for the text.
 const SHOWN_LANES: usize = 6;
 
+/// How many commits the dialog reads at first and each time more are asked for, up to `GRAPH_LIMIT`.
+const GRAPH_PAGE: usize = 500;
+
 /// The content of the dialog.
 pub(crate) struct CommitGraph {
   root: PathBuf,
@@ -21,6 +24,10 @@ pub(crate) struct CommitGraph {
   rows: Rc<Vec<GraphRow>>,
   /// Only the bookmarked commits are listed, without lanes.
   bookmarks_only: bool,
+  /// How many commits were asked for so far.
+  limit: usize,
+  /// A longer read while it is under way, owned here so that closing the dialog drops it.
+  task: Option<Task<()>>,
 }
 
 impl CommitGraph {
@@ -28,6 +35,32 @@ impl CommitGraph {
   fn listed(&self, cx: &App) -> Vec<usize> {
     let bookmarks = self.workspace.read_with(cx, |workspace, _| workspace.projects.bookmarks(&self.root).to_vec()).unwrap_or_default();
     (0..self.rows.len()).filter(|&index| !self.bookmarks_only || bookmarks.contains(&self.rows[index].info.id)).collect()
+  }
+
+  /// Reads the graph again with a higher limit. The rows already listed stay, also when the read fails.
+  fn load_up_to(&mut self, limit: usize, window: &mut Window, cx: &mut Context<Self>) {
+    let limit = limit.min(ws_git::GRAPH_LIMIT);
+    if limit <= self.limit {
+      return;
+    }
+    let root = self.root.clone();
+    let work = cx.background_executor().spawn(async move { ws_git::graph(&root, limit) });
+    // A newer, longer read replaces one that is still under way, which drops it.
+    self.task = Some(cx.spawn_in(window, async move |this, cx| {
+      let result = work.await;
+      let _ = this.update_in(cx, |this, window, cx| {
+        this.task = None;
+        match result {
+          Ok(rows) => {
+            this.rows = Rc::new(rows);
+            this.limit = limit;
+          }
+          Err(error) => window.push_notification(crate::failure(error), cx),
+        }
+        cx.notify();
+      });
+    }));
+    cx.notify();
   }
 
   /// The rows of a range of the listed commits.
@@ -54,7 +87,7 @@ impl CommitGraph {
           .items_center()
           .cursor_pointer()
           .hover(|line| line.bg(palette.hover))
-          .when(!self.bookmarks_only, |line| line.child(lane_drawing(row.lane, row.edges.clone(), lanes, false, ROW_HEIGHT, palette)))
+          .when(!self.bookmarks_only, |line| line.child(lane_drawing(row.lane, row.edges.clone(), lanes, palette)))
           .children(row.refs.iter().map(|name| div().flex_none().px_1p5().rounded_md().bg(palette.hover).text_size(FONT_SIZE_SM).child(name.clone())))
           .child(Label::new(row.info.summary.clone()).flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis())
           .child(
@@ -119,15 +152,8 @@ fn line(window: &mut Window, from: Point<Pixels>, to: Point<Pixels>, color: Hsla
   }
 }
 
-/// The lanes of one row: the lines through it and the commit's dot, hollow for the commit that is checked out.
-pub(super) fn lane_drawing(
-  lane: usize,
-  edges: Vec<ws_git::Edge>,
-  lanes: usize,
-  head: bool,
-  height: Pixels,
-  palette: crate::theme::Colors,
-) -> impl IntoElement {
+/// The lanes of one row: the lines through it and the commit's dot.
+fn lane_drawing(lane: usize, edges: Vec<ws_git::Edge>, lanes: usize, palette: crate::theme::Colors) -> impl IntoElement {
   canvas(
     |_, _, _| {},
     move |bounds, _, window, _| {
@@ -140,26 +166,6 @@ pub(super) fn lane_drawing(
       }
       let dot = Bounds::centered_at(point(lane_x(bounds, lane), middle), size(px(6.), px(6.)));
       window.paint_quad(fill(dot, lane_color(lane, palette)).corner_radii(px(3.)));
-      if head {
-        let hole = Bounds::centered_at(point(lane_x(bounds, lane), middle), size(px(2.), px(2.)));
-        window.paint_quad(fill(hole, palette.background).corner_radii(px(1.)));
-      }
-    },
-  )
-  .w(LANE_WIDTH * lanes.min(SHOWN_LANES) as f32)
-  .h(height)
-  .flex_none()
-}
-
-/// The lines that pass a row without a commit of its own.
-pub(super) fn lane_lines(passing: Vec<usize>, lanes: usize, palette: crate::theme::Colors) -> impl IntoElement {
-  canvas(
-    |_, _, _| {},
-    move |bounds, _, window, _| {
-      for &lane in &passing {
-        let x = lane_x(bounds, lane);
-        line(window, point(x, bounds.origin.y), point(x, bounds.origin.y + bounds.size.height), lane_color(lane, palette));
-      }
     },
   )
   .w(LANE_WIDTH * lanes.min(SHOWN_LANES) as f32)
@@ -179,8 +185,12 @@ impl Render for CommitGraph {
       .h(px(480.))
       .child(h_flex().gap_2().child(Label::new(tr("graphBookmarkedOnly"))).child(
         Switch::new("graph-bookmarks-only").accessibility_label(tr("graphBookmarkedOnly")).checked(self.bookmarks_only).on_click(cx.listener(
-          |this, value: &bool, _, cx| {
+          |this, value: &bool, window, cx| {
             this.bookmarks_only = *value;
+            // A bookmark can be on an old commit, so showing only them needs all the graph holds.
+            if this.bookmarks_only {
+              this.load_up_to(ws_git::GRAPH_LIMIT, window, cx);
+            }
             cx.notify();
           },
         )),
@@ -189,6 +199,13 @@ impl Render for CommitGraph {
         Label::new(if self.bookmarks_only { tr("graphNoBookmarked") } else { tr("graphNoCommitsYet") }).text_color(muted).into_any_element()
       } else {
         div().flex_1().min_h_0().child(list).into_any_element()
+      })
+      // A read that filled its limit may have more behind it.
+      .when(self.rows.len() >= self.limit && self.limit < ws_git::GRAPH_LIMIT, |column| {
+        column.child(
+          crate::components::load_more_button("graph-more", tr("commonLoadMore"), self.task.is_some())
+            .on_click(cx.listener(|this, _, window, cx| this.load_up_to(this.limit + GRAPH_PAGE, window, cx))),
+        )
       })
   }
 }
@@ -202,7 +219,7 @@ impl Workspace {
     };
     let work = cx.background_executor().spawn({
       let root = root.clone();
-      async move { ws_git::graph(&root, ws_git::GRAPH_LIMIT) }
+      async move { ws_git::graph(&root, GRAPH_PAGE) }
     });
     cx.spawn_in(window, async move |this, cx| {
       let result = work.await;
@@ -214,7 +231,7 @@ impl Workspace {
         match result {
           Ok(rows) => {
             let workspace = cx.entity().downgrade();
-            let graph = cx.new(|_| CommitGraph { root, workspace, rows: Rc::new(rows), bookmarks_only: false });
+            let graph = cx.new(|_| CommitGraph { root, workspace, rows: Rc::new(rows), bookmarks_only: false, limit: GRAPH_PAGE, task: None });
             window.open_dialog(cx, move |dialog, _, _| {
               dialog.centered_modal().title(tr("commitGraphCommitGraph")).width(crate::components::MODAL_WIDE).p_5().child(graph.clone())
             });

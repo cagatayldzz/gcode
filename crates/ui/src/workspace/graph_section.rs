@@ -9,8 +9,8 @@ use crate::strings::{tr, trf, trn};
 use gpui_kit::component::ThemeStyled as _;
 use gpui_kit::{list, ListAlignment, ListState};
 
-/// About the height of a commit's row, its message over who made it and when: what the list assumes of a row it has not measured.
-const COMMIT_ROW_HEIGHT: Pixels = px(52.);
+/// About the height of a commit's row of three lines: what the list assumes of a row it has not measured.
+const COMMIT_ROW_HEIGHT: Pixels = px(84.);
 
 /// How far beyond the view rows are built, so that scrolling does not show gaps.
 const HISTORY_OVERDRAW: Pixels = px(200.);

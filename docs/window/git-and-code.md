@@ -25,8 +25,9 @@ mode leaves it out.
 
 **Git tab** (`workspace/git_panel.rs`). The branch button (the branch menu) with the sync, list/tree and `…` buttons at its right; then
 **Uncommitted**, **Branch** (a comparison with another branch) or **History**. Uncommitted lists the changed files with their added and
-removed lines, each with a box, under a filter (only for a long list); above them, right under the view switch, are the message and one main button:
-**Commit & Push** (**Commit** without a remote) for the ticked files, with the other ways to commit in the menu beside it. Without a message nothing is committed: the button is disabled. With a clean tree the button is the branch's next step: publish, pull or push, and there is no button when none is due.
+removed lines, each with a box, under a filter (only for a long list). Across the top of the diff (or of the page of all changes) lie the message and, beside it, one main button:
+**Commit & Push** (**Commit** without a remote) for the ticked files, with the other ways to commit in the menu beside it. Without a message nothing is committed: the button is disabled. With a clean tree that bar is gone and the panel offers the branch's next step under the view switch: publish, pull or push, and no button when none is due.
+A side of the comparison lists 50 commits and a button under them reads the next 50; the tabs count them all.
 **History** lists the
 commits without a graph (*Commit Graph* draws one), each drawn as in **Branch**: the message over the author and age, a merge marked before
 them, then the marks and an arrow that shows whether its files are unfolded. A search field is over them and an always visible

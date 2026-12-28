@@ -39,6 +39,9 @@ const SYSTEM_ARROW: Pixels = px(20.);
 /// What runs when a row without an action of its own is chosen.
 type Handler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
+/// What runs after whichever row was chosen.
+type After = Rc<dyn Fn(&mut Window, &mut App)>;
+
 /// The application shows the system's menus.
 struct SystemMenus;
 
@@ -250,6 +253,44 @@ impl Menu {
     cx.set_global(Picks(picks));
     menu.show(position, window, cx);
   }
+
+  /// Makes every row of this menu and of its submenus run `after` once its own handler ran.
+  fn followed_by(&mut self, after: &After) {
+    for entry in &mut self.entries {
+      match entry {
+        Entry::Item(PopupMenuItem::Item { handler, .. }) => {
+          // A row without a handler only dispatches its action and is left as it is.
+          if let Some(run) = handler.take() {
+            let after = after.clone();
+            *handler = Some(Rc::new(move |event, window, cx| {
+              run(event, window, cx);
+              after(window, cx);
+            }));
+          }
+        }
+        Entry::Submenu(_, _, rows) => rows.followed_by(after),
+        _ => {}
+      }
+    }
+  }
+}
+
+/// Opens a system menu that comes back after each choice. The system closes a menu as soon as a row is chosen and offers no way
+/// to prevent that, so it is opened again at the same spot, built anew so that its ticks show the choice just made. It goes away
+/// with a click outside it or Escape, which choose nothing.
+fn show_staying(build: Build, position: Point<Pixels>, window: &mut Window, cx: &mut App) {
+  let mut menu = build(Menu::default(), window, cx);
+  let after: After = Rc::new(move |window, _| {
+    let build = build.clone();
+    // The menu holds up the interface while it is open, so what the choice changed is drawn before it opens again. A frame's
+    // callbacks run before it is drawn, hence the second one.
+    window.on_next_frame(move |window, _| {
+      window.on_next_frame(move |window, cx| show_staying(build, position, window, cx));
+    });
+    window.refresh();
+  });
+  menu.followed_by(&after);
+  menu.show(position, window, cx);
 }
 
 /// One row of a system menu, from a row of the Kit's kind.
@@ -328,6 +369,8 @@ pub(crate) struct DropdownButton {
   button: Button,
   anchor: Anchor,
   build: Build,
+  /// Whether the system menu comes back after a choice, for choices that add up.
+  stays: bool,
 }
 
 impl RenderOnce for DropdownButton {
@@ -335,6 +378,10 @@ impl RenderOnce for DropdownButton {
   fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
     let build = self.build;
     if cx.has_global::<SystemMenus>() {
+      // A menu for several choices opens at the click, whatever its anchor.
+      if self.stays {
+        return self.button.on_click(move |event, window, cx| show_staying(build.clone(), event.position(), window, cx)).into_any_element();
+      }
       // A menu that hangs from a left corner opens at the click, where the system puts it.
       if !matches!(self.anchor, Anchor::BottomLeft | Anchor::BottomRight | Anchor::TopRight) {
         return self
@@ -378,6 +425,10 @@ pub(crate) trait MenuButton {
   /// The same, saying how the menu hangs: a top right anchor puts it under the button with their right edges in line, a bottom
   /// one over the button. The drawn menu hangs from that corner.
   fn native_dropdown_menu_with_anchor(self, anchor: Anchor, build: impl Fn(Menu, &mut Window, &mut App) -> Menu + 'static) -> DropdownButton;
+
+  /// A menu of choices that add up: the system's menu stays open until it is dismissed, so several can be made in one go. The
+  /// drawn menu of other systems closes after each one.
+  fn native_choices_menu(self, build: impl Fn(Menu, &mut Window, &mut App) -> Menu + 'static) -> DropdownButton;
 }
 
 impl MenuButton for Button {
@@ -386,6 +437,10 @@ impl MenuButton for Button {
   }
 
   fn native_dropdown_menu_with_anchor(self, anchor: Anchor, build: impl Fn(Menu, &mut Window, &mut App) -> Menu + 'static) -> DropdownButton {
-    DropdownButton { button: self, anchor, build: Rc::new(build) }
+    DropdownButton { button: self, anchor, build: Rc::new(build), stays: false }
+  }
+
+  fn native_choices_menu(self, build: impl Fn(Menu, &mut Window, &mut App) -> Menu + 'static) -> DropdownButton {
+    DropdownButton { button: self, anchor: Anchor::TopLeft, build: Rc::new(build), stays: true }
   }
 }

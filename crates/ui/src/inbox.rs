@@ -61,8 +61,6 @@ pub(crate) struct InboxPage {
   selected: Option<Arc<Entry>>,
   /// The items picked together with ⌘ clicks, by key.
   picked: HashSet<String>,
-  /// Whether the choices of the filter are open.
-  filter_open: bool,
   /// How many of the listed items have a card; the rest wait behind the button under the last one.
   shown: usize,
   detail: detail::Detail,
@@ -115,7 +113,6 @@ impl InboxPage {
       search,
       selected: None,
       picked: HashSet::new(),
-      filter_open: false,
       shown: PAGE,
       detail: Default::default(),
       comment,
