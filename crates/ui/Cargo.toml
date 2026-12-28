@@ -97,7 +97,7 @@ stats_alloc = "0.1.10"
 git2.workspace = true
 gpui-kit = { workspace = true, features = ["test-support"] }
 # Tracks every entity handle, so the retention test can tell which ones outlive a closed project.
-gpui-fast = { version = "0.1.24", features = ["leak-detection"] }
+gpui-fast = { version = "0.1.25", features = ["leak-detection"] }
 
 # The relay of the kept-terminal tests stands in front of a real session host.
 [target.'cfg(unix)'.dev-dependencies]
