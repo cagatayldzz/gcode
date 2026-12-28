@@ -1,4 +1,4 @@
-//! A video played over the whole window, where a picture would be shown large.
+//! A video played over the window, in the same place where a picture would be shown large.
 
 #[cfg(target_os = "macos")]
 use crate::strings::{tr, trf};
@@ -20,6 +20,8 @@ pub(super) struct VideoPreview {
   focus: FocusHandle,
   /// Gets the keyboard back when the player is put away.
   previous: Option<FocusHandle>,
+  /// Whether the player fills the window, which only its full screen button asks for.
+  expanded: bool,
   /// Whether the player made the window full screen, which is then undone with it.
   entered_fullscreen: bool,
   /// Carries out what the player asks for; it ends with the player.
@@ -32,7 +34,7 @@ pub(super) enum VideoPreview {}
 
 // Opening, closing and drawing of the player.
 impl Workspace {
-  /// Plays the video at `path` over the whole window.
+  /// Plays the video at `path` over the window.
   #[cfg(target_os = "macos")]
   pub(super) fn show_video(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
     use futures::StreamExt as _;
@@ -76,7 +78,7 @@ impl Workspace {
     // This is the focus of the window's own view; the keyboard of the system stays with the player.
     let focus = cx.focus_handle();
     window.focus(&focus, cx);
-    self.video_preview = Some(VideoPreview { path, view, focus, previous, entered_fullscreen: false, _messages: task });
+    self.video_preview = Some(VideoPreview { path, view, focus, previous, expanded: false, entered_fullscreen: false, _messages: task });
     cx.notify();
   }
 
@@ -94,9 +96,15 @@ impl Workspace {
     match message {
       "close" => self.close_video(window, cx),
       "fullscreen" => {
-        // A window that was full screen already stays so when the player closes.
-        shown.entered_fullscreen = !window.is_fullscreen();
-        window.toggle_fullscreen();
+        shown.expanded = !shown.expanded;
+        // A window that was full screen already stays so, both when the player shrinks and when it closes.
+        if shown.expanded && !window.is_fullscreen() {
+          shown.entered_fullscreen = true;
+          window.toggle_fullscreen();
+        } else if !shown.expanded && std::mem::take(&mut shown.entered_fullscreen) && window.is_fullscreen() {
+          window.toggle_fullscreen();
+        }
+        cx.notify();
       }
       // The save panel and the other program are the system's, so the player stays as it is.
       "download" => Self::download_copy(path, "videoPlayerSaveFailed", window, cx),
@@ -123,8 +131,8 @@ impl Workspace {
     let _ = (window, cx);
   }
 
-  /// The black ground of the player, which follows the size of the window and gives its place to the web view.
-  pub(super) fn render_video_preview(&self, window: &mut Window, cx: &mut App) -> Option<AnyElement> {
+  /// The player in the middle of the dimmed window, placed as a large picture is; a click beside it puts it away.
+  pub(super) fn render_video_preview(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
     #[cfg(target_os = "macos")]
     {
       let shown = self.video_preview.as_ref()?;
@@ -139,6 +147,9 @@ impl Workspace {
         |_, _, _, _| {},
       )
       .size_full();
+      // The web view takes the bounds of this box, so the box alone decides how large the player is.
+      let share = if shown.expanded { 1. } else { super::image_preview::PREVIEW_SHARE };
+      let close = cx.listener(|this, _: &ClickEvent, window, cx| this.close_video(window, cx));
       let ground = div()
         .id("video-preview")
         .key_context("VideoPreview")
@@ -146,8 +157,14 @@ impl Workspace {
         .absolute()
         .inset_0()
         .occlude()
-        .bg(gpui_kit::black())
-        .child(place);
+        .flex()
+        .items_center()
+        .justify_center()
+        .bg(gpui_kit::black().opacity(0.8))
+        .cursor_pointer()
+        .child(div().w(relative(share)).h(relative(share)).child(place))
+        // Clicks on the player stay in the web view, so only those beside it arrive here.
+        .on_click(close);
       Some(deferred(ground).with_priority(4).into_any_element())
     }
     #[cfg(not(target_os = "macos"))]

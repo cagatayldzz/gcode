@@ -135,7 +135,6 @@ mod native {
     /// A player of `video` over `window`. `labels` is the JSON of the words it shows; what it asks of the window arrives on
     /// `messages`. It has the keyboard from the start.
     pub(crate) fn build(video: PathBuf, labels: String, messages: UnboundedSender<String>, window: &mut Window) -> Result<Self, String> {
-      let size = window.viewport_size();
       let web = WebViewBuilder::new()
         .with_asynchronous_custom_protocol(SCHEME.to_string(), move |_, request, responder| {
           let (video, labels) = (video.clone(), labels.clone());
@@ -145,7 +144,8 @@ mod native {
         .with_url(PAGE)
         .with_bounds(Rect {
           position: LogicalPosition::new(0., 0.).into(),
-          size: LogicalSize::new(f32::from(size.width) as f64, f32::from(size.height) as f64).into(),
+          // The first frame gives it its place; until then it covers nothing.
+          size: LogicalSize::new(0., 0.).into(),
         })
         .with_ipc_handler(move |request| {
           let _ = messages.unbounded_send(request.into_body());

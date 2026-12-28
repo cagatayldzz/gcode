@@ -14,8 +14,8 @@ use std::path::PathBuf;
 
 use super::Workspace;
 
-/// The share of the window's width and of its height that the picture may take.
-const PICTURE_SHARE: f32 = 0.8;
+/// The share of the window's width and of its height that a large picture or video may take.
+pub(super) const PREVIEW_SHARE: f32 = 0.8;
 
 /// The picture on screen and what the keyboard was on before it.
 pub(super) struct ImagePreview {
@@ -143,8 +143,8 @@ impl Workspace {
     let picture = div()
       .id("image-preview-box")
       .relative()
-      .w(relative(PICTURE_SHARE))
-      .h(relative(PICTURE_SHARE))
+      .w(relative(PREVIEW_SHARE))
+      .h(relative(PREVIEW_SHARE))
       .child(img(shown.path.clone()).absolute().inset_0().size_full().object_fit(ObjectFit::Contain).id("image-preview-picture").test_support());
     Some(
       deferred(
