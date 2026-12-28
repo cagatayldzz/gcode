@@ -17,6 +17,10 @@ public protocol RemoteCalling: Sendable {
   func openTunnel(port: Int) async throws -> Tunnel
   /// Subscribes to a conversation. `known` is the cursor to resume from. Throws `unsupported` for a computer that cannot.
   func watch(thread: String, known: String?) async throws -> any ThreadStream
+  /// Follows a terminal. `known` is the cursor to resume from.
+  func console(_ request: TerminalRequest, known: String?) async throws -> any ConsoleStream
+  /// Searches a place on a connection of its own.
+  func search(_ place: Place, _ query: SearchQuery) async throws -> any SearchStream
 }
 
 extension RemoteCalling {
@@ -33,10 +37,16 @@ extension RemoteCalling {
 
   /// A connection that cannot subscribe, which leaves asking again and again.
   public func watch(thread: String, known: String?) async throws -> any ThreadStream { throw RemoteError.unsupported }
+
+  /// Nor search.
+  public func search(_ place: Place, _ query: SearchQuery) async throws -> any SearchStream { throw RemoteError.unsupported }
+
+  /// Nor follow a terminal.
+  public func console(_ request: TerminalRequest, known: String?) async throws -> any ConsoleStream { throw RemoteError.unsupported }
 }
 
 /// The connection to the paired computer. Requests go one at a time; a broken connection is opened again by the next request.
-public actor Client: RemoteCalling, ThreadStream {
+public actor Client: RemoteCalling, ThreadStream, ConsoleStream, SearchStream {
   /// The longest a host is tried before the next one.
   private static let connectPatience: Duration = .seconds(5)
   /// The longest an answer is waited for, a little more than the computer takes to give up.
@@ -137,6 +147,21 @@ public actor Client: RemoteCalling, ThreadStream {
 
   /// Opens a connection of its own for the subscription, so that requests are not held up behind it.
   public func watch(thread: String, known: String?) async throws -> any ThreadStream {
+    try await subscription(.watch(thread), known: known)
+  }
+
+  /// A terminal is followed like a conversation.
+  public func console(_ request: TerminalRequest, known: String?) async throws -> any ConsoleStream {
+    try await subscription(.terminal(request), known: known)
+  }
+
+  /// A search is sent like a subscription.
+  public func search(_ place: Place, _ query: SearchQuery) async throws -> any SearchStream {
+    try await subscription(.find(.search(place, query)), known: nil)
+  }
+
+  /// A client of its own that carries the computer's lines for one request.
+  private func subscription(_ request: Request, known: String?) async throws -> Client {
     let stream = Client(pairing: pairing)
     await stream.prefer(preferred)
     // Those that ended are forgotten here, which is the only time their number can grow.
@@ -146,7 +171,7 @@ public actor Client: RemoteCalling, ThreadStream {
     guard !closed else { throw RemoteError.unreachable }
     streams = open + [stream]
     do {
-      try await stream.subscribe(to: thread, known: known)
+      try await stream.subscribe(to: request, known: known)
     } catch {
       await stream.close()
       throw error
@@ -156,9 +181,24 @@ public actor Client: RemoteCalling, ThreadStream {
 
   /// The next line of the subscription this connection carries.
   public func next() async throws -> WatchLine {
+    try await pushed(decodeWatchLine)
+  }
+
+  /// The next line of the terminal this connection follows.
+  public func nextConsole() async throws -> ConsoleLine {
+    try await pushed(decodeConsoleLine)
+  }
+
+  /// The next line of the search this connection carries.
+  public func nextSearch() async throws -> SearchLine {
+    try await pushed(decodeSearchLine)
+  }
+
+  /// Reads one line the computer sent by itself; a failure ends the subscription.
+  private func pushed<Line: Sendable>(_ decode: @Sendable (Data) throws -> Line) async throws -> Line {
     guard !closed, let connection else { throw RemoteError.unreachable }
     do {
-      return try decodeWatchLine(await readLine(from: connection, patience: Self.silencePatience))
+      return try decode(await readLine(from: connection, patience: Self.silencePatience))
     } catch let error as RemoteError {
       await close()
       throw error
@@ -173,12 +213,12 @@ public actor Client: RemoteCalling, ThreadStream {
     preferred = address
   }
 
-  /// Asks for the conversation and its changes.
-  private func subscribe(to thread: String, known: String?) async throws {
+  /// Asks for something and its changes.
+  private func subscribe(to request: Request, known: String?) async throws {
     let connection = try await open()
-    guard host?.capabilities.contains(.watch) == true else { throw RemoteError.unsupported }
+    guard let needed = request.capability, host?.capabilities.contains(needed) == true else { throw RemoteError.unsupported }
     do {
-      try await write(.watch(thread), over: connection, known: known)
+      try await write(request, over: connection, known: known)
     } catch {
       throw RemoteError.unreachable
     }
@@ -217,7 +257,7 @@ public actor Client: RemoteCalling, ThreadStream {
   /// Whether sending the request twice does nothing more than sending it once.
   private static func onlyReads(_ request: Request) -> Bool {
     switch request {
-    case .overview, .thread, .input, .previews, .extensions, .notes, .note, .devices, .frame: true
+    case .overview, .thread, .input, .previews, .extensions, .notes, .note, .devices, .frame, .language, .buffer, .history, .version, .find(.preview), .find(.plan): true
     default: false
     }
   }

@@ -2,6 +2,7 @@
 //! the conversation when it is ready to send, so what happens meanwhile is one change and nothing piles up for a slow phone.
 
 use std::sync::{
+  atomic::{AtomicBool, Ordering},
   mpsc::{self, Receiver, SyncSender, TrySendError},
   Arc, Weak,
 };
@@ -31,5 +32,22 @@ impl Signal {
   /// Gone once the connection ends, so that the application can stop observing without holding the sending end.
   pub fn watching(&self) -> Weak<()> {
     self.watching.clone()
+  }
+}
+
+/// Raised by the server when the phone stops waiting for an answer, so that long work can be given up.
+#[derive(Clone, Debug, Default)]
+pub struct Cancel(Arc<AtomicBool>);
+
+// Raising and asking.
+impl Cancel {
+  /// Says that nobody waits any more.
+  pub fn set(&self) {
+    self.0.store(true, Ordering::SeqCst);
+  }
+
+  /// Whether the work is no longer wanted.
+  pub fn is_set(&self) -> bool {
+    self.0.load(Ordering::SeqCst)
   }
 }

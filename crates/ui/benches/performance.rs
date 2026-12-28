@@ -11,10 +11,6 @@ mod strings {
 mod explorer;
 #[path = "../src/minimap/outline.rs"]
 mod outline;
-#[path = "../src/project_search.rs"]
-// The benchmarks measure one folder; the search over several is not called from here.
-#[allow(dead_code)]
-mod project_search;
 
 use gpui_kit::{base::input::Rope, component::highlighter::HighlightTheme};
 use std::{
@@ -25,7 +21,10 @@ use std::{
   sync::atomic::AtomicBool,
   time::Instant,
 };
-use ws_index::highlight::{Highlights, Language};
+use ws_index::{
+  highlight::{Highlights, Language},
+  search as project_search,
+};
 use ws_storage::Preferences;
 
 const FOLDERS: usize = 16;

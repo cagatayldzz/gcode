@@ -238,7 +238,18 @@ impl Session {
             state.stop();
           }
           let now = Instant::now();
-          state.pending.retain(|_, request| request.deadline > now && !matches!(&request.reply, Reply::Request(sender) if sender.is_canceled()));
+          // A caller that dropped its receiver no longer wants the answer: the server is told, so that it stops working on it.
+          let canceled: Vec<i64> = state
+            .pending
+            .iter()
+            .filter(|(_, request)| matches!(&request.reply, Reply::Request(sender) if sender.is_canceled()))
+            .map(|(id, _)| *id)
+            .collect();
+          for id in &canceled {
+            state.pending.remove(id);
+            monitor.write(&mut state, json!({ "jsonrpc": "2.0", "method": "$/cancelRequest", "params": { "id": id } }));
+          }
+          state.pending.retain(|_, request| request.deadline > now);
           if state.stopped {
             break;
           }

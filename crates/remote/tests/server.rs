@@ -78,14 +78,60 @@ fn lists_only_known_methods() {
   let draft = json!({ "name": "r", "prompt": "s", "project": "t", "agent": "u", "once": false, "every": "day", "time": "09:00", "weekday": 0, "zone": "Europe/London" });
   let later = json!({ "automation": "n", "enabled": true, "extension": "o", "note": "p", "revision": "q", "pinned": true });
   fields.as_object_mut().unwrap().extend(later.as_object().unwrap().clone());
+  let managed = json!({ "favorite": true, "destination": "v", "url": "w", "task": "x", "name": "y", "command": "z" });
+  fields.as_object_mut().unwrap().extend(managed.as_object().unwrap().clone());
+  let found = json!({ "query": "a", "replacement": "b", "files": [], "change": { "kind": "delete", "path": "c" } });
+  fields.as_object_mut().unwrap().extend(found.as_object().unwrap().clone());
   for capability in CAPABILITIES {
     let mut request = fields.clone();
     request["method"] = json!(capability);
+    // What a new terminal runs is told by `kind`, which for a change of files is inside `change`.
+    if *capability == "open_shell" {
+      request["kind"] = json!("shell");
+    }
     // `draft` is a yes or no when opening a pull request and a whole form when saving an automation.
     if *capability == "save_automation" {
       request["draft"] = draft.clone();
     }
+    // A language request has actions of its own and names the version of the file it is about; an edit is applied by its preview.
+    if *capability == "language" {
+      request["action"] = json!("diagnostics");
+      request["version"] = json!("v");
+    }
+    // A save says how the file is written, and an earlier version is named by when it was replaced.
+    if *capability == "save" {
+      request["encoding"] = json!("utf-8");
+      request["eol"] = json!("lf");
+    }
+    request["saved"] = json!(1);
+    request["plan"] = json!("p");
     assert!(serde_json::from_value::<Method>(request).is_ok(), "{capability}");
+  }
+}
+
+/// A phone that closes the connection while a language server works is no longer waited for, and the work is told so.
+#[test]
+fn gives_up_language_work_when_the_phone_leaves() {
+  let identity = Identity::generate(0).unwrap();
+  let asked = Arc::new(Mutex::new(None));
+  let kept = asked.clone();
+  // The answer is never sent; the reply is kept so that the server goes on waiting.
+  let server = Server::start(&identity, "Test".into(), move |call| *kept.lock().unwrap() = Some((call.cancel, call.reply))).unwrap();
+  let mut client = Client::connect(server.port());
+  client.ask(json!({ "id": 1, "method": "hello", "token": identity.token }));
+  client.send(json!({ "id": 2, "method": "language", "project": "/p", "path": "a.ts", "version": "v", "action": "diagnostics" }));
+  let cancel = loop {
+    if let Some((cancel, _)) = asked.lock().unwrap().as_ref() {
+      break cancel.clone();
+    }
+    std::thread::sleep(std::time::Duration::from_millis(10));
+  };
+  assert!(!cancel.is_set());
+  drop(client);
+  let started = std::time::Instant::now();
+  while !cancel.is_set() {
+    assert!(started.elapsed() < std::time::Duration::from_secs(5), "the work was not given up");
+    std::thread::sleep(std::time::Duration::from_millis(20));
   }
 }
 

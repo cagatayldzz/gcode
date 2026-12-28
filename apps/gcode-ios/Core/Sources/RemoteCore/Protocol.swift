@@ -22,6 +22,35 @@ public enum Capability: String, CaseIterable, Sendable {
   /// The development servers the computer shares, the pipe to one, and a message with a picture.
   case previews, tunnel, attach
 
+  /// The language server of the computer, and the edits it previews.
+  case language
+  case applyEdit = "apply_edit"
+
+  /// Opening a file to edit it, saving it and the versions saves replaced.
+  case buffer, save, history, version
+
+  /// The project list with what can be added to it, and the actions of a project.
+  case projects, favorite, actions
+  case openProject = "open_project"
+  case cloneProject = "clone_project"
+  case createProject = "create_project"
+  case importProject = "import_project"
+  case cancelTask = "cancel_task"
+  case runAction = "run_action"
+  case stopAction = "stop_action"
+
+  /// The terminals with their tabs and tasks, opening, closing and typing into them, and following one.
+  case shells, console
+  case openShell = "open_shell"
+  case closeShell = "close_shell"
+  case shellInput = "shell_input"
+
+  /// Searching and replacing across a project, and changing the entries of its folders.
+  case search, replace
+  case replacePreview = "replace_preview"
+  case planChange = "plan_change"
+  case changeFile = "change_file"
+
   /// What a computer of protocol 1 does without listing it.
   public static let version1: Set<Capability> = [.overview, .thread, .send, .start, .answer, .reply, .stop]
 }
@@ -107,6 +136,13 @@ public enum Request: Sendable {
   case pinNote(NoteRef, pinned: Bool)
   case deleteNote(NoteRef, revision: String)
 
+  /// A file to show or edit; `page` picks a part of a large or binary one.
+  case buffer(Place, path: String, page: Int)
+  /// New contents, refused as a conflict when the file is no longer what was seen.
+  case save(Place, path: String, edit: SaveEdit)
+  case history(Place, path: String)
+  case version(Place, path: String, saved: Int)
+
   /// The simulators and emulators of the computer.
   case devices
   case device(String, DeviceAction)
@@ -122,6 +158,20 @@ public enum Request: Sendable {
   /// Starts one run now, on the computer.
   case runAutomation(id: String)
 
+  /// Asks the language server about a file as it was read, named by its version.
+  case language(Place, path: String, version: String, LanguageAction)
+  /// Writes a previewed rename or fix.
+  case applyEdit(plan: String)
+
+  /// Searching, replacing and changing the entries of a place.
+  case find(FindRequest)
+
+  /// Something about the terminals of a project.
+  case terminal(TerminalRequest)
+
+  /// Something about the project list or a project's actions.
+  case managed(ProjectRequest)
+
   /// Something about the hosting service of a project's repository.
   case hosted(HostingRequest)
 
@@ -129,6 +179,9 @@ public enum Request: Sendable {
   public var capability: Capability? {
     switch self {
     case .hello: nil
+    case .find(let request): request.capability
+    case .terminal(let request): request.capability
+    case .managed(let request): request.capability
     case .hosted(let request): request.capability
     case .overview: .overview
     case .thread: .thread
@@ -161,10 +214,16 @@ public enum Request: Sendable {
     case .editNote: .editnote
     case .pinNote: .pinnote
     case .deleteNote: .deletenote
+    case .buffer: .buffer
+    case .save: .save
+    case .history: .history
+    case .version: .version
     case .automations: .automations
     case .saveAutomation: .saveAutomation
     case .switchAutomation: .switchAutomation
     case .runAutomation: .runAutomation
+    case .language: .language
+    case .applyEdit: .applyEdit
     }
   }
 
@@ -172,7 +231,16 @@ public enum Request: Sendable {
   public func line(id: Int, known: String? = nil) throws -> Data {
     var object: [String: Any] = ["id": id]
     switch self {
+    case .find(let request):
+      object.merge(request.fields) { current, _ in current }
+      object["method"] = request.capability.rawValue
+    case .terminal(let request):
+      object.merge(request.fields) { current, _ in current }
+      object["method"] = request.capability.rawValue
     case .hosted(let request):
+      object.merge(request.fields) { current, _ in current }
+      object["method"] = request.capability.rawValue
+    case .managed(let request):
       object.merge(request.fields) { current, _ in current }
       object["method"] = request.capability.rawValue
     case .hello(let token):
@@ -248,6 +316,29 @@ public enum Request: Sendable {
     case .settings(let profile):
       object["method"] = "settings"
       object["profile"] = profile
+    case .buffer(let place, let path, let page):
+      object["method"] = "buffer"
+      object[place.key] = place.value
+      object["path"] = path
+      object["page"] = page
+    case .save(let place, let path, let edit):
+      object["method"] = "save"
+      object[place.key] = place.value
+      object["path"] = path
+      object["base"] = edit.base
+      object["unsaved"] = edit.unsaved
+      object["encoding"] = edit.encoding
+      object["eol"] = edit.eol.rawValue
+      object["text"] = edit.text
+    case .history(let place, let path):
+      object["method"] = "history"
+      object[place.key] = place.value
+      object["path"] = path
+    case .version(let place, let path, let saved):
+      object["method"] = "version"
+      object[place.key] = place.value
+      object["path"] = path
+      object["saved"] = saved
     case .devices:
       object["method"] = "devices"
     case .device(let device, let action):
@@ -307,6 +398,15 @@ public enum Request: Sendable {
       object["method"] = "switch_automation"
       object["automation"] = id
       object["enabled"] = enabled
+    case .language(let place, let path, let version, let action):
+      object["method"] = "language"
+      object[place.key] = place.value
+      object["path"] = path
+      object["version"] = version
+      object.merge(action.fields) { $1 }
+    case .applyEdit(let plan):
+      object["method"] = "apply_edit"
+      object["plan"] = plan
     case .runAutomation(let id):
       object["method"] = "run_automation"
       object["automation"] = id

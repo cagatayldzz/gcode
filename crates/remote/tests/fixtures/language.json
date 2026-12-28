@@ -1,0 +1,13 @@
+{
+  "source": "const 🦀 = 1;\nconst größe = 2;\nconst e = \"🦀\" + größe;\n",
+  "other": "use(größe);\noops;\n",
+  "symbol": { "line": 2, "column": 17, "name": "größe" },
+  "definition": { "line": 1, "column": 6 },
+  "requests": [
+    { "method": "language", "project": "/p", "path": "src/a.ts", "version": "v1", "action": "diagnostics" },
+    { "method": "language", "project": "/p", "path": "src/a.ts", "version": "v1", "action": "definition", "line": 2, "column": 17 },
+    { "method": "language", "thread": "t", "path": "a.ts", "version": "v1", "action": "rename", "line": 1, "column": 6, "name": "size" },
+    { "method": "language", "project": "/p", "path": "a.ts", "version": "v1", "action": "symbols", "query": "gr" },
+    { "method": "apply_edit", "plan": "abc" }
+  ]
+}
