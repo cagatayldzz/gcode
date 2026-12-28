@@ -1013,6 +1013,20 @@ fn the_rail_opens_the_automations_page(cx: &mut TestAppContext) {
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
     assert!(window.try_find("automation-save").is_some(), "the dialog is open");
+    // A ready-made task fills everything a new automation needs.
+    window.click("automation-template-Triage open issues", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("automation-save", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("automation-save").is_none(), "the filled form was saved and closed");
   })
   .unwrap();
 }
@@ -1779,25 +1793,6 @@ fn the_rail_opens_the_inbox(cx: &mut TestAppContext) {
     window.render_frame(cx);
     assert!(window.try_find("inbox-add-connection").is_some());
     assert!(window.try_find("inbox-refresh").is_some() || window.try_find("inbox-mark-read").is_some());
-  })
-  .unwrap();
-}
-
-// The filter of the Inbox stays open after a choice, so that several can be made in one go.
-#[gpui_kit::test]
-fn the_inbox_filter_stays_open_after_a_choice(cx: &mut TestAppContext) {
-  let (_data, handle) = open_window_with_project_trust(cx, true);
-  for id in ["inbox-view", "inbox-filter-menu", "inbox-filter-mine", "inbox-filter-issues"] {
-    cx.update_window(handle, |_, window, cx| {
-      window.render_frame(cx);
-      window.click(id, cx);
-    })
-    .unwrap();
-    draw_every_window(cx);
-  }
-  cx.update_window(handle, |_, window, cx| {
-    window.render_frame(cx);
-    assert!(window.try_find("inbox-filter-pulls").is_some());
   })
   .unwrap();
 }

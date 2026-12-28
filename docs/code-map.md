@@ -41,7 +41,8 @@ repository/
 │   └── visual-check/      screenshot pixel inspection and baseline comparison tool
 ├── extensions/            one Rust crate per extension, with its own tests
 │   ├── notes/              notes about the open project
-│   └── simulator/          iOS and Android device tools
+│   ├── simulator/          iOS and Android device tools
+│   └── spotify/            controls the Spotify app of this computer
 ├── docs/                  architecture and subsystem documentation
 ├── scripts/
 │   ├── build/              desktop build, bundle, and checks
@@ -201,6 +202,7 @@ compiles every package of the workspace with its tests and benchmarks on each pl
 | `menu.rs` | right-click and drop-down menus, native in the application |
 | `theme.rs` | light and dark palettes, fonts, applying them to the Kit theme |
 | `components.rs`, `assets.rs` | shared components (soft inputs, the blue "chosen" button); Kit icons |
+| `paged_list.rs` | a dialog's list read a page at a time (reflog, file timeline, recovery preview) |
 
 ## Library crates
 

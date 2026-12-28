@@ -17,7 +17,7 @@ use gpui_kit::{
     skeleton::Skeleton,
     text::{TextView, TextViewStyle},
     tooltip::Tooltip,
-    v_flex, ActiveTheme as _, Icon, Selectable as _, Sizable as _,
+    v_flex, ActiveTheme as _, Disableable as _, Icon, Selectable as _, Sizable as _,
   },
   *,
 };
@@ -1035,4 +1035,9 @@ pub(crate) fn transcript_text_style(cx: &App) -> gpui_kit::base::TextViewStyle {
     .with_table_row_hover(theme.table_hover)
     .with_inline_code(HighlightStyle { background_color: Some(theme.accent), ..Default::default() })
     .with_dark(theme.is_dark())
+}
+
+/// The button under a list that was read only in part: it reads the next page, and spins while that page is on its way.
+pub(crate) fn load_more_button(id: &'static str, label: impl Into<SharedString>, loading: bool) -> Button {
+  Button::new(id).outline().small().w_full().label(label.into()).loading(loading).disabled(loading)
 }
