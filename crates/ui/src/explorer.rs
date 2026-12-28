@@ -159,6 +159,22 @@ pub(crate) fn create(parent: &Path, name: &str, is_dir: bool) -> Result<PathBuf,
   made.map(|()| path).map_err(|error| trf("explorerCreateNameFailed", &[&name, &error]))
 }
 
+/// Moves a file or folder to the Trash of macOS.
+#[cfg(target_os = "macos")]
+pub(crate) fn trash_file(source: &Path) -> std::io::Result<()> {
+  use objc2_foundation::{NSFileManager, NSURL};
+  let url = NSURL::from_file_path(source).ok_or_else(|| std::io::Error::other(tr("fileActionsRepresentFileFailed")))?;
+  NSFileManager::defaultManager()
+    .trashItemAtURL_resultingItemURL_error(&url, None)
+    .map_err(|error| std::io::Error::other(error.localizedDescription().to_string()))
+}
+
+/// Moves a file or folder to the Recycle Bin of Windows or the trash of the Linux desktop; a link goes there, not what it names.
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn trash_file(source: &Path) -> std::io::Result<()> {
+  trash::delete(source).map_err(|error| std::io::Error::other(error.to_string()))
+}
+
 /// Moves a file without replacing an existing destination.
 #[cfg(unix)]
 pub(crate) fn move_file(source: &Path, target: &Path) -> std::io::Result<()> {

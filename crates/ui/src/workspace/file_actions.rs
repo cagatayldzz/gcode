@@ -651,25 +651,9 @@ impl FileEdit {
         Ok((Some(target), None))
       }
       Self::Delete => {
-        trash_file(source)?;
+        explorer::trash_file(source)?;
         Ok((None, None))
       }
     }
   }
-}
-
-/// Moves a file or folder to the Trash of macOS.
-#[cfg(target_os = "macos")]
-fn trash_file(source: &Path) -> std::io::Result<()> {
-  use objc2_foundation::{NSFileManager, NSURL};
-  let url = NSURL::from_file_path(source).ok_or_else(|| std::io::Error::other(tr("fileActionsRepresentFileFailed")))?;
-  NSFileManager::defaultManager()
-    .trashItemAtURL_resultingItemURL_error(&url, None)
-    .map_err(|error| std::io::Error::other(error.localizedDescription().to_string()))
-}
-
-/// Moves a file or folder to the Recycle Bin of Windows or the trash of the Linux desktop; a link goes there, not what it names.
-#[cfg(not(target_os = "macos"))]
-fn trash_file(source: &Path) -> std::io::Result<()> {
-  trash::delete(source).map_err(|error| std::io::Error::other(error.to_string()))
 }

@@ -24,16 +24,44 @@ A link leads to a place; it never sends or answers anything:
 | `activity`, `thread?id=…` | the list, one conversation |
 | `code?project=…&file=…` | a project's files; `file` is optional and relative to the project |
 | `git?project=…` | a project's branch and changes |
-| `terminal?project=…&id=…` | a project's terminals; `id` is optional and lasts as long as the computer's app runs |
+| `terminal?project=…&id=…` | a project's [terminals](#terminals); `id` is optional and lasts as long as the computer's app runs |
 
 ## Looking at files, Git and terminals
 
 `folder`, `file` and `git` name a listed `project` or a `thread`, whose working folder is then meant; the phone never names a folder of
 its own. Paths are relative and may not leave that folder, by `..` or through a link, and `.git` is neither listed nor read
 (`browse.rs`). A file is sent up to 200,000 bytes and only as text, a folder up to 2,000 entries, and both say when they are cut. These
-three run off the interface thread. `terminals` and `screen` show the open terminals of a listed project or of the home folder (an
+three run off the interface thread. `terminals` and `screen`, which an older phone uses, show the open terminals of a listed project or of the home folder (an
 empty name): the last 500 lines, with what looks like a secret replaced, which cannot promise to find every one. Files are sent as
 they are, so a paired phone can read every file of a listed project.
+
+## Terminals
+
+The phone works on the terminals the computer's windows hold, hosted ones included ([session host](./session-host.md)). It never
+has a shell of its own, so putting the app in the background, or losing the network, and coming back shows the same program.
+`shells` lists a folder's terminals with their tabs and panes, the project's tasks with how their last run stands, and the names
+of the saved SSH connections; it also brings back what the session host kept.
+
+Looking is always allowed. **Opening, typing, resizing and closing** need the switch under Settings → Mobile → **Let paired phones
+type in terminals**, which is off until used (`terminals` in the identity file). With it off those requests are refused.
+
+| Request | Effect |
+| --- | --- |
+| `open_shell` | a login shell in a new tab or split off a pane, one of the project's tasks, or a saved SSH connection by name. The phone names an id for the request, so sending it again opens nothing more. Tasks need a trusted project. Trust, limits and credential grants are those of the same action on the computer, which shows the new tab behind the one in use |
+| `shell_input` | text (pasted, with paste markers when the program asks) and a key with Ctrl, Alt or Shift; Ctrl+C is the interrupt |
+| `close_shell` | ends the terminal and what runs in it, after the phone asked |
+| `console` | follows a terminal on a connection of its own, as `watch` does a conversation |
+
+`console` sends styled rows: up to `history` rows above the screen (200 unless more is asked for, at most 2,000), the screen, the
+cursor, the last 50 commands the shell marked and whether the phone may type. After that only differences are sent, rows as "drop
+this many from the top, keep the next, add these" (`change.rs`). The cursor of the subscription is the revision: a phone that
+returns names it and is told `unchanged` or sent the terminal once. A slow phone gets fewer, larger changes, at most one every
+100 ms. Secrets are replaced as on `screen`, over wrapped lines too. The phone types one request after the other and drops what
+is queued when one fails, rather than sending it late.
+
+While the phone follows a terminal and **Fit to this screen** is on, the program has the phone's size and the pane on the computer
+leaves it alone. Typing in the pane takes the size back; so does the pane's next drawing after the connection has ended, which the
+computer notices within 15 seconds.
 
 ## Editing files
 
@@ -268,7 +296,7 @@ line, one request at a time (a subscription, below, has a connection of its own)
 ← {"id":2,"unchanged":true}            or {"id":2,"ok":{…},"revision":"…"}   or {"id":2,"error":"…"}
 ```
 
-Methods: `automations`, `save_automation`, `switch_automation`, `run_automation`, `overview`, `thread`, `watch`, `send`, `start`, `input`, `answer`, `reply`, `stop`, `folder`, `file`, `git`, `terminals`, `screen`, `previews`, `tunnel`, `attach`, `devices`, `device`, `frame`, `touch`, `language`, `apply_edit`, `search`, `replace_preview`, `replace`, `plan_change`, `change_file`, `usage`,
+Methods: `automations`, `save_automation`, `switch_automation`, `run_automation`, `overview`, `thread`, `watch`, `send`, `start`, `input`, `answer`, `reply`, `stop`, `folder`, `file`, `git`, `terminals`, `screen`, `previews`, `tunnel`, `attach`, `devices`, `device`, `frame`, `touch`, `language`, `apply_edit`, `search`, `replace_preview`, `replace`, `plan_change`, `change_file`, `shells`, `open_shell`, `close_shell`, `shell_input`, `console`, `usage`,
 `settings` (`crates/remote/src/protocol.rs`, and `apps/gcode-ios/Core` for the other end). The list of conversations is asked for
 again every three seconds while the app is in front; an
 unchanged answer costs a few bytes. Connections, line length and waiting times are limited (`server.rs`).

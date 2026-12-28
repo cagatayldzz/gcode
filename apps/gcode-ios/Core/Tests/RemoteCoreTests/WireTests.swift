@@ -124,6 +124,10 @@ func appliesTheChangeTheComputerSends(newer: Bool) throws {
     .save(.project("/sample"), path: "a.txt", edit: SaveEdit(base: "abc", unsaved: "def", encoding: "utf-8", eol: .crlf, text: "a\n")),
     .history(.thread("thread-1"), path: "a.txt"), .version(.project("/sample"), path: "a.txt", saved: 1_700_000_000_000),
     .language(.project("/sample"), path: "a.ts", version: "v", .diagnostics), .applyEdit(plan: "abc"),
+    .terminal(.shells(project: "/sample")), .terminal(.open(project: "/sample", request: "r1", start: .task("make:test"))),
+    .terminal(.close(TerminalRef(project: "/sample", id: "1"))),
+    .terminal(.type(TerminalRef(project: "/sample", id: "1"), Typed(text: "ls", key: "enter"))),
+    .terminal(.console(TerminalRef(project: "/sample", id: "1"), history: 200, size: ConsoleSize(columns: 48, lines: 30))),
   ]
   let expected = try #require(try fixtures()["requests"] as? [[String: Any]])
   #expect(requests.count == expected.count)

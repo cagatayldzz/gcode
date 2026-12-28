@@ -123,16 +123,13 @@ fn shells(project: &str, cx: &mut App) -> Result<Job, String> {
     Vec::new()
   };
   let offers_tasks = granted && !project.is_empty();
-  // How tasks stand is known by the windows only, so it is taken here for every one that ran.
-  let runs: Vec<Entity<Workspace>> = host::windows(cx).into_iter().map(|(_, workspace)| workspace).collect();
-  let scripts = cx.background_executor().spawn({
-    let root = root.clone();
-    async move { offers_tasks.then(|| listed_scripts(&root).unwrap_or_default()).unwrap_or_default() }
-  });
-  // Waiting here would hold up the window, so the statuses are read before the job and matched by name in it.
-  let statuses: Vec<(String, &'static str, Option<i32>)> = runs.iter().flat_map(|workspace| workspace.read(cx).remote_task_statuses(&root)).collect();
+  // How tasks stand is known by the windows only, so it is taken here and matched by id in the job.
+  let statuses: Vec<(String, &'static str, Option<i32>)> =
+    host::windows(cx).into_iter().flat_map(|(_, workspace)| workspace.read(cx).remote_task_statuses(&root)).collect();
   Ok(Box::new(move || {
-    let tasks: Vec<Value> = futures::executor::block_on(scripts)
+    // The job runs off the interface thread, so the manifests are read in it.
+    let scripts = if offers_tasks { listed_scripts(&root).unwrap_or_default() } else { Vec::new() };
+    let tasks: Vec<Value> = scripts
       .into_iter()
       .map(|script| {
         let id = task_id(&script);

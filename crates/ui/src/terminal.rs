@@ -28,6 +28,8 @@ use ws_terminal::{
   MouseEvent as TermMouse, Palette, Rgb, Session, SessionEvent, SessionOptions, SshFailure,
 };
 
+/// What a paired phone reads from a terminal and does to it.
+mod phone;
 mod view;
 
 const FONT_SIZE: Pixels = px(12.);
@@ -50,6 +52,11 @@ pub(crate) struct TerminalActivityChanged;
 pub(crate) struct TerminalJobFinished(pub Duration);
 
 impl EventEmitter<TerminalJobFinished> for Terminal {}
+
+/// Sent for every handled piece of output, also while the terminal is not drawn, for a phone that follows it.
+pub(crate) struct TerminalOutput;
+
+impl EventEmitter<TerminalOutput> for Terminal {}
 
 /// What the person chose on the notice of a failed SSH connection.
 pub(crate) enum SshNotice {
@@ -130,6 +137,11 @@ pub(crate) struct Terminal {
   is_shell: bool,
   /// The program ended; the pane only shows what it left.
   exited: bool,
+  /// The status it ended with, when it reported one.
+  exit_status: Option<i32>,
+  /// Held while a phone that gave the program its own size follows the terminal. Until it ends, drawing the pane leaves the
+  /// size alone, so that there is one owner of it at a time.
+  lent: phone::Lent,
   /// Set for a terminal that runs `ssh`.
   ssh: Option<Ssh>,
   /// A redraw for new output was asked for and the terminal has not been drawn since. While it is not on screen it is never drawn,
@@ -408,6 +420,8 @@ impl Terminal {
       ssh: None,
       is_shell,
       exited: false,
+      exit_status: None,
+      lent: Default::default(),
       awaiting_draw: false,
       _events_task: events_task,
       _activity_task: activity_task,
@@ -631,6 +645,10 @@ impl Terminal {
 
   /// Apply visible session changes and emit lifecycle events to the owning workspace.
   fn handle_event(&mut self, event: SessionEvent, cx: &mut Context<Self>) {
+    // Told before the redraw is weighed, since a phone follows terminals that are not on screen.
+    if matches!(event, SessionEvent::Wakeup | SessionEvent::Exit(_)) {
+      cx.emit(TerminalOutput);
+    }
     match event {
       // A terminal that was not drawn since the last request is not on screen: asking again would only redraw the window.
       SessionEvent::Wakeup if std::mem::replace(&mut self.awaiting_draw, true) => return,
@@ -643,6 +661,7 @@ impl Terminal {
       SessionEvent::ClipboardStore(text) => cx.write_to_clipboard(ClipboardItem::new_string(text)),
       SessionEvent::Exit(code) => {
         self.exited = true;
+        self.exit_status = code;
         cx.emit(TerminalExited(code));
       }
     }
@@ -687,6 +706,8 @@ impl Terminal {
 
   /// Dispatch selection shortcuts or forward the encoded key to the child process.
   fn on_key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+    // Typing here takes the size back from a phone.
+    self.lent.take_back();
     let keystroke = &event.keystroke;
     let held = keystroke.modifiers;
     // Copy, paste, clear and select all are ⌘ on macOS. Elsewhere Control alone is input for the shell, so they take Shift as well.

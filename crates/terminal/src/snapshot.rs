@@ -149,6 +149,20 @@ impl Snapshot {
   }
 }
 
+/// The end of a session's history with its screen, as a paired phone is sent it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StyledTail {
+  /// Oldest first; blank cells and rows at the end are left out.
+  pub rows: Vec<Vec<Span>>,
+  /// Row (in `rows`) and column of the cursor; `None` while the program hides it.
+  pub cursor: Option<(usize, usize)>,
+  pub columns: usize,
+  /// The height of the screen.
+  pub lines: usize,
+  /// How many rows of history there are in all.
+  pub history_size: usize,
+}
+
 /// A cell reduced to what rendering needs.
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct Glyph {

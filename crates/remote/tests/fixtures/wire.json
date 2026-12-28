@@ -454,7 +454,12 @@
     { "id": 1, "method": "history", "thread": "thread-1", "path": "a.txt" },
     { "id": 1, "method": "version", "project": "/sample", "path": "a.txt", "saved": 1700000000000 },
     { "id": 1, "method": "language", "project": "/sample", "path": "a.ts", "version": "v", "action": "diagnostics" },
-    { "id": 1, "method": "apply_edit", "plan": "abc" }
+    { "id": 1, "method": "apply_edit", "plan": "abc" },
+    {"id": 1, "method": "shells", "project": "/sample"},
+    {"id": 1, "method": "open_shell", "project": "/sample", "request": "r1", "kind": "task", "task": "make:test"},
+    {"id": 1, "method": "close_shell", "project": "/sample", "terminal": "1"},
+    {"id": 1, "method": "shell_input", "project": "/sample", "terminal": "1", "text": "ls", "key": "enter"},
+    {"id": 1, "method": "console", "project": "/sample", "terminal": "1", "history": 200, "columns": 48, "lines": 30}
   ],
   "usage": {
     "profile": {

@@ -38,6 +38,13 @@ pub(crate) fn record_file(profile: &str, path: &Path, cx: &mut App) {
   update(cx, |list| list.touch_file(profile, path));
 }
 
+/// The projects of the profile that were opened last, newest first.
+pub(crate) fn projects(profile: &str, cx: &mut App) -> Vec<PathBuf> {
+  ensure_loaded(cx);
+  let recent = cx.global::<RecentGlobal>().0.projects.iter();
+  recent.filter(|entry| entry.profile == profile).map(|entry| entry.path.clone()).collect()
+}
+
 /// A project of the profile was opened.
 pub(crate) fn record_project(profile: &str, path: &Path, cx: &mut App) {
   update(cx, |list| list.touch_project(profile, path));

@@ -5,6 +5,9 @@ use super::*;
 use crate::strings::tr;
 use ws_remote::ShellKind;
 
+/// A terminal with the tab and pane that show it.
+type Placed = (Entity<Terminal>, Option<(usize, usize)>);
+
 // What a window holds, for the phone.
 impl Workspace {
   /// The terminals of a folder: its tabs and the shells beside its conversations.
@@ -15,7 +18,7 @@ impl Workspace {
   }
 
   /// Each terminal of a folder with the tab and pane that show it; one beside a conversation has no tab.
-  pub(crate) fn remote_places(&self, root: &Path) -> Vec<(Entity<Terminal>, Option<(usize, usize)>)> {
+  pub(crate) fn remote_places(&self, root: &Path) -> Vec<Placed> {
     let tabbed = self.terminal_tabs.get(root).into_iter().flat_map(|tabs| {
       tabs
         .tabs

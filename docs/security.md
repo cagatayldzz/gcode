@@ -99,7 +99,8 @@ What the app protects, from whom, and what it assumes. It is deliberately short;
 **Browser sign-ins.** So that they survive a restart, the built-in browser stores session cookies on disk for up to seven days, in
 WebKit's cookie store beside the lasting ones, protected by the user's account only ([persistence](./persistence.md#sign-ins-of-the-built-in-browser)).
 
-**Mobile access.** Whoever holds the pairing code can do with conversations what the user can, including allowing a command. A lost phone
+**Mobile access.** Whoever holds the pairing code can do with conversations what the user can, including allowing a command. With the separate switch for
+terminals, off until used, it can also type into shells as the user ([terminals](./mobile.md#terminals)). A lost phone
 is cut off with Settings → Mobile → Unpair all phones.
 
 **Assumptions.** The user's account on the computer is not compromised: an attacker who can read the user's Keychain or run code as the user is out

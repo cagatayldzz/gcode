@@ -76,6 +76,7 @@ impl Render for Terminal {
     let cell_width = f32::from(cell_width_px);
     let session = self.session.clone();
     let content_bounds = self.content_bounds.clone();
+    let lent = self.lent.clone();
     let columns = snapshot.columns;
     let line_count = snapshot.lines.len();
     let selection = self.selection;
@@ -249,7 +250,8 @@ impl Render for Terminal {
             content_bounds.set(Some(bounds));
             let columns = ((f32::from(bounds.size.width) - 2. * f32::from(PADDING)) / cell_width).floor().max(2.) as usize;
             let lines = ((f32::from(bounds.size.height) - 2. * f32::from(PADDING)) / f32::from(LINE_HEIGHT)).floor().max(1.) as usize;
-            if session.resize(columns, lines) {
+            // A phone that follows the terminal has set the size it can show.
+            if !lent.is_lent() && session.resize(columns, lines) {
               window.refresh();
             }
           },

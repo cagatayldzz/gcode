@@ -28,5 +28,5 @@ pub use redact::redact;
 pub use search::{Highlight, Match};
 pub use session::{command_name, program_name, InputState, Modes, Session, SessionEvent, SessionOptions, DEFAULT_SCROLLBACK, MAX_SCROLLBACK};
 pub use shell_integration::{install_shell_integration, CommandRecord, MAX_COMMANDS};
-pub use snapshot::{BlockMark, Cursor, CursorShape, Snapshot, Span};
+pub use snapshot::{BlockMark, Cursor, CursorShape, Snapshot, Span, StyledTail};
 pub use ssh::{ssh_failure, SshFailure};

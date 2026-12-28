@@ -186,6 +186,11 @@ impl EditorPanel {
     self.files.iter().any(|(open, file)| file.dirty && open.starts_with(path))
   }
 
+  /// The open files with unsaved changes.
+  pub fn dirty_paths(&self) -> impl Iterator<Item = PathBuf> + '_ {
+    self.files.iter().filter(|(_, file)| file.dirty).map(|(path, _)| path.clone())
+  }
+
   /// Forgets `path` and every open file below it.
   pub fn forget_under(&mut self, path: &Path, cx: &mut Context<Self>) {
     let open: Vec<PathBuf> =
