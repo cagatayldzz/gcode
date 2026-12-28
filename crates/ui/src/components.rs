@@ -492,10 +492,16 @@ pub(crate) fn plain_markdown(text: &str) -> String {
 /// A changed file's path above its diff: a copy button, then the path as text that can be selected with the mouse. A renamed file
 /// shows where it was before, then an arrow. `id` tells the path bars of different places apart.
 pub(crate) fn file_path_bar(id: &str, path: &str, from: Option<&str>, cx: &App) -> impl IntoElement {
-  let text = match from {
-    Some(from) => format!("{} → {}", plain_markdown(from), plain_markdown(path)),
-    None => plain_markdown(path),
+  let shown = match from {
+    Some(from) => format!("{from} → {path}"),
+    None => path.to_string(),
   };
+  path_bar(id, path, &shown, cx.theme().foreground)
+}
+
+/// The layout behind the path bars: a button that copies `path`, then `shown` in `color` as selectable text under a text cursor.
+/// The two differ where the path is written for reading, such as with marks between its folders.
+pub(crate) fn path_bar(id: &str, path: &str, shown: &str, color: Hsla) -> impl IntoElement {
   h_flex()
     .min_w_0()
     .gap_2()
@@ -506,13 +512,16 @@ pub(crate) fn file_path_bar(id: &str, path: &str, from: Option<&str>, cx: &App) 
         .cursor_pointer()
         .child(Clipboard::new(SharedString::from(format!("copy-{id}-path"))).value(path.to_string()).tooltip(tr("commonCopyRelativePath"))),
     )
+    // The selectable text does not set a cursor of its own, so its box shows the one that says it can be selected.
     .child(
-      TextView::markdown(SharedString::from(format!("{id}-path")), text)
-        .selectable(true)
-        .style(TextViewStyle { paragraph_gap: rems(0.), ..Default::default() })
-        .min_w_0()
-        .text_size(crate::theme::FONT_SIZE_SM)
-        .text_color(cx.theme().foreground),
+      div().min_w_0().cursor_text().child(
+        TextView::markdown(SharedString::from(format!("{id}-path")), plain_markdown(shown))
+          .selectable(true)
+          .style(TextViewStyle { paragraph_gap: rems(0.), ..Default::default() })
+          .min_w_0()
+          .text_size(crate::theme::FONT_SIZE_SM)
+          .text_color(color),
+      ),
     )
 }
 

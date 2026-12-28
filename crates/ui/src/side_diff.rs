@@ -12,7 +12,7 @@ use crate::{
   theme::{colors, FONT_SIZE_SM},
 };
 use crate::{
-  components::kind_color,
+  components::{kind_color, path_bar},
   diff_view::{set_wraps, wraps},
   menu::MenuButton as _,
 };
@@ -698,7 +698,8 @@ impl SideDiff {
       .gap_2()
       .items_center()
       .text_size(FONT_SIZE_SM)
-      .child(div().flex_1().min_w_0().truncate().text_color(muted).child(parts.join(" › ")))
+      // The button copies the path as it is on disk, while the text parts its folders with marks for reading.
+      .child(div().flex_1().min_w_0().child(path_bar("side-diff", &file.to_string_lossy(), &parts.join(" › "), muted)))
       .child(Button::new("side-diff-wrap").ghost().xsmall().label(tr("sideDiffWrap")).when(wrap, |button| button.bg(palette.selected)).on_click(
         cx.listener(move |_, _, _, cx| {
           set_wraps(!wrap, cx);
