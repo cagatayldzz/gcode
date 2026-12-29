@@ -5,7 +5,7 @@ use super::activity::{Session, Target};
 use super::side_panel::SideOwner;
 use super::*;
 use crate::activity_state::{age, SessionState};
-use crate::assistants::{configured, configured_one, named, Choice};
+use crate::assistants::{configured, named, Choice};
 use crate::strings::tr;
 use std::time::Duration;
 use ws_conversation::{load_drafts, remove, save_draft, Status, ThreadDraft};
@@ -215,22 +215,19 @@ impl Workspace {
   }
 
   /// Adds the drafts to the sessions the thread column lists.
-  pub(super) fn list_drafts(&self, sessions: &mut Vec<Session>, cx: &App) {
+  pub(super) fn list_drafts(&self, sessions: &mut Vec<Session>) {
     if self.thread_drafts.is_empty() {
       return;
     }
-    let agents = &self.settings.read(cx).preferences.agents;
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |time| time.as_secs());
     sessions.extend(self.thread_drafts.iter().map(|draft| {
       let project = self.projects.projects.iter().find(|entry| entry.path == draft.project);
-      let assistant = configured_one(agents, &draft.assistant);
       let idle = now.saturating_sub(draft.updated);
       Session {
         root: draft.project.clone(),
         target: Target::Draft(draft.id.clone()),
         project: project.map(Project::name).unwrap_or_default().into(),
         title: draft.title().into(),
-        program: assistant.map_or_else(|| draft.assistant.clone(), |assistant| assistant.program.clone()).into(),
         state: SessionState::Idle,
         status: Status::Draft,
         assistant: draft.assistant.clone(),

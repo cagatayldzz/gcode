@@ -6,9 +6,6 @@ use crate::components::avatar_look;
 use crate::strings::tr;
 use ws_conversation::Status;
 
-/// The program column when the system does not name the program.
-const UNNAMED: &str = "assistant";
-
 /// One terminal pane, as the list shows it.
 #[derive(Clone)]
 pub(super) struct Session {
@@ -16,7 +13,6 @@ pub(super) struct Session {
   pub(super) target: Target,
   pub(super) project: SharedString,
   pub(super) title: SharedString,
-  pub(super) program: SharedString,
   pub(super) state: SessionState,
   pub(super) status: Status,
   /// The id of the assistant of a conversation or draft; empty for a terminal.
@@ -67,7 +63,6 @@ impl Workspace {
             target: Target::Terminal { tab, pane: pane.clone() },
             project: name.clone(),
             title: conversation_title(&terminal.title()).to_string().into(),
-            program: terminal.program().unwrap_or_else(|| UNNAMED.into()),
             state,
             // A terminal keeps no record of what it changed, so it is at work or done, and says apart when it wants to be looked at.
             conflicted: false,
@@ -90,8 +85,6 @@ impl Workspace {
       let shown = chat.read(cx);
       let conversation = &shown.conversation;
       let project = self.projects.projects.iter().find(|entry| entry.path == conversation.project);
-      // Looked up once, since this runs for every conversation each time the list is built.
-      let assistant = shown.assistant(cx);
       let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |time| time.as_secs());
       // Work left in the background keeps a conversation among the working ones, with nothing to review yet.
       let status = shown.shown_status();
@@ -101,7 +94,6 @@ impl Workspace {
         target: Target::Chat(chat.clone()),
         project: project.map(Project::name).unwrap_or_default().into(),
         title: conversation.title.clone().into(),
-        program: assistant.as_ref().map_or_else(|| conversation.assistant.clone(), |assistant| assistant.program.clone()).into(),
         state: SessionState::of(!conversation.waiting.is_empty(), working, conversation.unseen),
         status,
         assistant: conversation.assistant.clone(),
@@ -113,7 +105,7 @@ impl Workspace {
         started: conversation.started(),
       });
     }
-    self.list_drafts(&mut sessions, cx);
+    self.list_drafts(&mut sessions);
     // Conversations and drafts are saved in folders every profile reads, so only the project list tells which are this profile's. The
     // folder of the threads is no project of any list, and its conversations stay.
     let mut own: HashSet<PathBuf> = self.open_projects().map(|project| project.path.clone()).collect();
