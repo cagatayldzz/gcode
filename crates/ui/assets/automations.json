@@ -6,6 +6,12 @@
     "prompt": "Look through the open issues of this repository on its hosting service, using what the project documents for reading issues or else the service's command line program (for GitHub, `gh issue list`). Group the issues that share a cause or ask for the same thing. Take the largest or most pressing group and solve it as one piece of work in this conversation: say which issues it covers and why they belong together, then make the change and verify it. List the other groups you found, so that they can be taken next. Do not close or comment on issues."
   },
   {
+    "name": "Plan milestones",
+    "icon": "icons/list-tree.svg",
+    "every": "week",
+    "prompt": "Plan the open issues of this repository into milestones. Use what the project documents for reading and changing issues, or else the service's command line program. Read every open issue and the existing milestones, then group the issues that have no milestone by shared goal, reusing a fitting milestone before creating one. Order the milestones by priority and by what depends on what, and number new titles so that the order shows. Give each new milestone a short description with its goal and the order of work inside it. Assign the issues, then check that none was left out and list the dependencies that cross the order. Leave issues that already have a milestone where they are. Do not invent due dates, and do not close, edit or comment on issues beyond setting their milestone. When every open issue already has a milestone, say so and change nothing."
+  },
+  {
     "name": "Review open pull requests",
     "icon": "icons/git-pull-request.svg",
     "every": "day",

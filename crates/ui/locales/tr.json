@@ -2786,6 +2786,7 @@
   "assistantsReadOnlyAsk": "Salt okur; düzenlemelerden ve komutlardan önce sorar.",
   "assistantsActWithout": "Sormadan hareket eder.",
   "automationsTriageOpen": "Açık sorunları ayıkla",
+  "automationsPlanMilestones": "Milestone planla",
   "automationsReviewOpen": "Açık çekme isteklerini incele",
   "automationsFixFailing": "Başarısız denetimleri düzelt",
   "automationsCheckDependencies": "Bağımlılıkları denetle",

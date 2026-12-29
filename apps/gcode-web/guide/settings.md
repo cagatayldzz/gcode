@@ -54,7 +54,7 @@ Added accounts are not part of backups.
 ## Automations
 
 Automations is an [extension](./extensions.md): open **Extensions**, choose **Automations** and **Enable**, and it gets its own button on the rail. **Quick automations** are ready-made tasks, such as triaging the open issues and solving
-a group of similar ones in one conversation: **Run now** starts one in the chosen project, **Schedule…** saves it. **New** writes your
+a group of similar ones in one conversation, or planning them into ordered milestones: **Run now** starts one in the chosen project, **Schedule…** saves it. **New** writes your
 own: instructions, project, agent, and whether it repeats (hourly, daily, weekly) or runs once, at which time. Under **Advanced** are
 the model, the reasoning level and *Keep one conversation*, which lets later runs go on where the last one ended.
 

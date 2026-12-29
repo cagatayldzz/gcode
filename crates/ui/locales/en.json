@@ -2786,6 +2786,7 @@
   "assistantsReadOnlyAsk": "Read only; ask before edits and commands.",
   "assistantsActWithout": "Act without asking.",
   "automationsTriageOpen": "Triage open issues",
+  "automationsPlanMilestones": "Plan milestones",
   "automationsReviewOpen": "Review open pull requests",
   "automationsFixFailing": "Fix failing checks",
   "automationsCheckDependencies": "Check dependencies",
