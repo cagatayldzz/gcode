@@ -84,7 +84,7 @@ pub(crate) fn list(cx: &App) -> Value {
     }
   }
   let templates =
-    templates().into_iter().map(|template| json!({ "name": tr(&template.name), "every": template.every, "prompt": template.prompt })).collect();
+    templates().into_iter().map(|template| json!({ "name": tr(&template.name), "every": template.every, "prompt": tr(&template.prompt) })).collect();
   let zone = jiff::tz::TimeZone::system().iana_name().unwrap_or_default().to_string();
   ws_remote::automations(on(cx), &zone, projects, agents, templates, lines)
 }

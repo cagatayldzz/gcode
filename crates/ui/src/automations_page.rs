@@ -2,11 +2,12 @@
 //! writes one, by hand or from a ready-made task.
 
 use crate::menu::MenuButton as _;
-use crate::strings::{tr, trf};
+use crate::strings::{tr, translate, trf, Locale};
 use crate::{
   agent_settings::update_agents,
   assistants::{enabled, Assistant},
-  components::{icon_tile, list_heading, scrolling_row, soft_input, soft_textarea, thinking_dots, CenteredModal as _, KeyboardStop as _},
+  automation_writer::{self, Field},
+  components::{icon_tile, list_heading, scrolling_row, soft_input, thinking_dots, CenteredModal as _, KeyboardStop as _},
   settings::{SettingsModel, Store},
   theme::{colors, Colors, FONT_SIZE, FONT_SIZE_SM},
   workspace::Workspace,
@@ -18,7 +19,7 @@ use gpui_kit::{
     checkbox::Checkbox,
     empty::{Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyMediaVariant, EmptyTitle},
     h_flex,
-    input::{Input, InputState, TextareaState},
+    input::{Input, InputState, Textarea, TextareaState},
     label::Label,
     menu::PopupMenuItem,
     stepper::{Stepper, StepperItem},
@@ -34,6 +35,7 @@ use std::{
   path::{Path, PathBuf},
   time::{SystemTime, UNIX_EPOCH},
 };
+use ws_process::CancelToken;
 use ws_storage::{Automation, Every, RunOutcome, Schedule};
 
 /// The ready-made automations, kept as data so that they change without code.
@@ -50,6 +52,14 @@ pub(crate) struct Template {
   pub(crate) prompt: String,
   /// The asset path of the icon its card shows.
   pub(crate) icon: String,
+}
+
+// The instructions are known by their English text, as other texts that come as data.
+impl Template {
+  /// Whether `text` is this template's instructions in any language, so that its card stays chosen when the language changes.
+  pub(crate) fn wrote(&self, text: &str) -> bool {
+    Locale::ALL.into_iter().any(|locale| translate(locale, &self.prompt) == text)
+  }
 }
 
 /// Reads the ready-made automations.
@@ -128,15 +138,13 @@ fn choice_button<T: Clone + PartialEq + 'static>(
   choose: impl Fn(T, &mut App) + Clone + 'static,
 ) -> impl IntoElement {
   let label = choices.iter().find(|(value, _)| *value == current).map(|(_, label)| label.clone()).unwrap_or_default();
-  Button::new(id).small().outline().w_full().icon(Icon::empty().path(icon)).label(label).dropdown_caret(true).native_dropdown_menu(
-    move |mut menu, _, _| {
-      for (value, label) in &choices {
-        let (choose, value, checked) = (choose.clone(), value.clone(), *value == current);
-        menu = menu.item(PopupMenuItem::new(label.clone()).checked(checked).on_click(move |_, _, cx| choose(value.clone(), cx)));
-      }
-      menu
-    },
-  )
+  Button::new(id).outline().w_full().icon(Icon::empty().path(icon)).label(label).dropdown_caret(true).native_dropdown_menu(move |mut menu, _, _| {
+    for (value, label) in &choices {
+      let (choose, value, checked) = (choose.clone(), value.clone(), *value == current);
+      menu = menu.item(PopupMenuItem::new(label.clone()).checked(checked).on_click(move |_, _, cx| choose(value.clone(), cx)));
+    }
+    menu
+  })
 }
 
 /// A control under the words that say what it is for.
@@ -171,9 +179,26 @@ enum FormEvent {
   Cancelled,
 }
 
+/// The field an agent is writing. Dropping it, as when the editor is closed, stops the agent.
+struct Generating {
+  field: Field,
+  cancel: CancelToken,
+}
+
+// The run has no one to answer once the editor lets go of it.
+impl Drop for Generating {
+  fn drop(&mut self) {
+    self.cancel.cancel();
+  }
+}
+
 /// The editor on the page: the automation being written.
 struct AutomationForm {
   store: Store,
+  /// Starts the agent that writes a field, with the credentials of the automation's project.
+  workspace: WeakEntity<Workspace>,
+  /// The field being written by an agent; only one is written at a time.
+  generating: Option<Generating>,
   /// The automation being changed; a new one has none.
   original: Option<Automation>,
   projects: Vec<(PathBuf, String)>,
@@ -210,9 +235,87 @@ impl AutomationForm {
   /// Fills the name, the instructions and the frequency from a ready-made task.
   fn apply(&mut self, template: Template, window: &mut Window, cx: &mut Context<Self>) {
     self.name.update(cx, |name, cx| name.set_value(tr(&template.name).to_string(), window, cx));
-    self.prompt.update(cx, |prompt, cx| prompt.set_value(template.prompt, window, cx));
+    // The instructions are data written in English, so they are shown, and kept, in the language in use.
+    self.prompt.update(cx, |prompt, cx| prompt.set_value(tr(&template.prompt).to_string(), window, cx));
     (self.repeat, self.every) = (true, template.every);
     cx.notify();
+  }
+
+  /// What a field holds now.
+  fn written(&self, field: Field, cx: &App) -> SharedString {
+    match field {
+      Field::Name => self.name.read(cx).value(),
+      Field::Instructions => self.prompt.read(cx).value(),
+    }
+  }
+
+  /// Has the chosen agent write `field` from what both fields hold, in the background.
+  fn generate(&mut self, field: Field, window: &mut Window, cx: &mut Context<Self>) {
+    let (name, instructions) = (self.written(Field::Name, cx), self.written(Field::Instructions, cx));
+    let (Some(request), None) = (automation_writer::request(field, &name, &instructions), &self.generating) else { return };
+    let run = chat_agents(&self.store, cx).into_iter().find(|assistant| assistant.id == self.agent).zip(self.workspace.upgrade()).map(
+      |(assistant, workspace)| workspace.read(cx).writing_run(&self.project, &assistant, automation_writer::SYSTEM, None, "Write an automation", cx),
+    );
+    let run = match run.unwrap_or_else(|| Err("The AI agent cannot be started.".into())) {
+      Ok(run) => run,
+      Err(error) => {
+        window.push_notification(crate::failure(error), cx);
+        return;
+      }
+    };
+    let cancel = CancelToken::default();
+    self.generating = Some(Generating { field, cancel: cancel.clone() });
+    let before = self.written(field, cx);
+    let work = cx.background_executor().spawn(async move { run.ask(automation_writer::SYSTEM, &request, &cancel) });
+    cx.spawn_in(window, async move |this, cx| {
+      let result = work.await;
+      // A closed editor is gone by now, and the answer with it.
+      let _ = this.update_in(cx, |this, window, cx| this.finish_generating(field, before, result, window, cx));
+    })
+    .detach();
+    cx.notify();
+  }
+
+  /// Puts the agent's answer in its field, unless the field was changed while the agent wrote.
+  fn finish_generating(&mut self, field: Field, before: SharedString, result: Result<String, String>, window: &mut Window, cx: &mut Context<Self>) {
+    self.generating = None;
+    cx.notify();
+    let text = result.and_then(|answer| automation_writer::answer(field, &answer).ok_or_else(|| tr("autoGenerateEmpty").into()));
+    let text = match text {
+      Ok(text) if self.written(field, cx) == before => text,
+      Ok(_) => {
+        window.push_notification(crate::failure(tr("autoGenerateChanged")), cx);
+        return;
+      }
+      Err(error) => {
+        window.push_notification(crate::failure(error), cx);
+        return;
+      }
+    };
+    // Replaced, not set, so that undo brings back what the user had typed.
+    match field {
+      Field::Name => self.name.update(cx, |name, cx| name.replace_all(text, window, cx)),
+      Field::Instructions => self.prompt.update(cx, |prompt, cx| prompt.replace_all(text, window, cx)),
+    }
+  }
+
+  /// The button inside a field that has an agent write it. It needs something written in either field to start from.
+  fn generate_button(&self, field: Field, cx: &mut Context<Self>) -> Button {
+    let id = match field {
+      Field::Name => "automation-generate-name",
+      Field::Instructions => "automation-generate-instructions",
+    };
+    let blank = |field| self.written(field, cx).trim().is_empty();
+    let nothing = blank(Field::Name) && blank(Field::Instructions);
+    let running = self.generating.as_ref().map(|generating| generating.field);
+    Button::new(id)
+      .xsmall()
+      .ghost()
+      .icon(Icon::empty().path("icons/sparkles.svg"))
+      .label(tr("autoGenerate"))
+      .loading(running == Some(field))
+      .disabled(nothing || running.is_some())
+      .on_click(cx.listener(move |this, _, window, cx| this.generate(field, window, cx)))
   }
 
   /// The automation with the written schedule, or why the schedule cannot be used. The preview of the next run and saving both
@@ -244,11 +347,11 @@ impl AutomationForm {
   fn render_templates(&self, palette: &Colors, cx: &mut Context<Self>) -> Option<Div> {
     let written = self.prompt.read(cx).value();
     let templates = templates();
-    if !written.is_empty() && !templates.iter().any(|template| template.prompt == written.as_ref()) {
+    if !written.is_empty() && !templates.iter().any(|template| template.wrote(&written)) {
       return None;
     }
     let cards = templates.into_iter().map(|template| {
-      let chosen = template.prompt == written.as_ref();
+      let chosen = template.wrote(&written);
       let words = v_flex()
         .min_w_0()
         .items_start()
@@ -270,14 +373,26 @@ impl AutomationForm {
   }
 
   /// The task as numbered steps under each other: a ready-made one to start from, if offered, then its name and instructions.
-  fn render_steps(&self, templates: Option<Div>, cx: &App) -> Stepper {
+  fn render_steps(&self, templates: Option<Div>, window: &Window, cx: &mut Context<Self>) -> Stepper {
     // The steps fill up to the first field that is still empty; with both written, all of them are filled.
     let unnamed = self.name.read(cx).value().trim().is_empty();
     let offered = usize::from(templates.is_some());
     let current = offered + usize::from(!unnamed);
     let templates = templates.map(|cards| step("icons/layout-template.svg", tr("autoStartTemplate"), cards).pb_6());
-    let name = step("icons/type.svg", tr("commonName"), soft_input(&self.name, cx)).pb_6();
-    let prompt = step("icons/text-align-start.svg", tr("autoInstructions"), soft_textarea(&self.prompt, cx).h(rems(12.)));
+    let name_button = self.generate_button(Field::Name, cx);
+    let prompt_button = self.generate_button(Field::Instructions, cx);
+    let name = step("icons/type.svg", tr("commonName"), soft_input(&self.name, cx).suffix(name_button)).pb_6();
+    // A multi-line field takes no suffix, so the box around it and its button is drawn here, with the ring of the focused field.
+    let palette = colors(cx);
+    let focused = self.prompt.focus_handle(cx).is_focused(window);
+    let written = v_flex()
+      .rounded(cx.theme().radius)
+      .border_1()
+      .border_color(if focused { cx.theme().ring } else { palette.border })
+      .bg(crate::theme::raised(palette.surface_alt, cx))
+      .child(Textarea::new(&self.prompt).appearance(false).h(rems(10.)))
+      .child(h_flex().justify_end().p_1().child(prompt_button));
+    let prompt = step("icons/text-align-start.svg", tr("autoInstructions"), written);
     Stepper::new("automation-steps").vertical().selected_index(current).items(templates.into_iter().chain([name, prompt]))
   }
 
@@ -299,7 +414,7 @@ impl AutomationForm {
     });
     // The Kit's time field, with the soft fill and border of the form's other fields.
     let time = (!self.repeat || !self.every.within_day())
-      .then(|| TimeField::new(&self.time).small().bg(crate::theme::raised(palette.surface_alt, cx)).border_color(palette.border));
+      .then(|| TimeField::new(&self.time).bg(crate::theme::raised(palette.surface_alt, cx)).border_color(palette.border));
     let next = match self.scheduled(cx) {
       Ok(automation) => {
         let mut said = next_run_label(&automation);
@@ -349,7 +464,7 @@ impl AutomationForm {
 
 // Draw the editor: its title and buttons stay on top, and below them the task, with the agent and the schedule beside it.
 impl Render for AutomationForm {
-  fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+  fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let palette = colors(cx);
     let agents = chat_agents(&self.store, cx);
     let projects = self.projects.iter().map(|(path, name)| (path.clone(), name.clone().into())).collect();
@@ -421,7 +536,7 @@ impl Render for AutomationForm {
       );
     let schedule = v_flex().gap_3().child(self.render_schedule(cx)).children(same);
     // The task is written in a column of readable width in the middle of the room left of the settings.
-    let written = v_flex().w_full().max_w(rems(48.)).mx_auto().p_6().child(self.render_steps(templates, cx));
+    let written = v_flex().w_full().max_w(rems(48.)).mx_auto().p_6().child(self.render_steps(templates, window, cx));
     // Who runs it and when stay in a column of fixed width at the right. Each column scrolls on its own under the header.
     let settings =
       v_flex().id("automation-settings").w_80().flex_none().h_full().overflow_y_scroll().border_l_1().border_color(palette.border).child(
@@ -610,6 +725,8 @@ impl AutomationsPage {
         cx.observe(&time, |_, _, cx| cx.notify()),
       ],
       store,
+      workspace: self.workspace.clone(),
+      generating: None,
       projects,
       name,
       prompt,
@@ -646,6 +763,47 @@ impl AutomationsPage {
     window.defer(cx, move |window, cx| {
       let _ = workspace.update(cx, |workspace, cx| workspace.run_automation_now(automation, window, cx));
     });
+  }
+
+  /// Shows the conversation of a run.
+  fn open_run(&mut self, conversation: String, window: &mut Window, cx: &mut Context<Self>) {
+    let workspace = self.workspace.clone();
+    // Deferred, because showing the conversation takes this page off the screen.
+    window.defer(cx, move |window, cx| {
+      let _ = workspace.update(cx, |workspace, cx| workspace.open_automation_conversation(&conversation, window, cx));
+    });
+  }
+
+  /// One line of the runs. The mark alone carries the color, so that a row of failures stays readable, and the times end at one
+  /// edge, so that they can be compared down the list. A line whose conversation is still there opens it.
+  fn run_row(&self, at: usize, outcome: Option<&RunOutcome>, said: String, started: u64, conversation: &str, cx: &mut Context<Self>) -> AnyElement {
+    let palette = colors(cx);
+    let hover = crate::theme::raised(palette.hover, cx);
+    let row = h_flex()
+      .gap_2()
+      .px_4()
+      .py_2()
+      .items_start()
+      .when(at > 0, |row| row.border_t_1().border_color(palette.border))
+      // As tall as a line of the words, so that the mark sits level with the first of them.
+      .child(h_flex().h_5().flex_none().items_center().child(outcome_mark(outcome, cx)))
+      .child(div().flex_1().min_w_0().child(Label::new(said.clone())))
+      .child(div().flex_none().text_xs().text_color(cx.theme().muted_foreground).child(run_time_label(started)));
+    // A run that could not start has no conversation, and a deleted one is gone.
+    let open = self.workspace.upgrade().is_some_and(|workspace| workspace.read(cx).has_conversation(conversation, cx));
+    if !open {
+      return row.into_any_element();
+    }
+    let conversation = conversation.to_string();
+    row
+      .id(SharedString::from(format!("automation-run-row-{conversation}-{started}")))
+      .test_support()
+      .keyboard_row(cx)
+      .aria_label(said)
+      .cursor_pointer()
+      .hover(|row| row.bg(hover))
+      .on_click(cx.listener(move |this, _, window, cx| this.open_run(conversation.clone(), window, cx)))
+      .into_any_element()
   }
 
   /// Asks before an automation is deleted: it cannot be brought back.
@@ -871,28 +1029,25 @@ impl AutomationsPage {
       .border_color(palette.border)
       .child(div().flex_1().min_w_0().truncate().font_weight(FontWeight::SEMIBOLD).child(automation.name.clone()))
       .child(actions);
-    let runs = automation.runs.iter().rev().enumerate().map(|(at, run)| {
+    let mut runs: Vec<AnyElement> = Vec::new();
+    for (at, run) in automation.runs.iter().rev().enumerate() {
       let said = match &run.outcome {
         RunOutcome::Running => tr("automationsPageRunning").to_string(),
         RunOutcome::Succeeded => tr("commonSucceeded").to_string(),
         RunOutcome::Failed(reason) => trf("autoReasonFailed", &[&reason]),
       };
       let attempt = if run.attempt > 1 { trf("automationsPageTry", &[&run.attempt]) } else { String::new() };
-      // One line a run. The mark alone carries the color, so that a row of failures stays readable, and the times end at one
-      // edge, so that they can be compared down the list.
-      h_flex()
-        .gap_2()
-        .px_4()
-        .py_2()
-        .items_start()
-        .when(at > 0, |row| row.border_t_1().border_color(palette.border))
-        // As tall as a line of the words, so that the mark sits level with the first of them.
-        .child(h_flex().h_5().flex_none().items_center().child(outcome_mark(Some(&run.outcome), cx)))
-        .child(div().flex_1().min_w_0().child(Label::new(format!("{said}{attempt}"))))
-        .child(div().flex_none().text_xs().text_color(muted).child(run_time_label(run.started)))
-    });
+      runs.push(self.run_row(at, Some(&run.outcome), format!("{said}{attempt}"), run.started, &run.conversation, cx));
+    }
+    // Only the latest runs are remembered. The conversations of older ones are not among the threads, so they are listed here.
+    let older = self.workspace.upgrade().map(|workspace| workspace.read(cx).automation_conversations(&automation.id, cx)).unwrap_or_default();
+    for (conversation, started) in older {
+      if !automation.runs.iter().any(|run| run.conversation == conversation) {
+        runs.push(self.run_row(runs.len(), None, tr("autoEarlierRun").to_string(), started, &conversation, cx));
+      }
+    }
     // The runs share one bordered box, as the groups of the editor do; without a run it says so instead.
-    let history = if automation.runs.is_empty() {
+    let history = if runs.is_empty() {
       section(tr("autoRuns"), &palette, div().text_color(palette.text_secondary).child(tr("autoNoRunsYet")))
     } else {
       v_flex()

@@ -2052,3 +2052,67 @@ fn an_activated_notification_opens_its_conversation(cx: &mut TestAppContext) {
   })
   .unwrap();
 }
+
+// A conversation an automation started is kept off the thread list, and its line on the Automations page opens it.
+#[gpui_kit::test]
+fn the_runs_of_an_automation_are_listed_on_its_page_and_not_among_the_threads(cx: &mut TestAppContext) {
+  use gpui_kit::test::TestQueryExt as _;
+  let data = scratch_data_dir();
+  let project = data.path().join("project");
+  fs::create_dir(&project).unwrap();
+  let mut projects = ws_storage::ProjectList::default();
+  projects.add(project.clone());
+  projects.save(&data.path().join("projects.json")).unwrap();
+  let mut conversation = ws_conversation::Conversation::new(project.clone(), project.clone(), "claude");
+  conversation.automation = "nightly".into();
+  conversation.items.push(ws_conversation::Item::User { text: "look around".to_string(), at: 5 });
+  ws_conversation::save(&data.path().join("conversations"), &conversation).unwrap();
+  // Switched off, so that the schedule starts nothing while the test runs.
+  let automation =
+    ws_storage::Automation { id: "nightly".into(), name: "Nightly".into(), project: project.clone(), enabled: false, ..Default::default() };
+  let mut preferences = ws_storage::Preferences { welcome_shown: true, ..Default::default() };
+  preferences.agents.automations.push(automation);
+  preferences.save(&data.path().join("preferences.json")).unwrap();
+  enable_extensions(&data, &["automations"]);
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    let registry = ws_extensions::Registry::new([std::sync::Arc::new(AutomationsSwitch) as std::sync::Arc<dyn ws_extensions::Extension>]);
+    ws_ui::use_extensions(registry, cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  draw_every_window(cx);
+  let handle = cx.windows()[0];
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("activity-toggle", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    let listed = window.elements().into_iter().any(|element| format!("{:?}", element.path()).contains("nav-session-chat-"));
+    assert!(!listed, "a run is not a thread of the list");
+    window.click("automations-toggle", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("automation-item-nightly", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click(SharedString::from(format!("automation-run-row-{}-5", conversation.id)), cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("automations-view").is_none(), "the conversation took the page's place");
+  })
+  .unwrap();
+}
