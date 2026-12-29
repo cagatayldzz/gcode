@@ -574,17 +574,25 @@ pub(crate) fn passed_share(again: Option<u64>, length: u64, now: u64) -> Option<
   again.map(|at| 1. - (at.saturating_sub(now).min(length) as f32 / length as f32))
 }
 
-/// The bar of a limit, filled by the `share` used, with a mark where an even pace would be once that much of the window has `passed`.
+/// How thick the bar of a limit is where it has room, in rems.
+pub(crate) const LIMIT_BAR: f32 = 0.375;
+
+/// How tall the mark of an even pace is, in rems. It stays the same however thick the bar is.
+const PACE_MARK: f32 = 0.75;
+
+/// The bar of a limit, `thickness` rems tall and filled by the `share` used, with a mark where an even pace would be once that much of the window has `passed`.
 /// The mark reaches past the bar, so that it also shows over the filled part.
-pub(crate) fn limit_bar(share: f32, passed: Option<f32>, tint: Hsla, track: Hsla, cx: &App) -> Div {
+pub(crate) fn limit_bar(share: f32, passed: Option<f32>, thickness: f32, tint: Hsla, track: Hsla, cx: &App) -> Div {
   let mark = colors(cx).text_secondary;
+  // The mark is centered on the bar, reaching the same distance above and below it.
+  let reach = rems((thickness - PACE_MARK) / 2.);
   div()
     .relative()
     .flex_1()
     .min_w_0()
-    .h_1p5()
+    .h(rems(thickness))
     .child(div().size_full().rounded_full().overflow_hidden().bg(track).child(div().h_full().w(relative(share)).bg(tint)))
-    .children(passed.map(|passed| div().absolute().top(rems(-0.1875)).bottom(rems(-0.1875)).left(relative(passed)).w_0p5().bg(mark)))
+    .children(passed.map(|passed| div().absolute().top(reach).bottom(reach).left(relative(passed)).w_0p5().bg(mark)))
 }
 
 /// One limit on one line: its window, a bar with a mark where an even pace would be, the share used and when it starts again.
@@ -620,7 +628,7 @@ fn limit_row(
     .items_center()
     .text_size(FONT_SIZE_SM)
     .child(div().w_12().flex_none().text_color(muted).child(title))
-    .child(limit_bar(share, passed, tint, palette.surface_alt, cx))
+    .child(limit_bar(share, passed, LIMIT_BAR, tint, palette.surface_alt, cx))
     .child(h_flex().w_10().flex_none().justify_end().font_weight(FontWeight::SEMIBOLD).child(format!("{}%", (used * 100.).round())))
     .child(h_flex().w_32().flex_none().justify_end().text_color(muted).child(when))
     .tooltip(move |window, cx| Tooltip::new(pace.clone()).build(window, cx))

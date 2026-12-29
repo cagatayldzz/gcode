@@ -430,6 +430,23 @@ impl Conversation {
     new
   }
 
+  /// What the thread list's search looks through besides the title, lowercased: the messages, the answers and what the tools were
+  /// used on, such as file names. Thoughts and tool output are left out, as they would match almost any word.
+  pub fn search_text(&self) -> String {
+    let mut text = String::new();
+    for item in self.items.iter() {
+      let part = match item {
+        Item::User { text, .. } | Item::Reply { text, .. } => text,
+        Item::Tool { summary, .. } => summary,
+        Item::Thought { .. } | Item::Worked { .. } | Item::Notice { .. } => continue,
+      };
+      // A line break parts the entries, so that a word is never found across two of them.
+      text.push_str(&part.to_lowercase());
+      text.push('\n');
+    }
+    text
+  }
+
   /// What the assistant answered to the last message; empty while it has not said anything.
   pub fn latest_answer(&self) -> String {
     // Walking back stops at the message of the user, so that earlier turns stay out.

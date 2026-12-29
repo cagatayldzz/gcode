@@ -188,6 +188,7 @@ impl Workspace {
       _inbox: Vec::new(),
       _inbox_watch: None,
       navigator_search: navigator_search.clone(),
+      thread_search: Default::default(),
       projects_menu_open: false,
       projects_menu_bounds: Rc::default(),
       projects_menu_column_bounds: Rc::default(),

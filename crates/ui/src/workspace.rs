@@ -185,6 +185,7 @@ mod spotify_button;
 mod stall_alert;
 mod system_alert;
 mod terminals;
+mod thread_search;
 mod thread_selection;
 mod thread_tools;
 // The headings of the list of sessions, which fold their groups and act on them.
@@ -589,6 +590,8 @@ pub struct Workspace {
   _inbox_watch: Option<Task<()>>,
   /// The search field over the column of projects and threads.
   navigator_search: Entity<InputState>,
+  /// The lowercased transcripts that field looks through, kept while it holds a word.
+  thread_search: thread_search::ThreadSearch,
   /// The project menu under the folders button of the title band is open.
   projects_menu_open: bool,
   /// Where the button of the project menu was last laid out, which the menu is placed under.

@@ -10,7 +10,7 @@ use crate::{
   assistants::{enabled, Assistant},
   components::CardRequest,
   menu::{DropdownButton, Menu, MenuButton as _},
-  usage_window::{limit_bar, now, passed_share, Answer, FIVE_HOURS, WEEK},
+  usage_window::{limit_bar, now, passed_share, Answer, FIVE_HOURS, LIMIT_BAR, WEEK},
 };
 use gpui_kit::{
   component::{button::ButtonCustomVariant, popover::Popover},
@@ -41,6 +41,9 @@ impl Render for UsageMeter {
   }
 }
 
+/// How thick the bar of the meter under the message box is, in rems: thinner than the popover's, to sit quietly in its row.
+const METER_BAR: f32 = 0.25;
+
 /// One limit window of an account, ready to be drawn.
 struct LimitWindow {
   /// Its share of the limit that is taken, from 0 to 1; `None` while the assistant has not said.
@@ -65,15 +68,15 @@ impl LimitWindow {
     self.used.map_or_else(|| "—".to_string(), |used| format!("{}%", (used * 100.).round()))
   }
 
-  /// The bar with the mark of an even pace.
-  fn bar(&self, cx: &App) -> Div {
+  /// The bar, `thickness` rems tall, with the mark of an even pace.
+  fn bar(&self, thickness: f32, cx: &App) -> Div {
     let share = self.used.unwrap_or(0.);
     let tint = match share {
       share if share >= 0.85 => cx.theme().danger,
       share if share >= 0.6 => cx.theme().warning,
       _ => cx.theme().primary,
     };
-    limit_bar(share, self.passed, tint, colors(cx).border, cx)
+    limit_bar(share, self.passed, thickness, tint, colors(cx).border, cx)
   }
 }
 
@@ -209,7 +212,7 @@ impl Workspace {
           .items_center()
           .child(crate::model_card::agent_icon(assistant.icon.as_deref(), cx).size_3p5())
           // Wide enough for the share taken and the mark of an even pace to be told apart at a glance.
-          .child(h_flex().w_16().child(five_hours.bar(cx)))
+          .child(h_flex().w_16().child(five_hours.bar(METER_BAR, cx)))
           .child(shares),
       );
     let workspace = cx.entity();
@@ -265,7 +268,7 @@ impl Workspace {
             .flex_1()
             .gap_1()
             .child(h_flex().justify_between().text_color(muted).child(when).child(window.percent()))
-            .child(h_flex().child(window.bar(cx)))
+            .child(h_flex().child(window.bar(LIMIT_BAR, cx)))
         });
         let ticked = account == chosen;
         let agent = assistant.id.clone();

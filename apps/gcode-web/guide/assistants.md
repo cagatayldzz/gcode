@@ -22,6 +22,9 @@ it closes that issue.
 The short lines on the left of a thread stand for your messages. Point at one to read what you asked and how it was answered,
 and click it to go there.
 
+The search field over the list of threads finds a thread by its title, project or branch, by what you or the assistant wrote in it, and by
+what the assistant used its tools on, such as a file name. A draft is found by its text.
+
 ## Approving changes
 
 **Activity** on the rail lists the threads of every project with their status: **Working**, **Waiting for you** (a permission is asked), **Review** (changed code or a pull request), **Open** (talk that changed
