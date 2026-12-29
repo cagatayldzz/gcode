@@ -83,6 +83,7 @@ const CONVERSATION: Shape = Shape::Fields(&[
   ("issue_stage", Shape::Value),
   ("delivered", Shape::Value),
   ("issue_check", Shape::Value),
+  ("solved", Shape::Value),
   ("status", Shape::Value),
   ("branch", BRANCH),
   ("branch_name", Shape::Value),

@@ -331,6 +331,7 @@ impl Workspace {
         if let Some(commit) = delivered {
           chat.update(cx, |chat, cx| {
             chat.note_delivered(commit);
+            chat.look_for_push();
             chat.settle(cx);
           });
           this.catch_up(folder, branch.base, true, window, cx);
@@ -369,6 +370,7 @@ impl Workspace {
         this.tell_chat(&key, gpui_kit::component::notification::NotificationType::Success, trf("pushWorkPushed", &[&branch]), window, cx);
         chat.update(cx, |chat, cx| {
           chat.note_delivered(commit);
+          chat.look_for_push();
           chat.settle(cx);
         });
         this.refresh_job_status(&project, cx);

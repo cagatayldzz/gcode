@@ -89,6 +89,7 @@ impl Chat {
       header_actions: None,
       usage_meter: None,
       resume_card: None,
+      solved_numbers: None,
       embedded: false,
       process: None,
       relay: None,

@@ -1120,6 +1120,8 @@ impl Workspace {
         chat.update(cx, |chat, cx| {
           chat.fixes = 0;
           if let MergeOutcome::Merged(commit) = outcome {
+            // The service merged it, also where it rewrote the commits.
+            chat.arm_solved_issues(&commit, false, cx);
             chat.note_delivered(Some(commit));
           }
           chat.settle(cx);

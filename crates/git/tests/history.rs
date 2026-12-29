@@ -206,3 +206,38 @@ fn co_authors_are_read_from_the_message_without_the_author_or_repeats() {
   assert_eq!(history(&dir, 10).unwrap()[0].co_authors, detail.info.co_authors, "the list shows them too");
   fs::remove_dir_all(dir).unwrap();
 }
+
+/// The labels are kept between reads, so every change they depend on must be seen by the next one.
+#[test]
+fn labels_follow_references_that_move_between_two_reads() {
+  let dir = repository("labels");
+  fs::write(dir.join("a.txt"), "one\n").unwrap();
+  let first = commit_all(&dir, "first", 1_000);
+  fs::write(dir.join("a.txt"), "two\n").unwrap();
+  let second = commit_all(&dir, "second", 2_000);
+  let repository = git2::Repository::open(&dir).unwrap();
+  let labels = || history(&dir, 10).unwrap().into_iter().map(|commit| (commit.unpushed, commit.tags)).collect::<Vec<_>>();
+  let none = Vec::<String>::new;
+  assert_eq!(labels(), [(false, none()), (false, none())]);
+
+  // A remote that was just added has no references yet, and nothing is on it.
+  repository.remote("origin", "unused").unwrap();
+  assert_eq!(labels(), [(true, none()), (true, none())]);
+
+  // What a fetch or a push moves.
+  repository.reference("refs/remotes/origin/main", first, true, "test").unwrap();
+  assert_eq!(labels(), [(true, none()), (false, none())]);
+
+  // A tag alone, and the same tag moved to another commit.
+  let tag = |id| repository.tag_lightweight("v1", &repository.find_object(id, None).unwrap(), true).unwrap();
+  tag(first);
+  assert_eq!(labels(), [(true, none()), (false, vec!["v1".to_string()])]);
+  tag(second);
+  assert_eq!(labels(), [(true, vec!["v1".to_string()]), (false, none())]);
+
+  // Another branch is checked out.
+  repository.branch("old", &repository.find_commit(first).unwrap(), false).unwrap();
+  repository.set_head("refs/heads/old").unwrap();
+  assert_eq!(labels(), [(false, none())]);
+  fs::remove_dir_all(dir).unwrap();
+}

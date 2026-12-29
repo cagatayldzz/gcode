@@ -131,6 +131,7 @@ impl Render for Chat {
         .pt_2()
         .pb_6()
         .children(self.render_base_state(cx).into_iter().map(|strip| column().child(strip)))
+        .children(self.render_solved_issues(cx).map(|strip| column().child(strip)))
         .child(column().child(self.render_box(window, cx))),
     );
     // The header runs over the whole width.

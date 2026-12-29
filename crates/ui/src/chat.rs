@@ -23,6 +23,7 @@ mod saving;
 mod selection;
 mod session;
 mod setup;
+mod solved_issues;
 mod stall;
 mod streaming;
 mod turns;
@@ -88,6 +89,8 @@ pub(crate) enum ChatEvent {
   Held(String, crate::trust_gate::Permission),
   /// The user asked to go on from this conversation in a new one.
   Branch,
+  /// The user asked to close the issues the replies name as solved, or to try again after a failure.
+  CloseSolved,
   /// The user asked to change the name of the conversation's branch.
   RenameBranch,
   /// The user asked to see the changes of the folder the conversation works in.
@@ -167,6 +170,8 @@ pub(crate) struct Chat {
   pub(crate) usage_meter: Option<AnyView>,
   /// The window's card that takes up a cut off turn on a chosen account; none for a conversation no window shows.
   pub(crate) resume_card: Option<AnyView>,
+  /// The issues the replies name as solved, as last read from them.
+  solved_numbers: solved_issues::SolvedNumbers,
   /// The profile's settings, for what the user changed on the assistant.
   settings: Entity<SettingsModel>,
   process: Option<Process>,

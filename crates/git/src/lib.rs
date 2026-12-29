@@ -12,6 +12,10 @@ pub use checkpoint::{drop_checkpoints, take_checkpoint};
 mod restore;
 pub use restore::{recover_files, restore_checkpoint, RestoreFailure, Restored};
 
+// Whether finished work reached `origin`.
+mod pushed;
+pub use pushed::pushed_work;
+
 // Stopping a running `git` program.
 mod cancel;
 pub use cancel::{with_cancel, CancelToken, CANCELLED};

@@ -4,9 +4,10 @@
 use crate::{patch_text, Change, ChangeKind, WHOLE_FILE};
 use git2::{DiffOptions, Repository};
 use std::{
-  collections::hash_map::DefaultHasher,
+  collections::{hash_map::DefaultHasher, HashMap, HashSet},
   hash::{Hash as _, Hasher as _},
-  path::Path,
+  path::{Path, PathBuf},
+  sync::{Arc, Mutex, PoisonError},
 };
 
 /// A commit in the history list.
@@ -88,20 +89,61 @@ pub(crate) fn commit_info(
   }
 }
 
-/// The last `limit` commits reachable from HEAD, newest first, with which of them are not on the remote yet and their tags.
-pub fn history(path: &Path, limit: usize) -> Result<Vec<CommitInfo>, String> {
-  let repository = Repository::discover(path).map_err(|error| error.message().to_string())?;
-  // Only a branch without commits has an empty history; any other failure (a ref locked by a running fetch, say) is reported, so
-  // that it is not shown as "no commits" and can be tried again.
-  if let Err(error) = repository.head() {
-    return match error.code() {
-      git2::ErrorCode::UnbornBranch | git2::ErrorCode::NotFound => Ok(Vec::new()),
-      _ => Err(error.message().to_string()),
-    };
+/// What marks the rows of a history. Finding it walks everything the remote does not have and reads every tag, however few rows are
+/// asked for.
+struct Labels {
+  unpushed: HashSet<git2::Oid>,
+  tags: HashMap<git2::Oid, Vec<String>>,
+}
+
+/// The labels of one worktree, with the state of the references they were read from.
+struct KeptLabels {
+  repository: PathBuf,
+  state: String,
+  labels: Arc<Labels>,
+}
+
+/// How many worktrees keep their labels, so that the memory stays bounded however many are opened.
+const KEPT_LABELS: usize = 8;
+
+/// The labels read last, the most recently used at the end.
+static LABELS: Mutex<Vec<KeptLabels>> = Mutex::new(Vec::new());
+
+/// The labels of this repository. Every further page of a history asks for them again, so they are walked anew only when something
+/// they depend on has moved.
+fn labels(repository: &Repository) -> Result<Arc<Labels>, String> {
+  let remotes = repository.remotes().map(|remotes| !remotes.is_empty()).unwrap_or(false);
+  // Read before the walk: a reference that moves during it changes the stamp, so the next read walks again. A remote that was just
+  // added has no references yet, so it is part of the state by itself.
+  let state = reference_stamp(repository).map(|stamp| format!("{remotes}:{stamp}"));
+  let path = repository.path();
+  if let Some(state) = &state {
+    let mut kept = LABELS.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(index) = kept.iter().position(|kept| kept.repository == path && kept.state == *state) {
+      let found = kept.remove(index);
+      let labels = found.labels.clone();
+      kept.push(found);
+      return Ok(labels);
+    }
   }
+  // Walked without the lock, so that a large repository does not hold up the others.
+  let labels = Arc::new(read_labels(repository, remotes)?);
+  if let Some(state) = state {
+    let mut kept = LABELS.lock().unwrap_or_else(PoisonError::into_inner);
+    kept.retain(|kept| kept.repository != path);
+    if kept.len() >= KEPT_LABELS {
+      kept.remove(0);
+    }
+    kept.push(KeptLabels { repository: path.to_path_buf(), state, labels: labels.clone() });
+  }
+  Ok(labels)
+}
+
+/// Walks the commits the remote does not have and reads which commit each tag points at.
+fn read_labels(repository: &Repository, remotes: bool) -> Result<Labels, String> {
   // Commits the remote does not have: from HEAD without what the upstream (else every remote branch) reaches.
-  let mut unpushed = std::collections::HashSet::new();
-  if repository.remotes().map(|remotes| !remotes.is_empty()).unwrap_or(false) {
+  let mut unpushed = HashSet::new();
+  if remotes {
     let mut walk = repository.revwalk().map_err(|error| error.message().to_string())?;
     walk.push_head().map_err(|error| error.message().to_string())?;
     let upstream = repository
@@ -121,13 +163,28 @@ pub fn history(path: &Path, limit: usize) -> Result<Vec<CommitInfo>, String> {
     }
     unpushed.extend(walk.filter_map(Result::ok));
   }
-  let mut tags: std::collections::HashMap<git2::Oid, Vec<String>> = std::collections::HashMap::new();
+  let mut tags: HashMap<git2::Oid, Vec<String>> = HashMap::new();
   let _ = repository.tag_foreach(|id, name| {
     if let Some(commit) = repository.find_object(id, None).ok().and_then(|object| object.peel_to_commit().ok()) {
       tags.entry(commit.id()).or_default().push(String::from_utf8_lossy(name).trim_start_matches("refs/tags/").to_string());
     }
     true
   });
+  Ok(Labels { unpushed, tags })
+}
+
+/// The last `limit` commits reachable from HEAD, newest first, with which of them are not on the remote yet and their tags.
+pub fn history(path: &Path, limit: usize) -> Result<Vec<CommitInfo>, String> {
+  let repository = Repository::discover(path).map_err(|error| error.message().to_string())?;
+  // Only a branch without commits has an empty history; any other failure (a ref locked by a running fetch, say) is reported, so
+  // that it is not shown as "no commits" and can be tried again.
+  if let Err(error) = repository.head() {
+    return match error.code() {
+      git2::ErrorCode::UnbornBranch | git2::ErrorCode::NotFound => Ok(Vec::new()),
+      _ => Err(error.message().to_string()),
+    };
+  }
+  let labels = labels(&repository)?;
   let mut walk = repository.revwalk().map_err(|error| error.message().to_string())?;
   walk.set_sorting(git2::Sort::TIME).map_err(|error| error.message().to_string())?;
   walk.push_head().map_err(|error| error.message().to_string())?;
@@ -136,7 +193,7 @@ pub fn history(path: &Path, limit: usize) -> Result<Vec<CommitInfo>, String> {
       .filter_map(Result::ok)
       .filter_map(|id| repository.find_commit(id).ok())
       .take(limit)
-      .map(|commit| commit_info(&commit, &unpushed, &tags))
+      .map(|commit| commit_info(&commit, &labels.unpushed, &labels.tags))
       .collect(),
   )
 }
@@ -243,6 +300,11 @@ pub fn commit_file_diff(path: &Path, id: &str, file: &Path) -> Result<String, St
 /// without walking commits or peeling tag objects.
 pub fn history_stamp(path: &Path) -> Option<String> {
   let repository = Repository::discover(path).ok()?;
+  reference_stamp(&repository)
+}
+
+/// The stamp of [`history_stamp`] for a repository that is already open.
+fn reference_stamp(repository: &Repository) -> Option<String> {
   let head = repository.head().ok();
   let current = head.as_ref().and_then(|head| head.name().ok().map(str::to_string)).unwrap_or_default();
   let target = head.as_ref().and_then(|head| head.target()).map(|id| id.to_string()).unwrap_or_default();

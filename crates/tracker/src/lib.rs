@@ -7,10 +7,12 @@ mod azure;
 mod github;
 mod gitlab;
 mod model;
+mod report;
 
 pub use azure::plain;
 pub use model::matches;
 pub use model::{Comment, Edit, Issue, Label, Listing, Milestone, NewIssue, Pull, Query, Reason, State};
+pub use report::deliver;
 use serde_json::Value;
 
 /// The services whose issues can be handled.

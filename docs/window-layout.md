@@ -54,6 +54,13 @@ Each run's prompt ends with a note (`automation_claims.md`) that lists the issue
 takes (`Claimed issues: #N`). The note also asks for a name (`Title: …`), which replaces the automation's name as the conversation's title and names
 its line on the page. At the end a run names what it solved (`Solved issues: #N`), and its line lists those and the ones it took and has not solved. A run's claims hold until its conversation is archived or deleted, or the run failed.
 Beside the chosen one's facts, the usage meter of the message box shows the limits of the account its runs use; its popover chooses that account, and with it the agent. Until then they use the one new conversations use, and a run whose chosen account was removed fails.
+**Solved issues** (`ws-conversation`'s `solved_issues.rs`, `workspace/solved_issues.rs`). The numbers on a reply's `Solved issues:` line, in
+any conversation, are linked to it; claimed ones are not. Once its work is on `origin`'s default branch the app comments the commit under each and
+closes it through the hosting service's API, without asking an assistant. A push of the app's own, a merge it made, or a later move of that branch
+(a push from the Git panel or a terminal) triggers this; the first look at a conversation only notes where the branch is, so opening the app closes
+nothing. A strip over the message box shows each issue as waiting, closed or in error, with a button to close or retry. The state is saved in the
+conversation (`solved`). A repeat writes no second comment that names the same commit, and an issue closed by someone else is left as it is.
+
 A run is claimed once per due time, never overlaps the run before it, is tried up to three times when its turn fails, and is kept in a short history. The page lists the profile's
 saved ones at the left, in a column laid out like the thread list (a search by name, then rows grouped as running, scheduled,
 paused and completed, each with its project and next run), and shows the chosen one's runs beside it; an editor there writes and changes them, with

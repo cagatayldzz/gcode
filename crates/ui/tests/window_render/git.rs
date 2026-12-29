@@ -687,6 +687,20 @@ fn commit_and_push_without_a_branch_goes_to_the_checked_out_one(cx: &mut TestApp
 /// `main` of the bare repository to the branch of the request.
 #[cfg(target_os = "macos")]
 fn serve_hosting(root: std::path::PathBuf) -> String {
+  let repository = root.join("app.git");
+  serve_hosting_with(root, move |method, path, _| match (method, path) {
+    ("PUT", "/api/v3/repos/octo/app/pulls/4/merge") => {
+      let merged = std::process::Command::new("git").arg("-C").arg(&repository).args(["update-ref", "refs/heads/main", "refs/heads/pr-1"]).status();
+      assert!(merged.unwrap().success());
+      (200, r#"{"merged":true}"#.to_string())
+    }
+    _ => (404, "{}".to_string()),
+  })
+}
+
+/// Serves the repositories under `root` over HTTP, and hands every other request to `api`, which answers with a status and a body.
+#[cfg(target_os = "macos")]
+fn serve_hosting_with(root: std::path::PathBuf, api: impl Fn(&str, &str, &[u8]) -> (u16, String) + Send + 'static) -> String {
   use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 
   let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -734,15 +748,7 @@ fn serve_hosting(root: std::path::PathBuf) -> String {
         let _ = stream.write_all(&answer);
         continue;
       }
-      let (status, answer) = match (method, path) {
-        ("PUT", "/api/v3/repos/octo/app/pulls/4/merge") => {
-          let merged =
-            std::process::Command::new("git").arg("-C").arg(root.join("app.git")).args(["update-ref", "refs/heads/main", "refs/heads/pr-1"]).status();
-          assert!(merged.unwrap().success());
-          (200, r#"{"merged":true}"#)
-        }
-        _ => (404, "{}"),
-      };
+      let (status, answer) = api(method, path, &body);
       let response =
         format!("HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}", answer.len());
       let _ = stream.write_all(response.as_bytes());
@@ -1674,4 +1680,183 @@ fn a_long_branch_menu_has_a_scrollbar(cx: &mut TestAppContext) {
     assert!(window.find("branch-main").bounds().top() < row.top(), "dragging the scrollbar moves the list");
   })
   .unwrap();
+}
+
+/// The issues of the stand-in service: what was asked of them, which are closed and what was written under each.
+#[cfg(target_os = "macos")]
+#[derive(Default)]
+struct StandInIssues {
+  asked: Vec<String>,
+  closed: std::collections::BTreeSet<u64>,
+  comments: std::collections::BTreeMap<u64, Vec<String>>,
+  /// The issue whose next comment is refused.
+  refuses: Option<u64>,
+}
+
+/// Answers the requests about issues of `octo/app`.
+#[cfg(target_os = "macos")]
+fn serve_issues(root: std::path::PathBuf) -> (String, std::sync::Arc<std::sync::Mutex<StandInIssues>>) {
+  let issues = std::sync::Arc::new(std::sync::Mutex::new(StandInIssues::default()));
+  let held = issues.clone();
+  let base = serve_hosting_with(root, move |method, path, body| {
+    let Some(rest) = path.strip_prefix("/api/v3/repos/octo/app/issues/") else { return (404, "{}".to_string()) };
+    let mut issues = held.lock().unwrap();
+    issues.asked.push(format!("{method} {rest}"));
+    let (number, comments) = match rest.split_once('/') {
+      Some((number, _)) => (number.parse::<u64>().unwrap(), true),
+      None => (rest.parse::<u64>().unwrap(), false),
+    };
+    let sent: serde_json::Value = serde_json::from_slice(body).unwrap_or_default();
+    if comments && method == "POST" {
+      if issues.refuses.take_if(|refused| *refused == number).is_some() {
+        return (422, r#"{"message":"Refused by the test"}"#.to_string());
+      }
+      issues.comments.entry(number).or_default().push(sent["body"].as_str().unwrap().to_string());
+      return (201, r#"{"id":1}"#.to_string());
+    }
+    if comments {
+      let written = issues.comments.get(&number).into_iter().flatten();
+      return (200, serde_json::Value::from(written.map(|body| serde_json::json!({"body": body})).collect::<Vec<_>>()).to_string());
+    }
+    if method == "PATCH" && sent["state"] == "closed" {
+      issues.closed.insert(number);
+    }
+    let state = if issues.closed.contains(&number) { "closed" } else { "open" };
+    (200, serde_json::json!({"number": number, "state": state}).to_string())
+  });
+  (base, issues)
+}
+
+/// A repository on `main` whose remote is the stand-in service, with one commit there.
+#[cfg(target_os = "macos")]
+fn issue_project(data: &Scratch) -> (std::path::PathBuf, std::sync::Arc<std::sync::Mutex<StandInIssues>>) {
+  let project = data.path().join("project");
+  let remote = data.path().join("app.git");
+  fs::create_dir_all(data.path().join("conversations")).unwrap();
+  fs::create_dir_all(&project).unwrap();
+  let git = |args: &[&str]| run_git(&project, args);
+  git(&["init", "--initial-branch=main"]);
+  for (key, value) in [("user.name", "Test User"), ("user.email", "test@example.com"), ("commit.gpgsign", "false")] {
+    git(&["config", key, value]);
+  }
+  fs::write(project.join("a.txt"), "one\n").unwrap();
+  git(&["add", "."]);
+  git(&["commit", "-m", "feat: first"]);
+  git(&["init", "--bare", "--initial-branch=main", &remote.display().to_string()]);
+  run_git(&remote, &["config", "http.receivepack", "true"]);
+  git(&["push", &remote.display().to_string(), "main"]);
+  let (base, issues) = serve_issues(data.path().to_path_buf());
+  git(&["remote", "add", "origin", &format!("{base}/octo/app.git")]);
+  git(&["fetch", "origin"]);
+  git(&["branch", "--set-upstream-to=origin/main", "main"]);
+  let mut accounts = ws_hosting::Accounts::default();
+  accounts.add(ws_hosting::Account { provider: ws_hosting::Provider::GitHub, host: base, organization: None, username: "me".into(), issue: None });
+  accounts.save(&data.path().join("accounts.json")).unwrap();
+  fs::write(data.path().join("projects.json"), serde_json::json!({ "projects": [{ "path": project }], "active": project }).to_string()).unwrap();
+  (project, issues)
+}
+
+/// Runs `git` in `folder` and returns what it printed.
+#[cfg(target_os = "macos")]
+fn run_git(folder: &Path, args: &[&str]) -> String {
+  let output = std::process::Command::new("git").arg("-C").arg(folder).args(args).output().unwrap();
+  assert!(output.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&output.stderr));
+  String::from_utf8(output.stdout).unwrap().trim_end().to_owned()
+}
+
+/// Commit and push closes the issues the replies name as solved, and no claimed one. A refusal is kept and can be tried again,
+/// without a second comment anywhere.
+#[cfg(target_os = "macos")]
+#[gpui_kit::test]
+fn solved_issues_are_closed_after_commit_and_push(cx: &mut TestAppContext) {
+  use gpui_kit::component::WindowExt as _;
+  use ws_conversation::IssueReport;
+
+  let data = scratch_data_dir();
+  let (project, issues) = issue_project(&data);
+  issues.lock().unwrap().refuses = Some(3);
+  fs::write(project.join("a.txt"), "two\n").unwrap();
+  let saved = serde_json::json!({
+    "id": "7", "project": project, "folder": project, "title": "Fix two", "assistant": "claude", "changed": true,
+    "touched": [project.join("a.txt")], "loose": [project.join("a.txt")],
+    "items": [{ "kind": "user", "text": "Fix them", "at": 1 },
+      { "kind": "reply", "text": "Claimed issues: #2, #3, #4\n\n**Solved issues:** #2, #3", "at": 2 }],
+  });
+  fs::write(data.path().join("conversations/7.json"), saved.to_string()).unwrap();
+  let _path = FixturePath::new();
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  draw_every_window(cx);
+  let handle = cx.windows()[0];
+  click(cx, handle, "activity-toggle");
+  open_thread(cx, handle);
+  cx.executor().advance_clock(std::time::Duration::from_millis(500));
+  draw_every_window(cx);
+  assert!(issues.lock().unwrap().asked.is_empty(), "nothing is asked before the push");
+  click(cx, handle, "footer-git");
+  press(cx, handle, &["up", "up", "up", "enter"]);
+  draw_until(cx, "the push was not confirmed first", |cx| cx.update_window(handle, |_, window, cx| window.has_active_dialog(cx)).unwrap());
+  cx.simulate_keystrokes(handle, "enter");
+  let load = || ws_conversation::load_all(&data.path().join("conversations")).remove(0);
+  draw_until(cx, "the issues were not reported", |_| {
+    let reports = load().solved.reports;
+    reports.len() == 2 && !reports.values().any(|report| matches!(report, IssueReport::Due { .. }))
+  });
+  let commit = run_git(&project, &["rev-parse", "origin/main"]);
+  let subject = run_git(&project, &["log", "-1", "--format=%s", "origin/main"]);
+  let expected = format!("Verified as resolved in commit {commit}.\n\n> {subject}");
+  {
+    let issues = issues.lock().unwrap();
+    assert_eq!(issues.closed, std::collections::BTreeSet::from([2]));
+    assert_eq!(issues.comments[&2], std::slice::from_ref(&expected));
+    assert!(!issues.asked.iter().any(|asked| asked.contains(" 4")), "a claimed issue is left alone: {:?}", issues.asked);
+  }
+  assert!(matches!(load().solved.reports.get(&3), Some(IssueReport::Failed { error, .. }) if error.contains("Refused by the test")));
+
+  click(cx, handle, "solved-issues-close");
+  draw_until(cx, "the refused issue was not tried again", |_| matches!(load().solved.reports.get(&3), Some(IssueReport::Closed { .. })));
+  let issues = issues.lock().unwrap();
+  assert_eq!(issues.closed, std::collections::BTreeSet::from([2, 3]));
+  assert_eq!(issues.comments[&2], std::slice::from_ref(&expected));
+  assert_eq!(issues.comments[&3], std::slice::from_ref(&expected));
+}
+
+/// A conversation whose work was pushed before closes nothing when the app opens; its button does, also for issues that needed no
+/// commit of their own.
+#[cfg(target_os = "macos")]
+#[gpui_kit::test]
+fn solved_issues_of_an_earlier_push_wait_for_the_button(cx: &mut TestAppContext) {
+  let data = scratch_data_dir();
+  let (project, issues) = issue_project(&data);
+  let commit = run_git(&project, &["rev-parse", "HEAD"]);
+  let saved = serde_json::json!({
+    "id": "6", "project": project, "folder": project, "title": "Solve similar issues", "assistant": "claude", "coded": true,
+    "loose": [], "delivered": commit,
+    "items": [{ "kind": "user", "text": "Solve them", "at": 1 }, { "kind": "reply", "text": "Solved issues: #22, #82", "at": 2 }],
+  });
+  fs::write(data.path().join("conversations/6.json"), saved.to_string()).unwrap();
+  let _path = FixturePath::new();
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  draw_every_window(cx);
+  let handle = cx.windows()[0];
+  click(cx, handle, "activity-toggle");
+  open_thread(cx, handle);
+  cx.executor().advance_clock(std::time::Duration::from_millis(500));
+  draw_every_window(cx);
+  let load = || ws_conversation::load_all(&data.path().join("conversations")).remove(0);
+  draw_until(cx, "the default branch was not looked at", |_| load().solved.seen.is_some());
+  assert!(issues.lock().unwrap().asked.is_empty(), "opening the app closes nothing");
+  click(cx, handle, "solved-issues-close");
+  draw_until(cx, "the issues were not closed", |_| issues.lock().unwrap().closed.len() == 2);
+  let issues = issues.lock().unwrap();
+  assert_eq!(issues.comments[&22], [format!("Verified as resolved in commit {commit}.\n\n> feat: first")]);
 }

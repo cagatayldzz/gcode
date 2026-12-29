@@ -14,6 +14,7 @@ mod provider;
 mod queue;
 mod reference;
 mod relay;
+mod solved_issues;
 mod store;
 mod transcript;
 mod turn_changes;
@@ -43,6 +44,7 @@ pub use provider::{provider, AppServerProtocol, Found, Logs, Opening, Protocol, 
 pub use queue::{event_queue, peak_queue_depth, EventSender, Events, COALESCE_LIMIT, QUEUE_LIMIT};
 pub use reference::with_references;
 pub use relay::{busy_elsewhere, finished_runs, remove_finished_runs, run_relay, set_busy};
+pub use solved_issues::{solved_issues, IssueReport, SolvedIssues};
 pub use store::{saved_text, visit_saved_texts, Unreadable, TRANSCRIPT_VERSION};
 pub use transcript::{
   closing_description, linked_addresses, linked_issue, load, load_all, load_reporting, named_issues, remove, save, written_in, Conversation,

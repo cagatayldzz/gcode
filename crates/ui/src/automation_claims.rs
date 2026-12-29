@@ -5,16 +5,13 @@
 
 use std::collections::BTreeSet;
 
-use ws_conversation::{named_issues, Item};
+use ws_conversation::{named_issues, solved_issues, Item};
 
 /// What is added under the prompt of every run.
 const NOTE: &str = include_str!("automation_claims.md");
 
 /// The start of the line in which a reply names the issues it takes, as the note asks for it, in lower case.
 const CLAIM: &str = "claimed issues:";
-
-/// The start of the line in which a reply names the issues it solved, as the note asks for it, in lower case.
-const SOLVED: &str = "solved issues:";
 
 /// The start of the line in which a reply names its conversation, as the note asks for it, in lower case.
 const TITLE: &str = "title:";
@@ -70,7 +67,7 @@ pub fn claimed_issues(items: &[Item]) -> impl Iterator<Item = u64> + '_ {
 
 /// What became of the issues of a run: those its replies name as solved, and those it took and has not named so.
 pub fn run_issues(items: &[Item]) -> (BTreeSet<u64>, BTreeSet<u64>) {
-  let solved: BTreeSet<u64> = listed_issues(items, SOLVED).collect();
+  let solved = solved_issues(items);
   let unsolved = claimed_issues(items).filter(|number| !solved.contains(number)).collect();
   (solved, unsolved)
 }

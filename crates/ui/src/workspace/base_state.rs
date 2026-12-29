@@ -2,6 +2,7 @@
 //! and whether an open pull request conflicts with its base. Both are read from what was fetched, so nothing here waits for the
 //! network.
 
+use super::solved_issues::PushLook;
 use super::*;
 use crate::strings::{tr, trf};
 use std::collections::{HashMap, HashSet};
@@ -47,6 +48,7 @@ impl Workspace {
         requests.push((chat.entity_id(), conversation.folder.clone(), branch.name.clone(), branch.base.clone()));
       }
     }
+    let looks = self.push_looks(cx);
     let work = cx.background_executor().spawn(async move {
       let behind: HashMap<PathBuf, BehindBase> =
         folders.into_iter().filter_map(|folder| ws_git::behind_origin(&folder).map(|behind| (folder, behind))).collect();
@@ -59,10 +61,11 @@ impl Workspace {
       // The project's folder is read: a worktree of the conversation may be gone once its work is delivered.
       let pushed: Vec<(EntityId, String, String)> =
         following.into_iter().filter_map(|(chat, project)| ws_git::remote_default_tip(&project).map(|(branch, tip)| (chat, branch, tip))).collect();
-      (behind, conflicted, pushed)
+      let looked = looks.into_iter().map(PushLook::run).collect::<Vec<_>>();
+      (behind, conflicted, pushed, looked)
     });
     self.base_checks.task = Some(cx.spawn(async move |this, cx| {
-      let (behind, conflicted, pushed) = work.await;
+      let (behind, conflicted, pushed, looked) = work.await;
       let _ = this.update(cx, |this, cx| {
         this.base_checks.task = None;
         this.base_checks.behind = behind;
@@ -72,6 +75,7 @@ impl Workspace {
           chat.update(cx, |chat, cx| chat.set_base_state(behind, conflicted, cx));
         }
         this.check_issues(pushed, cx);
+        this.take_push_looks(looked, cx);
         cx.notify();
         if std::mem::take(&mut this.base_checks.again) {
           this.check_bases(cx);
