@@ -44,7 +44,7 @@ pub use relay::{busy_elsewhere, finished_runs, remove_finished_runs, run_relay, 
 pub use store::{revisions_of, saved_text, visit_saved_texts, Unreadable, TRANSCRIPT_VERSION};
 pub use transcript::{
   closing_description, linked_addresses, linked_issue, load, load_all, load_reporting, named_issues, remove, save, written_in, Conversation,
-  IssueStage, Item, NamedIssue, Reach, Status, Unsent, WorkBranch, ISSUE_ASK, PULL_REQUEST_ASK,
+  IssueStage, Item, NamedIssue, Reach, Status, Unsent, WorkBranch, INTERRUPTED, ISSUE_ASK, PULL_REQUEST_ASK,
 };
 pub use turn_changes::{TurnChanges, TurnFile};
 pub use usage::{parse_claude, parse_codex, read_claude, read_codex, reset_time, LimitAlert, Usage, CLAUDE_ARGUMENTS};

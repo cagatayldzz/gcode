@@ -65,6 +65,8 @@ impl Chat {
       let mut requests = self.render_requests(cx);
       requests.extend(self.render_edit_queue(cx));
       requests.extend(self.render_stall(cx));
+      // Work that was cut off is taken up from here.
+      requests.extend(self.resume_card.clone().filter(|_| self.conversation.stopped_short()).map(IntoElement::into_any_element));
       // Without requests it is only the room under the last turn.
       match requests.is_empty() {
         true => column().pt_3(),

@@ -282,6 +282,9 @@ pub enum Item {
   Notice { text: String },
 }
 
+/// What an assistant says of a turn that was stopped before it finished, when it gives no words of its own.
+pub const INTERRUPTED: &str = "error_during_execution";
+
 /// What stands in the message box of a conversation and was not sent.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -332,6 +335,10 @@ pub struct Conversation {
   pub reported_model: String,
   pub context_used: u64,
   pub context_window: u64,
+  /// The app stopped the last turn for its account's limit, so the work waits to be taken up again. It is saved, so that the
+  /// choice is still offered after a restart.
+  #[serde(skip_serializing_if = "std::ops::Not::not")]
+  pub held: bool,
   /// What the current session cost in US dollars, as the assistant last reported it; `None` when it reports none.
   pub session_cost: Option<f64>,
   /// What the earlier sessions of this conversation were reported to cost.
@@ -492,6 +499,8 @@ impl Conversation {
 
   /// Adds what the user sent; the first message names the conversation.
   pub fn said(&mut self, message: &str) {
+    // A new message takes the work up again.
+    self.held = false;
     if self.title.is_empty() {
       self.title = title_of(message);
     }
@@ -958,6 +967,12 @@ impl Conversation {
     let mut files = written_in(self.items.get(at..).unwrap_or_default(), &self.folder);
     files.extend(self.touched.iter().filter(|file| !files.contains(file)).cloned().collect::<Vec<_>>());
     files
+  }
+
+  /// Whether the last turn was cut off with its work unfinished: held for a limit, or interrupted.
+  pub fn stopped_short(&self) -> bool {
+    let interrupted = matches!(self.items.last(), Some(Item::Notice { text }) if text == INTERRUPTED);
+    !self.working && (self.held || interrupted)
   }
 
   /// Takes in one event of the assistant.

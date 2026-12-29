@@ -83,6 +83,7 @@ impl Chat {
       assistants_off: Vec::new(),
       header_actions: None,
       usage_meter: None,
+      resume_card: None,
       process: None,
       relay: None,
       position: 0,

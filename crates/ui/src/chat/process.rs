@@ -321,6 +321,7 @@ impl Chat {
       let used_up = !completed && self.conversation.limits.five_hours.is_some_and(|limit| limit.used >= 1.);
       if self.stop == Stop::No && (out_of_limit || used_up) {
         self.limit_paused = true;
+        self.conversation.held = true;
         cx.emit(ChatEvent::LimitReached);
       }
       // Before the next message is sent, which calls the rest off again.

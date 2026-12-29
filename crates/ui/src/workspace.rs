@@ -165,6 +165,7 @@ mod pull_request_work;
 mod push_work;
 mod quick_open;
 mod remote;
+mod resume_card;
 pub(crate) use remote::RemoteUsage;
 // The terminals a paired phone looks at.
 mod remote_terminals;

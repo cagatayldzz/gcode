@@ -209,6 +209,10 @@ impl Chat {
             answer.push(Self::markdown(format!("chat-reply-{at}"), text, window, cx).into_any_element());
           }
         }
+        // Stopping is something that was done on purpose, so it is not shown as a failure.
+        Item::Notice { text } if text == ws_conversation::INTERRUPTED => {
+          answer.push(div().text_color(muted).child(tr("resumeStopped")).into_any_element())
+        }
         Item::Notice { text } => answer.push(div().text_color(cx.theme().danger).child(text.clone()).into_any_element()),
         _ => {}
       }

@@ -130,3 +130,5 @@ A conversation's header starts with its status as an icon alone, before the proj
 conversation, or in the panel at the right when the action says so), its branch and the local servers its programs listen on (`workspace/project_card.rs`, `ws-process` `listening`). The actions are the ones the user saved for the project, then the
 commands of its `tasks.json` (see [persistence](./persistence.md)); a saved action replaces a command of the same name, and only saved
 ones are edited or deleted from the card. Actions are square cards, three to a row, and the + beside their heading adds one.
+
+**A cut off turn** (`workspace/resume_card.rs`): when the last turn was interrupted, or held for an account's limit, a card under it lists every connected account with its limits. Choosing one asks first; then that account is chosen for the app and the work goes on. The held state is saved with the conversation.

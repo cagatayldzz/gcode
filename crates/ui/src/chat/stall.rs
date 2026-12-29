@@ -72,6 +72,8 @@ impl Chat {
   pub(crate) fn pause_for_limit(&mut self, cx: &mut Context<Self>) -> bool {
     let running = self.conversation.working && self.process.is_some() && self.checkpoint.is_none() && self.queued.is_empty();
     if running {
+      // Set first, so that it is saved with whatever the stop brings.
+      self.conversation.held = true;
       self.stop(cx);
       self.limit_paused = true;
       self.end_if_unanswered(cx);
@@ -101,6 +103,19 @@ impl Chat {
       self.take_up_choices(cx);
       self.send(message, cx);
     }
+    cx.notify();
+  }
+
+  /// Has a turn that was cut off go on, on the account chosen for the app by now. What was queued follows it.
+  pub(crate) fn resume_stopped(&mut self, cx: &mut Context<Self>) {
+    if self.conversation.working {
+      return;
+    }
+    let message = "The last turn was stopped before it finished. Look at what is already there, then go on where you left off and finish \
+       the work."
+      .to_string();
+    self.take_up_choices(cx);
+    self.send(message, cx);
     cx.notify();
   }
 

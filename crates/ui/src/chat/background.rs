@@ -69,6 +69,8 @@ impl Chat {
   pub(super) fn woke(&mut self, cx: &mut Context<Self>) {
     self._idle = None;
     self.stop = Stop::No;
+    // A turn the assistant began by itself takes the work up again.
+    self.conversation.held = false;
     self.conversation.working = true;
     self.mark_busy(true);
     cx.emit(ChatEvent::TurnBegan);

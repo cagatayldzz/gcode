@@ -114,11 +114,17 @@ impl Workspace {
     let chat = cx.new(|cx| Chat::new(conversation, conversations_dir(), settings, window, cx));
     let workspace = cx.weak_entity();
     let actions = cx.new(|_| super::status_footer::HeaderActions(workspace.clone()));
-    let usage = cx.new(|_| super::status_footer::UsageMeter(workspace));
+    let usage = cx.new(|_| super::status_footer::UsageMeter(workspace.clone()));
+    let resume = cx.new(|_| super::resume_card::ResumeCard { workspace, chat: chat.downgrade() });
     chat.update(cx, |chat, _| {
       chat.header_actions = Some(actions.into());
       chat.usage_meter = Some(usage.into());
+      chat.resume_card = Some(resume.into());
     });
+    // A conversation saved as cut off offers accounts at once, so their names and figures are asked for.
+    if chat.read(cx).conversation.stopped_short() {
+      cx.defer_in(window, |this, _, cx| this.read_account_figures(cx));
+    }
     let subscription = cx.subscribe_in(&chat, window, |this, chat, event: &ChatEvent, window, cx| match event {
       ChatEvent::Connect => this.connect_chat(chat.clone(), window, cx),
       ChatEvent::Held(message, permission) => this.hold_message(chat.clone(), message, permission.clone(), window, cx),
@@ -138,6 +144,9 @@ impl Workspace {
       ChatEvent::TurnBegan => this.turn_began(chat, window, cx),
       ChatEvent::ToolFinished(reach) => this.tool_finished(chat, reach.clone(), window, cx),
       ChatEvent::TurnEnded => {
+        if chat.read(cx).conversation.stopped_short() {
+          this.read_account_figures(cx);
+        }
         this.end_automation_run(chat, cx);
         this.turn_ended(chat, window, cx);
       }
