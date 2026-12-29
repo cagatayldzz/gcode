@@ -1091,9 +1091,33 @@ fn the_status_filter_keeps_the_statuses_ticked_one_after_another(cx: &mut TestAp
 // The rail opens the Automations page, which offers the ready-made automations.
 #[gpui_kit::test]
 fn the_rail_opens_the_automations_page(cx: &mut TestAppContext) {
+  save_a_ready_made_automation(cx, true);
+}
+
+// Running an automation by hand in a project that is not trusted yet asks for trust, as the user is there to answer.
+#[gpui_kit::test]
+fn running_an_automation_in_an_untrusted_project_asks_for_trust(cx: &mut TestAppContext) {
   use gpui_kit::component::WindowExt as _;
 
-  let (data, handle) = open_window_with_project_trust(cx, true);
+  let (_data, handle) = save_a_ready_made_automation(cx, false);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("automation-run", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.has_active_dialog(cx), "the run waits for the answer");
+  })
+  .unwrap();
+}
+
+/// Opens the Automations page of a window whose project is trusted or not, and saves a ready-made task there.
+fn save_a_ready_made_automation(cx: &mut TestAppContext, trusted: bool) -> (Scratch, gpui_kit::AnyWindowHandle) {
+  use gpui_kit::component::WindowExt as _;
+
+  let (data, handle) = open_window_with_project_trust(cx, trusted);
   // The rail has no Automations button until its extension is switched on.
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
@@ -1140,6 +1164,7 @@ fn the_rail_opens_the_automations_page(cx: &mut TestAppContext) {
     assert!(window.try_find("automation-run").is_some(), "the saved automation is shown");
   })
   .unwrap();
+  (data, handle)
 }
 
 /// While a reply streams and when its turn ends, a reader who scrolled up stays where they are, however little they scrolled, and one

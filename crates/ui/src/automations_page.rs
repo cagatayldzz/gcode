@@ -22,7 +22,6 @@ use gpui_kit::{
     label::Label,
     menu::PopupMenuItem,
     switch::Switch,
-    tab::{Tab, TabBar},
     v_flex, ActiveTheme as _, Disableable as _, Icon, IconName, Selectable as _, Sizable as _, WindowExt as _,
   },
   *,
@@ -64,6 +63,21 @@ fn since_epoch() -> std::time::Duration {
 /// A moment on the computer's clock.
 fn local(seconds: u64) -> Option<jiff::ZonedDateTime> {
   Some(Timestamp::from_second(i64::try_from(seconds).ok()?).ok()?.to_zoned_datetime(TimeZone::system()))
+}
+
+/// When a run started, with the day told the way the next run tells it: by name while it is today or yesterday.
+fn run_time_label(started: u64) -> String {
+  let (Some(at), Some(today)) = (local(started), local(since_epoch().as_secs())) else { return String::new() };
+  let time = at.strftime("%H:%M");
+  if at.date() == today.date() {
+    trf("autoTodayTime", &[&time])
+  } else if today.date().yesterday().is_ok_and(|yesterday| yesterday == at.date()) {
+    trf("autoYesterdayTime", &[&time])
+  } else if at.year() == today.year() {
+    format!("{} {time}", at.strftime("%a %-d %b"))
+  } else {
+    format!("{} {time}", at.strftime("%-d %b %Y"))
+  }
 }
 
 /// When an automation runs next, or why it does not.
@@ -202,9 +216,9 @@ impl AutomationForm {
     let now = since_epoch();
     let every = if self.repeat { self.every } else { Every::Day };
     let mut automation = self.original.clone().unwrap_or_else(|| Automation { id: now.as_nanos().to_string(), enabled: true, ..Default::default() });
-    // An hourly one counts from now and has no time to write.
+    // One that repeats within a day counts from now and has no time to write.
     let written = self.written_time(cx);
-    if written.is_none() && !(self.repeat && every == Every::Hour) {
+    if written.is_none() && !(self.repeat && every.within_day()) {
       return Err(tr("autoWriteTimeHours"));
     }
     let (hour, minute) = written.unwrap_or_default();
@@ -251,39 +265,23 @@ impl AutomationForm {
     Some(field(tr("autoStartTemplate"), div().grid().grid_cols(3).gap_2().children(cards)))
   }
 
-  /// How often, then the day and the time where they mean something for that choice, then when that makes it run next.
+  /// How often, then the day and the time where they mean something for that choice, then when that makes it run next. The
+  /// choices are menus, one under the other, so that they fit the narrow column.
   fn render_schedule(&self, cx: &mut Context<Self>) -> Div {
     let palette = colors(cx);
-    let track = crate::theme::raised(palette.surface_alt, cx);
-    // A single run comes first and stands for no period; the three periods follow in their own order.
-    let chosen = Every::ALL.iter().position(|every| self.repeat && *every == self.every).map_or(0, |at| at + 1);
-    let often = TabBar::new("automation-every")
-      .segmented()
-      .bg(track)
-      .selected_index(chosen)
-      .on_click(cx.listener(|this, at: &usize, _, cx| {
-        let every = at.checked_sub(1).and_then(|at| Every::ALL.get(at).copied());
-        this.repeat = every.is_some();
-        this.every = every.unwrap_or(this.every);
-        cx.notify();
-      }))
-      .children(
-        std::iter::once("automationsPageOnce")
-          .chain(Every::ALL.into_iter().map(Every::label))
-          .map(|label| Tab::new().cursor_pointer().label(tr(label))),
-      );
+    // A single run comes first and stands for no period; the periods follow, shortest first.
+    let periods = std::iter::once((None, SharedString::from(tr("automationsPageOnce"))))
+      .chain(Every::ALL.into_iter().map(|every| (Some(every), tr(every.label()).into())))
+      .collect();
+    // A single run keeps the period chosen before it, in case repeating is picked again.
+    let set_often = Self::setter(cx, |this, value: Option<Every>| (this.repeat, this.every) = (value.is_some(), value.unwrap_or(this.every)));
+    let often = choice_button("automation-every", "icons/calendar-clock.svg", periods, self.repeat.then_some(self.every), set_often);
     let weekdays = (self.repeat && self.every == Every::Week).then(|| {
-      TabBar::new("automation-weekday")
-        .segmented()
-        .bg(track)
-        .selected_index(usize::try_from(self.weekday).unwrap_or_default())
-        .on_click(cx.listener(|this, at: &usize, _, cx| {
-          this.weekday = i8::try_from(*at).unwrap_or_default();
-          cx.notify();
-        }))
-        .children(WEEKDAYS.map(|day| Tab::new().cursor_pointer().label(tr(day))))
+      let days = (0i8..).zip(WEEKDAYS).map(|(day, name)| (day, SharedString::from(tr(name)))).collect();
+      let set_day = Self::setter(cx, |this, value| this.weekday = value);
+      choice_button("automation-weekday", "icons/calendar-days.svg", days, self.weekday, set_day)
     });
-    let time = (!self.repeat || self.every != Every::Hour).then(|| div().w_20().flex_none().child(soft_input(&self.time, cx).small()));
+    let time = (!self.repeat || !self.every.within_day()).then(|| soft_input(&self.time, cx).small());
     let next = match self.scheduled(cx) {
       Ok(automation) => {
         let mut said = next_run_label(&automation);
@@ -298,12 +296,7 @@ impl AutomationForm {
       }
       Err(reason) => Label::new(reason).text_color(cx.theme().danger),
     };
-    v_flex()
-      .gap_3()
-      .items_start()
-      .child(often)
-      .children(weekdays)
-      .child(h_flex().gap_2().items_center().children(time).child(next.text_size(FONT_SIZE_SM)))
+    v_flex().gap_2().child(often).children(weekdays).children(time).child(next.text_size(FONT_SIZE_SM))
   }
 
   /// Keeps the written automation and leaves the editor.
@@ -336,7 +329,7 @@ impl AutomationForm {
   }
 }
 
-// Draw the editor: its title and buttons stay on top, and below them the fields in the order they are filled in.
+// Draw the editor: its title and buttons stay on top, and below them the task, with the agent and the schedule beside it.
 impl Render for AutomationForm {
   fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let palette = colors(cx);
@@ -366,8 +359,10 @@ impl Render for AutomationForm {
     let templates = if self.original.is_none() { self.render_templates(&palette, cx) } else { None };
     let runner = v_flex()
       .gap_2()
-      .child(h_flex().gap_2().child(field(tr("projectModalProject"), project).flex_1()).child(field(tr("toolStepsAgent"), agent).flex_1()))
-      .child(h_flex().gap_2().child(field(tr("commonModel"), model).flex_1()).child(field(tr("autoReasoning"), effort).flex_1()));
+      .child(field(tr("projectModalProject"), project))
+      .child(field(tr("toolStepsAgent"), agent))
+      .child(field(tr("commonModel"), model))
+      .child(field(tr("autoReasoning"), effort));
     // Only a repeating automation has earlier runs to go on from.
     let same = self.repeat.then(|| {
       let set = Self::setter(cx, |this, value| this.same_conversation = value);
@@ -411,10 +406,16 @@ impl Render for AutomationForm {
       .child(field(tr("commonName"), soft_input(&self.name, cx)))
       .child(field(tr("autoInstructions"), soft_textarea(&self.prompt, cx).h(rems(12.))));
     let schedule = v_flex().gap_3().child(self.render_schedule(cx)).children(same);
-    // A column of readable width in the middle of the page, which alone scrolls under the header.
-    let fields = v_flex().w_full().max_w(rems(48.)).mx_auto().p_6().gap_6().children(templates).child(section(tr("commonTask"), &palette, task));
-    let fields = fields.child(section(tr("toolStepsAgent"), &palette, runner)).child(section(tr("backupPageSchedule"), &palette, schedule));
-    v_flex().size_full().text_size(FONT_SIZE).child(header).child(div().id("automation-fields").flex_1().min_h_0().overflow_y_scroll().child(fields))
+    // The task is written in a column of readable width in the middle of the room left of the settings.
+    let written = v_flex().w_full().max_w(rems(48.)).mx_auto().p_6().gap_6().children(templates).child(section(tr("commonTask"), &palette, task));
+    // Who runs it and when stay in a column of fixed width at the right. Each column scrolls on its own under the header.
+    let settings =
+      v_flex().id("automation-settings").w_80().flex_none().h_full().overflow_y_scroll().border_l_1().border_color(palette.border).child(
+        v_flex().p_4().gap_6().child(section(tr("toolStepsAgent"), &palette, runner)).child(section(tr("backupPageSchedule"), &palette, schedule)),
+      );
+    let columns =
+      h_flex().flex_1().min_h_0().child(div().id("automation-fields").flex_1().min_w_0().h_full().overflow_y_scroll().child(written)).child(settings);
+    v_flex().size_full().text_size(FONT_SIZE).child(header).child(columns)
   }
 }
 
@@ -775,7 +776,7 @@ impl AutomationsPage {
       .into_any_element()
   }
 
-  /// The chosen automation: what it is, what can be done with it, and its latest runs, the newest first.
+  /// The chosen automation: what it is, what can be done with it, what it is told to do and its latest runs, the newest first.
   fn render_detail(&self, automation: Automation, projects: &[(PathBuf, String)], cx: &mut Context<Self>) -> AnyElement {
     let palette = colors(cx);
     let muted = cx.theme().muted_foreground;
@@ -790,8 +791,6 @@ impl AutomationsPage {
     let facts = h_flex()
       .flex_wrap()
       .gap_4()
-      .px_3()
-      .py_3()
       .text_xs()
       .text_color(muted)
       .child(fact(self.project_mark(&automation.project, cx), project.to_string()))
@@ -851,41 +850,38 @@ impl AutomationsPage {
       .border_color(palette.border)
       .child(div().flex_1().min_w_0().truncate().font_weight(FontWeight::SEMIBOLD).child(automation.name.clone()))
       .child(actions);
-    let runs = automation.runs.iter().rev().map(|run| {
-      let when = local(run.started).map_or_else(String::new, |at| at.strftime("%Y-%m-%d %H:%M").to_string());
-      let (said, color) = match &run.outcome {
-        RunOutcome::Running => (tr("automationsPageRunning").to_string(), cx.theme().foreground),
-        RunOutcome::Succeeded => (tr("commonSucceeded").to_string(), cx.theme().foreground),
-        RunOutcome::Failed(reason) => (trf("autoReasonFailed", &[&reason]), cx.theme().danger),
+    let runs = automation.runs.iter().rev().enumerate().map(|(at, run)| {
+      let said = match &run.outcome {
+        RunOutcome::Running => tr("automationsPageRunning").to_string(),
+        RunOutcome::Succeeded => tr("commonSucceeded").to_string(),
+        RunOutcome::Failed(reason) => trf("autoReasonFailed", &[&reason]),
       };
       let attempt = if run.attempt > 1 { trf("automationsPageTry", &[&run.attempt]) } else { String::new() };
-      // Two lines like the rows of the list: what happened beside its mark, and under it when.
-      v_flex()
-        .flex_none()
-        .px_3()
+      // One line a run. The mark alone carries the color, so that a row of failures stays readable, and the times end at one
+      // edge, so that they can be compared down the list.
+      h_flex()
+        .gap_2()
+        .px_4()
         .py_2()
-        .gap_1()
-        .child(
-          h_flex()
-            .gap_2()
-            .items_start()
-            .child(outcome_mark(Some(&run.outcome), cx))
-            .child(div().flex_1().min_w_0().child(Label::new(format!("{said}{attempt}")).text_color(color))),
-        )
-        .child(div().pl_6().text_xs().text_color(muted).child(when))
+        .items_start()
+        .when(at > 0, |row| row.border_t_1().border_color(palette.border))
+        // As tall as a line of the words, so that the mark sits level with the first of them.
+        .child(h_flex().h_5().flex_none().items_center().child(outcome_mark(Some(&run.outcome), cx)))
+        .child(div().flex_1().min_w_0().child(Label::new(format!("{said}{attempt}"))))
+        .child(div().flex_none().text_xs().text_color(muted).child(run_time_label(run.started)))
     });
-    let never = automation.runs.is_empty().then(|| div().px_3().py_4().text_color(palette.text_secondary).child(tr("autoNoRunsYet")));
-    // A column of readable width in the middle of the page, as the editor has.
-    let body = v_flex()
-      .w_full()
-      .max_w(rems(48.))
-      .mx_auto()
-      .px_3()
-      .pb_4()
-      .child(facts)
-      .child(list_heading("automation-runs-heading", tr("autoRuns"), cx))
-      .children(runs)
-      .children(never);
+    // The runs share one bordered box, as the groups of the editor do; without a run it says so instead.
+    let history = if automation.runs.is_empty() {
+      section(tr("autoRuns"), &palette, div().text_color(palette.text_secondary).child(tr("autoNoRunsYet")))
+    } else {
+      v_flex()
+        .gap_2()
+        .child(Label::new(tr("autoRuns")).font_weight(FontWeight::SEMIBOLD))
+        .child(v_flex().rounded_lg().border_1().border_color(palette.border).children(runs))
+    };
+    let instructions = section(tr("autoInstructions"), &palette, Label::new(automation.prompt.clone()));
+    // A column of readable width in the middle of the page, spaced as the editor's is.
+    let body = v_flex().w_full().max_w(rems(48.)).mx_auto().p_6().gap_6().child(facts).child(instructions).child(history);
     v_flex().size_full().child(header).child(div().id("automation-runs").flex_1().min_h_0().overflow_y_scroll().child(body)).into_any_element()
   }
 }

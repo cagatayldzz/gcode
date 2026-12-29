@@ -53,9 +53,9 @@ from the conversations, so nothing more is stored; deleting the conversation bri
 A run is claimed once per due time, never overlaps the run before it, is tried up to three times when its turn fails, and is kept in a short history. The page lists the profile's
 saved ones at the left, in a column laid out like the thread list (a search by name, then rows grouped as running, scheduled,
 paused and completed, each with its project and next run), and shows the chosen one's runs beside it; an editor there writes and changes them, with
-labelled fields for the task, who runs it and when, and a preview of the next run. A new one can be filled from the ready-made tasks of
+the task at the left and, in a fixed column at the right, who runs it and when, with a preview of the next run. A new one can be filled from the ready-made tasks of
 `assets/automations.json`. A run the user starts opens its conversation, a
-scheduled one leaves the window as it is. Every window looks at the schedule once a minute and starts nothing while the extension is off.
+scheduled one leaves the window as it is. In a project not agreed to yet, a run the user starts asks first, while a scheduled or remote one is noted as failed. Every window looks at the schedule once a minute and starts nothing while the extension is off.
 
 **Title band** (`TOOLBAR_HEIGHT`). The part right of the sidebar's edge is drawn by the window from what the page offers: the editor's tabs with
 the split, bottom-terminal and maximize buttons (`editor/tab_actions.rs`), a diff's or a conversation's header (`band_slot`), or the second
