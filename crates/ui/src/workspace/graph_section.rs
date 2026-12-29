@@ -110,8 +110,8 @@ impl Workspace {
     let unpushed = self.history.iter().filter(|commit| commit.unpushed).count();
     // Pushing the last local commit leaves nothing to narrow to, so the filter lets go by itself.
     let only_local = self.history_unpushed_only && unpushed > 0;
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_secs() as i64);
-    let rows = history_rows(&self.history, &query, only_local, now);
+    // The days are those of the user's clock.
+    let rows = history_rows(&self.history, &query, only_local, jiff::Timestamp::now(), &jiff::tz::TimeZone::system());
     let more = self.history.len() >= self.history_limit;
     let list = &mut self.history_list;
     list.narrowed = only_local || !query.is_empty();
@@ -225,7 +225,8 @@ impl Workspace {
       } else {
         (heading.to_string(), muted)
       };
-      div().w_full().px_3().pt_2().pb_1().text_xs().font_weight(FontWeight::SEMIBOLD).text_color(color).child(text)
+      // The heading of the thread list, in its own color for what is not pushed.
+      crate::components::tinted_list_heading(SharedString::from(format!("history-heading-{index}")), text, color)
     });
     let marks = CommitMarks {
       branch: self.git.as_ref().filter(|_| index == 0).map(|git| SharedString::from(git.branch.clone())),

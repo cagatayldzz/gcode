@@ -172,6 +172,7 @@ mod side_diff;
 mod spotify;
 pub mod startup;
 pub mod stream_pace;
+// The time headings of the History and compare lists, public for their tests.
 mod syntax;
 mod task_dialog;
 mod terminal;
@@ -179,6 +180,7 @@ mod terminal_accounts;
 mod terminal_layout;
 mod theme;
 mod theme_editor;
+pub mod time_periods;
 pub use theme::{contrast_of, contrast_ratio, palette_contrast};
 mod tool_updates;
 pub use tool_updates::{enable_tool_updates, update_summary};

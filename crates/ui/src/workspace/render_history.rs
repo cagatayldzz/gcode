@@ -4,6 +4,7 @@ use super::*;
 use crate::components::KeyboardStop as _;
 use crate::menu::MenuOnRightClick as _;
 use crate::strings::{tr, trf};
+use crate::time_periods::time_period;
 use gpui_kit::component::avatar::Avatar;
 use gpui_kit::component::collapsible::Collapsible;
 use gpui_kit::component::menu::PopupMenuItem;
@@ -373,8 +374,8 @@ impl Workspace {
       let said = if self.compare_filter.read(cx).value().trim().is_empty() { tr("gitPanelNoOtherBranches") } else { tr("commonNoMatching") };
       return Label::new(said).px_3().py_2().text_color(theme.muted_foreground).into_any_element();
     }
-    let heading =
-      |text: &'static str| Label::new(text).flex_none().px_3().pt_2().pb_1().font_weight(FontWeight::SEMIBOLD).text_color(theme.muted_foreground);
+    // The headings are those of the thread list. Their ids do not change with the language of the interface.
+    let heading = |id: SharedString, title: &'static str, cx: &mut Context<Self>| crate::components::list_heading(id, title, cx);
     // Use the matcher's saved favorites so clicking a star also moves the branch to its new section.
     let starred = self.projects.active.as_ref().map(|path| self.projects.favorite_branches(path)).unwrap_or_default();
     let row = |branch: &BranchRef, cx: &mut Context<Self>| {
@@ -422,12 +423,24 @@ impl Workspace {
     if let Some(branch) = &groups.default {
       list = list.child(row(branch, cx));
     }
-    for (label, branches) in
-      [(tr("commonFavorites"), &groups.favorites), (tr("commonRecentBranches"), &groups.recent), (tr("commonOtherBranches"), &groups.other)]
-    {
+    for (key, title, branches) in [("favorites", tr("commonFavorites"), &groups.favorites), ("recent", tr("navRecent"), &groups.recent)] {
       if !branches.is_empty() {
-        list = list.child(heading(label)).children(branches.iter().map(|branch| row(branch, cx)).collect::<Vec<_>>());
+        list = list.child(heading(format!("compare-group-{key}").into(), title, cx));
+        list = list.children(branches.iter().map(|branch| row(branch, cx)).collect::<Vec<_>>());
       }
+    }
+    // The rest are parted by the day of their latest commit, told by the user's clock. They come newest first, so a heading goes
+    // wherever the period changes.
+    let zone = jiff::tz::TimeZone::system();
+    let now = jiff::Timestamp::now();
+    let mut period = None;
+    for branch in &groups.other {
+      let next = time_period(branch.time, now, &zone);
+      if period != Some(next) {
+        period = Some(next);
+        list = list.child(heading(format!("compare-group-{next:?}").into(), next.title(), cx));
+      }
+      list = list.child(row(branch, cx));
     }
     // The scrollbar has a strip of its own beside the list, as in History, there only while the rows are taller than the list.
     crate::components::scrolling_row(list, &self.compare_scroll, "compare-scrollbar", cx).into_any_element()

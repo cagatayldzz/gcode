@@ -513,3 +513,30 @@ fn the_archive_page_lists_a_long_project_a_page_at_a_time(cx: &mut TestAppContex
   })
   .unwrap();
 }
+
+/// A click on a row of the list shows that page, and a search leaves only the rows that match it.
+#[gpui_kit::test]
+fn the_settings_list_opens_a_page_with_one_click_and_is_narrowed_by_the_search(cx: &mut TestAppContext) {
+  let (_data, handle) = open_window_with_project(cx);
+  cx.dispatch_action(handle, ws_ui::OpenSettings);
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("settings-page-Appearance", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("settings-title-Appearance").is_some(), "the clicked page is shown");
+  })
+  .unwrap();
+  cx.simulate_input(handle, "trust");
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("settings-page-Appearance").is_none(), "a page that does not match leaves the list");
+    assert!(window.try_find("settings-title-Trust").is_some(), "the first match is shown");
+  })
+  .unwrap();
+}

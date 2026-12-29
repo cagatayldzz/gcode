@@ -35,7 +35,7 @@ ends), so widening the column in one widens it in the others.
 
 **Inbox** (`inbox.rs`, `inbox/`, `workspace/inbox.rs`). A rail page over the whole main area, under Git on the rail: the issues and pull requests
 of every project whose remote a connected account serves, in a list as wide as the other left columns, and the chosen one beside it
-(comments, a comment field, and for a GitHub pull request its changes and checks). The list shows 25 cards and a button that adds the next 25; a new search or filter starts over, and *Mark all as read* still covers every listed item. `inbox_filter.rs` holds what the filter menu does. The column's head is the search field with the
+(comments, a comment field, and for a GitHub pull request its changes and checks). The list shows 25 cards and a button that adds the next 25; a new search or filter starts over, and *Mark all as read* still covers every listed item. The list, the History list, the Automations list (below *Running*, by the latest run) and the compare list of branches share their time headings (`time_periods.rs`): the five newest under *Recent*, the rest under *Today*, *Yesterday*, *Last 7 days*, *Last 1 month*, *Last 3 months* and *Older*. `inbox_filter.rs` holds what the filter menu does. The column's head is the search field with the
 filter button, and under them a switch between the connected services, *Mark all as read*, *Refresh* and *Add connection*. The
 filter's choices are in a panel like that of the thread column (`inbox/filter_menu.rs`), which stays open while several are
 chosen; the groups for the age, the statuses, the types and the projects start folded and unfold like the categories of the
