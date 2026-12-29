@@ -211,7 +211,9 @@ impl Render for Workspace {
               // The terminals take the whole window under the title band: no sidebar and no status bar, like a terminal window. The activity row
               // stays above them, so every view can still be chosen. The status bar stays under the
               // terminals; the other full-width views have none.
-              if let Some(chat) = self.shown_chat.clone() {
+              if let Some(page) = self.spotify_page.clone().filter(|_| self.spotify_open) {
+                div().flex_1().min_w_0().h_full().child(page).into_any_element()
+              } else if let Some(chat) = self.shown_chat.clone() {
                 // The terminal drawer is under the conversation, with a line between them.
                 let drawer = self.drawer_open;
                 let above = self.render_chat_with_side(chat, window.rem_size(), cx);
@@ -407,6 +409,7 @@ impl Render for Workspace {
       .on_action(cx.listener(Self::open_search_results))
       .on_action(cx.listener(Self::new_terminal))
       .on_action(cx.listener(Self::toggle_side_panel))
+      .on_action(cx.listener(Self::toggle_spotify_page))
       .on_action(cx.listener(Self::toggle_bottom_terminal))
       .on_action(cx.listener(Self::show_full_terminal))
       .on_action(cx.listener(Self::toggle_terminal))

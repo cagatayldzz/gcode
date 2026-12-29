@@ -347,6 +347,8 @@ impl Workspace {
       // No border on the right: the split's handle draws the line to the main area, and a second one would double it.
       .bg(crate::theme::surface(background, cx))
       .child(v_flex().flex_1().min_h_0().child(content))
+      // Under every view, as under the thread column, so the player does not come and go with the chosen view.
+      .children(crate::spotify::mini_player(&self.spotify, &self.settings, cx))
   }
 
   /// The simulator extension's view in the side panel, while that extension is on.
@@ -520,7 +522,7 @@ impl Workspace {
       let badge = contributed.view.read(cx).badge().filter(|count| *count > 0).map(|count| activity_corner_count(count, cx));
       buttons.push(cell().child(button_frame().child(button).children(badge)).into_any_element());
     }
-    // Spotify opens a card beside its button instead of a view of the sidebar.
+    // Spotify shows a card at the foot of the side column instead of a view of its own.
     if crate::extensions::is_active(crate::spotify::EXTENSION, cx) {
       buttons.push(cell().child(self.render_spotify_button(cx)).into_any_element());
     }

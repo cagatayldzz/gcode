@@ -380,6 +380,8 @@ impl Workspace {
     // The Automations page and the window of a new conversation give way the same way.
     self.automations_open = false;
     self.inbox_open = false;
+    self.spotify_open = false;
+    self.spotify_return = None;
     // The draft in that window is remembered, so that the Activity button can go on with it. A window with nothing written
     // clears the memory, since it was the last thing the user was on.
     if let Some(composer) = self.composer.take() {
@@ -395,7 +397,7 @@ impl Workspace {
     // `switch_project` shows the page the project was left on; what is shown now is put aside to be put back after it.
     let (sidebar_tab, contributed_tab, system_terminal) = (self.sidebar_tab, self.contributed_tab.clone(), self.system_terminal);
     let shown_chat = self.shown_chat.clone();
-    let (automations_open, inbox_open) = (self.automations_open, self.inbox_open);
+    let (automations_open, inbox_open, spotify_open) = (self.automations_open, self.inbox_open, self.spotify_open);
     let composer = self.composer.take();
     self.select_project(path.clone(), window, cx);
     self.sidebar_tab = sidebar_tab;
@@ -403,6 +405,7 @@ impl Workspace {
     self.system_terminal = system_terminal;
     self.automations_open = automations_open;
     self.inbox_open = inbox_open;
+    self.spotify_open = spotify_open;
     self.shown_chat = shown_chat;
     if let Some(composer) = composer {
       self.composer = Some(composer);

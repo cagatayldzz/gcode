@@ -91,19 +91,23 @@ YouTube Music, Actions and Scanning are announced as `planned` entries and do no
 ## Spotify
 
 The player plays sound in a web view, which the contract does not offer, so `ws-spotify` is only the switch: `ws-ui` adds the button to
-the activity bar while the id `spotify` is active and draws the card that opens to its right. `ws-spotify-client` (`crates/spotify`)
-holds what knows nothing of the interface: sign-in, the Web API calls and the player page.
+the activity bar while the id `spotify` is active, which shows and hides the player's card at the foot of the side columns (the sidebar,
+the thread column, the Inbox and Automations). `ws-spotify-client` (`crates/spotify`) holds what knows nothing of the interface:
+sign-in, the Web API calls and the player page.
 
 - **Sign-in**: the user registers their own app in the Spotify dashboard with the redirect URI `http://127.0.0.1:43821/callback` and
   enters its client id (Authorization Code with PKCE, no secret). Development-mode apps allow five users and need a Premium owner. The
   client id and refresh token are one Keychain item of the profile (`spotify`).
 - **Sound**: Spotify's Web Playback SDK runs in a one-point web view of the window, loaded from a loopback page so that protected media
   playback is available. The window is a Spotify Connect device named after the product. Premium only, macOS only.
-- **Lifetime**: the view is made when the card is first opened and lasts with the window; closing the card does not stop the music.
-  While a track is known, a smaller player stands under the list of
-  threads; it can be collapsed to one row, which is remembered in `preferences.json`. Switching the extension off drops it. Each window has its own player, and Spotify plays on one device at a time.
+- **Lifetime**: the view is made when the card is first shown and lasts with the window; hiding the card does not stop the music.
+  Whether the card is shown is remembered in `preferences.json`. Switching the extension off drops the view. Each window has its own
+  player, and Spotify plays on one device at a time.
+- **Full page**: the card's maximize button gives the main area to the library, a home (shortcuts, recently played, top artists and
+  tracks) and the player. It reads the first page of each list from the Web API, which needs the library and history permissions; an
+  older sign-in is asked to reconnect. Spotify's own lists (Daily Mix, Discover Weekly) are not offered to new apps by the API.
 
-Planned next: seeking on the progress bar, playlists and search, and Linux and Windows once their web views are tried.
+Planned next: seeking on the progress bar, search, paging of long lists, and Linux and Windows once their web views are tried.
 
 ## Adding an extension
 

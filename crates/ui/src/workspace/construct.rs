@@ -176,7 +176,12 @@ impl Workspace {
       shown_chat: None,
       picked: thread_selection::Picked::new(cx),
       // Every change of the conversation on screen notifies the window, so this follows it wherever it is changed.
-      _chat_subscriptions: vec![cx.observe_self(Self::mark_shown_chat)],
+      // The notifications of a conversation follow it on and off the screen.
+      _chat_subscriptions: vec![
+        cx.observe_self(Self::mark_shown_chat),
+        cx.observe_in(&cx.entity(), window, |this, _, window, cx| this.sync_chat_notices(window, cx)),
+      ],
+      chat_notices: Default::default(),
       chat_listeners: HashMap::new(),
       chat_sync: Default::default(),
       _automations: None,
@@ -311,6 +316,9 @@ impl Workspace {
       contributed: Vec::new(),
       contributed_tab: None,
       spotify,
+      spotify_open: false,
+      spotify_page: None,
+      spotify_return: None,
       window_save: Task::ready(()),
       placement: placement.clone(),
       _window_bounds: cx.observe_window_bounds(window, |this, window, cx| this.remember_window(window, cx)),

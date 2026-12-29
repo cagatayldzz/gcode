@@ -89,6 +89,7 @@ mod browser_window;
 // Counts what a window owns, for the retention and soak tests.
 mod census;
 mod changes;
+mod chat_notices;
 mod chat_sync;
 mod chat_titles;
 mod chats;
@@ -761,6 +762,8 @@ pub struct Workspace {
   commit_generation: Option<commit_box::CommitGeneration>,
   /// The conversations whose work is being committed to a branch or pushed, by id, with the job.
   branch_jobs: HashMap<String, Task<()>>,
+  /// What the conversations' work reported and the user has not closed yet.
+  chat_notices: chat_notices::ChatNotices,
   /// The move of a conversation's issue that is on its way to the hosting service, by conversation.
   issue_jobs: HashMap<String, Task<()>>,
   /// The conversations whose work is on its way back into the folder, with a message waiting for it.
@@ -805,7 +808,13 @@ pub struct Workspace {
   /// The views that switched-on extensions with their own code add, and which one the sidebar shows.
   contributed: Vec<extension_views::ContributedView>,
   contributed_tab: Option<String>,
-  /// The Spotify player, which keeps playing while its card is closed.
+  /// The full page of the Spotify player takes the main area.
+  spotify_open: bool,
+  /// That page, made when it is first shown.
+  spotify_page: Option<Entity<crate::spotify::page::SpotifyPage>>,
+  /// The conversation the page covered, which restoring the card brings back.
+  spotify_return: Option<Entity<crate::chat::Chat>>,
+  /// The Spotify player, which keeps playing while its card is hidden.
   spotify: Entity<crate::spotify::Spotify>,
   /// Writes where the window is once it has stopped moving or resizing; a newer change replaces (cancels) the pending write.
   window_save: Task<()>,

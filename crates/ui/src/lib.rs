@@ -268,6 +268,7 @@ actions!(
     ToggleBottomTerminal,
     // Shows the terminal of the computer across the workspace.
     ShowFullTerminal,
+    ToggleSpotifyPage,
     // Opens the active project's runnable task and script picker.
     ShowProjectScripts,
     // Lists the tests declared in the open project, to run one.

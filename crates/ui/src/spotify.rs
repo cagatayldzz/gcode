@@ -1,9 +1,11 @@
-//! The Spotify player that opens beside the activity bar: signing in, the hidden page that plays the music, and the card that controls
-//! it. The entity outlives the card, so closing the card leaves the music playing.
+//! The Spotify player: signing in, the hidden page that plays the music, the card at the foot of the side column and the full page.
+//! The entity outlives the card, so hiding the card leaves the music playing.
 
+pub(crate) mod page;
 mod view;
 mod web;
 
+use crate::settings::SettingsModel;
 use crate::strings::{tr, trf};
 use futures::{channel::mpsc, StreamExt as _};
 use gpui_kit::{component::input::InputState, *};
@@ -55,12 +57,20 @@ pub(crate) struct Spotify {
   /// Whether the card shows the volume, the link field and signing out.
   expanded: bool,
   error: Option<SharedString>,
+  /// Counts the sign-ins, so that the full page reads the lists again after one.
+  signed_in: u32,
   client_id: Entity<InputState>,
   link: Entity<InputState>,
   /// Receives what the page reports, for as long as the page lives.
   messages: Task<()>,
   /// Moves the progress bars for as long as the page lives.
   tick: Task<()>,
+}
+
+/// The player's card at the foot of a list column beside the rail, while the extension is on and the card was not hidden.
+pub(crate) fn mini_player(player: &Entity<Spotify>, settings: &Entity<SettingsModel>, cx: &App) -> Option<AnyElement> {
+  let shown = crate::extensions::is_active(EXTENSION, cx) && settings.read(cx).preferences.spotify_card;
+  shown.then(|| div().flex_none().w_full().p_2().child(player.clone()).into_any_element())
 }
 
 /// The address of the player page, served once for the whole app.
@@ -99,6 +109,7 @@ impl Spotify {
       volume: VOLUME,
       expanded: false,
       error: None,
+      signed_in: 0,
       client_id: cx.new(|cx| InputState::new(window, cx).placeholder(tr("spotifyClientId"))),
       link: cx.new(|cx| InputState::new(window, cx).placeholder(tr("spotifyPasteLink"))),
       messages: Task::ready(()),
@@ -106,17 +117,42 @@ impl Spotify {
     }
   }
 
-  /// Follows the card opening and closing. The first opening reads the stored sign-in and starts the player.
-  pub(crate) fn set_open(&mut self, open: bool, window: &mut Window, cx: &mut Context<Self>) {
-    if !open {
-      return;
-    }
+  /// Starts what a card or page on screen needs: reading the stored sign-in, then the player. A page that failed to start is left
+  /// alone, so that drawing does not try it over and over.
+  pub(crate) fn load(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     match &self.account {
       Account::Unread => self.read_account(window, cx),
-      // A page that failed to start is tried again.
-      Account::SignedIn(_) if self.web.is_none() => self.start_player(window, cx),
+      Account::SignedIn(_) if self.web.is_none() && self.error.is_none() => self.start_player(window, cx),
       _ => {}
     }
+  }
+
+  /// Forgets the last failure and loads again.
+  pub(crate) fn retry(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    self.error = None;
+    self.load(window, cx);
+  }
+
+  /// Whether [`Self::load`] has something to do.
+  fn needs_load(&self) -> bool {
+    matches!(self.account, Account::Unread) || (matches!(self.account, Account::SignedIn(_)) && self.web.is_none() && self.error.is_none())
+  }
+
+  /// What the full page reads the account's lists with, once signed in, and the number of the sign-in it belongs to.
+  fn web_api(&self) -> Option<(u32, Arc<Mutex<Session>>, KeychainStore)> {
+    match &self.account {
+      Account::SignedIn(session) => Some((self.signed_in, session.clone(), self.keychain.clone())),
+      _ => None,
+    }
+  }
+
+  /// Signs in again with the same app, which asks for the permissions added since the last sign-in.
+  fn reconnect(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    let Account::SignedIn(session) = &self.account else { return };
+    let client_id = session.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).credentials().client_id.clone();
+    self.client_id.update(cx, |input, cx| input.set_value(client_id, window, cx));
+    self.stop(cx);
+    self.sign_in(window, cx);
   }
 
   /// Reads the stored sign-in off the interface thread.
@@ -275,7 +311,12 @@ impl Spotify {
 
   /// Turns the volume one step up or down.
   fn change_volume(&mut self, up: bool, cx: &mut Context<Self>) {
-    self.volume = if up { (self.volume + VOLUME_STEP).min(100) } else { self.volume.saturating_sub(VOLUME_STEP) };
+    self.set_volume(if up { (self.volume + VOLUME_STEP).min(100) } else { self.volume.saturating_sub(VOLUME_STEP) }, cx);
+  }
+
+  /// Sets the volume, in percent.
+  fn set_volume(&mut self, volume: u8, cx: &mut Context<Self>) {
+    self.volume = volume.min(100);
     self.script(&format!("window.control('volume', {})", self.volume));
     cx.notify();
   }
@@ -352,6 +393,7 @@ impl Spotify {
         match result {
           // The player starts at once, also when the card was closed while the browser was in front.
           Ok(session) => {
+            this.signed_in += 1;
             this.account = Account::SignedIn(Arc::new(Mutex::new(session)));
             this.start_player(window, cx);
           }

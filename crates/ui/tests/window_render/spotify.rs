@@ -13,7 +13,7 @@ impl ws_extensions::Extension for Switch {
 }
 
 #[gpui_kit::test]
-fn the_button_opens_the_player_card_and_closes_it_again(cx: &mut TestAppContext) {
+fn the_button_shows_the_card_which_grows_into_the_page_and_back(cx: &mut TestAppContext) {
   let data = scratch_data_dir();
   enable_extensions(&data, &["spotify"]);
   cx.update(|cx| {
@@ -31,10 +31,25 @@ fn the_button_opens_the_player_card_and_closes_it_again(cx: &mut TestAppContext)
     assert!(window.try_find("spotify-card").is_none());
     window.click("spotify-toggle", cx);
     window.render_frame(cx);
-    assert!(window.try_find("spotify-card").is_some(), "the card opened");
+    assert!(window.try_find("spotify-card").is_some(), "the card is shown");
+    window.click("spotify-maximize", cx);
+  })
+  .unwrap();
+  // The maximize button sends an action, which arrives after the press.
+  cx.update_window(cx.windows()[0], |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("spotify-page").is_some(), "the page took the main area");
+    assert!(window.try_find("spotify-card").is_none(), "the side column made way");
+    window.click("spotify-restore", cx);
+  })
+  .unwrap();
+  cx.update_window(cx.windows()[0], |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("spotify-page").is_none(), "the page closed");
+    assert!(window.try_find("spotify-card").is_some(), "the card is back");
     window.click("spotify-toggle", cx);
     window.render_frame(cx);
-    assert!(window.try_find("spotify-card").is_none(), "the card closed");
+    assert!(window.try_find("spotify-card").is_none(), "the card is hidden");
   })
   .unwrap();
 }
