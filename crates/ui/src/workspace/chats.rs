@@ -346,12 +346,19 @@ impl Workspace {
     if let Some(provider) = ws_conversation::provider(&assistant.id) {
       let tools = self.tool_choice(&conversation.project, &conversation.folder, provider.reads_project_servers(), cx);
       let mut added = tools.added;
-      // The browser beside the conversation; a server the user named the same way keeps the name.
-      if let Some(browser) = cx.try_global::<crate::browser_tools::BrowserTools>() {
-        added.entry(ws_browser_tools::SERVER_NAME).or_insert_with(|| browser.server(&conversation.id));
-        // The user's own Chrome, only once its extension was set up.
-        if let Some(chrome) = browser.chrome_server() {
-          added.entry(ws_browser_tools::CHROME_SERVER_NAME).or_insert(chrome);
+      // The app's own tools; a server the user named the same way keeps the name.
+      if let Some(app) = cx.try_global::<crate::browser_tools::AppTools>() {
+        // One that an assistant opened gets no way to open more.
+        if conversation.started_by.is_none() {
+          added.entry(ws_browser_tools::THREADS_SERVER_NAME).or_insert_with(|| app.thread_server(&conversation.id));
+        }
+        // There is a web view to drive only on macOS.
+        if cfg!(target_os = "macos") {
+          added.entry(ws_browser_tools::SERVER_NAME).or_insert_with(|| app.server(&conversation.id));
+          // The user's own Chrome, only once its extension was set up.
+          if let Some(chrome) = app.chrome_server() {
+            added.entry(ws_browser_tools::CHROME_SERVER_NAME).or_insert(chrome);
+          }
         }
       }
       arguments.extend(provider.tool_server_arguments(&tools.blocked, &added));

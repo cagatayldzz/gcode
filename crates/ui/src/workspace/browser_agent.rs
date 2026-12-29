@@ -132,7 +132,7 @@ pub(crate) async fn run_browser_call(conversation: &str, tool: &str, input: &Val
 }
 
 /// The window that has the conversation, and its workspace.
-fn window_of(conversation: &str, cx: &App) -> Option<(AnyWindowHandle, Entity<Workspace>)> {
+pub(super) fn window_of(conversation: &str, cx: &App) -> Option<(AnyWindowHandle, Entity<Workspace>)> {
   cx.windows().into_iter().find_map(|handle| {
     let root = handle.downcast::<gpui_kit::base::Root>()?.read(cx).ok()?;
     let workspace = root.view().clone().downcast::<Workspace>().ok()?;

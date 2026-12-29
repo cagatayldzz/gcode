@@ -1,4 +1,4 @@
-# The tools an assistant drives the built-in browser with: their definitions, the tool server it starts and the socket to the app.
+# The tools an assistant drives the built-in browser and opens conversations with: their definitions, the tool server it starts and the socket to the app.
 
 [package]
 name = "ws-browser-tools"
@@ -7,7 +7,7 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 license.workspace = true
-description = "Lets an assistant drive the built-in browser"
+description = "Lets an assistant drive the built-in browser and open conversations"
 
 [lints]
 workspace = true

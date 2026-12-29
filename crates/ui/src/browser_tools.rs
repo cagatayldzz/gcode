@@ -1,5 +1,5 @@
-//! The application's end of the browser tools: it listens for the calls of assistants' tool servers (`ws-browser-tools`) and runs
-//! each in the window that has the conversation.
+//! The application's end of the tools it gives assistants: it listens for the calls of their tool servers (`ws-browser-tools`) and
+//! runs each in the window that has the conversation.
 
 use gpui_kit::{App, Global};
 
@@ -16,14 +16,14 @@ fn chrome_folder() -> std::path::PathBuf {
 }
 
 /// What an assistant needs to start its tool server. Set only while the application listens.
-pub(crate) struct BrowserTools {
+pub(crate) struct AppTools {
   executable: std::path::PathBuf,
   socket: std::path::PathBuf,
 }
 
-impl Global for BrowserTools {}
+impl Global for AppTools {}
 
-impl BrowserTools {
+impl AppTools {
   /// The definition of the Chrome tool server, when the user registered the extension's host.
   pub(crate) fn chrome_server(&self) -> Option<serde_json::Value> {
     let folder = chrome_folder();
@@ -32,6 +32,14 @@ impl BrowserTools {
         "command": self.executable.to_string_lossy(),
         "args": [ws_browser_tools::CHROME_ARGUMENT, folder.to_string_lossy()],
       })
+    })
+  }
+
+  /// The definition of the server a conversation opens others with.
+  pub(crate) fn thread_server(&self, conversation: &str) -> serde_json::Value {
+    serde_json::json!({
+      "command": self.executable.to_string_lossy(),
+      "args": [ws_browser_tools::THREADS_ARGUMENT, self.socket.to_string_lossy(), conversation],
     })
   }
 
@@ -44,10 +52,9 @@ impl BrowserTools {
   }
 }
 
-/// Lets assistants drive the built-in browser. The executable must call [`run_browser_tools`] first. Without the system's web view
-/// there is nothing to drive.
-#[cfg(target_os = "macos")]
-pub fn enable_browser_tools(cx: &mut App) {
+/// Lets assistants drive the built-in browser and open conversations. The executable must call [`run_browser_tools`] first.
+#[cfg(unix)]
+pub fn enable_app_tools(cx: &mut App) {
   use futures::{channel::mpsc::unbounded, StreamExt as _};
 
   // A development build listens apart, so that it does not take the calls meant for a release that shares the data folder.
@@ -61,9 +68,9 @@ pub fn enable_browser_tools(cx: &mut App) {
     Ok(executable)
   });
   match started {
-    Ok(executable) => cx.set_global(BrowserTools { executable, socket }),
+    Ok(executable) => cx.set_global(AppTools { executable, socket }),
     Err(error) => {
-      ws_activity::error("browser", || format!("assistants cannot drive the browser: {error}"));
+      ws_activity::error("browser", || format!("assistants cannot use the app's tools: {error}"));
       return;
     }
   }
@@ -71,7 +78,12 @@ pub fn enable_browser_tools(cx: &mut App) {
     while let Some(call) = calls.next().await {
       // Each on a task of its own: one that waits for a page does not hold the others back.
       cx.spawn(async move |cx| {
-        let outcome = crate::workspace::run_browser_call(&call.conversation, &call.tool, &call.input, cx).await;
+        // Both sets of tools come over one socket and are told apart by their names.
+        let outcome = if ws_browser_tools::is_thread_tool(&call.tool) {
+          cx.update(|cx| crate::workspace::run_thread_call(&call.conversation, &call.tool, &call.input, cx))
+        } else {
+          crate::workspace::run_browser_call(&call.conversation, &call.tool, &call.input, cx).await
+        };
         let _ = call.reply.send(outcome);
       })
       .detach();
@@ -80,6 +92,6 @@ pub fn enable_browser_tools(cx: &mut App) {
   .detach();
 }
 
-/// There is no web view to drive on this system.
-#[cfg(not(target_os = "macos"))]
-pub fn enable_browser_tools(_: &mut App) {}
+/// There is no socket to listen on here.
+#[cfg(not(unix))]
+pub fn enable_app_tools(_: &mut App) {}

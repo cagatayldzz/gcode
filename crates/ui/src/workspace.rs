@@ -83,6 +83,7 @@ mod browser_agent;
 #[cfg(target_os = "macos")]
 pub(crate) use browser_agent::run_browser_call;
 pub(crate) use system_alert::init as init_system_alerts;
+pub(crate) use thread_tools::run_thread_call;
 mod browser_pane;
 mod browser_window;
 // Counts what a window owns, for the retention and soak tests.
@@ -185,6 +186,7 @@ mod stall_alert;
 mod system_alert;
 mod terminals;
 mod thread_selection;
+mod thread_tools;
 // The headings of the list of sessions, which fold their groups and act on them.
 mod thread_groups;
 // The card under the list of sessions that offers newer assistant programs.

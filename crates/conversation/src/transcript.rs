@@ -304,6 +304,9 @@ pub struct Conversation {
   pub id: String,
   /// The project it is listed under.
   pub project: PathBuf,
+  /// The conversation whose assistant opened this one; `None` when the user did. Such a one opens none itself.
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub started_by: Option<String>,
   /// Where it works: the project's folder or a worktree of it.
   pub folder: PathBuf,
   pub title: String,
@@ -416,6 +419,29 @@ impl Conversation {
   /// An empty conversation in `folder` of `project`.
   pub fn new(project: PathBuf, folder: PathBuf, assistant: &str) -> Self {
     Self { id: new_id(), project, folder, assistant: assistant.to_string(), updated: now(), ..Self::default() }
+  }
+
+  /// A new conversation that this one's assistant opens. It works where this one does, with the same assistant, account and
+  /// choices, so that it can never do more than the one that asked. Tools allowed here are not carried over.
+  pub fn offshoot(&self) -> Self {
+    let mut new = Self::new(self.project.clone(), self.folder.clone(), &self.assistant);
+    (new.model, new.mode, new.effort, new.account) = (self.model.clone(), self.mode.clone(), self.effort.clone(), self.account.clone());
+    new.started_by = Some(self.id.clone());
+    new
+  }
+
+  /// What the assistant answered to the last message; empty while it has not said anything.
+  pub fn latest_answer(&self) -> String {
+    // Walking back stops at the message of the user, so that earlier turns stay out.
+    let turn = self.items.iter().rev().take_while(|item| !matches!(item, Item::User { .. }));
+    let mut replies: Vec<&str> = turn
+      .filter_map(|item| match item {
+        Item::Reply { text, .. } => Some(text.as_str()),
+        _ => None,
+      })
+      .collect();
+    replies.reverse();
+    replies.join("\n\n")
   }
 
   /// When it began, in seconds since the epoch: the time of its first message, which later work does not move. A conversation

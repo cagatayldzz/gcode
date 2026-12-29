@@ -180,7 +180,7 @@ pub fn run() {
     ws_ui::enable_model_discovery(cx);
     ws_ui::enable_tool_updates(cx);
     ws_ui::enable_background_chats(cx);
-    ws_ui::enable_browser_tools(cx);
+    ws_ui::enable_app_tools(cx);
     ws_ui::enable_remote_access(cx);
     ws_ui::enable_native_menus(cx);
     cx.on_action(|_: &Quit, cx| cx.defer(ws_ui::quit));
