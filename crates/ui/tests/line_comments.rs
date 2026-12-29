@@ -6,9 +6,13 @@ mod strings {
   pub use ws_ui::strings::{tr, trf, trn};
 }
 
+#[path = "../src/rope_search.rs"]
+mod rope_search;
+
 #[path = "../src/line_comments.rs"]
 mod line_comments;
 
+use gpui_kit::base::input::Rope;
 use line_comments::*;
 
 const HASH: (&str, &str) = ("# ", "");
@@ -90,11 +94,11 @@ fn block_comment_round_trips_selected_text() {
   let source = "before α\r\nβ after";
   let selection = 7..13;
   let markers = block_markers("typescript").unwrap();
-  let wrap = block_edit(source, selection.clone(), markers).unwrap();
+  let wrap = block_edit(&Rope::from(source), selection.clone(), markers).unwrap();
   let mut commented = source.to_owned();
   commented.replace_range(wrap.range, &wrap.text);
   assert_eq!(commented, "before /* α\r\nβ */ after");
-  let unwrap = block_edit(&commented, wrap.selection, markers).unwrap();
+  let unwrap = block_edit(&Rope::from(commented.as_str()), wrap.selection, markers).unwrap();
   commented.replace_range(unwrap.range, &unwrap.text);
   assert_eq!(commented, source);
   assert_eq!(unwrap.selection, selection);
@@ -104,10 +108,10 @@ fn block_comment_round_trips_selected_text() {
 #[test]
 fn block_comment_supports_markup_and_an_empty_selection() {
   let markers = block_markers("html").unwrap();
-  let empty = block_edit("<div>", 5..5, markers).unwrap();
+  let empty = block_edit(&Rope::from("<div>"), 5..5, markers).unwrap();
   assert_eq!(empty.text, "<!--  -->");
   assert_eq!(empty.selection, 10..10);
-  let unwrap = block_edit("<!-- text -->", 6..6, markers).unwrap();
+  let unwrap = block_edit(&Rope::from("<!-- text -->"), 6..6, markers).unwrap();
   assert_eq!(unwrap.range, 0..13);
   assert_eq!(unwrap.text, "text");
   assert_eq!(unwrap.selection, 1..1);
@@ -117,5 +121,14 @@ fn block_comment_supports_markup_and_an_empty_selection() {
 #[test]
 fn block_comment_rejects_unavailable_or_ambiguous_wrapping() {
   assert!(block_markers("python").is_none());
-  assert!(block_edit("alpha */ next", 0..13, block_markers("css").unwrap()).is_err());
+  assert!(block_edit(&Rope::from("alpha */ next"), 0..13, block_markers("css").unwrap()).is_err());
+}
+
+/// The buffer form reads only the selected lines and answers in the buffer's own offsets.
+#[test]
+fn line_comments_in_a_buffer_change_the_selected_lines_only() {
+  let text = "one\ntwo\nthree\n";
+  let edit = buffer_edit(&Rope::from(text), 4..7, HASH, CommentMode::Add).unwrap();
+  assert_eq!((edit.range, edit.text.as_str()), (4..7, "# two"));
+  assert_eq!(edit.selection, apply(text, 4..7, HASH, CommentMode::Add).unwrap().1);
 }

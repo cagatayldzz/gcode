@@ -43,7 +43,7 @@ use crate::structured_view::{HexView, StructuredView};
 use preview_types::{ImagePreview, PreviewFormat};
 pub(crate) mod problems;
 mod rename;
-pub(crate) use rename::RenamePlan;
+pub(crate) use rename::{BufferSnapshots, RenamePlan};
 mod selection_matches;
 mod semantic_colors;
 mod tab_actions;

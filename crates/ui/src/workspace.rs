@@ -169,6 +169,7 @@ mod resume_card;
 pub(crate) use remote::RemoteUsage;
 // The terminals a paired phone looks at.
 mod remote_terminals;
+mod rename;
 pub(crate) use remote_terminals::shell_id;
 mod beside;
 mod render_git;
@@ -574,13 +575,15 @@ pub struct Workspace {
   /// What listens to each listed conversation, dropped with it so that deleted ones leave nothing behind.
   chat_listeners: HashMap<EntityId, [Subscription; 2]>,
   /// Takes in what other running apps save about conversations.
-  _chat_sync: Option<Task<()>>,
+  chat_sync: chat_sync::ChatSync,
   /// Looks at the schedule of the automations once a minute.
   _automations: Option<Task<()>>,
   /// The Automations page takes the main area.
   automations_open: bool,
   /// That page, made when it is first shown: its search field needs a window.
   automations_page: Option<Entity<crate::automations_page::AutomationsPage>>,
+  /// The conversation of the run shown in the panel at the right of that page.
+  run_panel: Option<Entity<crate::chat::Chat>>,
   /// The Inbox takes the main area.
   inbox_open: bool,
   /// Made at the first look for new items, so that the rail can mark them before the page was opened.

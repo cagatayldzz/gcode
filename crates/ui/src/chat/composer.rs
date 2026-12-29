@@ -479,7 +479,8 @@ impl Chat {
       None => name,
     });
     // A line parts the limits from the branch. It is the edge of the meter's holder, so that an empty meter draws none.
-    let meter = self.usage_meter.clone().map(|meter| {
+    // The meter tells of the account of the window's conversation, which one in a panel is not.
+    let meter = self.usage_meter.clone().filter(|_| !self.embedded).map(|meter| {
       let parted = branch.is_some();
       div().when(parted, |holder| holder.pl_3().border_l_1().border_color(colors(cx).border)).child(meter)
     });

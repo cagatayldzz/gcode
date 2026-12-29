@@ -2827,6 +2827,7 @@
   "autoAutomationTitle": "Automation title",
   "autoDefaultReasoning": "Default reasoning",
   "autoEarlierRun": "Earlier run",
+  "automationsPageOpenConversation": "Open the conversation",
   "autoNoRunsYet": "No runs yet",
   "autoScheduled": "Scheduled",
   "autoSearchAutomations": "Search automations...",

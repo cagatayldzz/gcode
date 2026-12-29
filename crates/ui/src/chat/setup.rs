@@ -65,9 +65,14 @@ impl Chat {
     // Replies, quotes and attachments change with the view and not with the text.
     cx.observe_self(|this, cx| this.keep_unsent(cx)).detach();
     // What was typed just before the view or the app goes is saved too.
-    cx.on_release(|this, _| this.flush_unsent()).detach();
+    cx.on_release(|this, _| {
+      this.flush_unsent();
+      this.flush_save();
+    })
+    .detach();
     cx.on_app_quit(|this, _| {
       this.flush_unsent();
+      this.flush_save();
       async {}
     })
     .detach();
@@ -84,6 +89,7 @@ impl Chat {
       header_actions: None,
       usage_meter: None,
       resume_card: None,
+      embedded: false,
       process: None,
       relay: None,
       position: 0,

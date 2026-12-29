@@ -2,7 +2,8 @@
 //! touches, and written only when the user applies it and no file changed in the meantime.
 
 use super::*;
-use crate::strings::{tr, trf};
+use crate::strings::tr;
+use gpui_kit::base::input::Rope;
 use serde_json::json;
 use std::collections::HashMap;
 use ws_language::Preview;
@@ -38,10 +39,35 @@ pub(crate) struct RenamePlan {
   pub previews: Vec<Preview>,
 }
 
+/// The open buffers as they were when a rename was asked for. A rope shares its pieces, so taking one copies no text.
+pub(crate) type BufferSnapshots = HashMap<PathBuf, Rope>;
+
+/// Whether a buffer still holds exactly `text`, compared piece by piece so that no copy of the buffer is made.
+fn holds(buffer: &Rope, text: &str) -> bool {
+  let mut rest = text.as_bytes();
+  buffer.len() == text.len()
+    && Rope::chunks(buffer).all(|chunk| {
+      let same = rest.starts_with(chunk.as_bytes());
+      rest = &rest[chunk.len().min(rest.len())..];
+      same
+    })
+}
+
 impl EditorPanel {
+  /// The open buffers of this group, for a rename to preview against.
+  pub(crate) fn buffer_snapshots(&self, cx: &App) -> Vec<(PathBuf, Rope)> {
+    self.files.iter().map(|(path, file)| (path.clone(), file.state.read(cx).text().clone())).collect()
+  }
+
+  /// Whether the buffer of `path` still has `text`; `None` when this group has no buffer for it.
+  pub(crate) fn buffer_holds(&self, path: &Path, text: &str, cx: &App) -> Option<bool> {
+    self.files.get(path).map(|file| holds(file.state.read(cx).text(), text))
+  }
+
   /// Asks the symbol under the cursor's server to rename it. The answer is checked against the project folder and turned into a
-  /// preview off the interface thread; nothing is changed yet.
-  pub(crate) fn request_rename(&self, new_name: &str, cx: &App) -> Result<Task<Result<RenamePlan, String>>, String> {
+  /// preview off the interface thread; nothing is changed yet. `open` is what every editor group has open: only the files the
+  /// server names are turned into strings.
+  pub(crate) fn request_rename(&self, new_name: &str, open: BufferSnapshots, cx: &App) -> Result<Task<Result<RenamePlan, String>>, String> {
     let path = self.active_file().ok_or(tr("renameOpenSourceFileRename"))?.to_path_buf();
     let file = self.files.get(&path).ok_or(tr("renameOpenTextFile"))?;
     let session = self.session_for(&path).ok_or(tr("renameEnableLanguageServer"))?;
@@ -56,40 +82,22 @@ impl EditorPanel {
         "newName": new_name,
       }),
     );
-    // The text of the open files is what the server was told about; the others are read from disk when the preview is made.
-    let open: HashMap<PathBuf, String> = self.files.iter().map(|(path, file)| (path.clone(), file.state.read(cx).value().to_string())).collect();
     Ok(cx.background_executor().spawn(async move {
       let reply = answer.await.map_err(|_| tr("renameLanguageServer"))??;
       if reply.is_null() {
         return Err(tr("renameLanguageServerFailed").to_string());
       }
       let edits = ws_language::parse_workspace_edit(&reply, &root)?;
-      let previews = ws_language::preview(&edits, |path| open.get(path).cloned().or_else(|| std::fs::read_to_string(path).ok()))?;
+      // The text of the open files is what the server was told about; the others are read from disk.
+      let previews = ws_language::preview(&edits, |path| open.get(path).map(Rope::to_string).or_else(|| std::fs::read_to_string(path).ok()))?;
       Ok(RenamePlan { previews })
     }))
   }
 
-  /// Writes a previewed rename. Every file must still have the text the preview was made from, or nothing is written: a rename
-  /// that half-applies leaves a project that does not build. The files that are not open are written first, all or none; the open
-  /// ones change only after that succeeded, so a failure on disk leaves every buffer as it was.
-  pub(crate) fn apply_rename(&mut self, plan: &RenamePlan, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
-    let current = |path: &Path| match self.files.get(path) {
-      Some(file) => Some(file.state.read(cx).value().to_string()),
-      None => std::fs::read_to_string(path).ok(),
-    };
-    if let Some(path) = ws_language::stale_file(&plan.previews, current) {
-      return Err(trf("renameChangedAfter", &[&path.display()]));
+  /// Puts the renamed text of one file into its buffer, as an edit like any other so that undo and dirty tracking work.
+  pub(crate) fn install_rename(&mut self, preview: &Preview, window: &mut Window, cx: &mut Context<Self>) {
+    if let Some(file) = self.files.get(&preview.path) {
+      super::formatting::replace_document(&file.state.clone(), &preview.before, preview.after.clone(), window, cx);
     }
-    let (open, closed): (Vec<&Preview>, Vec<&Preview>) = plan.previews.iter().partition(|preview| self.files.contains_key(&preview.path));
-    // The step that can fail goes first. It restores what it already wrote when one file fails, and says which files it could not
-    // restore, so no failure is hidden.
-    ws_language::write_files(&closed, &ws_language::StdDisk)?;
-    for preview in open {
-      if let Some(file) = self.files.get(&preview.path) {
-        // An open file is changed through the editor, so undo and dirty tracking work as for any edit.
-        super::formatting::replace_document(&file.state.clone(), &preview.before, preview.after.clone(), window, cx);
-      }
-    }
-    Ok(())
   }
 }

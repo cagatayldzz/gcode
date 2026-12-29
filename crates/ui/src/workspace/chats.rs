@@ -6,7 +6,7 @@ use crate::{
   chat::{Chat, ChatEvent, GitAction},
   trust_gate::Permission,
 };
-use ws_conversation::{load_reporting, remove, Conversation, Start, Unreadable};
+use ws_conversation::{load_reporting, remove, Conversation, Observer, Start, Unreadable};
 
 /// Where conversations are saved.
 pub(super) fn conversations_dir() -> PathBuf {
@@ -42,12 +42,21 @@ impl Workspace {
           chat.update(cx, |chat, _| chat.end_process());
         }
       }
+      // What ending or handing over saved would be lost with the process if it only waited.
+      for chat in &this.chats {
+        chat.update(cx, |chat, _| chat.flush_save());
+      }
       async {}
     });
     self._chat_subscriptions.push(on_quit);
-    let work = cx.background_executor().spawn(async { load_reporting(&conversations_dir()) });
+    // Following starts before the read, so that nothing saved in between is missed.
+    let observer = self.follow_chats(window, cx);
+    let work = cx.background_executor().spawn(async move {
+      let observer = observer.map(|folder| Observer::new(&folder));
+      (load_reporting(&conversations_dir()), observer)
+    });
     cx.spawn_in(window, async move |this, cx| {
-      let (saved, unreadable) = work.await;
+      let ((saved, unreadable), observer) = work.await;
       let _ = this.update_in(cx, |this, window, cx| {
         // A conversation that cannot be read is told about, never just left out of the list.
         if let Some(message) = unreadable_message(&unreadable) {
@@ -58,7 +67,7 @@ impl Workspace {
           conversation.name_after_item();
           this.add_chat(conversation, window, cx);
         }
-        this.watch_chats(window, cx);
+        this.watch_chats(observer, window, cx);
         this.check_bases(cx);
         // The saved conversations are listed: one of the reads the startup benchmark waits for.
         crate::startup::mark("chats");
@@ -171,7 +180,13 @@ impl Workspace {
         this.catch_up(folder, base.clone(), false, window, cx);
       }
       ChatEvent::FixConflicts => this.fix_conflicts(chat.clone(), window, cx),
-      ChatEvent::ReviewMove => this.review_move(window, cx),
+      ChatEvent::ReviewMove => {
+        // Reviewing acts on the window's conversation, so one in the panel of a run is opened first.
+        if this.panel_chat().as_ref() == Some(chat) {
+          this.show_chat(chat, window, cx);
+        }
+        this.review_move(window, cx);
+      }
       ChatEvent::Favorite(key) => this.toggle_favorite_model(key.clone(), cx),
       ChatEvent::UseAssistant(agent) => {
         // It goes on with the account that assistant was last used with.
@@ -261,6 +276,9 @@ impl Workspace {
   pub(super) fn show_chat(&mut self, chat: &Entity<Chat>, window: &mut Window, cx: &mut Context<Self>) {
     self.leave_settings();
     self.shown_chat = Some(chat.clone());
+    // One that was in the panel of a run takes the whole area, with its own header again.
+    self.run_panel.take_if(|panel| panel == chat);
+    chat.update(cx, |chat, _| chat.embedded = false);
     // Its assistant is now among the last to be ended for the limit on idle ones.
     crate::warm_sessions::visited(&chat.downgrade(), cx);
     // Reading a conversation leaves the open project alone, unless the drawer is open: it stays open for every conversation, and
@@ -294,8 +312,10 @@ impl Workspace {
 
   /// Tells each conversation whether it is on screen, which decides whether its streaming text is drawn.
   pub(super) fn mark_shown_chat(&mut self, cx: &mut Context<Self>) {
+    let panel = self.panel_chat();
     for chat in &self.chats {
-      let shown = self.shown_chat.as_ref() == Some(chat);
+      // The one in the panel of a run is on screen too, so its text is drawn as it streams.
+      let shown = self.shown_chat.as_ref() == Some(chat) || panel.as_ref() == Some(chat);
       chat.update(cx, |chat, cx| chat.set_shown(shown, cx));
     }
   }
@@ -303,7 +323,7 @@ impl Workspace {
   /// Marks the conversation on screen as read. One that finished while the window was in the background stays unread until the
   /// user comes back to it.
   pub(super) fn see_shown_chat(&mut self, window: &Window, cx: &mut Context<Self>) {
-    let Some(chat) = self.shown_chat.clone() else { return };
+    let Some(chat) = self.shown_chat.clone().or_else(|| self.panel_chat()) else { return };
     // Checked first, as saving reports a change, which leads back here.
     if !window.is_window_active() || !chat.read(cx).conversation.unseen {
       return;
@@ -517,6 +537,7 @@ impl Workspace {
     }
     self.drop_side(&super::side_panel::SideOwner::Chat(id), cx);
     self.chats.retain(|other| other != chat);
+    self.run_panel.take_if(|panel| panel == chat);
     self.chat_listeners.remove(&chat.entity_id());
     self.picked.chats.retain(|other| other != chat);
     cx.notify();

@@ -137,7 +137,8 @@ func appliesTheChangeTheComputerSends(newer: Bool) throws {
   }
   // Every capability has its line above, or one among the project requests, which have a fixture of their own.
   let covered = requests + projectRequests.map(Request.managed) + findRequests.map(Request.find)
-  #expect(Set(covered.compactMap(\.capability)) == Set(Capability.allCases))
+  // Those of the connection itself are no requests.
+  #expect(Set(covered.compactMap(\.capability)) == Set(Capability.allCases).subtracting([.multiplex, .operations]))
 }
 
 @Test func refusesMalformedAnswers() throws {

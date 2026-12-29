@@ -22,6 +22,7 @@ use gpui_kit::{
     input::{Input, InputState, Textarea, TextareaState},
     label::Label,
     menu::PopupMenuItem,
+    resizable::{h_resizable, resizable_panel},
     stepper::{Stepper, StepperItem},
     switch::Switch,
     time_field::{TimeField, TimeFieldState},
@@ -684,6 +685,8 @@ impl AutomationsPage {
 
   /// Shows the editor for a new automation, or for changing a saved one.
   fn edit(&mut self, original: Option<Automation>, window: &mut Window, cx: &mut Context<Self>) {
+    // The editor takes the place of the automation and of the run beside it.
+    self.close_run(window, cx);
     // A draft of the same automation is taken up where it was left.
     let wanted = original.as_ref().map(|automation| &automation.id);
     if let Some((form, _)) = self.draft.as_ref().filter(|(form, _)| form.read(cx).original.as_ref().map(|saved| &saved.id) == wanted) {
@@ -745,6 +748,7 @@ impl AutomationsPage {
       // What was just saved is what gets shown.
       if let FormEvent::Saved(id) = event {
         this.selected = Some(id.clone());
+        this.close_run(window, cx);
       }
       (this.draft, this.writing) = (None, false);
       this.focus.focus(window, cx);
@@ -756,22 +760,85 @@ impl AutomationsPage {
     window.defer(cx, move |window, cx| focused.update(cx, |name, cx| name.focus(window, cx)));
   }
 
-  /// Starts a run and shows its conversation.
+  /// Starts a run and shows its conversation in the panel.
   fn run(&mut self, automation: Automation, window: &mut Window, cx: &mut Context<Self>) {
     let workspace = self.workspace.clone();
-    // Deferred, because showing the conversation takes this page off the screen.
+    // Deferred, so that the window can read this page again while it takes the conversation up.
     window.defer(cx, move |window, cx| {
       let _ = workspace.update(cx, |workspace, cx| workspace.run_automation_now(automation, window, cx));
     });
   }
 
-  /// Shows the conversation of a run.
+  /// Shows the conversation of a run in the panel at the right.
   fn open_run(&mut self, conversation: String, window: &mut Window, cx: &mut Context<Self>) {
     let workspace = self.workspace.clone();
-    // Deferred, because showing the conversation takes this page off the screen.
     window.defer(cx, move |window, cx| {
-      let _ = workspace.update(cx, |workspace, cx| workspace.open_automation_conversation(&conversation, window, cx));
+      let _ = workspace.update(cx, |workspace, cx| workspace.peek_automation_run(&conversation, window, cx));
     });
+  }
+
+  /// Closes the panel of a run, as when the page moves on to something else.
+  fn close_run(&self, window: &mut Window, cx: &mut Context<Self>) {
+    let workspace = self.workspace.clone();
+    window.defer(cx, move |_, cx| {
+      let _ = workspace.update(cx, |workspace, cx| workspace.close_run_panel(cx));
+    });
+  }
+
+  /// The panel of a run of `automation`: a row with what can be done with the panel, and under it the conversation as it goes on.
+  /// Nothing while no run of this automation was chosen.
+  fn render_run(&self, automation: &Automation, cx: &mut Context<Self>) -> Option<AnyElement> {
+    let chat = self.workspace.upgrade()?.read(cx).panel_chat()?;
+    let conversation = &chat.read(cx).conversation;
+    let id = conversation.id.clone();
+    if conversation.automation != automation.id && !automation.runs.iter().any(|run| run.conversation == id) {
+      return None;
+    }
+    let started = run_time_label(conversation.started());
+    let palette = colors(cx);
+    let open = Button::new("automation-run-open")
+      .ghost()
+      .small()
+      .icon(Icon::empty().path("icons/maximize-2.svg"))
+      .tooltip(tr("automationsPageOpenConversation"))
+      .accessibility_label(tr("automationsPageOpenConversation"))
+      .on_click(cx.listener(move |this, _, window, cx| {
+        let (workspace, id) = (this.workspace.clone(), id.clone());
+        // Deferred, because showing the conversation takes this page off the screen.
+        window.defer(cx, move |window, cx| {
+          let _ = workspace.update(cx, |workspace, cx| workspace.open_automation_conversation(&id, window, cx));
+        });
+      }));
+    let close = Button::new("automation-run-close")
+      .ghost()
+      .small()
+      .icon(IconName::Close)
+      .tooltip(tr("commonClose"))
+      .accessibility_label(tr("commonClose"))
+      .on_click(cx.listener(|this, _, window, cx| this.close_run(window, cx)));
+    // As tall as the header beside it, so that the lines under the two meet.
+    let header = h_flex()
+      .flex_none()
+      .h_10()
+      .gap_2()
+      .px_4()
+      .items_center()
+      .border_b_1()
+      .border_color(palette.border)
+      .child(div().flex_1().min_w_0().truncate().font_weight(FontWeight::SEMIBOLD).child(started))
+      .child(open)
+      .child(close);
+    Some(
+      v_flex()
+        .id("automation-run-panel")
+        .test_support()
+        .size_full()
+        .border_l_1()
+        .border_color(palette.border)
+        .child(header)
+        .child(div().flex_1().min_h_0().w_full().child(chat))
+        .into_any_element(),
+    )
   }
 
   /// One line of the runs. The mark alone carries the color, so that a row of failures stays readable, and the times end at one
@@ -794,8 +861,12 @@ impl AutomationsPage {
     if !open {
       return row.into_any_element();
     }
+    // The line whose conversation is in the panel stays marked.
+    let chosen = self.workspace.upgrade().and_then(|workspace| workspace.read(cx).panel_chat());
+    let chosen = chosen.is_some_and(|chat| chat.read(cx).conversation.id == conversation);
     let conversation = conversation.to_string();
     row
+      .when(chosen, |row| row.bg(hover))
       .id(SharedString::from(format!("automation-run-row-{conversation}-{started}")))
       .test_support()
       .keyboard_row(cx)
@@ -813,9 +884,10 @@ impl AutomationsPage {
     window.open_alert_dialog(cx, move |alert, _, _| {
       let (store, id, page) = (store.clone(), id.clone(), page.clone());
       alert.centered_modal().title(trf("autoDeleteName", &[&name])).description(tr("autoConversationsStayFailed")).show_cancel(true).on_ok(
-        move |_, _, cx| {
+        move |_, window, cx| {
           // A draft of it would bring it back when saved.
           let _ = page.update(cx, |page, cx| {
+            page.close_run(window, cx);
             page.draft.take_if(|(form, _)| form.read(cx).original.as_ref().is_some_and(|saved| saved.id == id));
           });
           update_agents(&store, cx, |agents| agents.delete_automation(&id, since_epoch().as_secs()));
@@ -868,8 +940,9 @@ impl AutomationsPage {
       .hover(|card| card.bg(hover))
       .child(title)
       .child(about)
-      .on_click(cx.listener(move |this, _, _, cx| {
+      .on_click(cx.listener(move |this, _, window, cx| {
         (this.selected, this.writing) = (Some(id.clone()), false);
+        this.close_run(window, cx);
         cx.notify();
       }));
     div().flex_none().w_full().px_2().py_0p5().child(card).into_any_element()
@@ -1064,7 +1137,7 @@ impl AutomationsPage {
 
 // Draw the list at the left and, beside it, the editor, the chosen automation or the introduction.
 impl Render for AutomationsPage {
-  fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+  fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let automations = self.store.preferences(cx).agents.automations;
     let projects = self.projects(cx);
     let chosen = automations.iter().find(|automation| self.selected.as_ref() == Some(&automation.id)).cloned();
@@ -1072,7 +1145,21 @@ impl Render for AutomationsPage {
     let editor = self.draft.as_ref().filter(|_| self.writing).map(|(form, _)| form.clone().into_any_element());
     let main = match (editor, chosen) {
       (Some(editor), _) => editor,
-      (None, Some(automation)) => self.render_detail(automation, &projects, cx),
+      (None, Some(automation)) => {
+        // A run that was chosen is followed beside the automation, without leaving the page.
+        let run = self.render_run(&automation, cx);
+        let detail = self.render_detail(automation, &projects, cx);
+        match run {
+          Some(run) => {
+            let rem = window.rem_size();
+            h_resizable("automation-run-split")
+              .child(resizable_panel().size_range(rem * 20.0..Pixels::MAX).child(detail))
+              .child(resizable_panel().size(rem * 30.).size_range(rem * 22.0..Pixels::MAX).child(run))
+              .into_any_element()
+          }
+          None => detail,
+        }
+      }
       (None, None) => self.render_introduction(cx),
     };
     h_flex()

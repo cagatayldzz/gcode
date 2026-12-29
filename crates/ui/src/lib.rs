@@ -9,6 +9,7 @@ mod assets;
 mod attachment_marks;
 pub mod attachment_tokens;
 mod attachment_view;
+pub mod automation_claims;
 pub mod automation_writer;
 mod automations_page;
 mod backup_page;
@@ -151,6 +152,7 @@ mod pasted;
 mod profiles;
 mod project_setup;
 mod project_state;
+mod rope_search;
 // Why a search, a replacement or a file change could not be done, in the user's language.
 mod projects_overview;
 mod pull_request;

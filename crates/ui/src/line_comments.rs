@@ -1,7 +1,10 @@
 //! Commenting out and in whole lines of text, the way the editor's "Add Line Comment" (⌘K ⌘C), "Remove Line Comment"
-//! (⌘K ⌘U) and "Toggle Line Comment" (⌘/) commands do. Works on plain text and byte offsets, so it knows nothing of the editor.
+//! (⌘K ⌘U) and "Toggle Line Comment" (⌘/) commands do. Works on plain text and byte offsets, so it knows nothing of the editor
+//! beyond its buffer. Only the lines and the block in question are copied out of it.
 
+use crate::rope_search;
 use crate::strings::tr;
+use gpui_kit::base::input::{Rope, RopeExt as _};
 use std::ops::Range;
 
 /// What a command does to the lines it covers.
@@ -167,6 +170,17 @@ pub(crate) fn edit(text: &str, selection: Range<usize>, markers: (&str, &str), m
   Some(Edit { range: first..block_end, text: out, selection: map(selection.start)..map(selection.end) })
 }
 
+/// The line comment edit for a buffer: [`edit`] on just the lines `selection` touches, with the answer in the buffer's offsets.
+pub(crate) fn buffer_edit(text: &Rope, selection: Range<usize>, markers: (&str, &str), mode: CommentMode) -> Option<Edit> {
+  let first = text.offset_to_point(selection.start).row;
+  let last = text.offset_to_point(selection.end).row;
+  let base = text.line_start_offset(first);
+  let lines = text.slice(base..text.line_start_offset(last + 1)).to_string();
+  let edit = edit(&lines, selection.start - base..selection.end - base, markers, mode)?;
+  let shift = |range: Range<usize>| range.start + base..range.end + base;
+  Some(Edit { range: shift(edit.range), text: edit.text, selection: shift(edit.selection) })
+}
+
 /// Return paired comment markers for languages with block comments.
 pub(crate) fn block_markers(language: &str) -> Option<(&'static str, &'static str)> {
   match language {
@@ -182,25 +196,26 @@ pub(crate) fn block_markers(language: &str) -> Option<(&'static str, &'static st
 }
 
 /// Toggle one block around the selected text, or insert an empty block at the caret.
-pub(crate) fn block_edit(text: &str, selection: Range<usize>, markers: (&str, &str)) -> Result<Edit, &'static str> {
+pub(crate) fn block_edit(text: &Rope, selection: Range<usize>, markers: (&str, &str)) -> Result<Edit, &'static str> {
   let (open, close) = markers;
-  let selected = &text[selection.clone()];
+  let selected = text.slice(selection.clone()).to_string();
   // A block can start at the selection or before it, including a caret placed inside it.
-  let opener = if text[selection.start..].starts_with(open) { Some(selection.start) } else { text[..selection.start].rfind(open) };
+  let starts_here =
+    text.len() >= selection.start + open.len() && text.slice(selection.start..).chars().take(open.len()).collect::<String>().starts_with(open);
+  let opener = if starts_here { Some(selection.start) } else { rope_search::rfind(text, open, selection.start) };
   if let Some(start) = opener {
     let after_open = start + open.len();
-    if let Some(length) = text[after_open..].find(close) {
-      let before_close = after_open + length;
+    if let Some(before_close) = rope_search::find(text, close, after_open) {
       let end = before_close + close.len();
       if selection.start < end && selection.end <= end {
         // Remove only the padding beside each delimiter, leaving indentation and line endings inside intact.
-        let body = &text[after_open..before_close];
+        let body = text.slice(after_open..before_close).to_string();
         let content_start = after_open + usize::from(body.starts_with(' '));
         let content_end = (before_close - usize::from(body.ends_with(' '))).max(content_start);
         let translate = |offset: usize| start + offset.clamp(content_start, content_end) - content_start;
         return Ok(Edit {
           range: start..end,
-          text: text[content_start..content_end].into(),
+          text: text.slice(content_start..content_end).to_string(),
           selection: translate(selection.start)..translate(selection.end),
         });
       }

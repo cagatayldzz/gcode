@@ -140,7 +140,8 @@ impl Render for Chat {
       .bg(crate::theme::surface(cx.theme().background, cx))
       // Pictures dropped on the conversation wait above the text; other files become mentions.
       .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| this.dropped(paths.paths(), window, cx)))
-      .child(self.render_header(cx))
+      // In a panel the page names the conversation itself; the header's controls act on the window's conversation.
+      .children((!self.embedded).then(|| self.render_header(cx)))
       .child(
         h_flex()
           .relative()

@@ -178,11 +178,12 @@ impl Workspace {
       // Every change of the conversation on screen notifies the window, so this follows it wherever it is changed.
       _chat_subscriptions: vec![cx.observe_self(Self::mark_shown_chat)],
       chat_listeners: HashMap::new(),
-      _chat_sync: None,
+      chat_sync: Default::default(),
       _automations: None,
       history_filter: history_filter.clone(),
       automations_open: false,
       automations_page: None,
+      run_panel: None,
       inbox_open: false,
       inbox_page: None,
       _inbox: Vec::new(),

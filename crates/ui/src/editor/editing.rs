@@ -23,9 +23,8 @@ impl EditorPanel {
     let Some(markers) = line_comments::markers(language_for(&path)) else {
       return Err(trf("editingNoLineComments", &[&(language_label(&path))]));
     };
-    let text = state.read(cx).value().to_string();
     let selection = state.read(cx).selected_range();
-    let Some(edit) = line_comments::edit(&text, selection, markers, mode) else { return Ok(true) };
+    let Some(edit) = line_comments::buffer_edit(state.read(cx).text(), selection, markers, mode) else { return Ok(true) };
     state.update(cx, |state, cx| {
       state.set_selected_range(edit.range.clone(), cx);
       state.replace(edit.text.clone(), window, cx);
@@ -44,7 +43,7 @@ impl EditorPanel {
         return Ok(());
       }
       let markers = line_comments::block_markers(language_for(path)).ok_or_else(|| trf("editingNoBlockComments", &[&language_label(path)]))?;
-      let edit = line_comments::block_edit(&state.text().to_string(), state.selected_range(), markers)?;
+      let edit = line_comments::block_edit(state.text(), state.selected_range(), markers)?;
       let reversed = state.is_selection_reversed();
       state.set_selected_range(edit.range, cx);
       state.replace(edit.text, window, cx);
@@ -125,9 +124,10 @@ impl EditorPanel {
     if !state.read(cx).focus_handle(cx).contains_focused(window, cx) {
       return false;
     }
-    let text = state.read(cx).value().to_string();
+    // A shared copy of the rope: it costs nothing and leaves `cx` free for the updates below.
+    let text = state.read(cx).text().clone();
     let active = state.read(cx).selected_range();
-    let run = self.occurrences.take().filter(|(owner, origin, _)| *owner == path && *origin == active && text.get(origin.clone()).is_some());
+    let run = self.occurrences.take().filter(|(owner, origin, _)| *owner == path && *origin == active && origin.end <= text.len());
     let (origin, from) = match run {
       Some((_, origin, last_end)) => (origin, last_end),
       None if active.is_empty() => {
@@ -139,7 +139,7 @@ impl EditorPanel {
       }
       None => (active.clone(), active.end),
     };
-    let Some(found) = next_occurrence(&text, &text[origin.clone()], from) else { return true };
+    let Some(found) = next_occurrence(&text, &text.slice(origin.clone()).to_string(), from) else { return true };
     state.update(cx, |state, cx| state.add_selection(found.clone(), cx));
     self.occurrences = Some((path, origin, found.end));
     true

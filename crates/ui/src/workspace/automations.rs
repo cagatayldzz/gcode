@@ -138,6 +138,12 @@ impl Workspace {
       })
   }
 
+  /// Whether a run is only on the Automations page: it is over, or at least at rest. One still in progress, at work or held by
+  /// a question, is followed among the threads as well.
+  pub(super) fn is_filed_run(&self, chat: &Chat, cx: &App) -> bool {
+    chat.shown_status() != ws_conversation::Status::Working && chat.conversation.waiting.is_empty() && self.is_automation_run(&chat.conversation, cx)
+  }
+
   /// The conversations the automation `id` started that are still there and not archived, as their ids and when they began, the
   /// newest first.
   pub(crate) fn automation_conversations(&self, id: &str, cx: &App) -> Vec<(String, u64)> {
@@ -157,15 +163,42 @@ impl Workspace {
     self.chats.iter().any(|chat| chat.read(cx).conversation.id == id)
   }
 
-  /// Shows the conversation of a run.
+  /// The conversation in the panel of the Automations page, while that page is on screen.
+  pub(crate) fn panel_chat(&self) -> Option<Entity<Chat>> {
+    let visible = self.automations_open && self.shown_chat.is_none() && self.composer.is_none();
+    self.run_panel.clone().filter(|chat| visible && self.chats.contains(chat))
+  }
+
+  /// Shows the conversation of a run in the panel at the right of the Automations page, on its newest message.
+  pub(crate) fn peek_automation_run(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+    let Some(chat) = self.chats.iter().find(|chat| chat.read(cx).conversation.id == id).cloned() else { return };
+    // Its assistant is now among the last to be ended for the limit on idle ones, as for one opened in full.
+    crate::warm_sessions::visited(&chat.downgrade(), cx);
+    chat.update(cx, |chat, cx| {
+      chat.embedded = true;
+      chat.stick_to_end();
+      cx.notify();
+    });
+    self.run_panel = Some(chat);
+    self.see_shown_chat(window, cx);
+    cx.notify();
+  }
+
+  /// Closes the panel of the Automations page.
+  pub(crate) fn close_run_panel(&mut self, cx: &mut Context<Self>) {
+    self.run_panel = None;
+    cx.notify();
+  }
+
+  /// Opens the conversation of a run over the whole main area.
   pub(crate) fn open_automation_conversation(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
     let Some(chat) = self.chats.iter().find(|chat| chat.read(cx).conversation.id == id).cloned() else { return };
     self.show_chat(&chat, window, cx);
   }
 
-  /// Whether the conversation on screen is a run, so that the rail marks Automations and not Activity.
+  /// Whether the conversation on screen is a run that is not among the threads, so that the rail marks Automations and not Activity.
   pub(super) fn shows_automation_run(&self, cx: &App) -> bool {
-    self.shown_chat.as_ref().is_some_and(|chat| self.is_automation_run(&chat.read(cx).conversation, cx))
+    self.shown_chat.as_ref().is_some_and(|chat| self.is_filed_run(chat.read(cx), cx))
   }
 
   /// The rail button of the Automations page.
@@ -173,7 +206,7 @@ impl Workspace {
     let palette = colors(cx);
     let workspace = cx.entity();
     let chosen = self.composer.is_none() && (self.shown_chat.is_none() && self.automations_open || self.shows_automation_run(cx));
-    // Runs are not among the threads, so this button is what says that one waits for the user.
+    // This button, and not the Activity one, counts the runs that wait for the user.
     let waiting = self
       .chats
       .iter()
@@ -204,10 +237,15 @@ impl Workspace {
     cx.notify();
   }
 
-  /// Starts a run the user asked for and shows its conversation.
+  /// Starts a run the user asked for and shows its conversation: in the panel while the Automations page is on screen.
   pub(crate) fn run_automation_now(&mut self, automation: Automation, window: &mut Window, cx: &mut Context<Self>) {
     let Ok(chat) = self.run_automation(automation, true, window, cx) else { return };
-    self.show_chat(&chat, window, cx);
+    if self.automations_open && self.shown_chat.is_none() && self.composer.is_none() {
+      let id = chat.read(cx).conversation.id.clone();
+      self.peek_automation_run(&id, window, cx);
+    } else {
+      self.show_chat(&chat, window, cx);
+    }
   }
 
   /// Starts one run: the automation's prompt, sent to a conversation in the folder of its project. Returns that conversation,
@@ -284,6 +322,10 @@ impl Workspace {
       }
       None => {}
     }
+    // Issues other conversations are on are still open, so the run is told to leave them.
+    let going_on = earlier.as_ref().map(|chat| chat.read(cx).conversation.id.clone());
+    let taken = self.taken_issues(&automation.project, going_on.as_deref(), cx);
+    let prompt = crate::automation_claims::prompt_with_claims(&automation.prompt, &taken);
     let chat = match earlier {
       Some(chat) => {
         let conversation = &chat.read(cx).conversation;
@@ -291,19 +333,48 @@ impl Workspace {
         if conversation.working || !conversation.waiting.is_empty() {
           return Err(failed(self, tr("automationsConversationStill"), window, cx));
         }
-        chat.update(cx, |chat, cx| chat.send(automation.prompt, cx));
+        chat.update(cx, |chat, cx| chat.send(prompt, cx));
         cx.notify();
         chat
       }
       None => {
         conversation.account = agents.selected_account(&assistant.id).map(|account| account.id.clone());
-        self.start_quietly(conversation, automation.prompt, window, cx)
+        self.start_quietly(conversation, prompt, window, cx)
       }
     };
     self.keep_automation_conversation(&automation.id, &chat, cx);
     let conversation = chat.read(cx).conversation.id.clone();
     self.note_run(&automation.id, cx, |saved| saved.begin_run(now(), conversation));
     Ok(chat)
+  }
+
+  /// The issues of `project` that conversations other than `own` are on. A run holds what it claimed until its conversation is
+  /// archived or deleted, or the run failed, so that a retry can take them up again. A thread started from an issue holds it
+  /// while it works or its issue is in progress or in review.
+  fn taken_issues(&self, project: &Path, own: Option<&str>, cx: &App) -> std::collections::BTreeSet<u64> {
+    let automations = &self.settings.read(cx).preferences.agents.automations;
+    let failed = |id: &str| {
+      let last = automations.iter().flat_map(|automation| &automation.runs).rfind(|run| run.conversation == id);
+      last.is_some_and(|run| matches!(run.outcome, ws_storage::RunOutcome::Failed(_)))
+    };
+    let mut taken = std::collections::BTreeSet::new();
+    for chat in &self.chats {
+      let conversation = &chat.read(cx).conversation;
+      if conversation.archived || conversation.project != project || own == Some(conversation.id.as_str()) {
+        continue;
+      }
+      if !conversation.automation.is_empty() {
+        if !failed(&conversation.id) {
+          taken.extend(crate::automation_claims::claimed_issues(&conversation.items));
+        }
+      } else if conversation.working
+        || !conversation.waiting.is_empty()
+        || matches!(conversation.issue_stage, Some(ws_conversation::IssueStage::InProgress | ws_conversation::IssueStage::InReview))
+      {
+        taken.extend(crate::automation_claims::started_from_issues(&conversation.items));
+      }
+    }
+    taken
   }
 
   /// Notes the conversation of a saved automation's last run, for one that goes on in it.

@@ -746,6 +746,16 @@ fn a_thread_of_another_project_leaves_the_open_project_alone(cx: &mut TestAppCon
     window.render_frame(cx);
     assert!(window.try_find("chat-status").is_some(), "the conversation is shown");
     assert!(window.try_find("chat-project").is_some(), "the header names the project before the title");
+    // Dragging across the title selects it, so that it can be copied.
+    let title = window.find("chat-title").bounds();
+    let (start, end) =
+      (gpui_kit::point(title.left() + gpui_kit::px(1.), title.center().y), gpui_kit::point(title.right() - gpui_kit::px(1.), title.center().y));
+    window.pointer_move(start, None, cx);
+    window.pointer_down(start, gpui_kit::MouseButton::Left, cx);
+    window.pointer_move(end, Some(gpui_kit::MouseButton::Left), cx);
+    window.pointer_up(end, gpui_kit::MouseButton::Left, cx);
+    window.render_frame(cx);
+    assert_eq!(gpui_kit::base::TextSelection::selected_text(window, cx), "Elsewhere");
   })
   .unwrap();
   cx.run_until_parked();
@@ -2098,7 +2108,8 @@ fn an_activated_notification_opens_its_conversation(cx: &mut TestAppContext) {
   .unwrap();
 }
 
-// A conversation an automation started is kept off the thread list, and its line on the Automations page opens it.
+// A conversation an automation started is kept off the thread list; its line on the Automations page shows it in a panel there,
+// from which it can be opened in full.
 #[gpui_kit::test]
 fn the_runs_of_an_automation_are_listed_on_its_page_and_not_among_the_threads(cx: &mut TestAppContext) {
   use gpui_kit::test::TestQueryExt as _;
@@ -2157,7 +2168,100 @@ fn the_runs_of_an_automation_are_listed_on_its_page_and_not_among_the_threads(cx
   draw_every_window(cx);
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
+    assert!(window.try_find("automations-view").is_some(), "the page stays");
+    assert!(window.try_find("automation-run-panel").is_some(), "the conversation is shown beside it");
+    window.click("automation-run-open", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
     assert!(window.try_find("automations-view").is_none(), "the conversation took the page's place");
   })
   .unwrap();
+}
+
+// A run is among the threads for as long as it is in progress, and only on its page once its turn has ended.
+#[gpui_kit::test]
+fn a_run_in_progress_is_listed_among_the_threads_until_it_ends(cx: &mut TestAppContext) {
+  use gpui_kit::test::TestQueryExt as _;
+  let data = scratch_data_dir();
+  let project = data.path().join("project");
+  fs::create_dir_all(&project).unwrap();
+  fs::write(data.path().join("projects.json"), serde_json::json!({ "projects": [{ "path": project }], "active": project }).to_string()).unwrap();
+  // The stand-in assistant stays at work until the test writes `finish`.
+  let program = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/claude_stream.sh");
+  let mut preferences = ws_storage::Preferences { welcome_shown: true, ..Default::default() };
+  preferences.agents.default_agent = "claude".into();
+  let claude = ws_storage::AgentProvider { command: program.display().to_string(), ..Default::default() };
+  preferences.agents.providers.insert("claude".into(), claude);
+  // Switched off, so that only the button starts it.
+  let automation = ws_storage::Automation {
+    id: "nightly".into(),
+    name: "Nightly".into(),
+    prompt: "look around".into(),
+    agent: "claude".into(),
+    project: project.clone(),
+    enabled: false,
+    ..Default::default()
+  };
+  preferences.agents.automations.push(automation);
+  preferences.save(&data.path().join("preferences.json")).unwrap();
+  trust(&data, &project);
+  // An earlier run named the issue it took, which the next one has to leave alone.
+  let mut earlier = ws_conversation::Conversation::new(project.clone(), project.clone(), "claude");
+  earlier.automation = "nightly".into();
+  earlier.items.push(ws_conversation::Item::Reply { text: "Claimed issues: #41".to_string(), at: 5 });
+  ws_conversation::save(&data.path().join("conversations"), &earlier).unwrap();
+  enable_extensions(&data, &["automations"]);
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    let registry = ws_extensions::Registry::new([std::sync::Arc::new(AutomationsSwitch) as std::sync::Arc<dyn ws_extensions::Extension>]);
+    ws_ui::use_extensions(registry, cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  draw_every_window(cx);
+  let handle = cx.windows()[0];
+  for id in ["automations-toggle", "automation-item-nightly", "automation-run", "activity-toggle"] {
+    cx.update_window(handle, |_, window, cx| {
+      window.render_frame(cx);
+      window.click(id, cx);
+    })
+    .unwrap();
+    draw_every_window(cx);
+  }
+  let listed = |cx: &mut TestAppContext| {
+    draw_every_window(cx);
+    cx.update_window(handle, |_, window, cx| {
+      window.render_frame(cx);
+      window.elements().into_iter().any(|element| format!("{:?}", element.path()).contains("nav-session-chat-"))
+    })
+    .unwrap()
+  };
+  assert!(listed(cx), "the run at work is a thread of the list");
+  // What the run was sent, once it is saved.
+  let told = || {
+    let saved = ws_conversation::load_all(&data.path().join("conversations"));
+    saved
+      .iter()
+      .flat_map(|conversation| &conversation.items)
+      .any(|item| matches!(item, ws_conversation::Item::User { text, .. } if text.contains("taken by other conversations: #41.")))
+  };
+  let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+  while !told() {
+    assert!(std::time::Instant::now() < deadline, "the run was not told of the taken issue");
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    cx.executor().advance_clock(std::time::Duration::from_millis(500));
+    draw_every_window(cx);
+  }
+
+  fs::write(project.join("finish"), "").unwrap();
+  let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+  while listed(cx) {
+    assert!(std::time::Instant::now() < deadline, "the finished run stayed in the list");
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    cx.executor().advance_clock(std::time::Duration::from_millis(20));
+  }
 }

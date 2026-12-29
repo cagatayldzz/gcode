@@ -221,6 +221,8 @@ pub(crate) struct Chat {
   _idle: Option<Task<()>>,
   /// Draws the conversation every second while the assistant works, so that the time it has taken moves.
   _ticking: Option<Task<()>>,
+  /// Whether it is drawn in a panel of another page, which has a header of its own and no room for the window's controls.
+  pub(crate) embedded: bool,
   /// Whether this conversation is the one on screen; the text of one that is not is not drawn as it streams.
   shown: bool,
   /// Folds the redraws of streaming text into one per frame, with the timer that ends the running frame.
@@ -484,9 +486,8 @@ impl Chat {
   /// Saves, and tells the lists that show the conversation. The messages stay where they are scrolled to: only `following`, which the
   /// user's own scrolling and sending decide, moves the list to its end.
   pub(crate) fn changed(&mut self, cx: &mut Context<Self>) {
-    if let Err(error) = self.save_now() {
-      crate::failures::save_failed(tr("commonTheConversation"), error, cx);
-    }
+    // Written in the background, so that no update waits for the disk or for another app's write.
+    self.save_later(cx);
     cx.emit(ChatEvent::Changed);
     cx.notify();
   }
