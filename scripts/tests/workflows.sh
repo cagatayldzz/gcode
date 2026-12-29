@@ -52,7 +52,7 @@ for target in linux windows core; do
   assert_contains "target: $target," "$test_job" "the release tests $target"
 done
 assert_contains "uses: ./.github/actions/test" "$test_job" "the release runs the shared test steps"
-assert_contains "workflows: [CI, Release desktop, Release iOS, Release Chrome]" "$(cat .github/workflows/retry.yml)" "jobs that got no runner are run again"
+assert_contains "workflows: [CI, Release Desktop, Release iOS, Release Chrome]" "$(cat .github/workflows/retry.yml)" "jobs that got no runner are run again"
 assert_contains "types: [requested, completed]" "$(cat .github/workflows/retry.yml)" "a run is watched from its start"
 assert_contains "bash scripts/release/release.sh watch" "$(cat .github/workflows/retry.yml)" "jobs that wait too long for a runner are queued again"
 assert_contains "scripts/ci/test-workspace.sh core" "$tests" "release and CI share Rust test selection"

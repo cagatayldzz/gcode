@@ -2,7 +2,7 @@
 # which the updater and the download links read. Started by hand or by `release.sh desktop`. It tests the commit it releases
 # itself and never asks how the CI or Security runs of a push ended.
 
-name: Release desktop
+name: Release Desktop
 run-name: Release - desktop
 
 on:

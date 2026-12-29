@@ -2,7 +2,7 @@
 
 ## Releasing
 
-The desktop app, the iOS app and the Chrome extension are released on their own, by the **Release desktop**, **Release iOS** and
+The desktop app, the iOS app and the Chrome extension are released on their own, by the **Release Desktop**, **Release iOS** and
 **Release Chrome** workflows: open one under **Actions** and choose **Run workflow**. `bun run release`, `bun run release ios` and
 `bun run release chrome` request the same for the **pushed default branch**.
 
