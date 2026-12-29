@@ -241,7 +241,7 @@ const PROJECT_LIST_MAX_HEIGHT: Pixels = px(560.);
 const BAR_BORDER: Pixels = px(1.);
 
 /// The space between the Git bar and the branch menu that floats under it.
-const MENU_GAP: Pixels = px(4.);
+pub(crate) const MENU_GAP: Pixels = px(4.);
 
 /// How far back the co-author suggestions look, and how many people they name.
 pub(crate) const RECENT_COMMITS_FOR_AUTHORS: usize = 500;
@@ -607,6 +607,8 @@ pub struct Workspace {
   navigator_hidden_providers: HashSet<String>,
   /// Whether the list of threads shows the archived conversations instead of the active ones.
   navigator_archived: bool,
+  /// How many done threads have a row; *Show more* raises it.
+  navigator_done_limit: usize,
   /// The last change of a conversation's place, offered in a notification to be taken back for a few seconds.
   navigator_undo: Option<navigator::Undo>,
   _navigator_undo_expiry: Option<Task<()>>,

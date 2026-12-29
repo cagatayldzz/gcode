@@ -37,7 +37,7 @@ current commit (`ws_git::part_line_counts`). Where its lines build on another's 
 choose, add or manage.
 
 **Header actions** (`HeaderActions` in `workspace/status_footer.rs`). At the right of a conversation's header, in a quiet color: its
-branch (a click renames it) and **Git Action**, whose menu opens under it with every git step (**Commit**, **Pull**, **Commit &
+branch (a click renames it) and **Git**, whose menu opens under it with every git step (**Commit**, **Pull**, **Commit &
 push**, **Push to branch…**, **Create pull request**, **Create Branch**, and **Merge pull request** once there is a request; a step
 that cannot be taken is greyed out), with **Fix conflicts** before it while a pull request conflicts with its base; then the
 project's local servers while there are any, and the project's actions as one **Action** button, with the last one run's icon, whose menu runs,

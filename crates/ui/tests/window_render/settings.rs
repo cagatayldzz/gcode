@@ -411,6 +411,8 @@ fn the_sections_of_the_backup_page_open_and_close(cx: &mut TestAppContext) {
   draw_every_window(cx);
   cx.update_window(handle, |_, window, cx| {
     let shows = |window: &gpui_kit::Window, part: &str| window.elements().iter().any(|element| format!("{:?}", element.path()).contains(part));
+    window.render_frame(cx);
+    assert!(shows(window, "backup-secrets"), "the secrets switch is seen without opening a section");
     for (section, inside) in [("backup-options", "backup-newest"), ("backup-included", "backup-history")] {
       window.render_frame(cx);
       assert!(!shows(window, inside), "{section} starts closed");
@@ -506,4 +508,34 @@ fn the_archive_page_restores_a_ticked_conversation_and_opens_another(cx: &mut Te
   assert!(!shown(cx, "archive-pick-8"), "Settings gave way to the conversation");
   let saved: serde_json::Value = serde_json::from_str(&ws_conversation::saved_text(&data.path().join("conversations"), "8").unwrap()).unwrap();
   assert_eq!(saved["archived"], true, "reading it does not bring it back");
+}
+
+/// A project with many archived conversations lists one page of them and the next one when asked.
+#[gpui_kit::test]
+fn the_archive_page_lists_a_long_project_a_page_at_a_time(cx: &mut TestAppContext) {
+  let others: Vec<_> = (100..125).map(|id| serde_json::json!({ "id": id.to_string(), "title": "Ticket", "archived": true, "updated": id })).collect();
+  let (_data, _repository, handle) = open_project_with_threads(cx, serde_json::json!({ "archived": true, "updated": 1 }), &others);
+  cx.dispatch_action(handle, ws_ui::OpenSettings);
+  draw_every_window(cx);
+  show_settings_page(cx, handle, "Archive");
+  cx.run_until_parked();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("archive-pick-100").is_some(), "the first page is listed");
+    assert!(window.try_find("archive-pick-7").is_none(), "the oldest one waits for the next page");
+    // The button is under the last row, so the page is scrolled to its end first.
+    let down = gpui_kit::ScrollDelta::Pixels(gpui_kit::point(gpui_kit::px(0.), gpui_kit::px(-4000.)));
+    window.scroll("settings-body", down, cx);
+    window.render_frame(cx);
+    window.click("archive-more-project", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("archive-pick-7").is_some(), "the next page is listed");
+    assert!(window.try_find("archive-more-project").is_none(), "nothing is left to list");
+  })
+  .unwrap();
 }

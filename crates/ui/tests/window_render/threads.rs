@@ -558,6 +558,59 @@ fn a_long_thread_list_has_a_scrollbar(cx: &mut TestAppContext) {
   .unwrap();
 }
 
+/// Only the latest done threads have a row at first, and *Show more* adds the next ones until all are listed.
+#[gpui_kit::test]
+fn done_threads_are_listed_a_few_at_a_time(cx: &mut TestAppContext) {
+  use gpui_kit::test::TestQueryExt as _;
+
+  let data = scratch_data_dir();
+  let project = data.path().join("project");
+  fs::create_dir_all(data.path().join("conversations")).unwrap();
+  fs::create_dir_all(&project).unwrap();
+  fs::write(data.path().join("projects.json"), serde_json::json!({ "projects": [{ "path": project }], "active": project }).to_string()).unwrap();
+  // Two pages and a part of done threads; a window tall enough draws every one of the first page.
+  for id in 1..=25 {
+    let saved = serde_json::json!({
+      "id": id.to_string(), "project": project, "folder": project, "title": format!("Thread {id}"), "assistant": "claude",
+      "marked_done": true,
+      "items": [{ "kind": "user", "text": "Hello", "at": id }, { "kind": "reply", "text": "Done", "at": id }],
+    });
+    fs::write(data.path().join(format!("conversations/{id}.json")), saved.to_string()).unwrap();
+  }
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  draw_every_window(cx);
+  let handle = cx.windows()[0];
+  cx.update_window(handle, |_, window, cx| window.click("activity-toggle", cx)).unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    let rows = |window: &gpui_kit::Window| {
+      let paths = window.elements().into_iter().map(|element| format!("{:?}", element.path()));
+      paths.filter(|path| path.contains("nav-session-chat-")).count()
+    };
+    let first = rows(window);
+    assert!(window.try_find("navigator-show-more").is_some(), "the rest is offered");
+    // The button is under the last card, so the list is scrolled to its end first.
+    let card = window.elements().into_iter().find(|element| format!("{:?}", element.path()).contains("nav-session-chat-")).unwrap();
+    let wheel = gpui_kit::ScrollEvent {
+      position: card.bounds().center(),
+      delta: gpui_kit::ScrollDelta::Pixels(gpui_kit::point(gpui_kit::px(0.), gpui_kit::px(-10_000.))),
+      ..Default::default()
+    };
+    window.dispatch_event(gpui_kit::InputEvent::to_platform_input(wheel), cx);
+    window.render_frame(cx);
+    window.click("navigator-show-more", cx);
+    window.render_frame(cx);
+    assert!(rows(window) > first, "more threads have a row");
+  })
+  .unwrap();
+}
+
 /// The thread column lists the threads of the projects the profile's project menu shows, and those of no project: the saved
 /// conversations are shared by every profile, so a project this profile does not list keeps its threads out.
 #[gpui_kit::test]
@@ -1004,7 +1057,7 @@ fn an_untrusted_project_starts_no_assistant(cx: &mut TestAppContext) {
   }
 }
 
-// The status filter is a menu that closes at each choice; a second status is ticked by opening it again, and both stay.
+// The status filter stays open while choices are made, so a second status is ticked without opening it again, and both stay.
 #[gpui_kit::test]
 fn the_status_filter_keeps_the_statuses_ticked_one_after_another(cx: &mut TestAppContext) {
   let (_data, handle) = open_window_with_project_trust(cx, true);
@@ -1014,17 +1067,25 @@ fn the_status_filter_keeps_the_statuses_ticked_one_after_another(cx: &mut TestAp
   })
   .unwrap();
   draw_every_window(cx);
-  // The archive is the first row and the statuses follow it: "Working" is the second, "Done" the fifth.
-  for keys in ["down down enter", "down down down down down enter"] {
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("navigator-status-filter", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  for row in ["session-filter-status-Working", "session-filter-status-Done"] {
     cx.update_window(handle, |_, window, cx| {
       window.render_frame(cx);
-      window.click("navigator-status-filter", cx);
+      window.click(row, cx);
     })
     .unwrap();
     draw_every_window(cx);
-    cx.simulate_keystrokes(handle, keys);
-    draw_every_window(cx);
   }
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("session-filter-menu").is_some(), "the filter is still open");
+  })
+  .unwrap();
 }
 
 // The rail opens the Automations page, which offers the ready-made automations.
@@ -1818,16 +1879,19 @@ fn the_filter_takes_an_assistant_out_of_the_thread_list(cx: &mut TestAppContext)
   .unwrap();
   draw_every_window(cx);
   assert!(listed(cx));
-  // The only assistant is the menu's last row. The menu opens on its ticked row, so the row is reached by its place at the end
-  // rather than by a number of steps down.
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("navigator-status-filter", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  // The panel stays open, so the same row takes the assistant out and puts it back.
   for shown in [false, true] {
     cx.update_window(handle, |_, window, cx| {
       window.render_frame(cx);
-      window.click("navigator-status-filter", cx);
+      window.click("session-filter-provider-claude", cx);
     })
     .unwrap();
-    draw_every_window(cx);
-    cx.simulate_keystrokes(handle, "end enter");
     draw_every_window(cx);
     assert_eq!(listed(cx), shown);
   }
@@ -1847,6 +1911,36 @@ fn the_rail_opens_the_inbox(cx: &mut TestAppContext) {
     window.render_frame(cx);
     assert!(window.try_find("inbox-add-connection").is_some());
     assert!(window.try_find("inbox-refresh").is_some() || window.try_find("inbox-mark-read").is_some());
+  })
+  .unwrap();
+}
+
+// The inbox's filter is a panel whose groups start folded, and it stays open while choices are made in it.
+#[gpui_kit::test]
+fn the_inbox_filter_unfolds_its_groups_and_stays_open(cx: &mut TestAppContext) {
+  let (_data, handle) = open_window_with_project_trust(cx, true);
+  // Each press is drawn before the next one looks for its row.
+  let press = |cx: &mut TestAppContext, id: &'static str| {
+    cx.update_window(handle, |_, window, cx| {
+      window.render_frame(cx);
+      window.click(id, cx);
+    })
+    .unwrap();
+    draw_every_window(cx);
+  };
+  press(cx, "inbox-view");
+  press(cx, "inbox-filter-menu");
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("inbox-filter-group-Status").is_some());
+    assert!(window.try_find("inbox-filter-state-Closed").is_none(), "the group starts folded");
+  })
+  .unwrap();
+  press(cx, "inbox-filter-group-Status");
+  press(cx, "inbox-filter-state-Closed");
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("inbox-filter-state-Closed").is_some(), "the filter is still open");
   })
   .unwrap();
 }

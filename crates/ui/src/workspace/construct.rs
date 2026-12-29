@@ -195,6 +195,7 @@ impl Workspace {
       navigator_period: Default::default(),
       navigator_hidden_providers: HashSet::new(),
       navigator_archived: false,
+      navigator_done_limit: super::navigator_sessions::DONE_PAGE,
       navigator_undo: None,
       _navigator_undo_expiry: None,
       // The approved ones are out of the way until asked for.

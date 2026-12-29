@@ -127,7 +127,8 @@ impl Workspace {
   pub(super) fn pick_thread(&mut self, chat: &Entity<Chat>, modifiers: Modifiers, window: &mut Window, cx: &mut Context<Self>) -> bool {
     if modifiers.shift {
       let listed: Vec<Entity<Chat>> = self
-        .listed_sessions(cx)
+        .shown_sessions(cx)
+        .0
         .into_iter()
         .filter_map(|session| match session.target {
           Target::Chat(chat) => Some(chat),

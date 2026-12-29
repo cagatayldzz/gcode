@@ -99,7 +99,7 @@ impl Chat {
       .cursor_pointer()
       // Marked like the servers button beside it; the spinner of a push takes the icon's place.
       .icon(Icon::empty().path("icons/git-branch.svg"))
-      .label(tr("componentsGitAction"))
+      .label(tr("commonGit"))
       .dropdown_caret(true)
       .loading(self.conversation.pushing)
       .native_dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {

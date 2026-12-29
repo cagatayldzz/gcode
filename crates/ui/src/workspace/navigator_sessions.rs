@@ -14,9 +14,12 @@ use gpui_kit::component::{
   input::Input,
   menu::PopupMenuItem,
 };
-use gpui_kit::component::{hover_card::HoverCard, popover::Popover, ThemeStyled as _};
+use gpui_kit::component::{hover_card::HoverCard, popover::Popover, spinner::Spinner, ThemeStyled as _};
 use gpui_kit::Anchor;
 use ws_conversation::Status;
+
+/// How many done threads the list shows at first, and how many more each press of *Show more* adds.
+pub(super) const DONE_PAGE: usize = 10;
 
 impl Workspace {
   /// The column: the header, then the cards in one scrolling list.
@@ -305,6 +308,40 @@ impl Workspace {
     sessions
   }
 
+  /// The listed sessions that have a row, and whether done ones were left out. The done ones pile up, so only the latest begun
+  /// have a row until more are asked for; the open conversation keeps its row wherever it stands. A range of picked threads is
+  /// taken from these too, so that it never reaches a thread that is out of sight.
+  pub(super) fn shown_sessions(&self, cx: &App) -> (Vec<Session>, bool) {
+    let mut sessions = self.listed_sessions(cx);
+    let all = sessions.len();
+    let mut done = 0;
+    sessions.retain(|session| {
+      // Pinned ones were put where they are by the user, and what still runs or waits is not done.
+      if session.pinned || running(session) || !session.status.finished() {
+        return true;
+      }
+      done += 1;
+      done <= self.navigator_done_limit || matches!(&session.target, Target::Chat(chat) if self.shown_chat.as_ref() == Some(chat))
+    });
+    let hidden = sessions.len() < all;
+    (sessions, hidden)
+  }
+
+  /// The button under the list that gives the next done threads their rows.
+  fn render_more_threads(&self, cx: &mut Context<Self>) -> AnyElement {
+    let button = Button::new("navigator-show-more")
+      .ghost()
+      .small()
+      .cursor_pointer()
+      .label(tr("modelCardShowMore"))
+      .text_color(cx.theme().muted_foreground)
+      .on_click(cx.listener(|this, _, _, cx| {
+        this.navigator_done_limit += DONE_PAGE;
+        cx.notify();
+      }));
+    h_flex().flex_none().w_full().px_2().py_0p5().child(button).into_any_element()
+  }
+
   /// The cards of those sessions, under a heading for each group.
   fn render_session_cards(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
     // The days are those of the user's clock, read once for the whole list.
@@ -313,7 +350,8 @@ impl Workspace {
     // The list is sorted so that the threads of a group follow each other, so a heading goes wherever the group changes.
     let mut heading = None;
     let mut cards = Vec::new();
-    for session in self.listed_sessions(cx) {
+    let (sessions, hidden) = self.shown_sessions(cx);
+    for session in sessions {
       let group = group_of(&session, now, &zone);
       if heading != Some(group) {
         heading = Some(group);
@@ -322,6 +360,9 @@ impl Workspace {
       // No line parts the cards: the room around them does, and the wrapper keeps the fill of a card inset and rounded.
       let card = self.render_session_card(session, cx);
       cards.push(div().flex_none().w_full().px_2().py_0p5().child(card).into_any_element());
+    }
+    if hidden {
+      cards.push(self.render_more_threads(cx));
     }
     cards
   }
@@ -378,6 +419,11 @@ impl Workspace {
         .test_support()
         .into_any_element(),
       SessionState::NeedsYou => Icon::empty().path("icons/circle-alert.svg").size_4().text_color(cx.theme().warning).into_any_element(),
+      // A git step on its way turns the same spinner as the Git button of the open conversation, so that the thread tells it
+      // from the list too. A busy assistant and a permission question come first.
+      SessionState::Done | SessionState::Idle if matches!(&target, Target::Chat(chat) if chat.read(cx).conversation.pushing) => {
+        h_flex().id("session-pushing").size_4().justify_center().child(Spinner::new().small()).test_support().into_any_element()
+      }
       SessionState::Done | SessionState::Idle => crate::components::status_icon(status, conflicted, cx).size_4().into_any_element(),
     };
     // Work that ended and was not looked at yet is marked with a blue dot.
@@ -408,7 +454,7 @@ impl Workspace {
         (Some(tr("commonReview").into()), crate::components::status_look(status, conflicted, cx).1)
       }
       _ if unread => (Some(tr("navUnread").into()), unread_tint),
-      _ if merged => (Some(tr("navMerged").into()), muted),
+      _ if merged => (Some(tr("viewMerged").into()), muted),
       _ => (None, muted),
     };
     let picked = matches!(&target, Target::Chat(chat) if self.picked.chats.contains(chat));
