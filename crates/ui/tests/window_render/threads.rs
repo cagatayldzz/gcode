@@ -1177,6 +1177,29 @@ fn running_an_automation_in_an_untrusted_project_asks_for_trust(cx: &mut TestApp
   .unwrap();
 }
 
+// The usage meter of a saved automation opens the accounts, and the one picked there is kept for its runs.
+#[gpui_kit::test]
+fn an_automation_keeps_the_account_picked_on_its_page(cx: &mut TestAppContext) {
+  let (_data, handle) = save_a_ready_made_automation(cx, true);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("footer-usage", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("footer-account-claude-builtin", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("footer-account-claude-builtin").is_none(), "picking closes the popover");
+  })
+  .unwrap();
+}
+
 /// Opens the Automations page of a window whose project is trusted or not, and saves a ready-made task there.
 fn save_a_ready_made_automation(cx: &mut TestAppContext, trusted: bool) -> (Scratch, gpui_kit::AnyWindowHandle) {
   use gpui_kit::component::WindowExt as _;
