@@ -2313,3 +2313,90 @@ fn runs_of_automations_stay_among_the_threads_once_they_end(cx: &mut TestAppCont
   }
   assert_eq!(listed(cx), 2, "the finished run stays in the list");
 }
+
+/// Where the cards of the listed conversations are, from the top down.
+fn chat_cards(cx: &mut TestAppContext, handle: gpui_kit::AnyWindowHandle) -> Vec<gpui_kit::Point<gpui_kit::Pixels>> {
+  use gpui_kit::test::TestQueryExt as _;
+  let mut cards = Vec::new();
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    // A card's own element is the one whose last id names it; what it holds is left out.
+    cards = window
+      .elements()
+      .into_iter()
+      .filter(|element| element.path().last().is_some_and(|id| format!("{id:?}").contains("nav-session-chat-")))
+      .map(|element| element.bounds().center())
+      .collect();
+  })
+  .unwrap();
+  cards.sort_by(|a, b| a.y.partial_cmp(&b.y).expect("cards have a place"));
+  cards
+}
+
+/// Presses the left button where a card is, which puts its conversation on screen.
+fn show_card(cx: &mut TestAppContext, handle: gpui_kit::AnyWindowHandle, point: gpui_kit::Point<gpui_kit::Pixels>) {
+  use gpui_kit::test::TestEventExt as _;
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.pointer_move(point, None, cx);
+    window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
+    window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+}
+
+/// Lets the shared look at the saved conversations run and its findings reach the window.
+fn look_for_saves(cx: &mut TestAppContext) {
+  cx.executor().advance_clock(std::time::Duration::from_secs(2));
+  draw_every_window(cx);
+}
+
+/// A conversation that another app deletes while it is on screen stays until the user leaves it, and one that is saved again
+/// before then is not removed at all.
+#[gpui_kit::test]
+fn a_conversation_deleted_elsewhere_leaves_the_list_once_it_is_off_screen(cx: &mut TestAppContext) {
+  let data = scratch_data_dir();
+  let project = data.path().join("project");
+  fs::create_dir(&project).unwrap();
+  let mut projects = ws_storage::ProjectList::default();
+  projects.add(project.clone());
+  projects.save(&data.path().join("projects.json")).unwrap();
+  let folder = data.path().join("conversations");
+  let conversations = [0, 1].map(|_| ws_conversation::Conversation::new(project.clone(), project.clone(), "claude"));
+  for conversation in &conversations {
+    ws_conversation::save(&folder, conversation).unwrap();
+  }
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    // Only an app whose assistants can outlive it looks for what others save.
+    ws_ui::enable_background_chats(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  let handle = open_saved_conversation(cx);
+  let cards = chat_cards(cx, handle);
+  assert_eq!(cards.len(), 2);
+
+  // The first card is on screen. Which conversation that is does not show, so both are deleted and saved again in turn.
+  for conversation in &conversations {
+    ws_conversation::remove(&folder, &conversation.id).unwrap();
+    look_for_saves(cx);
+    ws_conversation::save(&folder, conversation).unwrap();
+    look_for_saves(cx);
+  }
+  let other = chat_cards(cx, handle)[1];
+  show_card(cx, handle, other);
+  look_for_saves(cx);
+  assert_eq!(chat_cards(cx, handle).len(), 2, "what was saved again is not removed");
+
+  for conversation in &conversations {
+    ws_conversation::remove(&folder, &conversation.id).unwrap();
+  }
+  look_for_saves(cx);
+  assert_eq!(chat_cards(cx, handle).len(), 1, "the one on screen stays and the other leaves");
+  cx.dispatch_action(handle, ws_ui::ShowFullTerminal);
+  look_for_saves(cx);
+  assert_eq!(chat_cards(cx, handle).len(), 0, "it leaves once the user has left it");
+}
