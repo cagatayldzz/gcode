@@ -32,7 +32,7 @@ use gpui_kit::{
     scroll::ScrollableElement as _,
     slider::{Slider, SliderEvent, SliderState},
     switch::Switch,
-    v_flex, ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _,
+    v_flex, ActiveTheme as _, Disableable as _, Icon, Sizable as _,
   },
   *,
 };
@@ -492,29 +492,23 @@ impl SettingsWindow {
           .child(div().text_size(FONT_SIZE_SM).text_color(palette.text_secondary).child(page.description())),
       )
     });
-    v_flex()
-      .flex_1()
-      .min_w_0()
-      .h_full()
-      // The room at the right keeps the heading clear of the close button.
-      .child(div().flex_none().px_4().py_3().pr_12().border_b_1().border_color(palette.border).children(header))
-      .child(
-        div()
-          .flex_1()
-          .min_h_0()
-          .relative()
-          .child(
-            v_flex()
-              .id("settings-page")
-              .size_full()
-              .overflow_y_scroll()
-              .track_scroll(&self.page_scroll)
-              .p_4()
-              .gap_6()
-              .children(blocks.into_iter().map(|block| column().flex_none().child(block))),
-          )
-          .vertical_scrollbar(&self.page_scroll),
-      )
+    v_flex().flex_1().min_w_0().h_full().child(div().flex_none().px_4().py_3().border_b_1().border_color(palette.border).children(header)).child(
+      div()
+        .flex_1()
+        .min_h_0()
+        .relative()
+        .child(
+          v_flex()
+            .id("settings-page")
+            .size_full()
+            .overflow_y_scroll()
+            .track_scroll(&self.page_scroll)
+            .p_4()
+            .gap_6()
+            .children(blocks.into_iter().map(|block| column().flex_none().child(block))),
+        )
+        .vertical_scrollbar(&self.page_scroll),
+    )
   }
 
   /// The choice of interface language.
@@ -927,18 +921,11 @@ impl SettingsWindow {
 
 // The modal itself: the list of pages beside the chosen page.
 impl Render for SettingsWindow {
-  /// Draw the list beside the chosen page, with the close button over the corner.
+  /// Draw the list beside the chosen page.
   fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-    let close = Button::new("settings-close")
-      .ghost()
-      .small()
-      .icon(Icon::new(IconName::Close))
-      .tooltip(tr("commonCloseEsc"))
-      .on_click(|_, window, cx| window.dispatch_action(Box::new(crate::CloseSettings), cx));
     div()
       .id("settings-body")
       .test_support()
-      .relative()
       .size_full()
       .text_size(FONT_SIZE)
       // The arrows are unused by a one-line field, so from the search they walk the list of pages.
@@ -950,7 +937,6 @@ impl Render for SettingsWindow {
       }))
       .capture_action(cx.listener(|this, _: &Enter, window, cx| this.open_match(window, cx)))
       .child(h_flex().size_full().items_start().child(self.nav(cx)).child(self.page_view(window, cx)))
-      .child(div().absolute().top_2().right_4().child(close))
   }
 }
 

@@ -11,7 +11,7 @@ use gpui_kit::{
     h_flex,
     input::{Escape, Input},
     scroll::ScrollableElement as _,
-    v_flex, Icon, IconName,
+    v_flex, Icon, IconName, Sizable as _,
   },
   *,
 };
@@ -49,12 +49,18 @@ impl SettingsWindow {
     }
   }
 
-  /// The search field over the list of pages.
+  /// The close button and the search field over the list of pages.
   pub(super) fn nav(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let palette = colors(cx);
     let lines = lines(&self.query(cx));
     let empty = lines.is_empty();
     let search = self.search.clone();
+    let close = Button::new("settings-close")
+      .ghost()
+      .small()
+      .icon(Icon::new(IconName::Close))
+      .tooltip(tr("commonCloseEsc"))
+      .on_click(|_, window, cx| window.dispatch_action(Box::new(crate::CloseSettings), cx));
     let rows: Vec<AnyElement> = lines
       .into_iter()
       .enumerate()
@@ -80,9 +86,12 @@ impl SettingsWindow {
       .bg(palette.rail)
       .border_r_1()
       .border_color(palette.border)
+      // Closing sits in the top left corner, over the search, where the pointer starts in the list.
+      .child(h_flex().flex_none().px_3().pt_3().child(close))
       .child(
         div()
           .p_3()
+          .pt_2()
           // Escape first empties a search that holds something; an empty one lets it close Settings.
           .on_action(move |_: &Escape, window, cx| {
             if search.read(cx).value().is_empty() {
