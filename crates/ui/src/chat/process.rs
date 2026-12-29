@@ -501,13 +501,20 @@ impl Chat {
     {
       return true;
     }
-    // An idle assistant of this app knows nothing of what was said elsewhere; the next message resumes the session anew.
-    self.end_process();
+    // An idle assistant of this app knows nothing of what was said elsewhere; the next message resumes the session anew. A new
+    // title or place in the list is nothing it was told, so then it stays, and with it what it has cached.
+    let listing_only = current.differs_in_listing_only(&saved);
+    if !listing_only {
+      self.end_process();
+    }
     let current = &self.conversation;
     saved.working = current.working;
     (saved.limits, saved.limits_at) = (current.limits, current.limits_at);
-    self.unclear = saved.loose_files();
-    self.turn_parts = Default::default();
+    // What the running assistant has gathered goes with it.
+    if !listing_only {
+      self.unclear = saved.loose_files();
+      self.turn_parts = Default::default();
+    }
     self.conversation = saved;
     cx.emit(ChatEvent::Changed);
     cx.notify();

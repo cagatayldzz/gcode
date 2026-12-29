@@ -368,6 +368,9 @@ pub struct Conversation {
   /// Whether the pushed base resolves its issue, as far as the assistant was asked.
   #[serde(skip_serializing_if = "crate::IssueCheck::is_empty")]
   pub issue_check: crate::IssueCheck,
+  /// What was done about the issues its replies name as solved.
+  #[serde(skip_serializing_if = "crate::SolvedIssues::is_empty")]
+  pub solved: crate::SolvedIssues,
   /// The message being written; none while the box is empty.
   #[serde(skip_serializing_if = "Option::is_none")]
   pub unsent: Option<Unsent>,
@@ -430,6 +433,21 @@ pub struct Conversation {
 }
 
 impl Conversation {
+  /// Whether `other` differs at most in how the conversation is listed: its title and whether it is pinned, archived or marked as
+  /// done. Its assistant knows nothing of those, so its session can go on. What is not saved is not compared.
+  pub fn differs_in_listing_only(&self, other: &Self) -> bool {
+    // A new entry is the common change and tells without writing both transcripts out.
+    self.items.len() == other.items.len() && {
+      let unlisted = |conversation: &Self| {
+        let mut copy = conversation.clone();
+        copy.title = String::new();
+        (copy.pinned, copy.archived, copy.marked_done) = (false, false, false);
+        serde_json::to_value(copy).ok()
+      };
+      unlisted(self).is_some_and(|mine| Some(mine) == unlisted(other))
+    }
+  }
+
   /// An empty conversation in `folder` of `project`.
   pub fn new(project: PathBuf, folder: PathBuf, assistant: &str) -> Self {
     Self { id: new_id(), project, folder, assistant: assistant.to_string(), updated: now(), ..Self::default() }
@@ -656,6 +674,7 @@ impl Conversation {
     (self.branch, self.branch_name, self.adopted_at) = (None, None, None);
     (self.branch_named, self.branch_renamed, self.changed) = (false, false, false);
     (self.delivered, self.issue_stage, self.issue_check) = (None, None, crate::IssueCheck::default());
+    self.solved = Default::default();
     // A restore or a list of changes from the old folder must never be applied to the new one.
     self.checkpoints.clear();
     self.turn_changes.clear();
@@ -772,6 +791,17 @@ impl Conversation {
       _ => return None,
     };
     (self.issue_stage != Some(next)).then_some(next)
+  }
+
+  /// Which of `solved` no push has reached yet. The issue it was started from is left to its stages while they follow it.
+  pub fn unreported_issues(&self, solved: &BTreeSet<u64>) -> Vec<u64> {
+    let tracked = self.issue_stage.and_then(|_| self.named_issue());
+    solved.iter().copied().filter(|number| Some(*number) != tracked && !self.solved.reports.contains_key(number)).collect()
+  }
+
+  /// Whether nothing runs, asks or waits to reach the base, so that what it calls solved is what the folder holds.
+  pub fn settled_work(&self) -> bool {
+    !self.archived && !self.discarded && !self.working && !self.pushing && self.waiting.is_empty() && self.open_branch().is_none()
   }
 
   /// Whether it ever changed code: that was noted when its work stopped waiting, it has a branch, or its commands or writing

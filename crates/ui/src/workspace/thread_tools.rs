@@ -6,7 +6,7 @@ use serde_json::Value;
 /// How many conversations opened by one may be at work at once, so that a mistaken loop cannot use up the account's limit.
 const WORKING_LIMIT: usize = 5;
 
-// It lives here and not beside the browser tools because this module is built on every platform and those are not.
+// It lives here and not beside the browser tools because this module is built wherever the tools' socket is, and those only on macOS.
 /// The window that has the conversation, and its workspace.
 pub(super) fn window_of(conversation: &str, cx: &App) -> Option<(AnyWindowHandle, Entity<Workspace>)> {
   cx.windows().into_iter().find_map(|handle| {

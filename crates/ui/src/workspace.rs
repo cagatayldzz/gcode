@@ -83,6 +83,8 @@ mod browser_agent;
 #[cfg(target_os = "macos")]
 pub(crate) use browser_agent::run_browser_call;
 pub(crate) use system_alert::init as init_system_alerts;
+// The calls arrive over a socket that only Unix has, so elsewhere nothing would call into the conversation tools.
+#[cfg(unix)]
 pub(crate) use thread_tools::run_thread_call;
 mod browser_pane;
 mod browser_window;
@@ -129,6 +131,7 @@ mod issue_stages;
 /// The warning that the chosen account is close to its limit.
 mod limit_alert;
 mod patches;
+mod solved_issues;
 mod templates;
 mod video_preview;
 mod work_branches;
@@ -190,6 +193,7 @@ mod system_alert;
 mod terminals;
 mod thread_search;
 mod thread_selection;
+#[cfg(unix)]
 mod thread_tools;
 // The headings of the list of sessions, which fold their groups and act on them.
 mod thread_groups;
