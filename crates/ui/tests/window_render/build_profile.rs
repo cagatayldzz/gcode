@@ -32,7 +32,8 @@ fn measure_workspace_during_build(cx: &mut TestAppContext) {
   cx.dispatch_action(handle, ws_ui::ShowChangesPane);
   draw_every_window(cx);
   cx.update_window(handle, |_, window, cx| {
-    window.click_at("git-view-header", point(px(225.), px(16.)), cx);
+    // The graph is the third segment of the Git view switch; its place in pixels depends on the label widths.
+    window.within("git-view-switch").click(2usize, cx);
   })
   .unwrap();
   draw_every_window(cx);

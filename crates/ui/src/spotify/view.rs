@@ -81,7 +81,7 @@ impl Spotify {
       .child(control("spotify-toggle-play", icon, tooltip).on_click(cx.listener(|this, _, _, _| this.control("toggle"))))
       .child(control("spotify-next", "icons/skip-forward.svg", tr("spotifyNextTrack")).on_click(cx.listener(|this, _, _, _| this.control("next"))))
       .child(
-        control("spotify-repeat", repeat, tr("spotifyRepeat"))
+        control("spotify-repeat", repeat, tr("commonRepeat"))
           .selected(track.repeat != 0)
           .on_click(cx.listener(|this, _, _, cx| this.cycle_repeat(cx))),
       )

@@ -165,7 +165,7 @@ impl Workspace {
       let mark = crate::components::status_icon(status, false, cx);
       rows.push(choice(format!("session-filter-status-{status:?}"), mark, status.title().into(), chosen, toggle));
     }
-    rows.push(heading(tr("filterTime")));
+    rows.push(heading(tr("commonTime")));
     for period in Period::ALL {
       let pick = Rc::new(move |this: &mut Workspace| this.navigator_period = period);
       let chosen = self.navigator_period == period;

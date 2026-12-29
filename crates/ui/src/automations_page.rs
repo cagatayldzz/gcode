@@ -17,7 +17,6 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
   component::{
     button::{Button, ButtonVariants as _},
-    checkbox::Checkbox,
     empty::{Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyMediaVariant, EmptyTitle},
     h_flex,
     input::{Input, InputState, Textarea, TextareaState},
@@ -132,22 +131,52 @@ pub(crate) fn chat_agents(store: &Store, cx: &App) -> Vec<Assistant> {
   enabled(&store.preferences(cx).agents).into_iter().filter(|assistant| !assistant.chat.is_empty()).collect()
 }
 
-/// A bordered field with an icon that opens a menu of choices, each a value and the words shown for it. The chosen one is ticked.
-fn choice_button<T: Clone + PartialEq + 'static>(
+/// What a settings row says at its left: a muted icon and the name of the setting.
+fn row_name(icon: &'static str, title: &'static str, palette: &Colors) -> Div {
+  h_flex()
+    .flex_none()
+    .gap_2()
+    .items_center()
+    .child(Icon::empty().path(icon).size_4().text_color(palette.text_secondary))
+    .child(div().text_color(palette.text_secondary).child(title))
+}
+
+/// A settings row that opens a menu of choices, each a value and the words shown for it. The whole row is the button, with the
+/// name of the setting at the left and the chosen value at the right, and the chosen one is ticked.
+fn choice_row<T: Clone + PartialEq + 'static>(
   id: &'static str,
   icon: &'static str,
+  title: &'static str,
   choices: Vec<(T, SharedString)>,
   current: T,
+  palette: &Colors,
   choose: impl Fn(T, &mut App) + Clone + 'static,
 ) -> impl IntoElement {
-  let label = choices.iter().find(|(value, _)| *value == current).map(|(_, label)| label.clone()).unwrap_or_default();
-  Button::new(id).outline().w_full().icon(Icon::empty().path(icon)).label(label).dropdown_caret(true).native_dropdown_menu(move |mut menu, _, _| {
-    for (value, label) in &choices {
-      let (choose, value, checked) = (choose.clone(), value.clone(), *value == current);
-      menu = menu.item(PopupMenuItem::new(label.clone()).checked(checked).on_click(move |_, _, cx| choose(value.clone(), cx)));
-    }
-    menu
-  })
+  let value = choices.iter().find(|(value, _)| *value == current).map(|(_, label)| label.clone()).unwrap_or_default();
+  // The words are children rather than the button's label, so the label read aloud has to be given.
+  let said = format!("{title}: {value}");
+  let words = h_flex()
+    .flex_1()
+    .min_w_0()
+    .gap_3()
+    .items_center()
+    .justify_between()
+    .child(row_name(icon, title, palette))
+    .child(div().min_w_0().truncate().child(value));
+  Button::new(id).ghost().w_full().h_9().px_2().accessibility_label(said).child(words).dropdown_caret(true).native_dropdown_menu(
+    move |mut menu, _, _| {
+      for (value, label) in &choices {
+        let (choose, value, checked) = (choose.clone(), value.clone(), *value == current);
+        menu = menu.item(PopupMenuItem::new(label.clone()).checked(checked).on_click(move |_, _, cx| choose(value.clone(), cx)));
+      }
+      menu
+    },
+  )
+}
+
+/// The bordered box that holds settings rows which belong together.
+fn rows(palette: &Colors) -> Div {
+  v_flex().p_1().gap_0p5().rounded_lg().border_1().border_color(palette.border)
 }
 
 /// A ready-made task as a card: its icon, its name and how often it runs.
@@ -166,11 +195,6 @@ fn template_card(template: &Template, palette: &Colors) -> Button {
     .justify_start()
     .accessibility_label(tr(&template.name).to_string())
     .child(h_flex().w_full().gap_2().items_center().child(icon_tile(template.icon.clone(), None, palette)).child(words))
-}
-
-/// A control under the words that say what it is for.
-fn field(title: &'static str, control: impl IntoElement) -> Div {
-  v_flex().gap_1().min_w_0().child(Label::new(title).text_size(FONT_SIZE_SM).font_weight(FontWeight::SEMIBOLD)).child(control)
 }
 
 /// One step of the task: its icon on the line, and beside it the title over the control.
@@ -402,8 +426,8 @@ impl AutomationForm {
     Stepper::new("automation-steps").vertical().selected_index(current).items(templates.into_iter().chain([name, prompt]))
   }
 
-  /// How often, then the day and the time where they mean something for that choice, then when that makes it run next. The
-  /// choices are menus, one under the other, so that they fit the narrow column.
+  /// How often, then the day and the time where they mean something for that choice, and whether the runs share a conversation,
+  /// as rows of one box. Under the box is when that makes it run next.
   fn render_schedule(&self, cx: &mut Context<Self>) -> Div {
     let palette = colors(cx);
     // A single run comes first and stands for no period; the periods follow, shortest first.
@@ -412,15 +436,36 @@ impl AutomationForm {
       .collect();
     // A single run keeps the period chosen before it, in case repeating is picked again.
     let set_often = Self::setter(cx, |this, value: Option<Every>| (this.repeat, this.every) = (value.is_some(), value.unwrap_or(this.every)));
-    let often = choice_button("automation-every", "icons/calendar-clock.svg", periods, self.repeat.then_some(self.every), set_often);
+    let often =
+      choice_row("automation-every", "icons/calendar-clock.svg", tr("commonRepeat"), periods, self.repeat.then_some(self.every), &palette, set_often);
     let weekdays = (self.repeat && self.every == Every::Week).then(|| {
       let days = (0i8..).zip(WEEKDAYS).map(|(day, name)| (day, SharedString::from(tr(name)))).collect();
       let set_day = Self::setter(cx, |this, value| this.weekday = value);
-      choice_button("automation-weekday", "icons/calendar-days.svg", days, self.weekday, set_day)
+      choice_row("automation-weekday", "icons/calendar-days.svg", tr("autoDay"), days, self.weekday, &palette, set_day)
     });
-    // The Kit's time field, with the soft fill and border of the form's other fields.
-    let time = (!self.repeat || !self.every.within_day())
-      .then(|| TimeField::new(&self.time).bg(crate::theme::raised(palette.surface_alt, cx)).border_color(palette.border));
+    // The Kit's time field, with the soft fill and border of the form's other fields, at the end of its row.
+    let time = (!self.repeat || !self.every.within_day()).then(|| {
+      let field = TimeField::new(&self.time).small().w_24().bg(crate::theme::raised(palette.surface_alt, cx)).border_color(palette.border);
+      h_flex().h_9().px_2().items_center().justify_between().child(row_name("icons/clock.svg", tr("commonTime"), &palette)).child(field)
+    });
+    // Only a repeating automation has earlier runs to go on from.
+    let same = self.repeat.then(|| {
+      let set = Self::setter(cx, |this, value| this.same_conversation = value);
+      let switch = Switch::new("automation-same")
+        .accessibility_label(tr("autoKeepOne"))
+        .checked(self.same_conversation)
+        .on_click(move |value, _, cx| set(*value, cx));
+      // The hint belongs to the switch, so it stays in its row, under the words and in line with them.
+      v_flex()
+        .p_2()
+        .gap_1()
+        .border_t_1()
+        .border_color(palette.border)
+        .child(
+          h_flex().gap_2().items_center().justify_between().child(row_name("icons/message-square.svg", tr("autoKeepOne"), &palette)).child(switch),
+        )
+        .child(div().pl_6().text_size(FONT_SIZE_SM).text_color(palette.text_secondary).child(tr("autoKeepOneHint")))
+    });
     let next = match self.scheduled(cx) {
       Ok(automation) => {
         let mut said = next_run_label(&automation);
@@ -435,7 +480,8 @@ impl AutomationForm {
       }
       Err(reason) => Label::new(reason).text_color(cx.theme().danger),
     };
-    v_flex().gap_2().child(often).children(weekdays).children(time).child(next.text_size(FONT_SIZE_SM))
+    let settings = rows(&palette).child(often).children(weekdays).children(time).children(same);
+    v_flex().gap_2().child(settings).child(next.px_2().text_size(FONT_SIZE_SM))
   }
 
   /// Keeps the written automation and leaves the editor.
@@ -461,25 +507,30 @@ impl AutomationForm {
     let id = automation.id.clone();
     update_agents(&self.store, cx, |agents| match agents.automations.iter_mut().find(|other| other.id == automation.id) {
       // Runs may have started or ended while the form was open: the history is the saved one, and an edit calls off a waiting retry.
-      Some(other) => *other = Automation { runs: std::mem::take(&mut other.runs), retry_at: 0, ..automation },
+      Some(other) => {
+        // The account is chosen on the page, maybe while the form was open, so the saved one stays unless the agent changed.
+        let account = if other.agent == automation.agent { std::mem::take(&mut other.account) } else { String::new() };
+        *other = Automation { runs: std::mem::take(&mut other.runs), retry_at: 0, account, ..automation };
+      }
       None => agents.automations.push(automation),
     });
     cx.emit(FormEvent::Saved(id));
   }
 }
 
-// Draw the editor: its title and buttons stay on top, and below them the task, with the agent and the schedule beside it.
+// Draw the editor: its title stays on top, and below it the task, closed by its buttons, with the agent and the schedule beside it.
 impl Render for AutomationForm {
   fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let palette = colors(cx);
     let agents = chat_agents(&self.store, cx);
     let projects = self.projects.iter().map(|(path, name)| (path.clone(), name.clone().into())).collect();
     let set_project = Self::setter(cx, |this, value| this.project = value);
-    let project = choice_button("automation-project", "icons/folder.svg", projects, self.project.clone(), set_project);
+    let project =
+      choice_row("automation-project", "icons/folder.svg", tr("projectModalProject"), projects, self.project.clone(), &palette, set_project);
     let names = agents.iter().map(|assistant| (assistant.id.clone(), assistant.name.clone().into())).collect();
     // Another agent has other models, so its choices start over.
     let set_agent = Self::setter(cx, |this, value| (this.agent, this.model, this.effort) = (value, String::new(), String::new()));
-    let agent = choice_button("automation-agent", "icons/bot.svg", names, self.agent.clone(), set_agent);
+    let agent = choice_row("automation-agent", "icons/bot.svg", tr("toolStepsAgent"), names, self.agent.clone(), &palette, set_agent);
     let chosen = agents.iter().find(|assistant| assistant.id == self.agent);
     // The empty value keeps what new conversations ask for, and says which of the two it stands for.
     let choices = |usual: &str, list: Option<&Vec<crate::assistants::Choice>>| {
@@ -489,42 +540,30 @@ impl Render for AutomationForm {
     };
     let set_model = Self::setter(cx, |this, value| this.model = value);
     let models = choices("Default model", chosen.map(|assistant| &assistant.models));
-    let model = choice_button("automation-model", "icons/box.svg", models, self.model.clone(), set_model);
+    let model = choice_row("automation-model", "icons/box.svg", tr("commonModel"), models, self.model.clone(), &palette, set_model);
     let set_effort = Self::setter(cx, |this, value| this.effort = value);
     let efforts = choices("Default reasoning", chosen.map(|assistant| &assistant.efforts));
-    let effort = choice_button("automation-effort", "icons/brain.svg", efforts, self.effort.clone(), set_effort);
+    let effort = choice_row("automation-effort", "icons/brain.svg", tr("autoReasoning"), efforts, self.effort.clone(), &palette, set_effort);
     let title = if self.original.is_some() { tr("autoEditAutomation") } else { tr("autoNewAutomation") };
     // A saved automation already has its task, so the ready-made ones are only for a new one.
     let templates = if self.original.is_none() { self.render_templates(&palette, cx) } else { None };
-    let runner = v_flex()
-      .gap_2()
-      .child(field(tr("projectModalProject"), project))
-      .child(field(tr("toolStepsAgent"), agent))
-      .child(field(tr("commonModel"), model))
-      .child(field(tr("autoReasoning"), effort));
-    // Only a repeating automation has earlier runs to go on from.
-    let same = self.repeat.then(|| {
-      let set = Self::setter(cx, |this, value| this.same_conversation = value);
-      v_flex()
-        .gap_1()
-        .child(
-          Checkbox::new("automation-same").label(tr("autoKeepOne")).checked(self.same_conversation).on_click(move |value, _, cx| set(*value, cx)),
-        )
-        .child(div().pl_6().text_size(FONT_SIZE_SM).text_color(palette.text_secondary).child(tr("autoKeepOneHint")))
-    });
+    let runner = rows(&palette).child(project).child(agent).child(model).child(effort);
     let missing = self.missing(cx);
     let save = if self.original.is_some() { tr("commonSave") } else { tr("automationsPageCreate") };
-    // What is still missing is said beside the button it disables.
     let header = h_flex()
       .flex_none()
       .h_10()
-      .gap_2()
       .px_4()
       .items_center()
       .border_b_1()
       .border_color(palette.border)
-      .child(div().flex_none().font_weight(FontWeight::SEMIBOLD).child(title))
-      .child(div().flex_1().min_w_0().truncate().text_right().text_size(FONT_SIZE_SM).text_color(palette.text_secondary).children(missing))
+      .child(div().font_weight(FontWeight::SEMIBOLD).child(title));
+    // The buttons close the task, under the instructions they keep. What is still missing is said beside the button it disables.
+    let actions = h_flex()
+      .pt_4()
+      .gap_2()
+      .items_center()
+      .child(div().flex_1().min_w_0().text_right().text_size(FONT_SIZE_SM).text_color(palette.text_secondary).children(missing))
       .child(
         Button::new("automation-cancel")
           .small()
@@ -540,14 +579,13 @@ impl Render for AutomationForm {
           .disabled(missing.is_some())
           .on_click(cx.listener(|this, _, window, cx| this.save(window, cx))),
       );
-    let schedule = v_flex().gap_3().child(self.render_schedule(cx)).children(same);
     // The task is written in a column of readable width in the middle of the room left of the settings.
-    let written = v_flex().w_full().max_w(rems(48.)).mx_auto().p_6().child(self.render_steps(templates, window, cx));
+    let written = v_flex().w_full().max_w(rems(48.)).mx_auto().p_6().child(self.render_steps(templates, window, cx)).child(actions);
     // Who runs it and when stay in a column of fixed width at the right. Each column scrolls on its own under the header.
     let settings =
       v_flex().id("automation-settings").w_80().flex_none().h_full().overflow_y_scroll().border_l_1().border_color(palette.border).child(
-        // Without boxes of their own: the column's line already sets these controls apart from the task.
-        v_flex().p_4().gap_6().child(titled(tr("toolStepsAgent"), runner)).child(titled(tr("backupPageSchedule"), schedule)),
+        // The first box needs no heading, as each of its rows names itself.
+        v_flex().p_4().gap_6().child(runner).child(titled(tr("backupPageSchedule"), self.render_schedule(cx))),
       );
     let columns =
       h_flex().flex_1().min_h_0().child(div().id("automation-fields").flex_1().min_w_0().h_full().overflow_y_scroll().child(written)).child(settings);
@@ -1058,7 +1096,9 @@ impl AutomationsPage {
       .text_color(muted)
       .child(fact(self.project_mark(&automation.project, cx), project.to_string()))
       .child(fact(small_icon("icons/calendar-clock.svg"), tr(schedule_label(&automation)).to_string()))
-      .child(fact(small_icon("icons/clock.svg"), next));
+      .child(fact(small_icon("icons/clock.svg"), next))
+      // The meter of the account the runs use, which opens the choice of another one.
+      .children(self.workspace.update(cx, |workspace, cx| workspace.render_automation_usage(&automation, cx)).ok().flatten());
     let (run, edited, removed) = (automation.clone(), automation.clone(), automation.clone());
     let (store, switched) = (self.store.clone(), automation.id.clone());
     let actions = h_flex()
