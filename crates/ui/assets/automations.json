@@ -1,32 +1,20 @@
 [
   {
-    "name": "Triage open issues",
+    "name": "Solve similar issues",
     "icon": "icons/circle-dot.svg",
     "every": "week",
-    "prompt": "Look through the open issues of this repository on its hosting service, using what the project documents for reading issues or else the service's command line program (for GitHub, `gh issue list`). Group the issues that share a cause or ask for the same thing. Take the largest or most pressing group and solve it as one piece of work in this conversation: say which issues it covers and why they belong together, then make the change and verify it. List the other groups you found, so that they can be taken next. Do not close or comment on issues."
+    "prompt": "Scan all open issues of this repository on its hosting service, using what the project documents for reading issues or else the service's command line program (for GitHub, `gh issue list`). Read every one of them and group those that are duplicates, share a cause or ask for the same thing. Solve the groups one after another, the most pressing first: say which issues the group covers and why they belong together, fix it at its cause and verify the fix before starting the next. At the end, list what was solved, and the groups that are left because they need a decision. Do not close or comment on issues. When no open issues are similar, say so and change nothing."
   },
   {
-    "name": "Plan milestones",
-    "icon": "icons/list-tree.svg",
-    "every": "week",
-    "prompt": "Plan the open issues of this repository into milestones. Use what the project documents for reading and changing issues, or else the service's command line program. Read every open issue and the existing milestones, then group the issues that have no milestone by shared goal, reusing a fitting milestone before creating one. Order the milestones by priority and by what depends on what, and number new titles so that the order shows. Give each new milestone a short description with its goal and the order of work inside it. Assign the issues, then check that none was left out and list the dependencies that cross the order. Leave issues that already have a milestone where they are. Do not invent due dates, and do not close, edit or comment on issues beyond setting their milestone. When every open issue already has a milestone, say so and change nothing."
-  },
-  {
-    "name": "Fix failing checks",
-    "icon": "icons/wrench.svg",
-    "every": "day",
-    "prompt": "Find out whether the latest CI runs of the default branch or the project's own checks fail. When they do, find the cause, fix it and verify the fix. When everything passes, say so and change nothing."
-  },
-  {
-    "name": "Check dependencies",
+    "name": "Update packages",
     "icon": "icons/package.svg",
     "every": "week",
-    "prompt": "Check this project's dependencies for newer versions and known vulnerabilities. Apply the updates that cannot break anything, run the checks, and list the ones that need a decision."
+    "prompt": "Find out which languages, tools, frameworks and packages this project uses, and look up the latest stable release of each in its official registry or release notes. Do not use alpha, beta, release candidate or nightly versions. Update everything that is behind, including major versions, and adapt the code to what changed. Run the project's checks after each larger update and keep only updates that pass. List what was updated from which version to which, and what was held back and why. When everything is current, say so and change nothing."
   },
   {
-    "name": "Clear out TODOs",
-    "icon": "icons/list-todo.svg",
+    "name": "Maintain the code",
+    "icon": "icons/wrench.svg",
     "every": "week",
-    "prompt": "Collect the TODO and FIXME notes in this project and group the related ones. Settle the most worthwhile group as one change and verify it. List what remains."
+    "prompt": "Maintain this project so that it stays sustainable. Review the code for upkeep (duplication, dead code, parts that are hard to follow, missing tests), performance, security and the idiomatic use of the languages and frameworks it is built with, following the project's own rules. Measure before optimizing. Fix the findings that matter most as small changes that keep behavior the same, unless the behavior is the fault, and run the project's checks after them. List what you changed and what still needs a decision. When nothing is worth changing, say so and change nothing."
   }
 ]
