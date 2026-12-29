@@ -316,9 +316,9 @@ fn the_footer_shows_the_five_hour_limit(cx: &mut TestAppContext) {
   }
 }
 
-/// The footer shows the limits of every connected agent, not only of the one new conversations use.
+/// The footer's meter tells about the selected agent only; its popover lists the accounts of every connected one.
 #[gpui_kit::test]
-fn the_footer_shows_every_connected_agent(cx: &mut TestAppContext) {
+fn the_footer_meters_the_selected_agent_and_lists_every_one(cx: &mut TestAppContext) {
   let data = scratch_data_dir();
   let mut preferences = ws_storage::Preferences { welcome_shown: true, ..Default::default() };
   preferences.agents.default_agent = "claude".into();
@@ -347,7 +347,7 @@ fn the_footer_shows_every_connected_agent(cx: &mut TestAppContext) {
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
     let said = window.find("footer-usage-said").value().map(ToString::to_string).unwrap_or_default();
-    assert!(said.starts_with("49%") && said.contains("; 21%"), "the footer tells about both agents: {said}");
+    assert!(said.starts_with("49%") && !said.contains("21%"), "the footer tells about the selected agent only: {said}");
     window.click("footer-usage", cx);
   })
   .unwrap();
@@ -1194,7 +1194,8 @@ fn save_a_ready_made_automation(cx: &mut TestAppContext, trusted: bool) -> (Scra
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
     assert!(window.try_find("automations-view").is_some());
-    window.click("automation-new-empty", cx);
+    // A ready-made task of the introduction opens the editor with everything a new automation needs.
+    window.click("automation-template-Triage open issues", cx);
   })
   .unwrap();
   draw_every_window(cx);
@@ -1202,8 +1203,6 @@ fn save_a_ready_made_automation(cx: &mut TestAppContext, trusted: bool) -> (Scra
     window.render_frame(cx);
     assert!(window.try_find("automation-save").is_some(), "the editor is on the page");
     assert!(!window.has_active_dialog(cx), "the editor is not a dialog");
-    // A ready-made task fills everything a new automation needs.
-    window.click("automation-template-Triage open issues", cx);
   })
   .unwrap();
   draw_every_window(cx);

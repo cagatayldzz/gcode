@@ -149,6 +149,24 @@ fn choice_button<T: Clone + PartialEq + 'static>(
   })
 }
 
+/// A ready-made task as a card: its icon, its name and how often it runs.
+fn template_card(template: &Template, palette: &Colors) -> Button {
+  let words = v_flex()
+    .min_w_0()
+    .items_start()
+    .child(div().w_full().truncate().child(tr(&template.name).to_string()))
+    .child(div().w_full().truncate().text_size(FONT_SIZE_SM).text_color(palette.text_secondary).child(tr(template.every.label())));
+  Button::new(SharedString::from(format!("automation-template-{}", template.name)))
+    .outline()
+    // The theme's thin line in place of the kit's control outline, which is too strong for a grid of cards.
+    .border_color(palette.border)
+    .h_auto()
+    .p_2()
+    .justify_start()
+    .accessibility_label(tr(&template.name).to_string())
+    .child(h_flex().w_full().gap_2().items_center().child(icon_tile(template.icon.clone(), None, palette)).child(words))
+}
+
 /// A control under the words that say what it is for.
 fn field(title: &'static str, control: impl IntoElement) -> Div {
   v_flex().gap_1().min_w_0().child(Label::new(title).text_size(FONT_SIZE_SM).font_weight(FontWeight::SEMIBOLD)).child(control)
@@ -354,22 +372,7 @@ impl AutomationForm {
     }
     let cards = templates.into_iter().map(|template| {
       let chosen = template.wrote(&written);
-      let words = v_flex()
-        .min_w_0()
-        .items_start()
-        .child(div().w_full().truncate().child(tr(&template.name).to_string()))
-        .child(div().w_full().truncate().text_size(FONT_SIZE_SM).text_color(palette.text_secondary).child(tr(template.every.label())));
-      Button::new(SharedString::from(format!("automation-template-{}", template.name)))
-        .outline()
-        // The theme's thin line in place of the kit's control outline, which is too strong for a grid of cards.
-        .border_color(palette.border)
-        .selected(chosen)
-        .h_auto()
-        .p_2()
-        .justify_start()
-        .accessibility_label(tr(&template.name).to_string())
-        .child(h_flex().w_full().gap_2().items_center().child(icon_tile(template.icon.clone(), None, palette)).child(words))
-        .on_click(cx.listener(move |this, _, window, cx| this.apply(template.clone(), window, cx)))
+      template_card(&template, palette).selected(chosen).on_click(cx.listener(move |this, _, window, cx| this.apply(template.clone(), window, cx)))
     });
     Some(div().grid().grid_cols(3).gap_2().children(cards))
   }
@@ -718,6 +721,20 @@ impl AutomationsPage {
     window.defer(cx, move |window, cx| focused.update(cx, |name, cx| name.focus(window, cx)));
   }
 
+  /// Opens the editor for a new automation filled from a ready-made task.
+  fn start_from(&mut self, template: Template, window: &mut Window, cx: &mut Context<Self>) {
+    self.edit(None, window, cx);
+    // No editor opens without a project and an agent to write one for.
+    let Some((form, _)) = self.draft.as_ref().filter(|_| self.writing) else { return };
+    form.update(cx, |form, cx| {
+      // A draft that was taken up again may hold the user's own words, which a task never replaces.
+      let written = form.prompt.read(cx).value();
+      if written.is_empty() || templates().iter().any(|template| template.wrote(&written)) {
+        form.apply(template, window, cx);
+      }
+    });
+  }
+
   /// Starts a run and shows its conversation in the panel.
   fn run(&mut self, automation: Automation, window: &mut Window, cx: &mut Context<Self>) {
     let workspace = self.workspace.clone();
@@ -973,25 +990,23 @@ impl AutomationsPage {
       .child(scrolling_row(list, &self.scroll, "automation-scrollbar", cx))
   }
 
-  /// What the right side says while no automation is chosen.
+  /// What the right side says while no automation is chosen: the ready-made tasks, each a start for a new one.
   fn render_introduction(&self, cx: &mut Context<Self>) -> AnyElement {
+    let palette = colors(cx);
+    let cards = templates().into_iter().map(|template| {
+      template_card(&template, &palette).on_click(cx.listener(move |this, _, window, cx| this.start_from(template.clone(), window, cx)))
+    });
     Empty::new()
       .size_full()
       .header(
         EmptyHeader::new()
           .media(EmptyMedia::new().with_variant(EmptyMediaVariant::Icon).child(Icon::empty().path("icons/clock.svg").size_4()))
           .title(EmptyTitle::new().child(tr("commonAutomations")))
-          .description(EmptyDescription::new().child(tr("autoPickAutomationList"))),
+          .description(EmptyDescription::new().child(tr("autoStartReadyMade"))),
       )
-      .child(
-        Button::new("automation-new-empty")
-          .small()
-          .primary()
-          .label(tr("autoNewAutomation"))
-          .on_click(cx.listener(|this, _, window, cx| this.edit(None, window, cx))),
-      )
+      .child(div().w_full().max_w(rems(40.)).grid().grid_cols(3).gap_2().children(cards))
       // Said here, where someone about to schedule their first one reads it.
-      .child(div().text_size(FONT_SIZE_SM).text_color(colors(cx).text_secondary).child(tr("autoAutomationsRun")))
+      .child(div().text_size(FONT_SIZE_SM).text_color(palette.text_secondary).child(tr("autoAutomationsRun")))
       .into_any_element()
   }
 
