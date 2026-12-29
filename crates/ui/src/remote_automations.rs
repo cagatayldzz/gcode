@@ -158,7 +158,7 @@ pub(crate) fn run(id: &str, cx: &mut App) -> Result<Value, String> {
   let ((window, workspace), automation) = find(id, cx)?;
   let started = window.update(cx, |_, window, cx| {
     workspace.update(cx, |this, cx| {
-      let chat = this.run_automation(automation, window, cx)?;
+      let chat = this.run_automation(automation, false, window, cx)?;
       let conversation = chat.read(cx).conversation.id.clone();
       Ok(json!({ "thread": conversation }))
     })

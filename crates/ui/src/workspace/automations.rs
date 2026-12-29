@@ -71,7 +71,7 @@ impl Workspace {
     });
     for automation in due {
       // A run that cannot start is noted in its history and said on screen.
-      let _ = self.run_automation(automation, window, cx);
+      let _ = self.run_automation(automation, false, window, cx);
     }
   }
 
@@ -152,13 +152,22 @@ impl Workspace {
 
   /// Starts a run the user asked for and shows its conversation.
   pub(crate) fn run_automation_now(&mut self, automation: Automation, window: &mut Window, cx: &mut Context<Self>) {
-    let Ok(chat) = self.run_automation(automation, window, cx) else { return };
+    let Ok(chat) = self.run_automation(automation, true, window, cx) else { return };
     self.show_chat(&chat, window, cx);
   }
 
   /// Starts one run: the automation's prompt, sent to a conversation in the folder of its project. Returns that conversation,
   /// or why the run could not start, which is also told in a notification.
-  pub(crate) fn run_automation(&mut self, automation: Automation, window: &mut Window, cx: &mut Context<Self>) -> Result<Entity<Chat>, String> {
+  ///
+  /// With `ask`, the user is at the screen: what was not agreed to yet is asked for, and the run starts once they agree. The
+  /// error is then empty, as nothing has failed.
+  pub(crate) fn run_automation(
+    &mut self,
+    automation: Automation,
+    ask: bool,
+    window: &mut Window,
+    cx: &mut Context<Self>,
+  ) -> Result<Entity<Chat>, String> {
     let agents = self.settings.read(cx).preferences.agents.clone();
     let name = automation.name.clone();
     let id = automation.id.clone();
@@ -200,9 +209,18 @@ impl Workspace {
       Some(chat) => chat.read(cx).conversation.mode.clone(),
       None => conversation.mode.clone(),
     };
-    // Nobody may be looking, so what was not agreed to is reported instead of asked for.
+    // A folder that is gone cannot be worked in, and asking to trust it would make no sense.
+    if !automation.project.is_dir() {
+      return Err(failed(self, tr("automationsProjectMissing"), window, cx));
+    }
     let unrestricted = unrestricted(&assistant.modes, mode.as_deref());
     match crate::trust_gate::needed(&self.settings.read(cx).trust, &automation.project, &automation.project, unrestricted) {
+      // Someone who pressed the button can answer, so nothing is noted as failed and the run starts over once they agree.
+      Some(permission) if ask => {
+        self.ask_permission(permission, move |this, window, cx| this.run_automation_now(automation.clone(), window, cx), window, cx);
+        return Err(String::new());
+      }
+      // Otherwise nobody may be looking, so what was not agreed to is reported instead of asked for.
       Some(Permission::Trust(_)) => {
         return Err(failed(self, tr("automationsTrustProject"), window, cx));
       }
