@@ -46,7 +46,7 @@ pub(super) struct Composer {
 
 impl Workspace {
   /// The assistants the project has not switched off.
-  fn enabled_assistants(&self, project: &Path, cx: &App) -> Vec<Assistant> {
+  pub(super) fn enabled_assistants(&self, project: &Path, cx: &App) -> Vec<Assistant> {
     let off = self.projects.projects.iter().find(|entry| entry.path == project).map(|entry| entry.disabled_assistants.clone()).unwrap_or_default();
     let allowed: Vec<Assistant> =
       enabled(&self.settings.read(cx).preferences.agents).into_iter().filter(|assistant| !off.contains(&assistant.id)).collect();

@@ -258,6 +258,10 @@ impl Workspace {
   fn navigator_sessions(&self, cx: &App) -> Vec<Session> {
     let wanted = self.navigator_query(cx);
     let mut sessions = self.sessions(cx);
+    // The texts kept for the search are only needed while there is one.
+    if wanted.is_empty() {
+      self.thread_search.clear();
+    }
     // The calendar is read once for the whole list.
     let (now, zone) = (jiff::Timestamp::now(), jiff::tz::TimeZone::system());
     sessions.retain(|session| {
@@ -267,7 +271,8 @@ impl Workspace {
         && session.archived == self.navigator_archived
         && self.navigator_period.holds(session.started, now, &zone)
         && !self.navigator_hidden_providers.contains(&session.assistant)
-        && (wanted.is_empty() || session.title.to_lowercase().contains(&wanted) || session.project.to_lowercase().contains(&wanted))
+        // Last, as it may read through a whole transcript.
+        && (wanted.is_empty() || self.thread_mentions(session, &wanted, cx))
     });
     sessions
   }
@@ -356,8 +361,9 @@ impl Workspace {
     cards
   }
 
-  /// One session on two lines: the mark of its status with its title, then its project's letter and name, pull request, branch, changed lines
-  /// and last update.
+  /// One session on up to three lines: the mark of its status with its title, then its project's letter and name with the last
+  /// update, then its pull request, the word that asks for attention, its branch and changed lines. A session with none of the
+  /// last has two lines.
   fn render_session_card(&self, session: Session, cx: &mut Context<Self>) -> AnyElement {
     let palette = colors(cx);
     let muted = cx.theme().muted_foreground;
@@ -418,7 +424,7 @@ impl Workspace {
     // Work that ended and was not looked at yet is marked with a blue dot.
     let unread = state == SessionState::Done;
     let unread_tint = cx.theme().blue;
-    // The word on the second line says what asks for attention: that it was not started yet, that it waits for the user, or that its
+    // The word on the third line says what asks for attention: that it was not started yet, that it waits for the user, or that its
     // answer is unread. A done card also says what became of its work, since one mark stands for merged, discarded and set aside.
     let conversation = match &target {
       Target::Chat(chat) => Some(&chat.read(cx).conversation),
@@ -464,9 +470,10 @@ impl Workspace {
     });
     // How long ago it last did anything, which the second line shows.
     let age = SharedString::from(age);
-    // The name beside the letter keeps a line with nothing else to say from standing empty between its two ends. It is capped,
-    // so that a long one leaves room for the branch.
-    let project_label = div().min_w_0().max_w_32().truncate().child(project_name.clone());
+    // The name beside the letter takes the room its line has left, and is cut only where it meets the last update.
+    let project_label = div().flex_1().min_w_0().truncate().child(project_name.clone());
+    // The third line is about the work of the thread; without any, the card stays on two lines rather than holding an empty one.
+    let has_work_line = pull_request.is_some() || corner.is_some() || branch.is_some() || changed_lines.is_some();
     // A command left running in the project's terminals, such as a development server, is told on its threads. A terminal's own
     // card already says so with the mark of its status.
     let terminal_runs = !matches!(target, Target::Terminal { .. }) && self.project_has_terminal_activity(&root, cx);
@@ -616,47 +623,58 @@ impl Workspace {
               .child(div().size_4().flex().flex_none().items_center().justify_center().child(mark))
               .child(div().flex_1().min_w_0().truncate().font_weight(FontWeight::MEDIUM).child(title)),
           )
-          // Under it the project, the pull request, the word that asks for attention and the branch at the left; the changed
-          // lines, the pin, the last update and the unread dot at the right edge.
+          // Under it the project at the left; the pin, the last update and the unread dot at the right edge.
           .child(
             h_flex()
               .gap_2()
               .items_center()
               .text_xs()
               .text_color(muted)
-              // In a box as wide as the status mark, so that both lines share one edge.
+              // In a box as wide as the status mark, so that the lines share one edge.
               .child(div().size_4().flex().flex_none().items_center().justify_center().child(project_mark))
               // Under the title's first letter, as the mark is under that of the status.
               .child(project_label)
               // Beside the project, since its terminals are shared by all of its threads.
               .when(terminal_runs, |line| line.child(crate::components::running_terminal_mark(terminal_tint)))
-              .children(pull_request)
-              .children(corner.map(|corner| div().min_w_0().truncate().text_color(corner_tint).child(corner)))
-              // It takes the room that is left, so that the branch is what gets cut in a narrow column.
-              .child(h_flex().flex_1().min_w_0().gap_1().items_center().children(branch.map(|branch| {
-                h_flex()
-                  .min_w_0()
-                  .gap_1()
-                  .items_center()
-                  .child(small_icon("icons/git-branch.svg", muted))
-                  .child(div().min_w_0().truncate().child(branch))
-              })))
-              // In the colors of the diff, as on the header's button.
-              .children(changed_lines.map(|(added, removed)| {
-                h_flex()
-                  .id("session-changed-lines")
-                  .test_support()
-                  .flex_none()
-                  .gap_1()
-                  .child(div().text_color(palette.new).child(format!("+{added}")))
-                  .child(div().text_color(palette.deleted).child(format!("-{removed}")))
-              }))
               .when(pinned, |line| line.child(div().id("session-pinned").test_support().flex_none().child(small_icon("icons/pin.svg", muted))))
               // The times of all cards end near one edge, so that they can be compared down the list.
               .child(div().id("session-updated").test_support().flex_none().child(age))
               // The dot closes the line, so that an unread card to review is told apart as well.
               .when(unread, |line| line.child(div().id("session-unread").test_support().flex_none().size_2().rounded_full().bg(unread_tint))),
-          ),
+          )
+          // Last the pull request, the word that asks for attention and the branch at the left; the changed lines at the right edge.
+          .when(has_work_line, |lines| {
+            lines.child(
+              h_flex()
+                .gap_2()
+                .items_center()
+                .text_xs()
+                .text_color(muted)
+                // An empty box as wide as the status mark, so that this line begins under the title as well.
+                .child(div().size_4().flex_none())
+                .children(pull_request)
+                .children(corner.map(|corner| div().min_w_0().truncate().text_color(corner_tint).child(corner)))
+                // It takes the room that is left, so that the branch is what gets cut in a narrow column.
+                .child(h_flex().flex_1().min_w_0().gap_1().items_center().children(branch.map(|branch| {
+                  h_flex()
+                    .min_w_0()
+                    .gap_1()
+                    .items_center()
+                    .child(small_icon("icons/git-branch.svg", muted))
+                    .child(div().min_w_0().truncate().child(branch))
+                })))
+                // In the colors of the diff, as on the header's button.
+                .children(changed_lines.map(|(added, removed)| {
+                  h_flex()
+                    .id("session-changed-lines")
+                    .test_support()
+                    .flex_none()
+                    .gap_1()
+                    .child(div().text_color(palette.new).child(format!("+{added}")))
+                    .child(div().text_color(palette.deleted).child(format!("-{removed}")))
+                })),
+            )
+          }),
       )
       .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| match &open_target {
         Target::Chat(chat) => {
