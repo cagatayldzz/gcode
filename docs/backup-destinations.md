@@ -1,10 +1,13 @@
 # Decision: remote destinations for backups
 
+**Changed since.** There is no destination folder to choose any more: backups are written to `backups/` in the data directory, and R2
+is the way to keep a copy off the computer. The comparison below is kept as it was decided.
+
 **Question.** Should the app push sealed backups to a remote itself (a private Git repository, S3-compatible storage or WebDAV), beyond writing
 to a folder?
 
 **Changed since.** A copy of the newest backup to a Cloudflare R2 bucket is built in (see [backup.md](backup.md#cloudflare-r2)). The folder
-stays the destination; R2 only mirrors what was written there, keeps one object, and follows the rules under "If a remote is added later".
+stays the destination; R2 only mirrors what was written there, keeps the backups that the folder's retention would, and follows the rules under "If a remote is added later".
 
 **Decision.** No remote is built in for now. The destination is a folder, and a folder the person already syncs (iCloud Drive, Dropbox, OneDrive, a NAS
 share, an external disk) reaches any remote through the client that person already trusts. The archive needs no change if a remote is added

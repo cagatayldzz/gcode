@@ -13,7 +13,7 @@ Language servers, Commits. *Agents*: Agents, Models, Skills, Usage. *Connections
 the language, notifications, keeping the computer awake, the question before quitting, the data folder, the welcome screen and
 the project's links; *Editor* saving; *Terminal* shell integration and history; *Commits* the message check and what
 follows a turn; *Keyboard shortcuts* every command with its key as the keymap has it. *Backup* shows the last backup and **Back up
-now**, then the folder and schedule; the other options, what is included and Cloudflare R2 open from their own lines.
+now**, then **Open folder** and the schedule; the other options, what is included and Cloudflare R2 open from their own lines.
 
 **The pages about what was done and what is kept.** *Profile* adds up a year of the session logs on this computer (tokens, streaks,
 a map of days). *Skills* lists the `SKILL.md` folders of Claude Code, Codex, `~/.agents` and the open project. *Connectors* adds and

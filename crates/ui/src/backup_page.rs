@@ -1,6 +1,6 @@
 //! The Backup page of Settings: what the last backup was, what is set up and what is not, then the copy in R2, when backups run and what they hold. Every choice is written to `backup_settings.json` as soon as it is made.
 
-use crate::settings_window::look::{badge, tile};
+use crate::settings_window::look::tile;
 use crate::strings::{tr, trf};
 use crate::{
   backup_service::{BackupEvent, BackupService},
@@ -16,7 +16,6 @@ use gpui_kit::{
     h_flex,
     input::InputState,
     label::Label,
-    spinner::Spinner,
     switch::Switch,
     v_flex, ActiveTheme as _, Disableable as _, Icon, Sizable as _,
   },

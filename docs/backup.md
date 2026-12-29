@@ -8,14 +8,14 @@ is made from **Settings → Backup**, from the command palette (**Backup: Back U
 
 - **By hand.** Settings → Backup → **Back up now**, or `ws-cli backup create`. The tool writes `./<name>-backup-<date>.json` unless you give
   `--output`. Add `--include-secrets` to seal the secrets under a password (and `--recovery-key` for a second way to open them).
-- **Automatically.** Choose a destination folder in Settings → Backup (a cloud folder found on this computer is one press; the app
-  writes a small file there to check the permission), then a schedule (daily or weekly), a backup when the app quits, or one a few
+- **Automatically.** Choose a schedule in Settings → Backup (daily or weekly, weekly by default), a backup when the app quits, or one a few
   minutes after settings, projects or secrets change. The work runs on a background thread owned by the app, so typing and opening files do not wait
-  for it. A folder you already sync (iCloud Drive, Dropbox, a NAS, an external disk) is a good destination: the file is written under a hidden name
-  and renamed when complete, so a sync client never uploads half an archive.
+  for it. The file is written under a hidden name and renamed when complete.
+- **Where they are.** Automatic backups go to `backups/` in the data directory; there is no folder to choose. **Open folder** shows it. A copy
+  on the same disk does not survive losing the computer, so set up [Cloudflare R2](#cloudflare-r2) for a copy off it.
 - **Secrets in automatic backups.** They are included only when you turn **Secrets** on (its own section, always open, below the cloud copy) and keep a password for scheduled backups (it is stored in
   the system's credential store, never in a file). Without it the backup holds everything else and its notes say the secrets were left out. A
-  secret is never written unsealed, in a synced folder or anywhere else.
+  secret is never written unsealed, in the backup folder or anywhere else.
 - **Retention.** The newest backups are kept (7 by default), plus the newest of each of the last weeks (4) and months (6). Only files the app
   named `<name>-auto-<date>-<seconds>.json` are ever removed; anything else in the folder is left alone.
 - **Optional data.** Saved versions of files, editor drafts and terminal layouts are off by default (they are large or private). Settings → Backup
@@ -23,8 +23,7 @@ is made from **Settings → Backup**, from the command palette (**Backup: Back U
 - **Reminders.** When you store secrets and have never made a backup, or the last one is old (14 days by default), a quiet notice offers **Back up
   now**, at most once in that period, and Settings → Backup shows a failed or old backup until it is dealt with. **Remind me** switches this off. Scheduled backups also wait while the system saves power (Low Power Mode on macOS, the power-saver profile on Linux, the Power saver plan on Windows); **Back up now** does not wait.
 - **If the disk is full** the free space is checked before the write, so the backup is skipped with a message that says how much is needed, instead of leaving a half file.
-- **If the destination is not there** (an unmounted disk, a network folder offline) the backup waits: nothing is created in its place, the reason is
-  shown once, and the next try is an hour later.
+- **If the backup folder cannot be written to**, the reason is shown once and the next try is an hour later.
 
 `ws-cli backup status` shows the last backup and its health, `ws-cli backup run` makes the automatic backup now (from a cron job or a launch agent,
 for example), and `ws-cli backup schedule-password set|clear` keeps or forgets the password of scheduled backups.
@@ -90,8 +89,9 @@ and you can enter the secrets again.
 | `activity.log` | no | a log of this machine |
 | `secret-files/` | no | private copies that are made again from the credential store |
 | `restore-points/` | no | copies made by a restore of this machine |
+| `backups/` | no | the backups themselves |
 | `backup_state.json` | no | when the last backup was made; never a password |
-| `backup_settings.json` | no | the destination and schedule of this machine |
+| `backup_settings.json` | no | the schedule and options of this machine |
 | `r2.json` | no | the bucket this machine copies its backups to; the secret access key is in the credential store |
 | `r2-download` | no | a backup fetched from the bucket to be restored |
 | `retired_sessions.json` | no | which session logs of this machine belonged to deleted conversations |
@@ -102,17 +102,19 @@ A test compares this table with the files a backup carries and the exclusion lis
 
 ## Cloudflare R2
 
-**Settings → Backup → Cloudflare R2** keeps a copy of the newest backup in a bucket of your own. It needs a destination folder as well: the
-backup is written there first, and the copy is the same file, so secrets are only in it sealed. The bucket holds one object, which every
-upload replaces, so two machines that share a bucket overwrite each other. A failed upload leaves the local backup in place, is shown on the
-page and is tried again an hour later.
+**Settings → Backup → Cloudflare R2** keeps copies of the backups in a bucket of your own. The
+backup is written to the backup folder first, and the copy is the same file under the same name, so secrets are only in it sealed. Each backup is its own object, and after an upload the
+retention of the folder (newest, weekly, monthly) is applied to the bucket too. Machines that share a bucket share that count. The single
+`<name>-latest-backup` object of earlier versions is left in place. A failed upload leaves the local backup in place, is shown on the page
+and is tried again an hour later.
 
 1. Press **Open Cloudflare**: the dashboard opens the token page with R2 storage (edit) and account settings (read) already chosen.
    Create the token and copy it.
 2. Press **Paste and connect**. The app takes the token from the clipboard and shows each check as it runs: the token, the account (you
-   choose when the token reaches several), the bucket (`<name>-backups`, made when missing) and reading from it. The S3 keys are
+   choose when the token reaches several), the bucket (`<name>-backups`, made when missing) and listing it. The S3 keys are
    derived from the token (its id, and the SHA-256 of its value); the token itself is kept nowhere and leaves the clipboard.
-3. On a new machine connect the same way and press **Restore from R2…**, which opens the usual review.
+3. On a new machine connect the same way and press **Restore from R2…**. Choose a backup by the time it
+   was made; the usual review follows.
 
 Such a token reaches every bucket of the accounts it covers. For keys that reach one bucket only, make an R2 API token with
 **Object Read & Write** for it in the dashboard, open **Enter keys by hand** and type the account ID, the bucket and the two keys.
