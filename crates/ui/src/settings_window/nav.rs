@@ -2,6 +2,7 @@
 //! Nothing folds, so each place is one click away, and the shown page is the only row with a fill: the pointer only tints.
 
 use super::{look, Page, SettingsWindow, SECTIONS};
+use crate::components::search_row;
 use crate::strings::{tr, uppercase};
 use crate::theme::{colors, FONT_SIZE_SM};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -9,7 +10,7 @@ use gpui_kit::{
   component::{
     button::{Button, ButtonCustomVariant, ButtonVariants as _},
     h_flex,
-    input::{Escape, Input},
+    input::Escape,
     scroll::ScrollableElement as _,
     v_flex, Icon, IconName, Sizable as _,
   },
@@ -89,9 +90,9 @@ impl SettingsWindow {
       // Closing sits in the top left corner, over the search, where the pointer starts in the list.
       .child(h_flex().flex_none().px_3().pt_3().child(close))
       .child(
-        div()
-          .p_3()
-          .pt_2()
+        // The same bare row that heads the thread column, so searching looks alike in both.
+        search_row(&self.search, cx)
+          .mt_1()
           // Escape first empties a search that holds something; an empty one lets it close Settings.
           .on_action(move |_: &Escape, window, cx| {
             if search.read(cx).value().is_empty() {
@@ -99,15 +100,14 @@ impl SettingsWindow {
             } else {
               search.update(cx, |search, cx| search.clean(window, cx));
             }
-          })
-          .child(Input::new(&self.search).prefix(IconName::Search).cleanable(true)),
+          }),
       )
       .child(
         div()
           .flex_1()
           .min_h_0()
           .relative()
-          .child(v_flex().id("settings-nav").size_full().overflow_y_scroll().track_scroll(&self.nav_scroll).px_3().pb_3().gap_0p5().children(rows))
+          .child(v_flex().id("settings-nav").size_full().overflow_y_scroll().track_scroll(&self.nav_scroll).p_3().gap_0p5().children(rows))
           .when(empty, |list| list.child(div().absolute().inset_0().child(look::empty("icons/search.svg", tr("findBarNoResults"), cx))))
           .vertical_scrollbar(&self.nav_scroll),
       )

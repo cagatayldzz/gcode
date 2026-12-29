@@ -330,7 +330,7 @@ pub(crate) fn soft_input(state: &Entity<InputState>, cx: &App) -> Input {
 }
 
 /// The head of a column that lists things: a magnifier and a bare field across the column, with a line under it. The thread
-/// column, the inbox, the commit history and the project and branch menus share it; a button of theirs goes at its end.
+/// column, the inbox, the commit history, the list of Settings pages and the project and branch menus share it; a button of theirs goes at its end.
 pub(crate) fn search_row(state: &Entity<InputState>, cx: &App) -> Div {
   let muted = cx.theme().muted_foreground;
   h_flex()
