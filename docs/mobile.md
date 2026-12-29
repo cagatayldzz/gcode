@@ -160,7 +160,7 @@ history. A phone names only listed projects and agents that can talk. With the e
 automations (`automations` says `"on": false`) and refuses to change or start them.
 
 A schedule's time of day is meant in its **time zone**: an IANA name, or empty for the computer's own clock, whatever zone the phone
-is in. Daily and weekly runs keep that time across clock changes; hourly ones count real hours from when they were saved. Changing the
+is in. Daily and weekly runs keep that time across clock changes; shorter ones (from every minute to every hour) count real time from when they were saved. Changing the
 zone moves the next run to the written time there.
 
 ## Pull requests and workflow runs
@@ -287,7 +287,7 @@ that session and its connection and rebuilds the screens, so a late answer of th
 ## The connection
 
 TCP with TLS. The certificate is self-signed and made on first use; the phone accepts exactly the pinned one. One JSON object per
-line, one request at a time (a subscription, below, has a connection of its own):
+line; a subscription (below) has a connection of its own:
 
 ```text
 → {"id":1,"method":"hello","token":"…","version":1}
@@ -299,7 +299,35 @@ line, one request at a time (a subscription, below, has a connection of its own)
 Methods: `automations`, `save_automation`, `switch_automation`, `run_automation`, `overview`, `thread`, `watch`, `send`, `start`, `input`, `answer`, `reply`, `stop`, `folder`, `file`, `git`, `terminals`, `screen`, `previews`, `tunnel`, `attach`, `devices`, `device`, `frame`, `touch`, `language`, `apply_edit`, `search`, `replace_preview`, `replace`, `plan_change`, `change_file`, `shells`, `open_shell`, `close_shell`, `shell_input`, `console`, `usage`,
 `settings` (`crates/remote/src/protocol.rs`, and `apps/gcode-ios/Core` for the other end). The list of conversations is asked for
 again every three seconds while the app is in front; an
-unchanged answer costs a few bytes. Connections, line length and waiting times are limited (`server.rs`).
+unchanged answer costs a few bytes. Connections, line length, waiting times and requests in flight are limited (`server.rs`).
+
+### Requests in flight
+
+A computer that lists `multiplex` answers each request when it is done, not in the order sent, and the phone tells the answers
+apart by their ids. A slow read therefore holds up nothing else on the connection.
+
+| | |
+| --- | --- |
+| places | 4 reads, 3 changes and 2 for stop and decisions (`answer`, `reply`), so that reads never keep a stop waiting; the computer takes at most 12 |
+| order | changes of one conversation, file, note, terminal, device or project go one after another, as they were asked (`Effects.swift`); reads do not wait for each other |
+| deadline | 25 seconds for each request; the computer gives up after 20. A connection that brought nothing meanwhile is closed |
+| cancelling | a read whose screen was left is given up and `{"method":"cancel","request":<id>}` sent; the computer still answers, which frees the place. A change is always seen through |
+
+A computer without `multiplex` is sent one request at a time.
+
+### Changes and lost answers
+
+A change carries an `operation` id of the phone's own (keys and touches do not: they are sent once, as they happen). A computer
+that lists `operations` carries it out once and answers every further sending of it with the first outcome (`operations.rs`); it
+remembers the last 256 of them in memory, under the `ledger` name that `hello` tells.
+
+- When the answer is lost, the phone reconnects and sends the same request under the same id.
+- When that fails too, or the computer is still at work (`"code":"uncertain"`), the user is told that it is not confirmed. For what
+  would do harm twice (messages, pictures, new conversations, runs, saves, pull requests and the like) the phone keeps the id for
+  ten minutes, so that sending the same again settles the first one. It is kept while the app runs: an app that iOS ended does not
+  know it any more.
+- When the computer's app restarted meanwhile (another `ledger`), the ten minutes are over, or the computer has no `operations`,
+  nothing is sent again by itself: the phone says that it cannot tell whether it happened, for the user to look first.
 
 ## Following a conversation
 
@@ -404,6 +432,7 @@ The version is raised only when a change would break a peer that is not updated;
 | a computer without `capabilities` | does what version 1 does (`Capability.version1`) |
 | a capability the phone does not know | ignored |
 | a method the computer does not list | not offered: the phone says why, and `Client` does not write it |
+| `multiplex`, `operations` | not methods but how the connection behaves ([The connection](#the-connection)); `FEATURES` in `protocol.rs` |
 | a computer of a version the phone does not speak | the phone says which app to update and sends nothing after `hello` |
 | a phone older than `OLDEST_PHONE_VERSION` | refused with `"code":"incompatible"` and disconnected |
 
@@ -453,6 +482,7 @@ swift test --package-path apps/gcode-ios/Core
 | --- | --- |
 | the computer's encoder and reader, and the phone's, against the same answers and requests | `crates/remote/tests/fixtures/wire.json`, read by `tests/wire.rs`, `tests/server.rs` and `WireTests.swift`: supported values, fields nobody knows, malformed lines |
 | the tunnel: unshared ports, revocation, both directions; pictures that are kept | `tests/preview.rs` |
+| a stop answered while a read waits, operations done once across connections, cancelling, a new record after a restart | `tests/server.rs`; the phone's routing, order, lost answers and earlier computers in `ClientTests.swift` |
 | handshakes of old and new peers | `fixtures/handshake.json`, read by both sides |
 | language requests, a Unicode symbol resolved as on the computer, late problems, edits that are applied or refused | `tests/language.rs`, `LanguageTests.swift`, `fixtures/language.json`; trust in `ws-ui`, `tests/remote_language.rs` |
 

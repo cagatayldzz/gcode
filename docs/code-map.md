@@ -133,7 +133,7 @@ compiles every package of the workspace with its tests and benchmarks on each pl
 | `workspace/tool_servers.rs` | the tool servers and instruction files in Project settings, their approval and what an assistant is started with |
 | `chat/checkpoint.rs`, `workspace/checkpoints.rs` | the files are saved before each turn; putting what a conversation changed back to before a message |
 | `project_modal.rs`, `assistants.rs` | the project settings dialog; the assistants, the user's changes to them and the line that starts one |
-| `agent_settings.rs`, `agent_accounts.rs`, `automations_page.rs`, `workspace/automations.rs` | Settings → Agents and Agent accounts, the Automations page; the schedule's runs (stored values in `ws_storage::agents`; `remote_automations.rs` for the phone) |
+| `agent_settings.rs`, `agent_accounts.rs`, `automations_page.rs`, `workspace/automations.rs`, `automation_claims.rs` | Settings → Agents and Agent accounts, the Automations page; the schedule's runs (stored values in `ws_storage::agents`; `remote_automations.rs` for the phone) |
 | `remote_terminals.rs`, `workspace/remote_terminals.rs`, `terminal/phone.rs` | a phone's terminals: the switch, listing, opening and closing, following one and typing into it |
 | `remote_language.rs` | a phone's language server requests: trust, switched-on servers and unsaved text before `ws_remote::Languages` works |
 | `settings_window/`, `workspace/settings_actions.rs` | the pages of Settings (`profile`, `layout`, `models`, `library` for Skills, Connectors, Storage and Archive, `system`) and what they ask of the window |

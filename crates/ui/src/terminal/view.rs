@@ -33,7 +33,7 @@ pub(super) fn rows(snapshot: &Snapshot, base: &Font) -> impl IntoElement {
   let lines = snapshot.lines.iter().enumerate().map(|(index, spans)| {
     let mut text = String::new();
     let mut runs = Vec::with_capacity(spans.len());
-    for span in spans {
+    for span in spans.iter() {
       text.push_str(&span.text);
       let foreground = color(span.foreground);
       runs.push(TextRun {

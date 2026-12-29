@@ -1,0 +1,29 @@
+//! The issues a run of an automation is told to leave alone, and how it names its own.
+
+use std::collections::BTreeSet;
+
+use ws_conversation::Item;
+use ws_ui::automation_claims::{claimed_issues, prompt_with_claims, started_from_issues};
+
+#[test]
+fn claims_are_read_from_replies_and_not_from_the_note_that_asks_for_them() {
+  let items = [
+    Item::User { text: prompt_with_claims("Fix issues.", &BTreeSet::new()), at: 1 },
+    Item::Reply { text: "Open: #1, #2, #3.\n\n**Claimed issues:** #2, #3".to_string(), at: 2 },
+    Item::Reply { text: "- claimed issues: #7".to_string(), at: 3 },
+  ];
+  assert_eq!(claimed_issues(&items).collect::<Vec<_>>(), [2, 3, 7]);
+}
+
+#[test]
+fn a_run_is_told_which_issues_are_taken() {
+  let prompt = prompt_with_claims("Fix issues.", &BTreeSet::from([9, 4]));
+  assert!(prompt.starts_with("Fix issues.\n\n"));
+  assert!(prompt.contains("taken by other conversations: #4, #9."));
+}
+
+#[test]
+fn a_conversation_started_from_an_issue_holds_it() {
+  let items = [Item::User { text: "Work on this issue.\n\nIssue #5: https://example.com/a/b/issues/5\nBroken".to_string(), at: 1 }];
+  assert_eq!(started_from_issues(&items).collect::<Vec<_>>(), [5]);
+}
