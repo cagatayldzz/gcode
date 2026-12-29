@@ -189,56 +189,45 @@ impl Workspace {
     Some(menu.into_any_element())
   }
 
-  /// The meter of the limits of every connected agent, which opens its popover. It follows what conversations report and the
-  /// regular questions, so it has no refresh button; opening it asks again. `None` without an account whose limits can be asked
-  /// for.
+  /// The meter of the limits of the selected agent, which opens the popover about every account. It follows what conversations
+  /// report and the regular questions, so it has no refresh button; opening it asks again. `None` when the selected agent cannot
+  /// say what its limits are.
   pub(super) fn render_footer_usage(&self, cx: &mut Context<Self>) -> Option<Div> {
-    let accounts = self.footer_accounts(cx);
-    if accounts.is_empty() {
-      return None;
-    }
+    // The agent the next message goes to: that of the conversation being written, else the one chosen for the app.
+    let (selected, _) = self.new_conversation_account(cx)?;
+    let (assistant, account) = self.footer_accounts(cx).into_iter().find(|(assistant, _)| assistant.id == selected)?;
     let palette = colors(cx);
-    let several = accounts.len() > 1;
     let line = |window: &LimitWindow| [Some(window.percent()), window.again.map(time_left)].into_iter().flatten().collect::<Vec<_>>().join(" ");
     // The names of the windows are in the full text color, so that they stand out from the gray shares.
     let name = |title: &'static str| div().text_color(cx.theme().foreground).child(tr(title));
     let share = |window: &LimitWindow| format!("({})", window.percent());
-    let mut said = Vec::new();
-    let mut explained = Vec::new();
-    let mut meters = Vec::new();
-    for (assistant, account) in accounts {
-      let [five_hours, week] = windows(&self.known_usage(&(assistant.id.clone(), account), cx));
-      said.push(format!("{} · {}", line(&five_hours), line(&week)));
-      // Under the pointer each share is named, with when its window starts over; several agents are told apart by name.
-      let limits = format!("{}: {} · {}: {}", tr("footerFiveHourLimit"), line(&five_hours), tr("footerWeeklyLimit"), line(&week));
-      explained.push(if several { format!("{} — {limits}", assistant.name) } else { limits });
-      // The row is shared with the branch: only the window and its share are written, and the popover tells when each one starts
-      // over.
-      let shares = h_flex()
-        .min_w_0()
-        .gap_1()
-        .overflow_hidden()
-        .whitespace_nowrap()
-        .text_size(FONT_SIZE_SM)
-        .text_color(palette.text_secondary)
-        .child(name("usageButton5h"))
-        .child(share(&five_hours))
-        .child("-")
-        .child(name("usageButton1w"))
-        .child(share(&week));
-      meters.push(
-        h_flex()
-          .min_w_0()
-          .gap_2()
-          .items_center()
-          .child(crate::model_card::agent_icon(assistant.icon.as_deref(), cx).size_3p5().flex_none())
-          // Wide enough for the share taken and the mark of an even pace to be told apart; shorter when agents share the row.
-          .child(h_flex().flex_none().map(|bar| if several { bar.w_10() } else { bar.w_16() }).child(five_hours.bar(METER_BAR, cx)))
-          .child(shares),
-      );
-    }
-    let said = SharedString::from(said.join("; "));
-    let explained = SharedString::from(explained.join("\n"));
+    let [five_hours, week] = windows(&self.known_usage(&(assistant.id.clone(), account), cx));
+    let said = SharedString::from(format!("{} · {}", line(&five_hours), line(&week)));
+    // Under the pointer each share is named, with when its window starts over.
+    let explained =
+      SharedString::from(format!("{}: {} · {}: {}", tr("footerFiveHourLimit"), line(&five_hours), tr("footerWeeklyLimit"), line(&week)));
+    // The row is shared with the branch: only the window and its share are written, and the popover tells when each one starts
+    // over.
+    let shares = h_flex()
+      .min_w_0()
+      .gap_1()
+      .overflow_hidden()
+      .whitespace_nowrap()
+      .text_size(FONT_SIZE_SM)
+      .text_color(palette.text_secondary)
+      .child(name("usageButton5h"))
+      .child(share(&five_hours))
+      .child("-")
+      .child(name("usageButton1w"))
+      .child(share(&week));
+    let meter = h_flex()
+      .min_w_0()
+      .gap_2()
+      .items_center()
+      .child(crate::model_card::agent_icon(assistant.icon.as_deref(), cx).size_3p5().flex_none())
+      // Wide enough for the share taken and the mark of an even pace to be told apart.
+      .child(h_flex().flex_none().w_16().child(five_hours.bar(METER_BAR, cx)))
+      .child(shares);
     // The meter paints no background of its own: the area around it does, so that it stays lit while its popover is open.
     let bare = ButtonCustomVariant::new(cx).foreground(cx.theme().foreground);
     let trigger =
@@ -249,9 +238,7 @@ impl Workspace {
           .test_support()
           .role(gpui_kit::accesskit::Role::Group)
           .aria_value(said.clone())
-          .gap_4()
-          .items_center()
-          .children(meters),
+          .child(meter),
       );
     let workspace = cx.entity();
     let popover = Popover::new("footer-usage-popover")
@@ -281,11 +268,11 @@ impl Workspace {
     Some(h_flex().items_center().rounded_md().when(open, |area| area.bg(palette.hover)).hover(|area| area.bg(palette.hover)).child(popover))
   }
 
-  /// The content of the popover: for each connected agent, every account with its limits, the one in use ticked, and the way to
-  /// add another; below them, the way to manage them.
+  /// The content of the popover: for each connected agent, every account with its limits, the one in use ticked; below them, the
+  /// ways to add an account and to manage them.
   fn render_usage_popover(&self, cx: &mut Context<Self>) -> Stateful<Div> {
     // Several agents with several accounts can outgrow the window, so the list scrolls.
-    let content = v_flex().id("footer-usage-accounts").w_80().max_h(rems(32.)).overflow_y_scroll().p_3().gap_2().text_size(FONT_SIZE_SM);
+    let content = v_flex().id("footer-usage-accounts").w_72().max_h(rems(32.)).overflow_y_scroll().p_2().gap_2().text_size(FONT_SIZE_SM);
     let palette = colors(cx);
     let muted = palette.text_secondary;
     let answers = self.usage_answers(cx);
@@ -293,6 +280,7 @@ impl Workspace {
     for (assistant, chosen) in self.footer_accounts(cx) {
       let labels = account_names::labels(&self.settings.read(cx).preferences.agents, &assistant.id, cx);
       let title = h_flex()
+        .px_2()
         .gap_2()
         .items_center()
         .child(crate::model_card::agent_icon(assistant.icon.as_deref(), cx).size_3p5())
@@ -301,16 +289,13 @@ impl Workspace {
         .into_iter()
         .map(|(account, label)| {
           let key: Key = (assistant.id.clone(), account.clone());
-          let state = match answers.get(&key) {
-            Some(Answer::Said(_)) => Some((tr("commonReady"), cx.theme().success)),
-            Some(Answer::Waiting) => Some((tr("commonChecking"), muted)),
-            _ => None,
-          };
+          // Figures say enough once they are there; only the wait for them is named.
+          let checking = matches!(answers.get(&key), Some(Answer::Waiting));
           let meters = windows(&self.known_usage(&key, cx)).into_iter().zip([tr("usageButton5h"), tr("usageButton1w")]).map(|(window, title)| {
             let when = [Some(title.to_string()), window.again.map(time_left)].into_iter().flatten().collect::<Vec<_>>().join(" · ");
             v_flex()
               .flex_1()
-              .gap_1()
+              .gap_0p5()
               .child(h_flex().justify_between().text_color(muted).child(when).child(window.percent()))
               .child(h_flex().child(window.bar(METER_BAR, cx)))
           });
@@ -318,11 +303,13 @@ impl Workspace {
           let agent = assistant.id.clone();
           v_flex()
             .id(SharedString::from(format!("footer-account-{}-{}", assistant.id, account.as_deref().unwrap_or("builtin"))))
-            .gap_1p5()
-            .p_3()
+            .gap_1()
+            .px_2()
+            .py_1p5()
             .rounded_md()
+            // The border is always there, so that choosing an account does not move the rows.
             .border_1()
-            .border_color(if ticked { palette.accent.opacity(0.5) } else { palette.border })
+            .border_color(if ticked { palette.accent.opacity(0.5) } else { gpui_kit::transparent_black() })
             .cursor_pointer()
             .hover(|row| row.bg(palette.hover))
             .child(
@@ -330,7 +317,7 @@ impl Workspace {
                 .gap_2()
                 .items_center()
                 .child(div().flex_1().min_w_0().truncate().font_weight(FontWeight::SEMIBOLD).child(label))
-                .children(state.map(|(state, tint)| div().text_color(tint).child(state)))
+                .children(checking.then(|| div().text_color(muted).child(tr("commonChecking"))))
                 .children(ticked.then(|| Icon::new(IconName::Check).size_3p5().text_color(palette.accent))),
             )
             .child(h_flex().gap_3().children(meters))
@@ -338,21 +325,7 @@ impl Workspace {
             .on_click(cx.listener(move |this, _, window, cx| this.use_account(agent.clone(), account.clone(), window, cx)))
         })
         .collect();
-      // An assistant without a sign-in of its own to run cannot be given another one.
-      let add = assistant.account.is_some().then(|| {
-        let assistant = assistant.clone();
-        Button::new(SharedString::from(format!("footer-account-add-{}", assistant.id)))
-          .ghost()
-          .small()
-          .cursor_pointer()
-          .accessibility_label(tr("accountAddAccount"))
-          .child(footer_row(Some(Icon::empty().path("icons/plus.svg").size_3p5()), tr("accountAddAccount").into()))
-          .on_click(cx.listener(move |this, _, window, cx| {
-            this.footer_usage = false;
-            this.add_agent_account(assistant.clone(), window, cx);
-          }))
-      });
-      sections.push(v_flex().flex_none().gap_2().child(title).children(rows).children(add));
+      sections.push(v_flex().flex_none().gap_1().child(title).children(rows));
     }
     let manage = Button::new("footer-account-manage")
       .ghost()
@@ -364,7 +337,36 @@ impl Workspace {
         this.footer_usage = false;
         this.open_settings_page("Agent accounts", window, cx);
       }));
-    content.child(div().text_color(muted).child(tr("footerChoosingAccount"))).children(sections).child(manage)
+    let actions = v_flex().flex_none().pt_1().border_t_1().border_color(palette.border).children(self.render_add_account(cx)).child(manage);
+    content.children(sections).child(actions)
+  }
+
+  /// The popover's one button to add an account, whose menu asks for which agent. `None` when no agent has a sign-in of its own
+  /// to run, as only those can be given another one.
+  fn render_add_account(&self, cx: &mut Context<Self>) -> Option<DropdownButton> {
+    let addable: Vec<Assistant> =
+      enabled(&self.settings.read(cx).preferences.agents).into_iter().filter(|assistant| assistant.account.is_some()).collect();
+    if addable.is_empty() {
+      return None;
+    }
+    let button = Button::new("footer-account-add")
+      .ghost()
+      .small()
+      .cursor_pointer()
+      .accessibility_label(tr("accountAddAccount"))
+      .child(footer_row(Some(Icon::empty().path("icons/plus.svg").size_3p5()), tr("accountAddAccount").into()));
+    let workspace = cx.entity().downgrade();
+    Some(button.native_dropdown_menu(move |menu, _, _| {
+      addable.iter().fold(menu, |menu: Menu, assistant| {
+        let (workspace, assistant) = (workspace.clone(), assistant.clone());
+        menu.item(PopupMenuItem::new(assistant.name.clone()).on_click(move |_, window, cx| {
+          let _ = workspace.update(cx, |this, cx| {
+            this.footer_usage = false;
+            this.add_agent_account(assistant.clone(), window, cx);
+          });
+        }))
+      })
+    }))
   }
 
   /// The button that opens the menu of the project's actions, where a row runs one. It reads "Action" whichever ran last.

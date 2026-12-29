@@ -1626,3 +1626,52 @@ fn a_session_row_shows_the_changed_lines(cx: &mut TestAppContext) {
   })
   .unwrap();
 }
+
+/// A branch menu with more branches than it has room for shows a scrollbar beside them, and dragging it moves the list.
+#[gpui_kit::test]
+fn a_long_branch_menu_has_a_scrollbar(cx: &mut TestAppContext) {
+  let (data, handle) = open_window_with_project(cx);
+  let root = data.path().join("project");
+  let git = |args: &[&str]| {
+    let output = std::process::Command::new("git")
+      .arg("-C")
+      .arg(&root)
+      .args(["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"])
+      .args(args)
+      .output()
+      .unwrap();
+    assert!(output.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&output.stderr));
+  };
+  git(&["init", "--initial-branch=main"]);
+  git(&["commit", "--allow-empty", "-m", "Initial commit"]);
+  // Far more branches than the menu's height has room for.
+  for id in 1..=60 {
+    git(&["branch", &format!("topic-{id}")]);
+  }
+  cx.update_window(handle, |_, window, _| window.activate_window()).unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.dispatch_action(Box::new(ws_ui::ShowChangesPane), cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("branch-trigger", cx);
+  })
+  .unwrap();
+  // The first frame measures the overflow, and the next one adds the strip.
+  draw_every_window(cx);
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    let row = window.find("branch-main").bounds();
+    // The strip is right of the rows, with its thumb at the top of the list.
+    let thumb = gpui_kit::point(row.right() + gpui_kit::px(6.), row.top());
+    window.drag(thumb, gpui_kit::point(thumb.x, thumb.y + gpui_kit::px(100.)), cx);
+    window.render_frame(cx);
+    assert!(window.find("branch-main").bounds().top() < row.top(), "dragging the scrollbar moves the list");
+  })
+  .unwrap();
+}

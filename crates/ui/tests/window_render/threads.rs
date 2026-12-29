@@ -1195,7 +1195,7 @@ fn save_a_ready_made_automation(cx: &mut TestAppContext, trusted: bool) -> (Scra
     window.render_frame(cx);
     assert!(window.try_find("automations-view").is_some());
     // A ready-made task of the introduction opens the editor with everything a new automation needs.
-    window.click("automation-template-Triage open issues", cx);
+    window.click("automation-template-Solve similar issues", cx);
   })
   .unwrap();
   draw_every_window(cx);
