@@ -84,10 +84,6 @@ impl Workspace {
     for chat in &self.chats {
       let shown = chat.read(cx);
       let conversation = &shown.conversation;
-      // Runs of automations are listed here only while in progress, so that finished ones do not crowd out the threads.
-      if self.is_filed_run(shown, cx) {
-        continue;
-      }
       let project = self.projects.projects.iter().find(|entry| entry.path == conversation.project);
       let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |time| time.as_secs());
       // Work left in the background keeps a conversation among the working ones, with nothing to review yet.
@@ -121,7 +117,7 @@ impl Workspace {
   /// The rail button, with the number of conversations that wait for the user.
   pub(super) fn render_sessions_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let palette = colors(cx);
-    // A run held by a question is listed, but the Automations button counts it, so it is left out here.
+    // Runs of automations are listed, but the Automations button counts those that wait, so they are left out here.
     let waiting = self
       .sessions(cx)
       .iter()
@@ -133,7 +129,7 @@ impl Workspace {
       "activity-toggle",
       Icon::empty().path("icons/radar.svg"),
       tr("commonActivity"),
-      self.shown_chat.is_some() && !self.shows_automation_run(cx) || self.composer.is_some(),
+      self.shown_chat.is_some() || self.composer.is_some(),
       &palette,
       move |_, window, cx| {
         workspace.update(cx, |this, cx| {

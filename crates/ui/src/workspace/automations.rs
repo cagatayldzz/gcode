@@ -81,6 +81,22 @@ impl Workspace {
     }
   }
 
+  /// Names the conversation of a run by the title its reply gave. Until then it goes by the automation's name, which every run
+  /// shares; a title that is anything else is left as it is.
+  pub(super) fn name_automation_run(&mut self, chat: &Entity<Chat>, cx: &mut Context<Self>) {
+    let conversation = &chat.read(cx).conversation;
+    let automations = &self.settings.read(cx).preferences.agents.automations;
+    let unnamed = automations.iter().any(|automation| automation.id == conversation.automation && automation.name == conversation.title);
+    if !unnamed {
+      return;
+    }
+    let Some(title) = crate::automation_claims::given_title(&conversation.items) else { return };
+    chat.update(cx, |chat, cx| {
+      chat.conversation.title = title;
+      chat.changed(cx);
+    });
+  }
+
   /// Records how the run in the conversation of `chat` ended, if one was going. A turn that ends on a notice failed.
   pub(super) fn end_automation_run(&mut self, chat: &Entity<Chat>, cx: &mut Context<Self>) {
     let conversation = &chat.read(cx).conversation;
@@ -128,20 +144,14 @@ impl Workspace {
     crate::extensions::is_active(EXTENSION, cx)
   }
 
-  /// Whether a saved automation started the conversation, which then belongs to the Automations page and not to the threads. With
-  /// the extension switched off or the automation deleted there is no such page to find it on, so it is a thread like any other.
+  /// Whether a saved automation started the conversation, whose waiting the Automations button then counts. With the extension
+  /// switched off or the automation deleted there is no such button, so it counts like any other thread.
   pub(super) fn is_automation_run(&self, conversation: &Conversation, cx: &App) -> bool {
     Self::automations_enabled(cx)
       && self.settings.read(cx).preferences.agents.automations.iter().any(|automation| {
         // The runs also tell conversations saved before they named their automation.
         automation.id == conversation.automation || automation.runs.iter().any(|run| run.conversation == conversation.id)
       })
-  }
-
-  /// Whether a run is only on the Automations page: it is over, or at least at rest. One still in progress, at work or held by
-  /// a question, is followed among the threads as well.
-  pub(super) fn is_filed_run(&self, chat: &Chat, cx: &App) -> bool {
-    chat.shown_status() != ws_conversation::Status::Working && chat.conversation.waiting.is_empty() && self.is_automation_run(&chat.conversation, cx)
   }
 
   /// The conversations the automation `id` started that are still there and not archived, as their ids and when they began, the
@@ -156,6 +166,12 @@ impl Workspace {
       .collect();
     found.sort_by_key(|(_, started)| std::cmp::Reverse(*started));
     found
+  }
+
+  /// The name of the conversation with this id, while it is still there.
+  pub(crate) fn conversation_title(&self, id: &str, cx: &App) -> Option<String> {
+    let chat = self.chats.iter().find(|chat| chat.read(cx).conversation.id == id)?;
+    Some(chat.read(cx).conversation.title.clone()).filter(|title| !title.is_empty())
   }
 
   /// Whether the conversation with this id can still be opened.
@@ -196,16 +212,11 @@ impl Workspace {
     self.show_chat(&chat, window, cx);
   }
 
-  /// Whether the conversation on screen is a run that is not among the threads, so that the rail marks Automations and not Activity.
-  pub(super) fn shows_automation_run(&self, cx: &App) -> bool {
-    self.shown_chat.as_ref().is_some_and(|chat| self.is_filed_run(chat.read(cx), cx))
-  }
-
   /// The rail button of the Automations page.
   pub(super) fn render_automations_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let palette = colors(cx);
     let workspace = cx.entity();
-    let chosen = self.composer.is_none() && (self.shown_chat.is_none() && self.automations_open || self.shows_automation_run(cx));
+    let chosen = self.composer.is_none() && self.shown_chat.is_none() && self.automations_open;
     // This button, and not the Activity one, counts the runs that wait for the user.
     let waiting = self
       .chats

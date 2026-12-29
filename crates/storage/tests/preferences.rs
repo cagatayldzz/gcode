@@ -51,6 +51,7 @@ fn preferences_survive_a_save_and_load() {
     shell_integration: false,
     command_finished_notice: false,
     expand_tool_steps: true,
+    assistant_titles: true,
     confirm_quit: false,
     keep_awake: ws_storage::KeepAwake::Agent,
     persistent_terminals: false,

@@ -65,15 +65,26 @@ impl SettingsWindow {
     let preferences = self.store.preferences(cx);
     card(
       &palette,
-      vec![self.switch_row(
-        "icons/list-tree.svg",
-        "expand-tool-steps",
-        tr("conversationsExpandSteps"),
-        tr("conversationsExpandStepsHint"),
-        preferences.expand_tool_steps,
-        |preferences, value| preferences.expand_tool_steps = value,
-        cx,
-      )],
+      vec![
+        self.switch_row(
+          "icons/list-tree.svg",
+          "expand-tool-steps",
+          tr("conversationsExpandSteps"),
+          tr("conversationsExpandStepsHint"),
+          preferences.expand_tool_steps,
+          |preferences, value| preferences.expand_tool_steps = value,
+          cx,
+        ),
+        self.switch_row(
+          "icons/pencil.svg",
+          "assistant-titles",
+          tr("conversationsAssistantTitles"),
+          tr("conversationsAssistantTitlesHint"),
+          preferences.assistant_titles,
+          |preferences, value| preferences.assistant_titles = value,
+          cx,
+        ),
+      ],
     )
   }
 }

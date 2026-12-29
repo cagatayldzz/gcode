@@ -5,7 +5,17 @@
 # and `gated` wait for `go` and then fail or complete, `describe` runs a command that says what it is for,
 # `nearlimit` reports an account close to its 5-hour limit and runs until stopped,
 # `behind` leaves a command running after its turn and, once `go` is there, begins a turn by itself that ends once `done` is there, `change` writes `notes.txt`, `permit` asks to run a command and notes the answer, `hold` and `holdon` run until stopped, `deaf` stops reading, and anything else
-# completes after a short wait, which leaves the test time to queue a message or to scroll.
+# completes after a short wait, which leaves the test time to queue a message or to scroll. Asked for a title, it notes that in
+# `titles.log` and answers one.
+
+# A run that only asks for a title of the conversation: it is noted and answered.
+case "$*" in
+  *"Write a title"*)
+    echo title >> titles.log
+    echo 'Named by the assistant'
+    exit 0
+    ;;
+esac
 
 # One finished turn: `false` for success, `true` for an error.
 result() {

@@ -49,6 +49,15 @@ impl Chat {
 
   /// Interrupts the stuck step and has the assistant go on. A message that already waits is sent instead of the standard one.
   fn stop_and_continue(&mut self, cx: &mut Context<Self>) {
+    // An assistant stuck before it took the message has no step to interrupt: another one is started, and the message keeps
+    // waiting for it instead of being given up.
+    if !self.queued.is_empty() && self.checkpoint.is_none() {
+      self.end_process();
+      self.moved();
+      cx.emit(ChatEvent::Connect);
+      cx.notify();
+      return;
+    }
     if self.later.is_empty() {
       self.later.push(
         "The last step reported nothing for a long time, so I stopped it. Do not wait on it the same way again: continue differently, \

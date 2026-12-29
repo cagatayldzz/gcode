@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use ws_conversation::Item;
-use ws_ui::automation_claims::{claimed_issues, prompt_with_claims, started_from_issues};
+use ws_ui::automation_claims::{claimed_issues, given_title, prompt_with_claims, started_from_issues};
 
 #[test]
 fn claims_are_read_from_replies_and_not_from_the_note_that_asks_for_them() {
@@ -26,4 +26,14 @@ fn a_run_is_told_which_issues_are_taken() {
 fn a_conversation_started_from_an_issue_holds_it() {
   let items = [Item::User { text: "Work on this issue.\n\nIssue #5: https://example.com/a/b/issues/5\nBroken".to_string(), at: 1 }];
   assert_eq!(started_from_issues(&items).collect::<Vec<_>>(), [5]);
+}
+
+#[test]
+fn a_run_is_named_by_the_latest_title_of_its_replies() {
+  let mut items = vec![Item::User { text: prompt_with_claims("Fix issues.", &BTreeSet::new()), at: 1 }];
+  assert_eq!(given_title(&items), None);
+  items.push(Item::Reply { text: "**Title:** Fix the login redirect.\nClaimed issues: #2".to_string(), at: 2 });
+  assert_eq!(given_title(&items).as_deref(), Some("Fix the login redirect"));
+  items.push(Item::Reply { text: "title: #2 and the logout too".to_string(), at: 3 });
+  assert_eq!(given_title(&items).as_deref(), Some("#2 and the logout too"));
 }

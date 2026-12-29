@@ -51,13 +51,14 @@ from the conversations, so nothing more is stored; deleting the conversation bri
 
 **Automations** (`automations_page.rs`, `workspace/automations.rs`). A rail page over the whole main area, without the session list, shown while the Automations extension is on.
 Each run's prompt ends with a note (`automation_claims.md`) that lists the issues other conversations of the project are on and asks the run to name the ones it
-takes (`Claimed issues: #N`); a run's claims hold until its conversation is archived or deleted, or the run failed.
+takes (`Claimed issues: #N`). The note also asks for a name (`Title: …`), which replaces the automation's name as the conversation's title and names
+its line on the page. A run's claims hold until its conversation is archived or deleted, or the run failed.
 A run is claimed once per due time, never overlaps the run before it, is tried up to three times when its turn fails, and is kept in a short history. The page lists the profile's
 saved ones at the left, in a column laid out like the thread list (a search by name, then rows grouped as running, scheduled,
 paused and completed, each with its project and next run), and shows the chosen one's runs beside it; an editor there writes and changes them, with
 the task at the left and, in a fixed column at the right, who runs it and when, with a preview of the next run. A new one can be filled from the ready-made tasks of
-`assets/automations.json`, shown as cards in the editor and, while no automation is chosen, in the page's introduction, where a card opens the editor filled from it. The conversation of a run is listed among the threads (the Activity list) only while it is in progress, at work or held by
-a question, and is never in that button's count. Their lines
+`assets/automations.json`, shown as cards in the editor and, while no automation is chosen, in the page's introduction, where a card opens the editor filled from it. The conversations of runs are listed among the threads (the Activity list) like any other, also once they are over, but
+are never in that button's count. Their lines
 on this page show them in a panel at the right, where the run goes on as it is watched (the conversation without its header and usage meter, under a row that opens it in full or closes the panel); the ones too old to be kept in the history follow as earlier runs, and the rail button counts those that wait
 for the user. With the automation deleted or the extension off they are threads like any other. A run the user starts from the page opens in that panel, a
 scheduled one leaves the window as it is. In a project not agreed to yet, a run the user starts asks first, while a scheduled or remote one is noted as failed. Every window looks at the schedule once a minute and starts nothing while the extension is off.

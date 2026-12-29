@@ -39,6 +39,8 @@ impl Chat {
     self.conversation.said(&message);
     // What was asked of an earlier turn does not count for this one.
     self.stop = Stop::No;
+    // Nor does its id: a stop has to name this turn, which the assistant has not done yet.
+    self.turn = None;
     cx.emit(ChatEvent::TurnBegan);
     self.tick(cx);
     // A conversation named by its id is read here: the assistant has no way to look it up.
@@ -283,6 +285,11 @@ impl Chat {
       self.background_changed(tasks, cx);
     } else if let Event::Turn(turn) = event {
       self.turn = Some(turn);
+      // A stop asked for before the turn had a name could not be addressed to it, so it goes now.
+      if self.stop != Stop::No && self.conversation.working {
+        let line = self.protocol().interrupt_line(self.generation);
+        self.write(&line, cx);
+      }
     } else if let Event::Commands(commands) = event {
       self.commands = commands;
       self.refresh_completion(cx);
@@ -555,11 +562,15 @@ impl Chat {
   pub(crate) fn stop(&mut self, cx: &mut Context<Self>) {
     // Remembered here, since an interrupted turn does not always end with an error.
     self.stop = Stop::ByUser;
-    // The message has not left yet, so there is no turn to interrupt: it is simply not sent.
-    if self.checkpoint.take().is_some() {
+    // The message has not left yet, whether the files are still being saved or the assistant has not opened its session, so there
+    // is no turn to interrupt: it is simply not sent, also when the assistant becomes ready later.
+    if self.checkpoint.take().is_some() || !self.queued.is_empty() {
       self.queued.clear();
-      self.flush(cx);
       self.failed_quietly(cx);
+      // One that is already running waits for the next message like after any other turn.
+      if self.process.is_some() {
+        self.rest(cx);
+      }
       return;
     }
     let line = self.protocol().interrupt_line(self.generation);

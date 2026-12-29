@@ -856,6 +856,7 @@ impl SettingsWindow {
       Page::Conversations => |preferences| {
         let defaults = Preferences::default();
         preferences.expand_tool_steps = defaults.expand_tool_steps;
+        preferences.assistant_titles = defaults.assistant_titles;
       },
       Page::Appearance => |preferences| {
         let defaults = Preferences::default();

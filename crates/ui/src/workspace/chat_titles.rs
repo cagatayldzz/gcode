@@ -1,9 +1,10 @@
-//! A short title for a new conversation, written by its assistant from the first message. Until it arrives, and when it cannot be
-//! had, the conversation is named by that message's first line, or by the item it was started about.
+//! A short title for a new conversation, written by its assistant from the first message, for those who asked for it in Settings: it
+//! is a model request of its own. Otherwise, until it arrives and when it cannot be had, the conversation is named by that
+//! message's first line, or by the item it was started about.
 
 use super::*;
 use crate::chat::Chat;
-use ws_conversation::Start;
+use ws_conversation::{Start, ISSUE_ASK, PULL_REQUEST_ASK};
 
 /// What is asked, in front of the message.
 const ASK: &str = "Write a title of at most six words for a conversation that begins with the message below. Use the language of the \
@@ -19,15 +20,24 @@ const PATIENCE: Duration = Duration::from_secs(45);
 const MESSAGE_LIMIT: usize = 2_000;
 
 impl Workspace {
-  /// Asks the conversation's assistant for a title in the background, if it has a way to answer one question without keeping a
-  /// session or using tools.
+  /// Asks the conversation's assistant for a title in the background, if the user turned that on and the assistant has a way to
+  /// answer one question without keeping a session or using tools.
   pub(super) fn name_chat(&mut self, chat: &Entity<Chat>, message: String, cx: &mut Context<Self>) {
+    // Nobody asked for this request unless the setting says so.
+    if !self.settings.read(cx).preferences.assistant_titles {
+      return;
+    }
     let (project, folder, assistant, account, first_line) = {
       let chat = chat.read(cx);
       let Some(assistant) = chat.assistant(cx) else { return };
       let conversation = &chat.conversation;
       (conversation.project.clone(), conversation.folder.clone(), assistant, conversation.account.clone(), conversation.title.clone())
     };
+    // One started about an issue or a pull request is already named by it.
+    let asks_about_item = message.lines().next().is_some_and(|line| line == ISSUE_ASK || line == PULL_REQUEST_ASK);
+    if asks_about_item && first_line != ISSUE_ASK && first_line != PULL_REQUEST_ASK {
+      return;
+    }
     // Naming it starts the assistant in the project too.
     if chat.read(cx).permission_needed(cx).is_some() {
       return;

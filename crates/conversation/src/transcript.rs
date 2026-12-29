@@ -254,10 +254,13 @@ pub const PULL_REQUEST_ASK: &str = "Review this pull request.";
 /// the stock request in front of an item.
 pub(crate) fn title_of(message: &str) -> String {
   let mut lines = message.lines();
-  let first = lines.next().unwrap_or_default();
+  // Blank lines before the text would leave the conversation without a name.
+  let first = lines.find(|line| !line.trim().is_empty()).unwrap_or_default();
   // Only behind the stock request: a message the user wrote keeps its own first line, whatever it names further down.
   let item = if first == ISSUE_ASK || first == PULL_REQUEST_ASK { item_title(lines) } else { None };
-  item.as_deref().unwrap_or(first).chars().take(80).collect()
+  // Indents, tabs and runs of spaces do not belong in a title.
+  let words = item.as_deref().unwrap_or(first).split_whitespace().collect::<Vec<_>>().join(" ");
+  words.chars().take(80).collect()
 }
 
 /// `#N Title` of the first item the lines name; `None` when they name none with a title.
@@ -310,8 +313,8 @@ pub struct Conversation {
   /// The conversation whose assistant opened this one; `None` when the user did. Such a one opens none itself.
   #[serde(skip_serializing_if = "Option::is_none")]
   pub started_by: Option<String>,
-  /// The id of the automation that started it; empty when the user or an assistant did. Such a one is listed on the page of its
-  /// automation and not among the threads, also once the automation has forgotten the run.
+  /// The id of the automation that started it; empty when the user or an assistant did. Such a one is listed among the threads and
+  /// on the page of its automation, which keeps listing it once the automation has forgotten the run.
   #[serde(skip_serializing_if = "String::is_empty")]
   pub automation: String,
   /// Where it works: the project's folder or a worktree of it.

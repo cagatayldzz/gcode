@@ -38,6 +38,7 @@ fn only_a_real_change_moves_a_draft() {
 fn a_draft_is_named_by_its_first_line() {
   let named = |text: &str| ThreadDraft { text: text.into(), ..ThreadDraft::default() }.title();
   assert_eq!(named("\n  Fix the build\nplease"), "Fix the build");
+  assert_eq!(named("\n \nFix \t the   build "), "Fix the build");
   assert_eq!(named("  "), "New thread");
 }
 

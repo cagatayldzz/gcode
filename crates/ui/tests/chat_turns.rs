@@ -55,6 +55,16 @@ impl Scratch {
 
 /// Opens a window on a new conversation with the stand-in assistant.
 fn open_conversation(cx: &mut TestAppContext) -> (Scratch, AnyWindowHandle) {
+  open_conversation_with(cx, "claude", "claude_turns.sh")
+}
+
+/// Opens a window on a new conversation of the assistant `id`, played by the stand-in `fixture`.
+fn open_conversation_with(cx: &mut TestAppContext, id: &str, fixture: &str) -> (Scratch, AnyWindowHandle) {
+  open_conversation_set(cx, id, fixture, |_| {})
+}
+
+/// The same with the user's settings changed by `set` before the app reads them.
+fn open_conversation_set(cx: &mut TestAppContext, id: &str, fixture: &str, set: fn(&mut ws_storage::Preferences)) -> (Scratch, AnyWindowHandle) {
   let turn = TURN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
   let dir = tempfile::tempdir().expect("create a data directory");
   std::env::set_var(ws_product::env_name("DATA_DIR"), dir.path());
@@ -64,11 +74,14 @@ fn open_conversation(cx: &mut TestAppContext) -> (Scratch, AnyWindowHandle) {
   let root = data.dir.path();
   fs::write(root.join("projects.json"), serde_json::json!({ "projects": [{ "path": project }], "active": project }).to_string()).unwrap();
   let mut preferences = ws_storage::Preferences { welcome_shown: true, ..Default::default() };
-  preferences.agents.default_agent = "claude".into();
-  let program = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/claude_turns.sh");
-  let claude = ws_storage::AgentProvider { command: program.display().to_string(), ..Default::default() };
-  preferences.agents.providers.insert("claude".into(), claude);
-  preferences.agents.providers.insert("codex".into(), ws_storage::AgentProvider { disabled: true, ..Default::default() });
+  preferences.agents.default_agent = id.into();
+  let program = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(fixture);
+  for other in ["claude", "codex"] {
+    let provider = ws_storage::AgentProvider { disabled: other != id, ..Default::default() };
+    preferences.agents.providers.insert(other.into(), provider);
+  }
+  preferences.agents.providers.get_mut(id).expect("a known assistant").command = program.display().to_string();
+  set(&mut preferences);
   preferences.save(&root.join("preferences.json")).unwrap();
   let mut trust = ws_storage::Trust::default();
   trust.trust(&project.canonicalize().unwrap());
@@ -235,6 +248,74 @@ fn a_queued_message_is_kept_after_a_stopped_turn(cx: &mut TestAppContext) {
   draw(cx);
   assert!(!shows(cx, handle, "chat-send-held"));
   assert_eq!(data.sent(), ["hold"]);
+}
+
+/// The title the one saved conversation has.
+fn saved_title(data: &Scratch) -> String {
+  let saved = ws_conversation::load_all(&data.dir.path().join("conversations"));
+  saved.first().map(|conversation| conversation.title.clone()).unwrap_or_default()
+}
+
+/// A new conversation asks the assistant for its turn only: the first line names it, without a request of its own.
+#[gpui_kit::test]
+fn a_new_conversation_is_named_without_the_assistant(cx: &mut TestAppContext) {
+  let (data, handle) = open_conversation(cx);
+  say(cx, handle, "fix the build");
+  wait_for_the_turn_to_end(cx, handle);
+  assert!(!data.project().join("titles.log").exists());
+  wait(cx, "the conversation to be saved", |_| saved_title(&data) == "fix the build");
+}
+
+/// Who turns it on has the assistant name the conversation.
+#[gpui_kit::test]
+fn the_assistant_names_a_conversation_when_asked_to(cx: &mut TestAppContext) {
+  let (data, handle) = open_conversation_set(cx, "claude", "claude_turns.sh", |preferences| preferences.assistant_titles = true);
+  say(cx, handle, "fix the build");
+  wait(cx, "the title", |_| saved_title(&data) == "Named by the assistant");
+  wait_for_the_turn_to_end(cx, handle);
+}
+
+/// The lines the slow app server was given that call `method`.
+fn called(data: &Scratch, method: &str) -> Vec<String> {
+  let received = fs::read_to_string(data.project().join("received")).unwrap_or_default();
+  received.lines().filter(|line| line.contains(&format!("\"method\":\"{method}\""))).map(str::to_string).collect()
+}
+
+/// A message stopped while the assistant still opens its session never reaches it, also once the session is there.
+#[gpui_kit::test]
+fn a_message_stopped_before_the_session_opens_is_never_sent(cx: &mut TestAppContext) {
+  let (data, handle) = open_conversation_with(cx, "codex", "codex_slow_start.sh");
+  say(cx, handle, "first");
+  wait(cx, "the session to be asked for", |_| !called(&data, "thread/start").is_empty());
+  cx.simulate_keystrokes(handle, "escape");
+  draw(cx);
+  assert!(!shows(cx, handle, "chat-stop"));
+  fs::write(data.project().join("begin"), "").unwrap();
+  fs::write(data.project().join("open"), "").unwrap();
+  wait(cx, "the session to open", |_| data.project().join("opened").exists());
+  // The next message is the first one the assistant is given.
+  say(cx, handle, "second");
+  wait(cx, "the next message", |_| !called(&data, "turn/start").is_empty());
+  let turns = called(&data, "turn/start");
+  assert_eq!(turns.len(), 1, "{turns:?}");
+  assert!(turns[0].contains("second") && !turns[0].contains("first"), "{turns:?}");
+}
+
+/// A stop pressed before the assistant has named the turn is sent as soon as it has.
+#[gpui_kit::test]
+fn a_stop_before_the_turn_has_a_name_follows_it(cx: &mut TestAppContext) {
+  let (data, handle) = open_conversation_with(cx, "codex", "codex_slow_start.sh");
+  fs::write(data.project().join("open"), "").unwrap();
+  say(cx, handle, "first");
+  wait(cx, "the message to be sent", |_| !called(&data, "turn/start").is_empty());
+  cx.simulate_keystrokes(handle, "escape");
+  draw(cx);
+  assert!(called(&data, "turn/interrupt").is_empty());
+  fs::write(data.project().join("begin"), "").unwrap();
+  wait(cx, "the turn to be interrupted", |_| !called(&data, "turn/interrupt").is_empty());
+  let interrupts = called(&data, "turn/interrupt");
+  assert!(interrupts[0].contains("\"turnId\":\"tu1\""), "{interrupts:?}");
+  wait_for_the_turn_to_end(cx, handle);
 }
 
 /// A write that fails ends the turn like any other failure: what waited for it is kept back.

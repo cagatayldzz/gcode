@@ -816,9 +816,18 @@ impl AutomationsPage {
     )
   }
 
-  /// One line of the runs. The mark alone carries the color, so that a row of failures stays readable, and the times end at one
+  /// One line of the runs: the name of its conversation, or `said` for a run without one, and under a name what went wrong. The
+  /// mark alone carries the color, so that a row of failures stays readable, and the times end at one
   /// edge, so that they can be compared down the list. A line whose conversation is still there opens it.
   fn run_row(&self, at: usize, outcome: Option<&RunOutcome>, said: String, started: u64, conversation: &str, cx: &mut Context<Self>) -> AnyElement {
+    let title = self.workspace.upgrade().and_then(|workspace| workspace.read(cx).conversation_title(conversation, cx));
+    // The mark already tells running from succeeded, so only a failure or a further try is worth a second line.
+    let plain = matches!(outcome, None | Some(RunOutcome::Running | RunOutcome::Succeeded));
+    let (said, detail) = match title {
+      Some(title) if plain => (title, None),
+      Some(title) => (title, Some(said)),
+      None => (said, None),
+    };
     let palette = colors(cx);
     let hover = crate::theme::raised(palette.hover, cx);
     let row = h_flex()
@@ -829,7 +838,13 @@ impl AutomationsPage {
       .when(at > 0, |row| row.border_t_1().border_color(palette.border))
       // As tall as a line of the words, so that the mark sits level with the first of them.
       .child(h_flex().h_5().flex_none().items_center().child(outcome_mark(outcome, cx)))
-      .child(div().flex_1().min_w_0().child(Label::new(said.clone())))
+      .child(
+        v_flex()
+          .flex_1()
+          .min_w_0()
+          .child(Label::new(said.clone()))
+          .children(detail.map(|detail| div().text_xs().text_color(cx.theme().muted_foreground).child(detail))),
+      )
       .child(div().flex_none().text_xs().text_color(cx.theme().muted_foreground).child(run_time_label(started)));
     // A run that could not start has no conversation, and a deleted one is gone.
     let open = self.workspace.upgrade().is_some_and(|workspace| workspace.read(cx).has_conversation(conversation, cx));
@@ -1094,7 +1109,7 @@ impl AutomationsPage {
       let attempt = if run.attempt > 1 { trf("automationsPageTry", &[&run.attempt]) } else { String::new() };
       runs.push(self.run_row(at, Some(&run.outcome), format!("{said}{attempt}"), run.started, &run.conversation, cx));
     }
-    // Only the latest runs are remembered. The conversations of older ones are not among the threads, so they are listed here.
+    // Only the latest runs are remembered. The conversations of older ones are still there, so they are listed here as well.
     let older = self.workspace.upgrade().map(|workspace| workspace.read(cx).automation_conversations(&automation.id, cx)).unwrap_or_default();
     for (conversation, started) in older {
       if !automation.runs.iter().any(|run| run.conversation == conversation) {

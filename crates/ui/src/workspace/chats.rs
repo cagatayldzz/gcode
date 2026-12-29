@@ -146,6 +146,8 @@ impl Workspace {
       ChatEvent::Branch => this.branch_thread(chat, window, cx),
       ChatEvent::RenameBranch => this.ask_branch_name(chat.clone(), window, cx),
       ChatEvent::Changed => {
+        // The name is taken as soon as the reply gives it, so that a run at work can already be told apart.
+        this.name_automation_run(chat, cx);
         // An answer that arrives while its conversation is on screen is read already.
         this.see_shown_chat(window, cx);
         cx.notify();
@@ -156,6 +158,7 @@ impl Workspace {
         if chat.read(cx).conversation.stopped_short() {
           this.read_account_figures(cx);
         }
+        this.name_automation_run(chat, cx);
         this.end_automation_run(chat, cx);
         this.turn_ended(chat, window, cx);
       }

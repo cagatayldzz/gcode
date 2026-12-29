@@ -2116,10 +2116,10 @@ fn an_activated_notification_opens_its_conversation(cx: &mut TestAppContext) {
   .unwrap();
 }
 
-// A conversation an automation started is kept off the thread list; its line on the Automations page shows it in a panel there,
+// A conversation an automation started is a thread like any other; its line on the Automations page shows it in a panel there,
 // from which it can be opened in full.
 #[gpui_kit::test]
-fn the_runs_of_an_automation_are_listed_on_its_page_and_not_among_the_threads(cx: &mut TestAppContext) {
+fn the_runs_of_an_automation_are_listed_on_its_page_and_among_the_threads(cx: &mut TestAppContext) {
   use gpui_kit::test::TestQueryExt as _;
   let data = scratch_data_dir();
   let project = data.path().join("project");
@@ -2157,7 +2157,7 @@ fn the_runs_of_an_automation_are_listed_on_its_page_and_not_among_the_threads(cx
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
     let listed = window.elements().into_iter().any(|element| format!("{:?}", element.path()).contains("nav-session-chat-"));
-    assert!(!listed, "a run is not a thread of the list");
+    assert!(listed, "a run is a thread of the list");
     window.click("automations-toggle", cx);
   })
   .unwrap();
@@ -2189,9 +2189,9 @@ fn the_runs_of_an_automation_are_listed_on_its_page_and_not_among_the_threads(cx
   .unwrap();
 }
 
-// A run is among the threads for as long as it is in progress, and only on its page once its turn has ended.
+// A run is among the threads while it is in progress and stays there once its turn has ended, as do the runs before it.
 #[gpui_kit::test]
-fn a_run_in_progress_is_listed_among_the_threads_until_it_ends(cx: &mut TestAppContext) {
+fn runs_of_automations_stay_among_the_threads_once_they_end(cx: &mut TestAppContext) {
   use gpui_kit::test::TestQueryExt as _;
   let data = scratch_data_dir();
   let project = data.path().join("project");
@@ -2240,15 +2240,25 @@ fn a_run_in_progress_is_listed_among_the_threads_until_it_ends(cx: &mut TestAppC
     .unwrap();
     draw_every_window(cx);
   }
+  // How many rows of conversations the thread list shows. A row is named after the conversation's entity, and so are its parts.
   let listed = |cx: &mut TestAppContext| {
     draw_every_window(cx);
     cx.update_window(handle, |_, window, cx| {
       window.render_frame(cx);
-      window.elements().into_iter().any(|element| format!("{:?}", element.path()).contains("nav-session-chat-"))
+      let rows: std::collections::HashSet<String> = window
+        .elements()
+        .into_iter()
+        .filter_map(|element| {
+          let path = format!("{:?}", element.path());
+          let (_, row) = path.split_once("nav-session-chat-")?;
+          Some(row.chars().take_while(char::is_ascii_digit).collect())
+        })
+        .collect();
+      rows.len()
     })
     .unwrap()
   };
-  assert!(listed(cx), "the run at work is a thread of the list");
+  assert_eq!(listed(cx), 2, "the run at work is listed beside the one that is over");
   // What the run was sent, once it is saved.
   let told = || {
     let saved = ws_conversation::load_all(&data.path().join("conversations"));
@@ -2266,10 +2276,17 @@ fn a_run_in_progress_is_listed_among_the_threads_until_it_ends(cx: &mut TestAppC
   }
 
   fs::write(project.join("finish"), "").unwrap();
+  // The saved automation notes how the run ended.
+  let ended = || {
+    let saved = ws_storage::Preferences::load(&data.path().join("preferences.json"));
+    saved.agents.automations.iter().flat_map(|automation| &automation.runs).any(|run| run.ended > 0)
+  };
   let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
-  while listed(cx) {
-    assert!(std::time::Instant::now() < deadline, "the finished run stayed in the list");
+  while !ended() {
+    assert!(std::time::Instant::now() < deadline, "the run did not end");
     std::thread::sleep(std::time::Duration::from_millis(20));
-    cx.executor().advance_clock(std::time::Duration::from_millis(20));
+    cx.executor().advance_clock(std::time::Duration::from_millis(500));
+    draw_every_window(cx);
   }
+  assert_eq!(listed(cx), 2, "the finished run stays in the list");
 }

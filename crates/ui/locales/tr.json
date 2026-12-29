@@ -2938,6 +2938,8 @@
   "layoutParts": "Pencere öğeleri",
   "conversationsExpandSteps": "Biten adımları açık tut",
   "conversationsExpandStepsHint": "Biten turun araç çağrılarını tek satırda toplamak yerine göster.",
+  "conversationsAssistantTitles": "Konulara asistan ad versin",
+  "conversationsAssistantTitlesHint": "Her yeni konu için asistandan kısa bir başlık istenir. Bu, hesabınızda ek bir model isteğidir. Kapalıyken başlık, mesajınızın ilk satırıdır.",
   "systemAccessibility": "Erişilebilirlik",
   "systemScreenRecording": "Ekran Kaydı",
   "systemOpenSettings": "Sistem Ayarlarını aç",

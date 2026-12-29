@@ -2938,6 +2938,8 @@
   "layoutParts": "Parts of the window",
   "conversationsExpandSteps": "Keep finished steps unfolded",
   "conversationsExpandStepsHint": "Show the tool calls of a finished turn instead of closing them under one line.",
+  "conversationsAssistantTitles": "Name threads with the assistant",
+  "conversationsAssistantTitlesHint": "Ask the assistant for a short title of each new thread. This is an extra model request on your account. Off, the first line of your message is the title.",
   "systemAccessibility": "Accessibility",
   "systemScreenRecording": "Screen Recording",
   "systemOpenSettings": "Open System Settings",

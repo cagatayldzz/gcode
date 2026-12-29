@@ -64,8 +64,9 @@ says so too, also as a system notification (from an app bundle on macOS; clickin
 show what can be opened in them as a row of small tiles. The pane beside a conversation is tall, so there they are a column
 (`components::surface_column`).
 
-**Conversation.** The header is one path: the project and the title. A new conversation is named by its first line until Claude
-Code has written a short title (`workspace/chat_titles.rs`). Each turn has a line over its work, the assistant's logo and
+**Conversation.** The header is one path: the project and the title. A new conversation is named by its first line. With
+**Name threads with the assistant** on in Settings → Conversations (off by default, since it is a model request of its own), the
+assistant writes a short title that replaces it (`workspace/chat_titles.rs`). Each turn has a line over its work, the assistant's logo and
 "*model* working for…" and then "*model* worked for…", which folds what happened on the way; the last reply stays under it. The steps hang
 from that line, each with a tile that turns into an arrow under the pointer; the running one shows what it was asked under it. The calls
 of the group a turn is at are listed as they come, each with what it is for and marks of the files and program it touches. Tools used one after the other are one group.
