@@ -8,7 +8,7 @@ Features that not everyone needs are extensions. Choose **Extensions** on the ra
 | **Automations** | [Ready-made and scheduled assistant tasks](./settings.md#automations). |
 | **Notes** | Notes about the open project, saved on this computer, with pinning and search. |
 | **Simulator** | [iOS simulators and Android virtual devices](./devices.md). |
-| **Spotify** | What the Spotify app is playing, with play, skip, shuffle, repeat, volume and pasted links. macOS only; allow the app to control Spotify when macOS asks. |
+| **Spotify** | Plays your Spotify account inside the app, in a card beside its activity bar button. Needs Premium and your own app from the Spotify dashboard (the card shows the steps). macOS only. |
 
 Other names marked as planned in the list, such as YouTube Music or Actions, do nothing yet.
 

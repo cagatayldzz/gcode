@@ -126,6 +126,9 @@ pub mod preview_text;
 mod failures;
 mod notification_log;
 // The workflow runs dialog.
+// The system material that dims bright things behind a see-through window.
+#[cfg(target_os = "macos")]
+mod window_dimming;
 mod workflow_runs;
 // Folds bursts of repository reads into one follow-up.
 mod mention_picker;
@@ -163,6 +166,7 @@ mod settings;
 mod settings_window;
 mod side_diff;
 // The pace of redraws while an answer streams, public for its tests.
+mod spotify;
 pub mod startup;
 pub mod stream_pace;
 mod syntax;

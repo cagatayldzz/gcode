@@ -56,7 +56,7 @@ order:
    against a second service integration.
 2. **Scanning**: needs processes and project files, which only a built-in extension may have.
 3. **YouTube Music**: remains announced; it needs an account flow that no capability offers yet and does not serve the core work
-   of the app. **Spotify** controls the installed app and needs none ([Extensions](./extensions.md#spotify)).
+   of the app. **Spotify** is built in and signs in with the user's own app registration ([Extensions](./extensions.md#spotify)).
 
 The runtime is worth building when someone needs an integration that should not live in this repository. Before that: publish
 the WIT file, move one built-in (Notes, which only needs `own-data`) onto it, and measure the cost in size and start time.

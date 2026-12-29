@@ -467,7 +467,9 @@ fn every_settings_page_opens_and_draws(cx: &mut TestAppContext) {
     draw_every_window(cx);
     cx.update_window(handle, |_, window, cx| {
       window.render_frame(cx);
-      assert!(window.try_find(gpui_kit::SharedString::from(format!("settings-title-{name}"))).is_some(), "{name} is shown");
+      // The Profile page has no title of its own; it starts with the profile.
+      let titled = window.try_find(gpui_kit::SharedString::from(format!("settings-title-{name}"))).is_some();
+      assert_eq!(titled, name != "Profile", "{name} has the expected title");
     })
     .unwrap();
   }

@@ -18,8 +18,6 @@ pub(super) struct CommitMarks {
   pub(super) branch: Option<SharedString>,
   /// This is the newest commit the remote has.
   pub(super) published: bool,
-  /// Whether resting on the row shows the card with the whole message.
-  pub(super) card: bool,
 }
 
 impl Workspace {
@@ -62,7 +60,7 @@ impl Workspace {
       })
       .collect();
     let (open, files) = self.unfolded_files(&commit.id, cx);
-    let CommitMarks { branch, published, card } = marks;
+    let CommitMarks { branch, published } = marks;
     // Share the row frame with Search so the two sidebar lists have the same dividers and alignment.
     let row = crate::components::sidebar_list_row(&palette)
       .id(SharedString::from(format!("commit-{}", commit.id)))
@@ -166,18 +164,7 @@ impl Workspace {
         this.select_commit(id.clone(), cx);
         this.toggle_commit_files(id.clone(), cx);
       }));
-    // A press or a scroll ends the look at the row: the menu takes its place, or the row moves away from the pointer.
-    let (pressed, scrolled) = (commit.id.clone(), commit.id.clone());
-    let row = row
-      .when(card, |row| {
-        row
-          .on_any_mouse_down(cx.listener(move |this, _, _, cx| this.hide_commit_card(&pressed, cx)))
-          .on_scroll(cx.listener(move |this, _, _, cx| this.hide_commit_card(&scrolled, cx)))
-      })
-      .test_support()
-      .native_context_menu(self.commit_menu(commit, cx), cx);
-    // The card wraps the row together with its menu, which takes no further handlers.
-    let row = if card { self.with_commit_card(row, commit, cx) } else { row.into_any_element() };
+    let row = row.test_support().native_context_menu(self.commit_menu(commit, cx), cx);
     v_flex().flex_none().w_full().min_w_0().when(open, |entry| entry.border_b_1().border_color(crate::theme::row_divider(&palette))).child(row).child(
       Collapsible::new()
         .w_full()

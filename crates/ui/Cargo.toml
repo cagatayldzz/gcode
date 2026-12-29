@@ -46,6 +46,7 @@ ws-updater.workspace = true
 ws-version.workspace = true
 ws-devices.workspace = true
 ws-extensions.workspace = true
+ws-spotify-client.workspace = true
 ws-notebook.workspace = true
 gpui-kit.workspace = true
 gpui-kit-assets.workspace = true
@@ -85,8 +86,20 @@ rustix = { version = "1.1.7", features = ["fs", "time"] }
 [target.'cfg(target_os = "macos")'.dependencies]
 # The browser beside a conversation: the system's WebKit view as a child of the window.
 wry = { version = "0.58", features = ["devtools"] }
-objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSPasteboard"] }
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSData", "NSError", "NSFileManager", "NSString", "NSURL"] }
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = [
+  "std",
+  "NSAppearance",
+  "NSApplication",
+  "NSGraphics",
+  "NSPasteboard",
+  "NSResponder",
+  "NSUserInterfaceItemIdentification",
+  "NSView",
+  "NSVisualEffectView",
+  "NSWindow",
+] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSData", "NSError", "NSFileManager", "NSGeometry", "NSString", "NSURL"] }
 
 [dev-dependencies]
 base64 = "0.23.1"

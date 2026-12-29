@@ -123,7 +123,6 @@ mod git_panel;
 mod graph_section;
 mod image_preview;
 mod inbox;
-mod issue_counts;
 mod issue_stages;
 /// The warning that the chosen account is close to its limit.
 mod limit_alert;
@@ -181,6 +180,7 @@ mod search;
 mod side_panel;
 mod side_views;
 mod snippets;
+mod spotify_button;
 mod stall_alert;
 mod system_alert;
 mod terminals;
@@ -612,8 +612,6 @@ pub struct Workspace {
   /// The last change of a conversation's place, offered in a notification to be taken back for a few seconds.
   navigator_undo: Option<navigator::Undo>,
   _navigator_undo_expiry: Option<Task<()>>,
-  /// The open issues of each project as the project menu shows them, with when they were last asked.
-  issue_counts: std::collections::HashMap<PathBuf, (std::time::Instant, Option<SharedString>)>,
   /// The branch of each open project that is not the one shown.
   project_branches: HashMap<PathBuf, String>,
   /// The commit box: the first line is the summary, the rest the description.
@@ -702,8 +700,6 @@ pub struct Workspace {
   changes_scroll: VirtualListScrollHandle,
   /// The scroll position of the thread list beside the rail, shared with its scrollbar.
   navigator_scroll: ScrollHandle,
-  /// The thread row whose detail card a press or a scroll put away, until the pointer leaves it.
-  dismissed_thread_card: Option<SharedString>,
   /// Row sizes of the virtualized Changes list.
   change_sizes: RefCell<Rc<Vec<Size<Pixels>>>>,
   /// Makes the open project's index ready in the background; a newer project replaces (cancels) it.
@@ -800,6 +796,8 @@ pub struct Workspace {
   /// The views that switched-on extensions with their own code add, and which one the sidebar shows.
   contributed: Vec<extension_views::ContributedView>,
   contributed_tab: Option<String>,
+  /// The Spotify player, which keeps playing while its card is closed.
+  spotify: Entity<crate::spotify::Spotify>,
   /// Writes where the window is once it has stopped moving or resizing; a newer change replaces (cancels) the pending write.
   window_save: Task<()>,
   /// The latest placement, written at once when the window closes or the app quits, so that a move right before a restart is not lost.

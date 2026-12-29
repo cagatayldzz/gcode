@@ -71,7 +71,7 @@ fn opening_git_requires_a_manual_fetch_before_pulling(cx: &mut TestAppContext) {
 /// A commit of the graph unfolds into the files it changed when clicked.
 #[gpui_kit::test]
 fn a_commit_in_the_graph_unfolds_into_its_files(cx: &mut TestAppContext) {
-  use gpui_kit::test::{TestEventExt as _, TestQueryExt as _};
+  use gpui_kit::test::TestQueryExt as _;
 
   let data = scratch_data_dir();
   let project = data.path().join("project");
@@ -109,21 +109,6 @@ fn a_commit_in_the_graph_unfolds_into_its_files(cx: &mut TestAppContext) {
   cx.update_window(handle, |_, window, cx| window.click_at("git-view-header", gpui_kit::point(gpui_kit::px(225.), gpui_kit::px(16.)), cx)).unwrap();
   draw_every_window(cx);
   let row = SharedString::from(format!("commit-{commit}"));
-  // Resting on the row brings up the card with the commit's whole message.
-  cx.update_window(handle, |_, window, cx| {
-    window.render_frame(cx);
-    let center = window.find(row.clone()).bounds().center();
-    window.pointer_move(center, None, cx);
-  })
-  .unwrap();
-  cx.run_until_parked();
-  cx.executor().advance_clock(std::time::Duration::from_millis(500));
-  draw_every_window(cx);
-  cx.update_window(handle, |_, window, cx| {
-    window.render_frame(cx);
-    assert!(window.try_find("commit-card").is_some(), "the card is shown beside the row");
-  })
-  .unwrap();
   cx.update_window(handle, |_, window, cx| window.click(row, cx)).unwrap();
   draw_every_window(cx);
   // The window keeps the project under the path it was added with; the file row is named by commit and path.

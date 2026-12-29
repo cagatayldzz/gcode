@@ -253,14 +253,6 @@ impl Chat {
     (asked, answer.last())
   }
 
-  /// The last answer of the conversation as plain text, for a card that previews it.
-  pub(crate) fn latest_answer(&self) -> Option<String> {
-    self.conversation.items.iter().rev().find_map(|item| match item {
-      Item::Reply { text, .. } => Some(plain(text)),
-      _ => None,
-    })
-  }
-
   /// The lines, halfway down the left side of the messages; none for a conversation of a single message.
   pub(super) fn render_outline(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
     // Kept with the items of the list, so that drawing the lines does not read the transcript.

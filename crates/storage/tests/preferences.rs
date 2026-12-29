@@ -25,6 +25,7 @@ fn preferences_survive_a_save_and_load() {
     font: FontChoice::Inter,
     code_font: "Menlo".into(),
     window_opacity: 70,
+    window_auto_dim: false,
     projects_dir: Some(PathBuf::from("/work")),
     code_font_size: 15,
     explorer_font_size: 18,

@@ -520,6 +520,10 @@ impl Workspace {
       let badge = contributed.view.read(cx).badge().filter(|count| *count > 0).map(|count| activity_corner_count(count, cx));
       buttons.push(cell().child(button_frame().child(button).children(badge)).into_any_element());
     }
+    // Spotify opens a card beside its button instead of a view of the sidebar.
+    if crate::extensions::is_active(crate::spotify::EXTENSION, cx) {
+      buttons.push(cell().child(self.render_spotify_button()).into_any_element());
+    }
     // The tooltip says that a command runs, even when the terminal is hidden or docked below the editor.
     let terminal_active =
       [self.projects.active.clone(), std::env::home_dir()].iter().flatten().any(|root| self.project_has_terminal_activity(root, cx));

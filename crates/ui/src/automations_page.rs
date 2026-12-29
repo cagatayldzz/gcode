@@ -6,7 +6,7 @@ use crate::strings::{tr, trf};
 use crate::{
   agent_settings::update_agents,
   assistants::{enabled, Assistant},
-  components::{icon_tile, soft_input, soft_textarea, CenteredModal as _},
+  components::{icon_tile, list_heading, scrolling_row, soft_input, soft_textarea, thinking_dots, CenteredModal as _, KeyboardStop as _},
   settings::{SettingsModel, Store},
   theme::{colors, Colors, FONT_SIZE, FONT_SIZE_SM},
   workspace::Workspace,
@@ -18,7 +18,7 @@ use gpui_kit::{
     checkbox::Checkbox,
     empty::{Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyMediaVariant, EmptyTitle},
     h_flex,
-    input::{InputState, TextareaState},
+    input::{Input, InputState, TextareaState},
     label::Label,
     menu::PopupMenuItem,
     switch::Switch,
@@ -30,7 +30,7 @@ use gpui_kit::{
 use jiff::{tz::TimeZone, Timestamp};
 use serde::Deserialize;
 use std::{
-  path::PathBuf,
+  path::{Path, PathBuf},
   time::{SystemTime, UNIX_EPOCH},
 };
 use ws_storage::{Automation, Every, RunOutcome, Schedule};
@@ -383,13 +383,13 @@ impl Render for AutomationForm {
     // What is still missing is said beside the button it disables.
     let header = h_flex()
       .flex_none()
+      .h_10()
       .gap_2()
       .px_4()
-      .py_3()
       .items_center()
       .border_b_1()
       .border_color(palette.border)
-      .child(div().flex_none().text_lg().font_weight(FontWeight::SEMIBOLD).child(title))
+      .child(div().flex_none().font_weight(FontWeight::SEMIBOLD).child(title))
       .child(div().flex_1().min_w_0().truncate().text_right().text_size(FONT_SIZE_SM).text_color(palette.text_secondary).children(missing))
       .child(
         Button::new("automation-cancel")
@@ -418,6 +418,67 @@ impl Render for AutomationForm {
   }
 }
 
+/// The groups the list is parted into, in the order they are shown.
+#[derive(Clone, Copy, PartialEq)]
+enum Group {
+  Running,
+  Scheduled,
+  Paused,
+  Completed,
+}
+
+// Which group an automation belongs to, and what the group is called.
+impl Group {
+  /// All groups, in the order of the list.
+  const ALL: [Self; 4] = [Self::Running, Self::Scheduled, Self::Paused, Self::Completed];
+
+  /// The group of an automation; one that is running is listed as such, whatever its schedule says.
+  fn of(automation: &Automation) -> Self {
+    if matches!(automation.runs.last().map(|run| &run.outcome), Some(RunOutcome::Running)) {
+      Self::Running
+    } else if automation.completed {
+      Self::Completed
+    } else if !automation.enabled {
+      Self::Paused
+    } else {
+      Self::Scheduled
+    }
+  }
+
+  /// The heading shown above the group.
+  fn title(self) -> &'static str {
+    match self {
+      Self::Running => tr("commonRunning"),
+      Self::Scheduled => tr("autoScheduled"),
+      Self::Paused => tr("automationsPagePaused"),
+      Self::Completed => tr("commonCompleted"),
+    }
+  }
+
+  /// The name in the id of the heading; it does not change with the language of the interface.
+  fn id(self) -> &'static str {
+    match self {
+      Self::Running => "automation-group-running",
+      Self::Scheduled => "automation-group-scheduled",
+      Self::Paused => "automation-group-paused",
+      Self::Completed => "automation-group-completed",
+    }
+  }
+}
+
+/// The mark of how a run went, with the icons and colors of the thread list; without a run it is a muted clock.
+fn outcome_mark(outcome: Option<&RunOutcome>, cx: &App) -> AnyElement {
+  let icon = |path: &'static str, tint: Hsla| Icon::empty().path(path).size_4().text_color(tint).into_any_element();
+  let mark = match outcome {
+    Some(RunOutcome::Running) => thinking_dots("automation-working-dots", cx.theme().warning).into_any_element(),
+    Some(RunOutcome::Succeeded) => icon("icons/circle-check.svg", cx.theme().success),
+    Some(RunOutcome::Failed(_)) => icon("icons/circle-alert.svg", cx.theme().danger),
+    None => icon("icons/clock.svg", cx.theme().muted_foreground),
+  };
+  // One box for every mark, so that the words beside them share an edge.
+  div().size_4().flex().flex_none().items_center().justify_center().child(mark).into_any_element()
+}
+
 /// The content of the page.
 pub(crate) struct AutomationsPage {
   store: Store,
@@ -431,14 +492,39 @@ pub(crate) struct AutomationsPage {
   writing: bool,
   /// Keeps the keyboard on the page once the editor, which had it, is gone.
   focus: FocusHandle,
+  /// Narrows the list to the automations whose name holds what is typed.
+  search: Entity<InputState>,
+  /// How far down the list is, for the scrollbar laid over it.
+  scroll: ScrollHandle,
   _subscriptions: Vec<Subscription>,
 }
 
 impl AutomationsPage {
-  /// Makes the page. It redraws when the settings change, as when a run was started or another window edited the list.
-  pub(crate) fn new(model: Entity<SettingsModel>, workspace: WeakEntity<Workspace>, cx: &mut Context<Self>) -> Self {
-    let subscriptions = vec![cx.observe(&model, |_, _, cx| cx.notify())];
-    Self { store: Store(model), workspace, selected: None, draft: None, writing: false, focus: cx.focus_handle(), _subscriptions: subscriptions }
+  /// Makes the page. It redraws when the settings change, as when a run was started or another window edited the list, and
+  /// when the search is typed in.
+  pub(crate) fn new(model: Entity<SettingsModel>, workspace: WeakEntity<Workspace>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    let search = cx.new(|cx| InputState::new(window, cx).placeholder(tr("autoSearchAutomations")));
+    let subscriptions = vec![cx.observe(&model, |_, _, cx| cx.notify()), cx.observe(&search, |_, _, cx| cx.notify())];
+    Self {
+      store: Store(model),
+      workspace,
+      selected: None,
+      draft: None,
+      writing: false,
+      focus: cx.focus_handle(),
+      search,
+      scroll: ScrollHandle::new(),
+      _subscriptions: subscriptions,
+    }
+  }
+
+  /// The letter of a project in its color, as the thread list shows it; a folder stands for one that is not listed.
+  fn project_mark(&self, project: &Path, cx: &App) -> AnyElement {
+    let mark = self.workspace.upgrade().and_then(|workspace| workspace.read(cx).project_mark(project, cx));
+    mark.map_or_else(
+      || Icon::empty().path("icons/folder.svg").size_3p5().text_color(cx.theme().muted_foreground).into_any_element(),
+      IntoElement::into_any_element,
+    )
   }
 
   /// The projects automations can work in.
@@ -559,38 +645,61 @@ impl AutomationsPage {
     });
   }
 
-  /// One saved automation in the list: its name, and under it when it runs next or what went wrong.
-  fn list_item(&self, automation: &Automation, selected: bool, cx: &mut Context<Self>) -> impl IntoElement {
+  /// One saved automation in the list, on two lines like a thread: the mark of its latest run with its name, then its
+  /// project and when it runs next.
+  fn list_item(&self, automation: &Automation, selected: bool, projects: &[(PathBuf, String)], cx: &mut Context<Self>) -> AnyElement {
     let palette = colors(cx);
+    let muted = cx.theme().muted_foreground;
+    let hover = crate::theme::raised(palette.hover, cx);
     let id = automation.id.clone();
+    let outcome = automation.runs.last().map(|run| &run.outcome);
     // A failure is shown until a later run succeeds, so that a run nobody watched is not missed.
-    let (state, color) = match automation.runs.last().map(|run| &run.outcome) {
-      Some(RunOutcome::Running) => (tr("automationsPageRunning").to_string(), palette.text_secondary),
-      Some(RunOutcome::Failed(_)) => (tr("autoLastRunFailed").to_string(), cx.theme().danger),
-      _ => (next_run_label(automation), palette.text_secondary),
-    };
-    Button::new(SharedString::from(format!("automation-item-{id}")))
-      .ghost()
-      .selected(selected)
+    let failed = matches!(outcome, Some(RunOutcome::Failed(_)));
+    let project = projects.iter().find(|(path, _)| *path == automation.project).map_or(tr("autoProjectNotListed"), |(_, name)| name.as_str());
+    // A paused or finished one is told by its group, so the line says how often it was meant to run instead.
+    let next = if automation.enabled && !automation.completed { next_run_label(automation) } else { tr(schedule_label(automation)).to_string() };
+    let title = h_flex()
+      .gap_2()
+      .items_center()
+      .child(outcome_mark(outcome, cx))
+      .child(div().flex_1().min_w_0().truncate().font_weight(FontWeight::MEDIUM).child(automation.name.clone()));
+    let about = h_flex()
+      .gap_2()
+      .items_center()
+      .text_xs()
+      .text_color(muted)
+      .child(div().size_4().flex().flex_none().items_center().justify_center().child(self.project_mark(&automation.project, cx)))
+      .child(div().min_w_0().truncate().child(project.to_string()))
+      .when(failed, |line| line.child(div().flex_none().text_color(cx.theme().danger).child(tr("commonFailed"))))
+      // The times of all rows end at one edge, so that they can be compared down the list.
+      .child(div().flex_1())
+      .child(div().flex_none().child(next));
+    let card = v_flex()
+      .id(SharedString::from(format!("automation-item-{id}")))
+      .test_support()
+      .keyboard_row(cx)
+      .aria_label(automation.name.clone())
       .w_full()
-      .h_auto()
-      .py_1p5()
-      .accessibility_label(automation.name.clone())
-      .child(
-        v_flex()
-          .w_full()
-          .items_start()
-          .child(div().w_full().truncate().child(automation.name.clone()))
-          .child(div().w_full().truncate().text_size(FONT_SIZE_SM).text_color(color).child(state)),
-      )
+      .p_2()
+      .gap_1()
+      .rounded_md()
+      .cursor_pointer()
+      .when(selected, |card| card.bg(hover))
+      .hover(|card| card.bg(hover))
+      .child(title)
+      .child(about)
       .on_click(cx.listener(move |this, _, _, cx| {
         (this.selected, this.writing) = (Some(id.clone()), false);
         cx.notify();
-      }))
+      }));
+    div().flex_none().w_full().px_2().py_0p5().child(card).into_any_element()
   }
 
-  /// The left column: the heading, the button for a new automation and the saved ones.
-  fn render_list(&self, automations: &[Automation], palette: &Colors, cx: &mut Context<Self>) -> impl IntoElement {
+  /// The left column, laid out as the thread column is: the search field, the button for a new automation and the saved ones
+  /// under their groups.
+  fn render_list(&self, automations: &[Automation], projects: &[(PathBuf, String)], cx: &mut Context<Self>) -> impl IntoElement {
+    let palette = colors(cx);
+    let muted = cx.theme().muted_foreground;
     // While the editor is shown, the list marks what it is writing instead of what was chosen before.
     let writing = self.draft.as_ref().filter(|_| self.writing).map(|(form, _)| form.read(cx).original.as_ref().map(|saved| saved.id.clone()));
     let marked = writing.clone().unwrap_or_else(|| self.selected.clone());
@@ -598,25 +707,50 @@ impl AutomationsPage {
       .ghost()
       .selected(writing == Some(None))
       .small()
-      .w_full()
-      .justify_start()
-      .icon(Icon::empty().path("icons/plus.svg"))
-      .label(tr("autoNewAutomation"))
+      .icon(Icon::empty().path("icons/square-pen.svg").text_color(muted))
+      .child(div().text_color(muted).child(tr("autoNewAutomation")))
+      .accessibility_label(tr("autoNewAutomation"))
       .on_click(cx.listener(|this, _, window, cx| this.edit(None, window, cx)));
-    let items: Vec<AnyElement> =
-      automations.iter().map(|automation| self.list_item(automation, marked.as_ref() == Some(&automation.id), cx).into_any_element()).collect();
-    let none = items.is_empty().then(|| div().py_6().text_center().text_color(palette.text_secondary).child(tr("autoNoAutomationsYet")));
+    let header = h_flex()
+      .flex_none()
+      .h_10()
+      .px_3()
+      .gap_1()
+      .items_center()
+      .border_b_1()
+      .border_color(palette.border)
+      .child(Icon::new(IconName::Search).size_3p5().flex_none().text_color(muted))
+      .child(div().flex_1().min_w_0().child(Input::new(&self.search).appearance(false)));
+    let query = self.search.read(cx).value().trim().to_lowercase();
+    let found: Vec<&Automation> = automations.iter().filter(|automation| automation.name.to_lowercase().contains(&query)).collect();
+    let mut rows = Vec::new();
+    for group in Group::ALL {
+      let mut members = found.iter().filter(|automation| Group::of(automation) == group).peekable();
+      // A group with nothing in it has no heading.
+      if members.peek().is_some() {
+        rows.push(list_heading(group.id(), group.title(), cx));
+      }
+      for automation in members {
+        rows.push(self.list_item(automation, marked.as_ref() == Some(&automation.id), projects, cx));
+      }
+    }
+    let none = rows.is_empty().then(|| {
+      let said = if automations.is_empty() { tr("autoNoAutomationsYet") } else { tr("autoNoMatching") };
+      div().py_6().px_3().text_center().text_color(palette.text_secondary).child(said)
+    });
+    let list = v_flex().id("automation-list").size_full().overflow_y_scroll().track_scroll(&self.scroll).pb_2().children(rows).children(none);
     v_flex()
-      .w_64()
+      .w_72()
       .flex_none()
       .h_full()
+      .gap_2()
       .border_r_1()
       .border_color(palette.border)
       // The column beside the rail has the rail's fill, like the lists of the other pages.
       .bg(crate::theme::surface(palette.rail, cx))
-      .child(div().px_4().pt_3().pb_2().text_lg().font_weight(FontWeight::SEMIBOLD).child(tr("commonAutomations")))
-      .child(div().px_2().child(new))
-      .child(v_flex().id("automation-list").flex_1().min_h_0().overflow_y_scroll().gap_0p5().p_2().children(items).children(none))
+      .child(header)
+      .child(h_flex().flex_none().px_2().justify_end().child(new))
+      .child(scrolling_row(list, &self.scroll, "automation-scrollbar", cx))
   }
 
   /// What the right side says while no automation is chosen.
@@ -644,12 +778,25 @@ impl AutomationsPage {
   /// The chosen automation: what it is, what can be done with it, and its latest runs, the newest first.
   fn render_detail(&self, automation: Automation, projects: &[(PathBuf, String)], cx: &mut Context<Self>) -> AnyElement {
     let palette = colors(cx);
+    let muted = cx.theme().muted_foreground;
     let project = projects.iter().find(|(path, _)| *path == automation.project).map_or(tr("autoProjectNotListed"), |(_, name)| name.as_str());
-    let mut facts = format!("{project} · {} · {}", tr(schedule_label(&automation)), next_run_label(&automation));
+    let mut next = next_run_label(&automation);
     // The next run is told on this computer's clock; a schedule meant in another zone says which.
     if !automation.zone.is_empty() {
-      facts = format!("{facts} · {}", automation.zone);
+      next = format!("{next} · {}", automation.zone);
     }
+    let fact = |mark: AnyElement, said: String| h_flex().gap_1p5().items_center().min_w_0().child(mark).child(div().truncate().child(said));
+    let small_icon = |path: &'static str| Icon::empty().path(path).size_3p5().text_color(muted).into_any_element();
+    let facts = h_flex()
+      .flex_wrap()
+      .gap_4()
+      .px_3()
+      .py_3()
+      .text_xs()
+      .text_color(muted)
+      .child(fact(self.project_mark(&automation.project, cx), project.to_string()))
+      .child(fact(small_icon("icons/calendar-clock.svg"), tr(schedule_label(&automation)).to_string()))
+      .child(fact(small_icon("icons/clock.svg"), next));
     let (run, edited, removed) = (automation.clone(), automation.clone(), automation.clone());
     let (store, switched) = (self.store.clone(), automation.id.clone());
     let actions = h_flex()
@@ -693,56 +840,63 @@ impl AutomationsPage {
             });
           }),
       );
+    // As tall as the search row beside it, so that the lines under the two meet.
     let header = h_flex()
       .flex_none()
+      .h_10()
       .gap_3()
       .px_4()
-      .py_3()
       .items_center()
       .border_b_1()
       .border_color(palette.border)
-      .child(
-        v_flex()
-          .flex_1()
-          .min_w_0()
-          .child(div().truncate().font_weight(FontWeight::SEMIBOLD).child(automation.name.clone()))
-          .child(div().truncate().text_size(FONT_SIZE_SM).text_color(palette.text_secondary).child(facts)),
-      )
+      .child(div().flex_1().min_w_0().truncate().font_weight(FontWeight::SEMIBOLD).child(automation.name.clone()))
       .child(actions);
     let runs = automation.runs.iter().rev().map(|run| {
       let when = local(run.started).map_or_else(String::new, |at| at.strftime("%Y-%m-%d %H:%M").to_string());
       let (said, color) = match &run.outcome {
-        RunOutcome::Running => (tr("automationsPageRunning").to_string(), palette.text_secondary),
-        RunOutcome::Succeeded => (tr("commonSucceeded").to_string(), palette.text_secondary),
+        RunOutcome::Running => (tr("automationsPageRunning").to_string(), cx.theme().foreground),
+        RunOutcome::Succeeded => (tr("commonSucceeded").to_string(), cx.theme().foreground),
         RunOutcome::Failed(reason) => (trf("autoReasonFailed", &[&reason]), cx.theme().danger),
       };
       let attempt = if run.attempt > 1 { trf("automationsPageTry", &[&run.attempt]) } else { String::new() };
-      h_flex()
-        .gap_3()
+      // Two lines like the rows of the list: what happened beside its mark, and under it when.
+      v_flex()
+        .flex_none()
+        .px_3()
         .py_2()
-        .items_start()
-        .border_b_1()
-        .border_color(palette.border)
-        .child(div().w_32().flex_none().child(Label::new(when)))
-        .child(div().flex_1().min_w_0().child(Label::new(format!("{said}{attempt}")).text_color(color)))
+        .gap_1()
+        .child(
+          h_flex()
+            .gap_2()
+            .items_start()
+            .child(outcome_mark(Some(&run.outcome), cx))
+            .child(div().flex_1().min_w_0().child(Label::new(format!("{said}{attempt}")).text_color(color))),
+        )
+        .child(div().pl_6().text_xs().text_color(muted).child(when))
     });
-    let never = automation.runs.is_empty().then(|| div().py_4().text_color(palette.text_secondary).child(tr("autoNoRunsYet")));
-    v_flex()
-      .size_full()
-      .child(header)
-      .child(v_flex().id("automation-runs").flex_1().min_h_0().overflow_y_scroll().px_4().children(runs).children(never))
-      .into_any_element()
+    let never = automation.runs.is_empty().then(|| div().px_3().py_4().text_color(palette.text_secondary).child(tr("autoNoRunsYet")));
+    // A column of readable width in the middle of the page, as the editor has.
+    let body = v_flex()
+      .w_full()
+      .max_w(rems(48.))
+      .mx_auto()
+      .px_3()
+      .pb_4()
+      .child(facts)
+      .child(list_heading("automation-runs-heading", tr("autoRuns"), cx))
+      .children(runs)
+      .children(never);
+    v_flex().size_full().child(header).child(div().id("automation-runs").flex_1().min_h_0().overflow_y_scroll().child(body)).into_any_element()
   }
 }
 
 // Draw the list at the left and, beside it, the editor, the chosen automation or the introduction.
 impl Render for AutomationsPage {
   fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-    let palette = colors(cx);
     let automations = self.store.preferences(cx).agents.automations;
     let projects = self.projects(cx);
     let chosen = automations.iter().find(|automation| self.selected.as_ref() == Some(&automation.id)).cloned();
-    let list = self.render_list(&automations, &palette, cx);
+    let list = self.render_list(&automations, &projects, cx);
     let editor = self.draft.as_ref().filter(|_| self.writing).map(|(form, _)| form.clone().into_any_element());
     let main = match (editor, chosen) {
       (Some(editor), _) => editor,

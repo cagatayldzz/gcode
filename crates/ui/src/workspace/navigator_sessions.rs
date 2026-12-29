@@ -14,8 +14,7 @@ use gpui_kit::component::{
   input::Input,
   menu::PopupMenuItem,
 };
-use gpui_kit::component::{hover_card::HoverCard, popover::Popover, spinner::Spinner, ThemeStyled as _};
-use gpui_kit::Anchor;
+use gpui_kit::component::{popover::Popover, spinner::Spinner};
 use ws_conversation::Status;
 
 /// How many done threads the list shows at first, and how many more each press of *Show more* adds.
@@ -91,6 +90,8 @@ impl Workspace {
     let new_thread = Button::new("threads-add")
       .ghost()
       .small()
+      // Like the project filter at the other end of the row: the same ghost fill and size under the pointer, and a hand cursor.
+      .cursor_pointer()
       .icon(Icon::empty().path("icons/square-pen.svg").text_color(muted))
       // The name stands beside the icon, in the icon's color so the two read as one quiet control; the tooltip adds the keys.
       .child(div().text_color(muted).child(tr("commonNewThread")))
@@ -368,7 +369,7 @@ impl Workspace {
   }
 
   /// One session on two lines: the mark of its status with its title, then its project's letter and name, pull request, branch, changed lines
-  /// and last update. On hover a card with the details comes up.
+  /// and last update.
   fn render_session_card(&self, session: Session, cx: &mut Context<Self>) -> AnyElement {
     let palette = colors(cx);
     let muted = cx.theme().muted_foreground;
@@ -402,12 +403,12 @@ impl Workspace {
       Target::Terminal { .. } => false,
       Target::Draft(id) => self.composer.as_ref().is_some_and(|composer| composer.draft.as_ref() == Some(id)),
     };
-    let Session { root, target, project: project_name, title, program, state, status, conflicted, awaits, age, archived, pinned, .. } = session;
+    let Session { root, target, project: project_name, title, program: _, state, status, conflicted, awaits, age, archived, pinned, .. } = session;
     let project_name: SharedString = if project_name.is_empty() { tr("commonNoProject").into() } else { project_name };
     let title: SharedString = readable_title(&title).into();
     // The mark at the start of the card is the conversation's status, with the icons and colors of the status filter, giving way to a
     // the dots of a busy assistant while it works and to a warning while a permission is asked. The dots have the color of the Working
-    // status, so that they read as that status. Which assistant runs it is told by the card with the details.
+    // status, so that they read as that status.
     let mark = match state {
       // Held in the space of the icons it stands in for, so that the line does not shift when the work ends.
       // The space has an id of its own, by which the tests tell that the card counts as working.
@@ -473,25 +474,11 @@ impl Workspace {
       };
       h_flex().flex_none().gap_1().items_center().text_color(tint).child(small_icon(icon, tint)).child(format!("#{number}"))
     });
-    // How long ago it last did anything, which the second line shows and the card with the details repeats.
+    // How long ago it last did anything, which the second line shows.
     let age = SharedString::from(age);
     // The name beside the letter keeps a line with nothing else to say from standing empty between its two ends. It is capped,
     // so that a long one leaves room for the branch.
     let project_label = div().min_w_0().max_w_32().truncate().child(project_name.clone());
-    // The card with the details, which comes up at the right of the row.
-    let detail = ThreadDetail {
-      title: title.clone(),
-      about: [Some(project_name.clone()), branch.clone(), Some(program.clone()), Some(age.clone())]
-        .into_iter()
-        .flatten()
-        .collect::<Vec<_>>()
-        .join(" · ")
-        .into(),
-      chat: match &target {
-        Target::Chat(chat) => Some(chat.clone()),
-        Target::Terminal { .. } | Target::Draft(_) => None,
-      },
-    };
     // A command left running in the project's terminals, such as a development server, is told on its threads. A terminal's own
     // card already says so with the mark of its status.
     let terminal_runs = !matches!(target, Target::Terminal { .. }) && self.project_has_terminal_activity(&root, cx);
@@ -696,80 +683,8 @@ impl Workspace {
         Target::Terminal { tab, pane } => this.open_listed_terminal(open_root.clone(), *tab, pane, window, cx),
       }))
       .native_context_menu(menu, cx);
-    // A press or a scroll puts the details away, so that they cover neither the menu nor what the click opened.
-    let (pressed, scrolled) = (id.clone(), id.clone());
-    let card = div()
-      .w_full()
-      .on_any_mouse_down(cx.listener(move |this, _, _, cx| this.hide_thread_card(&pressed, cx)))
-      .on_scroll(cx.listener(move |this, _, _, cx| this.hide_thread_card(&scrolled, cx)))
-      .child(card);
-    self.with_thread_card(card, id, detail, cx)
+    card.into_any_element()
   }
-
-  /// Takes the details of this thread away until the pointer leaves its row.
-  fn hide_thread_card(&mut self, row: &SharedString, cx: &mut Context<Self>) {
-    // Scrolling reports many events; only the one that changes something needs a new frame.
-    if self.dismissed_thread_card.as_ref() != Some(row) {
-      self.dismissed_thread_card = Some(row.clone());
-      cx.notify();
-    }
-  }
-
-  /// Gives a thread's row the card with its details, shown beside the row once the pointer has rested on it.
-  fn with_thread_card(&self, row: impl IntoElement + 'static, id: SharedString, detail: ThreadDetail, cx: &mut Context<Self>) -> AnyElement {
-    let dismissed = self.dismissed_thread_card.as_ref() == Some(&id);
-    // Leaving the row ends the dismissal, so that the next visit shows the card again.
-    let closed = cx.listener(|this, open: &bool, _, cx| {
-      if !*open && this.dismissed_thread_card.take().is_some() {
-        cx.notify();
-      }
-    });
-    // Named so that it does not read as a second row of the thread.
-    let key = SharedString::from(id.replacen("nav-session-", "thread-detail-", 1));
-    HoverCard::new(key.clone())
-      .anchor(Anchor::LeftCenter)
-      .open_delay(super::graph_section::COMMIT_CARD_DELAY)
-      .close_delay(Duration::ZERO)
-      .appearance(false)
-      .trigger_style(StyleRefinement::default().w_full())
-      .trigger(row)
-      .on_open_change(move |open, window, cx| closed(open, window, cx))
-      .content(move |_, _, cx| {
-        if dismissed {
-          return div().into_any_element();
-        }
-        let muted = cx.theme().muted_foreground;
-        // Read only while the card is open, since every row of the list is built on every frame.
-        let answer = detail.chat.as_ref().and_then(|chat| chat.read(cx).latest_answer());
-        v_flex()
-          .id("thread-card")
-          .test_support()
-          .popover_style(cx)
-          .w_72()
-          .ml_2()
-          .p_3()
-          .gap_1()
-          .text_size(FONT_SIZE_SM)
-          .child(div().line_clamp(2).text_ellipsis().font_weight(FontWeight::SEMIBOLD).child(detail.title.clone()))
-          .children(answer.map(|answer| div().line_clamp(3).text_ellipsis().text_color(muted).child(answer)))
-          .child(div().text_xs().text_color(muted).child(detail.about.clone()))
-          .with_animation(key.clone(), Animation::new(super::graph_section::COMMIT_CARD_FADE).with_easing(ease_in_out), |card, shown| {
-            card.opacity(shown)
-          })
-          .into_any_element()
-      })
-      .into_any_element()
-  }
-}
-
-/// What the card beside a thread's row says.
-struct ThreadDetail {
-  /// The thread's title, in full.
-  title: SharedString,
-  /// Its project, branch, assistant and last update, on one line.
-  about: SharedString,
-  /// The conversation, whose latest answer the card previews; a terminal or a draft has none.
-  chat: Option<Entity<crate::chat::Chat>>,
 }
 
 /// Whether the session's turn is still going: its assistant works, or waits for an answer before it can go on.

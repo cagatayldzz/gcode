@@ -86,6 +86,9 @@ impl Workspace {
     let branch_filter = cx.new(|cx| InputState::new(window, cx).placeholder(tr("commonFindOrCreate")));
     let changes_filter = cx.new(|cx| InputState::new(window, cx).placeholder(tr("commonFilter")));
     let extensions_panel = cx.new(|cx| extensions::ExtensionsPanel::new(window, cx));
+    // Made with the window and idle until its card is first opened: no Keychain read and no web view before that.
+    let keychain = settings.read(cx).accounts.keychain();
+    let spotify = cx.new(|cx| crate::spotify::Spotify::new(keychain, window, cx));
     let extension_page = cx.new(|cx| extensions::ExtensionPage::new(extensions_panel.clone(), cx));
     let compare_filter = cx.new(|cx| InputState::new(window, cx).placeholder(tr("constructSelectBranch")));
     let mut this = Self {
@@ -199,7 +202,6 @@ impl Workspace {
       navigator_undo: None,
       _navigator_undo_expiry: None,
       // The approved ones are out of the way until asked for.
-      issue_counts: Default::default(),
       project_branches: HashMap::new(),
       commit_message: commit_message.clone(),
       git_tree: false,
@@ -255,7 +257,6 @@ impl Workspace {
       compare_scroll: ScrollHandle::new(),
       changes_scroll: VirtualListScrollHandle::new(),
       navigator_scroll: ScrollHandle::new(),
-      dismissed_thread_card: None,
       change_sizes: RefCell::new(Rc::new(Vec::new())),
       index_task: Task::ready(()),
       window_active: true,
@@ -307,6 +308,7 @@ impl Workspace {
       extension_page,
       contributed: Vec::new(),
       contributed_tab: None,
+      spotify,
       window_save: Task::ready(()),
       placement: placement.clone(),
       _window_bounds: cx.observe_window_bounds(window, |this, window, cx| this.remember_window(window, cx)),

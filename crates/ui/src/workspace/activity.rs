@@ -154,7 +154,7 @@ impl Workspace {
   }
 
   /// The project's letter in its color.
-  pub(super) fn project_mark(&self, root: &Path, cx: &App) -> Option<Div> {
+  pub(crate) fn project_mark(&self, root: &Path, cx: &App) -> Option<Div> {
     let project = self.projects.projects.iter().find(|project| project.path == *root)?;
     let look = avatar_look(project, false, cx);
     Some(

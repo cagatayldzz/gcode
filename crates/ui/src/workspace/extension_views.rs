@@ -66,6 +66,10 @@ impl Workspace {
         _requests: requests,
       });
     }
+    // The Spotify player is not a contributed view either: switching it off stops its sound here.
+    if !extensions::is_active(crate::spotify::EXTENSION, cx) {
+      self.spotify.update(cx, |player, cx| player.stop(cx));
+    }
     if self.sidebar_tab == SidebarTab::Contributed && !self.contributed.iter().any(|view| Some(&view.id) == self.contributed_tab.as_ref()) {
       self.sidebar_tab = SidebarTab::Explorer;
       self.contributed_tab = None;

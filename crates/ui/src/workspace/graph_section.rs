@@ -6,9 +6,6 @@ use super::render_history::CommitMarks;
 use super::*;
 use crate::history_rows::{history_rows, HistoryRow, NOT_PUSHED};
 use crate::strings::{tr, trf, trn};
-use gpui_kit::component::hover_card::HoverCard;
-use gpui_kit::component::ThemeStyled as _;
-use gpui_kit::Anchor;
 use gpui_kit::{list, ListAlignment, ListState};
 
 /// About the height of a commit's row of three lines: what the list assumes of a row it has not measured.
@@ -16,12 +13,6 @@ const COMMIT_ROW_HEIGHT: Pixels = px(84.);
 
 /// How far beyond the view rows are built, so that scrolling does not show gaps.
 const HISTORY_OVERDRAW: Pixels = px(200.);
-
-/// How long the pointer rests on a commit before its card appears, so that moving across the list does not flash one per row.
-pub(super) const COMMIT_CARD_DELAY: Duration = Duration::from_millis(400);
-
-/// How long the card takes to fade in once the wait is over.
-pub(super) const COMMIT_CARD_FADE: Duration = Duration::from_millis(150);
 
 /// The History list as it is drawn: computed when the history or the search changes, never while drawing.
 pub(super) struct HistoryList {
@@ -34,8 +25,6 @@ pub(super) struct HistoryList {
   published: Option<usize>,
   /// Builds and measures only the rows in view.
   list: ListState,
-  /// The commit whose card a press or a scroll put away, until the pointer leaves its row.
-  dismissed: Option<String>,
 }
 
 impl Default for HistoryList {
@@ -47,7 +36,6 @@ impl Default for HistoryList {
       unpushed: 0,
       published: None,
       list: ListState::new(0, ListAlignment::Top, HISTORY_OVERDRAW).with_uniform_item_height(COMMIT_ROW_HEIGHT),
-      dismissed: None,
     }
   }
 }
@@ -211,16 +199,6 @@ impl Workspace {
       .into_any_element()
   }
 
-  /// Takes the card of this commit away. The card keeps its element id: the row is inside it, and a new id in the middle of a
-  /// press would lose the click.
-  pub(super) fn hide_commit_card(&mut self, commit: &str, cx: &mut Context<Self>) {
-    // Scrolling reports many events; only the one that changes something needs a new frame.
-    if self.history_list.dismissed.as_deref() != Some(commit) {
-      self.history_list.dismissed = Some(commit.to_string());
-      cx.notify();
-    }
-  }
-
   /// One item of the History list: a commit with its heading and files or, after the last commit, the button for the next page.
   fn history_item(&mut self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
     let Some(&HistoryRow { index, heading }) = self.history_list.rows.get(ix) else {
@@ -252,56 +230,8 @@ impl Workspace {
     let marks = CommitMarks {
       branch: self.git.as_ref().filter(|_| index == 0).map(|git| SharedString::from(git.branch.clone())),
       published: published == Some(index),
-      card: true,
     };
     v_flex().flex_none().w_full().min_w_0().children(heading).child(self.commit_entry(commit, "commit-fold", marks, cx)).into_any_element()
-  }
-
-  /// Gives a History row the card with its commit's whole message, shown beside the row once the pointer has rested on it.
-  pub(super) fn with_commit_card(&self, row: impl IntoElement + 'static, commit: &CommitInfo, cx: &mut Context<Self>) -> AnyElement {
-    let dismissed = self.history_list.dismissed.as_deref() == Some(commit.id.as_str());
-    // Leaving the row ends the dismissal, so that the next visit shows the card again.
-    let closed = cx.listener(|this, open: &bool, _, cx| {
-      if !*open && this.history_list.dismissed.take().is_some() {
-        cx.notify();
-      }
-    });
-    let summary = SharedString::from(commit.summary.clone());
-    let detail = SharedString::from(format!(
-      "{} · {} · {}{}",
-      commit.short,
-      commit.author,
-      ago_long(commit.time),
-      if commit.unpushed { tr("graphNotPushedYet") } else { "" }
-    ));
-    let key = SharedString::from(format!("commit-card-{}", commit.id));
-    HoverCard::new(key.clone())
-      .anchor(Anchor::LeftCenter)
-      .open_delay(COMMIT_CARD_DELAY)
-      .close_delay(Duration::ZERO)
-      .appearance(false)
-      .trigger_style(StyleRefinement::default().w_full())
-      .trigger(row)
-      .on_open_change(move |open, window, cx| closed(open, window, cx))
-      .content(move |_, _, cx| {
-        if dismissed {
-          return div().into_any_element();
-        }
-        let muted = cx.theme().muted_foreground;
-        v_flex()
-          .id("commit-card")
-          .test_support()
-          .popover_style(cx)
-          .w_80()
-          .ml_1()
-          .p_2()
-          .gap_1()
-          .child(summary.clone())
-          .child(div().text_xs().text_color(muted).child(detail.clone()))
-          .with_animation(key.clone(), Animation::new(COMMIT_CARD_FADE).with_easing(ease_in_out), |card, shown| card.opacity(shown))
-          .into_any_element()
-      })
-      .into_any_element()
   }
 
   /// What unfolds under a commit, and whether it is open: its files on a card set in from the row, so

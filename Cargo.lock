@@ -11842,9 +11842,19 @@ dependencies = [
 name = "ws-spotify"
 version = "0.1.0"
 dependencies = [
- "serde_json",
  "ws-extensions",
- "ws-process",
+]
+
+[[package]]
+name = "ws-spotify-client"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "getrandom 0.3.4",
+ "serde",
+ "serde_json",
+ "sha2",
+ "ureq",
 ]
 
 [[package]]
@@ -11904,6 +11914,7 @@ dependencies = [
  "image",
  "jiff 1.1.1",
  "lsp-types",
+ "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
  "proptest",
@@ -11948,6 +11959,7 @@ dependencies = [
  "ws-remote",
  "ws-runtime",
  "ws-simulations",
+ "ws-spotify-client",
  "ws-storage",
  "ws-terminal",
  "ws-tracker",

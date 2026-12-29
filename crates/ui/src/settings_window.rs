@@ -877,6 +877,7 @@ impl SettingsWindow {
         preferences.theme = defaults.theme;
         preferences.palette = defaults.palette;
         preferences.window_opacity = defaults.window_opacity;
+        preferences.window_auto_dim = defaults.window_auto_dim;
         preferences.font = defaults.font;
         preferences.code_font = defaults.code_font;
         preferences.code_font_size = defaults.code_font_size;
@@ -974,19 +975,22 @@ impl Render for SettingsWindow {
     let restore = self.restore_defaults(page, cx);
     let title =
       div().id(SharedString::from(format!("settings-title-{}", page.english()))).test_support().text_xl().font_semibold().child(page.label());
-    let header = h_flex()
-      .w_full()
-      .gap_4()
-      .items_start()
-      .child(
-        v_flex()
-          .flex_1()
-          .min_w_0()
-          .gap_2()
-          .child(h_flex().gap_3().items_center().child(tile(page.icon(), cx)).child(title))
-          .child(Label::new(page.description()).text_size(FONT_SIZE_SM).text_color(palette.text_secondary)),
-      )
-      .children(restore);
+    // The Profile page opens with who is using the app, so a title above that would only repeat it.
+    let header = (page != Page::Profile).then(|| {
+      h_flex()
+        .w_full()
+        .gap_4()
+        .items_start()
+        .child(
+          v_flex()
+            .flex_1()
+            .min_w_0()
+            .gap_2()
+            .child(h_flex().gap_3().items_center().child(tile(page.icon(), cx)).child(title))
+            .child(Label::new(page.description()).text_size(FONT_SIZE_SM).text_color(palette.text_secondary)),
+        )
+        .children(restore)
+    });
     let close = Button::new("settings-close")
       .ghost()
       .small()
@@ -1009,7 +1013,7 @@ impl Render for SettingsWindow {
           // A centered column: rows stay easy to read in a wide window. The title is the first thing in it and scrolls away with
           // the rest.
           .child(
-            v_flex().w_full().items_center().child(v_flex().w_full().max_w(PAGE_WIDTH).px_6().pt_10().pb_6().gap_4().child(header).child(content)),
+            v_flex().w_full().items_center().child(v_flex().w_full().max_w(PAGE_WIDTH).px_6().pt_10().pb_6().gap_4().children(header).child(content)),
           ),
       )
       .child(div().absolute().inset_0().child(

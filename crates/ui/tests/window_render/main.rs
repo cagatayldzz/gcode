@@ -17,6 +17,7 @@ mod idle_profile;
 #[cfg(unix)]
 mod kept_terminals;
 mod settings;
+mod spotify;
 mod terminal;
 mod threads;
 mod window;

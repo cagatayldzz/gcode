@@ -1,4 +1,4 @@
-# What the Spotify app of this computer is playing, and the controls for it.
+# The switch of the Spotify player.
 
 [package]
 name = "ws-spotify"
@@ -17,7 +17,3 @@ doctest = false
 
 [dependencies]
 ws-extensions.workspace = true
-ws-process.workspace = true
-
-[dev-dependencies]
-serde_json.workspace = true

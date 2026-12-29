@@ -84,22 +84,25 @@ once (an installed extension that was not disabled becomes enabled) and then rem
 | `ws-automations` | ready-made and scheduled agent tasks; only the switch lives in the crate: the page and the schedule need conversations, accounts and trust, which the contract does not offer, so they are in `ws-ui` and check the id `automations` | no |
 | `ws-notes` | notes about the open project: a list in the sidebar, an editor in the main area with a Markdown preview and pasted or picked images, saved per project | no |
 | `ws-simulator` | iOS simulators and Android virtual devices: list, start, create, rename, wipe, delete, runtimes and system images; the Android SDK setup is a `Task` written in Rust | no |
-| `ws-spotify` | what the Spotify app of this computer plays, with play, skip, shuffle, repeat, volume and playing a pasted link | no |
+| `ws-spotify` | the switch of the Spotify player, which plays the user's account inside the app ([Spotify](#spotify)) | no |
 
 YouTube Music, Actions and Scanning are announced as `planned` entries and do nothing yet.
 
 ## Spotify
 
-The first stage drives the installed app with AppleScript (`extensions/spotify/src/spotify.applescript`): no Spotify developer
-account, sign-in or Premium, and macOS only. macOS asks once whether the app may control Spotify (`NSAppleEventsUsageDescription`, and
-the `apple-events` entitlement of a notarized build). The panel needs no project capability, since nothing of the project is used.
+The player plays sound in a web view, which the contract does not offer, so `ws-spotify` is only the switch: `ws-ui` adds the button to
+the activity bar while the id `spotify` is active and draws the card that opens to its right. `ws-spotify-client` (`crates/spotify`)
+holds what knows nothing of the interface: sign-in, the Web API calls and the player page.
 
-Planned next, in this order:
+- **Sign-in**: the user registers their own app in the Spotify dashboard with the redirect URI `http://127.0.0.1:43821/callback` and
+  enters its client id (Authorization Code with PKCE, no secret). Development-mode apps allow five users and need a Premium owner. The
+  client id and refresh token are one Keychain item of the profile (`spotify`).
+- **Sound**: Spotify's Web Playback SDK runs in a one-point web view of the window, loaded from a loopback page so that protected media
+  playback is available. The window is a Spotify Connect device named after the product. Premium only, macOS only.
+- **Lifetime**: the view is made when the card is first opened and lasts with the window; closing the card does not stop the music.
+  Switching the extension off drops it. Each window has its own player, and Spotify plays on one device at a time.
 
-1. Cover art, which needs a picture node in the contract.
-2. Playlists, search and the queue through the Spotify Web API (sign-in with PKCE). Development-mode apps allow only five users and
-   need a Premium owner, so each user would enter the client ID of their own Spotify app.
-3. Linux, through MPRIS.
+Planned next: seeking on the progress bar, playlists and search, and Linux and Windows once their web views are tried.
 
 ## Adding an extension
 
