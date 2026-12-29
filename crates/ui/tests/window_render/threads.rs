@@ -357,6 +357,15 @@ fn the_footer_meters_the_selected_agent_and_lists_every_one(cx: &mut TestAppCont
     for id in ["footer-account-claude-builtin", "footer-account-codex-builtin"] {
       assert!(window.try_find(id).is_some(), "{id} is listed");
     }
+    // The search has the cursor, and an agent's name keeps its accounts only.
+    window.input("codex", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("footer-account-codex-builtin").is_some(), "the searched agent's account stays");
+    assert!(window.try_find("footer-account-claude-builtin").is_none(), "the other agent's account is filtered out");
   })
   .unwrap();
 }

@@ -881,6 +881,8 @@ pub struct Workspace {
   card_changes: Option<Task<()>>,
   /// Whether the footer's usage popover is open.
   footer_usage: bool,
+  /// The words the accounts in the usage popover are searched by.
+  account_filter: Entity<InputState>,
   /// The branch read for the composer's card, with the project it was read in.
   composer_checked_out: Option<(PathBuf, Option<SharedString>)>,
   /// The authors the commit menu offers as co-authors, read when the history moves so that opening the menu reads nothing.

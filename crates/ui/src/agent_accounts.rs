@@ -290,7 +290,7 @@ impl AgentAccountsPage {
       .p_4()
       .rounded_md()
       .border_1()
-      .border_color(if chosen { palette.accent.opacity(0.5) } else { palette.border })
+      .border_color(palette.border)
       .bg(palette.surface)
       .child(head)
       .children((!meters.is_empty()).then(|| h_flex().gap_6().items_start().children(meters)))

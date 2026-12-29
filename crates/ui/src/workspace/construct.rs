@@ -82,6 +82,7 @@ impl Workspace {
     });
     let navigator_search = cx.new(|cx| InputState::new(window, cx).placeholder(tr("constructSearchSessions")));
     let project_filter = cx.new(|cx| InputState::new(window, cx).placeholder(tr("constructFindAProject")));
+    let account_filter = cx.new(|cx| InputState::new(window, cx).placeholder(tr("footerFindAccount")));
     let commit_message = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, 8).placeholder(tr(COMMIT_PLACEHOLDER)));
     let branch_filter = cx.new(|cx| InputState::new(window, cx).placeholder(tr("commonFindOrCreate")));
     let changes_filter = cx.new(|cx| InputState::new(window, cx).placeholder(tr("commonFilter")));
@@ -358,6 +359,7 @@ impl Workspace {
         cx.observe(&commit_message, |_, _, cx| cx.notify()),
         cx.observe(&navigator_search, |_, _, cx| cx.notify()),
         cx.observe(&project_filter, |_, _, cx| cx.notify()),
+        cx.observe(&account_filter, |_, _, cx| cx.notify()),
         // ⌘↩ in the message of a new conversation sends it.
         // Typing in the branch search filters the list as it is written.
         // Typing in the model search narrows the models of the card.
@@ -470,6 +472,7 @@ impl Workspace {
       shared_actions: HashMap::new(),
       card_changes: None,
       footer_usage: false,
+      account_filter: account_filter.clone(),
       composer_checked_out: None,
       recent_authors: Vec::new(),
       browsers: Vec::new(),

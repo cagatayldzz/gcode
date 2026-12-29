@@ -91,12 +91,6 @@ fn time_left(resets_at: u64) -> String {
   }
 }
 
-/// A row of the popover's buttons. The Kit centres a button's own icon and label, so these hand it a full-width row that starts
-/// at the left instead.
-fn footer_row(icon: Option<Icon>, label: SharedString) -> Div {
-  h_flex().w_full().gap_1().items_center().children(icon).child(label)
-}
-
 /// The two windows of a usage, the 5-hour one first.
 fn windows(usage: &Usage) -> [LimitWindow; 2] {
   [
@@ -249,13 +243,18 @@ impl Workspace {
       .open(self.footer_usage)
       .on_open_change({
         let workspace = workspace.clone();
-        move |open, _, cx| {
+        move |open, window, cx| {
           let open = *open;
           workspace.update(cx, |this, cx| {
             this.footer_usage = open;
             // Looking is a request for current figures of every account.
             if open {
               this.refresh_usage(cx);
+              // Every opening starts from an empty search, with the cursor in it.
+              this.account_filter.update(cx, |input, cx| input.set_value("", window, cx));
+              // The search field is made on the next frame, so the focus is asked for after it.
+              let filter = this.account_filter.clone();
+              window.defer(cx, move |window, cx| filter.read(cx).focus_handle(cx).focus(window, cx));
             }
             cx.notify();
           })
@@ -268,105 +267,82 @@ impl Workspace {
     Some(h_flex().items_center().rounded_md().when(open, |area| area.bg(palette.hover)).hover(|area| area.bg(palette.hover)).child(popover))
   }
 
-  /// The content of the popover: for each connected agent, every account with its limits, the one in use ticked; below them, the
-  /// ways to add an account and to manage them.
-  fn render_usage_popover(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+  /// The content of the popover: a search with the way to manage accounts beside it, then every account of the connected agents with its limits, in one list like the project menu's, each
+  /// marked with its agent's icon and the one the next message goes to highlighted.
+  fn render_usage_popover(&self, cx: &mut Context<Self>) -> Div {
     // Several agents with several accounts can outgrow the window, so the list scrolls.
-    let content = v_flex().id("footer-usage-accounts").w_72().max_h(rems(32.)).overflow_y_scroll().p_2().gap_2().text_size(FONT_SIZE_SM);
+    let list = v_flex().id("footer-usage-accounts").max_h(rems(28.)).overflow_y_scroll().py_1().gap_1();
+    let query = self.account_filter.read(cx).value().trim().to_lowercase();
     let palette = colors(cx);
     let muted = palette.text_secondary;
     let answers = self.usage_answers(cx);
-    let mut sections = Vec::new();
-    for (assistant, chosen) in self.footer_accounts(cx) {
+    let mut rows = Vec::new();
+    // Every agent has an account in use, but the next message goes to only one of them: the meter's.
+    let current = self.new_conversation_account(cx);
+    for (assistant, _) in self.footer_accounts(cx) {
       let labels = account_names::labels(&self.settings.read(cx).preferences.agents, &assistant.id, cx);
-      let title = h_flex()
-        .px_2()
-        .gap_2()
-        .items_center()
-        .child(crate::model_card::agent_icon(assistant.icon.as_deref(), cx).size_3p5())
-        .child(div().font_weight(FontWeight::SEMIBOLD).child(trf("footerAccountsTitle", &[&assistant.name])));
-      let rows: Vec<_> = labels
-        .into_iter()
-        .map(|(account, label)| {
-          let key: Key = (assistant.id.clone(), account.clone());
-          // Figures say enough once they are there; only the wait for them is named.
-          let checking = matches!(answers.get(&key), Some(Answer::Waiting));
-          let meters = windows(&self.known_usage(&key, cx)).into_iter().zip([tr("usageButton5h"), tr("usageButton1w")]).map(|(window, title)| {
-            let when = [Some(title.to_string()), window.again.map(time_left)].into_iter().flatten().collect::<Vec<_>>().join(" · ");
-            v_flex()
-              .flex_1()
-              .gap_0p5()
-              .child(h_flex().justify_between().text_color(muted).child(when).child(window.percent()))
-              .child(h_flex().child(window.bar(METER_BAR, cx)))
-          });
-          let ticked = account == chosen;
-          let agent = assistant.id.clone();
+      // The agent's name finds all of its accounts, as no heading of its own is there to say it.
+      let agent_matches = assistant.name.to_lowercase().contains(&query);
+      let found = labels.into_iter().filter(|(_, label)| agent_matches || label.to_lowercase().contains(&query));
+      // The agents' accounts follow each other without headings: the icon before each name says whose it is.
+      rows.extend(found.map(|(account, label)| {
+        let key: Key = (assistant.id.clone(), account.clone());
+        // Figures say enough once they are there; only the wait for them is named.
+        let checking = matches!(answers.get(&key), Some(Answer::Waiting));
+        let meters = windows(&self.known_usage(&key, cx)).into_iter().zip([tr("usageButton5h"), tr("usageButton1w")]).map(|(window, title)| {
+          let when = [Some(title.to_string()), window.again.map(time_left)].into_iter().flatten().collect::<Vec<_>>().join(" · ");
           v_flex()
-            .id(SharedString::from(format!("footer-account-{}-{}", assistant.id, account.as_deref().unwrap_or("builtin"))))
-            .gap_1()
-            .px_2()
-            .py_1p5()
-            .rounded_md()
-            // The border is always there, so that choosing an account does not move the rows.
-            .border_1()
-            .border_color(if ticked { palette.accent.opacity(0.5) } else { gpui_kit::transparent_black() })
-            .cursor_pointer()
-            .hover(|row| row.bg(palette.hover))
-            .child(
-              h_flex()
-                .gap_2()
-                .items_center()
-                .child(div().flex_1().min_w_0().truncate().font_weight(FontWeight::SEMIBOLD).child(label))
-                .children(checking.then(|| div().text_color(muted).child(tr("commonChecking"))))
-                .children(ticked.then(|| Icon::new(IconName::Check).size_3p5().text_color(palette.accent))),
-            )
-            .child(h_flex().gap_3().children(meters))
-            .test_support()
-            .on_click(cx.listener(move |this, _, window, cx| this.use_account(agent.clone(), account.clone(), window, cx)))
-        })
-        .collect();
-      sections.push(v_flex().flex_none().gap_1().child(title).children(rows));
+            .flex_1()
+            .gap_0p5()
+            .child(h_flex().justify_between().text_color(muted).child(when).child(window.percent()))
+            .child(h_flex().child(window.bar(METER_BAR, cx)))
+        });
+        let ticked = current.as_ref() == Some(&key);
+        let agent = assistant.id.clone();
+        v_flex()
+          .id(SharedString::from(format!("footer-account-{}-{}", assistant.id, account.as_deref().unwrap_or("builtin"))))
+          .flex_none()
+          .gap_1p5()
+          .px_3()
+          .py_2p5()
+          .cursor_pointer()
+          // The conversation's account is highlighted across the whole row, as the open project is in its menu.
+          .when(ticked, |row| row.bg(palette.selected))
+          .hover(|row| row.bg(if ticked { palette.selected_hover } else { palette.hover }))
+          .child(
+            h_flex()
+              .gap_2()
+              .items_center()
+              .child(crate::model_card::agent_icon(assistant.icon.as_deref(), cx).size_3p5().flex_none())
+              .child(div().flex_1().min_w_0().truncate().font_weight(FontWeight::SEMIBOLD).child(label))
+              .children(checking.then(|| div().text_color(muted).child(tr("commonChecking")))),
+          )
+          // The meters start under the name, past the width of the icon and the gap after it.
+          .child(h_flex().gap_3().pl(rems(1.375)).children(meters))
+          .test_support()
+          .on_click(cx.listener(move |this, _, window, cx| this.use_account(agent.clone(), account.clone(), window, cx)))
+      }));
     }
     let manage = Button::new("footer-account-manage")
       .ghost()
-      .small()
+      .xsmall()
+      .size_6()
+      .flex_none()
       .cursor_pointer()
+      .icon(Icon::empty().path("icons/settings.svg").size_3p5().text_color(muted))
       .accessibility_label(tr("footerManageAccounts"))
-      .child(footer_row(None, tr("footerManageAccounts").into()))
+      .tooltip(tr("footerManageAccounts"))
       .on_click(cx.listener(|this, _, window, cx| {
         this.footer_usage = false;
         this.open_settings_page("Agent accounts", window, cx);
       }));
-    let actions = v_flex().flex_none().pt_1().border_t_1().border_color(palette.border).children(self.render_add_account(cx)).child(manage);
-    content.children(sections).child(actions)
-  }
-
-  /// The popover's one button to add an account, whose menu asks for which agent. `None` when no agent has a sign-in of its own
-  /// to run, as only those can be given another one.
-  fn render_add_account(&self, cx: &mut Context<Self>) -> Option<DropdownButton> {
-    let addable: Vec<Assistant> =
-      enabled(&self.settings.read(cx).preferences.agents).into_iter().filter(|assistant| assistant.account.is_some()).collect();
-    if addable.is_empty() {
-      return None;
-    }
-    let button = Button::new("footer-account-add")
-      .ghost()
-      .small()
-      .cursor_pointer()
-      .accessibility_label(tr("accountAddAccount"))
-      .child(footer_row(Some(Icon::empty().path("icons/plus.svg").size_3p5()), tr("accountAddAccount").into()));
-    let workspace = cx.entity().downgrade();
-    Some(button.native_dropdown_menu(move |menu, _, _| {
-      addable.iter().fold(menu, |menu: Menu, assistant| {
-        let (workspace, assistant) = (workspace.clone(), assistant.clone());
-        menu.item(PopupMenuItem::new(assistant.name.clone()).on_click(move |_, window, cx| {
-          let _ = workspace.update(cx, |this, cx| {
-            this.footer_usage = false;
-            this.add_agent_account(assistant.clone(), window, cx);
-          });
-        }))
-      })
-    }))
+    let none = rows.is_empty().then(|| div().px_3().py_1().text_color(muted).child(tr("footerNoMatchingAccounts")));
+    v_flex()
+      .w_72()
+      .text_size(FONT_SIZE_SM)
+      // The search row of the project menu, with the way to the settings, where accounts are added, at its end.
+      .child(crate::components::search_row(&self.account_filter, cx).child(manage))
+      .child(list.children(none).children(rows))
   }
 
   /// The button that opens the menu of the project's actions, where a row runs one. It reads "Action" whichever ran last.
