@@ -4,6 +4,7 @@ use super::*;
 use crate::components::{layout_switch, status_about, status_icon, status_mark, terminal_switch};
 use crate::menu::MenuButton as _;
 use crate::strings::tr;
+use gpui_kit::base::SelectableText;
 use gpui_kit::component::{menu::PopupMenuItem, separator::Separator, Side};
 use ws_conversation::Status;
 
@@ -52,7 +53,17 @@ impl Chat {
           // Named for tests, which check that the conversation was handed its project.
           .children(self.project.as_ref().map(|project| div().id("chat-project").test_support().flex_none().text_color(muted).child(project.name())))
           .children(self.project.is_some().then(|| div().flex_none().text_color(muted).child("/")))
-          .child(div().min_w_0().truncate().font_weight(FontWeight::SEMIBOLD).child(title)),
+          // The title can be dragged over and copied. Selectable text sets no cursor of its own, so its box shows that it can be.
+          .child(
+            div()
+              .id("chat-title")
+              .test_support()
+              .min_w_0()
+              .truncate()
+              .cursor_text()
+              .font_weight(FontWeight::SEMIBOLD)
+              .child(SelectableText::new("chat-title-text", title)),
+          ),
       )
       .children(self.header_actions.clone())
   }

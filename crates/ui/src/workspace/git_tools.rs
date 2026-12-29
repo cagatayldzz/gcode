@@ -506,8 +506,9 @@ impl Workspace {
       if name.is_empty() || name.chars().any(char::is_whitespace) {
         return Err(tr("gitToolsNameNoSpaces").into());
       }
-      let request = editor.read(cx).request_rename(&name, cx)?;
-      let editor = editor.clone();
+      // Both editor groups count: a file open in the other one is previewed as it stands there, not as it is on disk.
+      let open: crate::editor::BufferSnapshots = this.editor_panels().flat_map(|panel| panel.read(cx).buffer_snapshots(cx)).collect();
+      let request = editor.read(cx).request_rename(&name, open, cx)?;
       let project = this.projects.active.clone();
       this.references_task = Some(cx.spawn_in(window, async move |this, cx| {
         let result = request.await;
@@ -517,7 +518,7 @@ impl Workspace {
           }
           match result {
             Ok(plan) if plan.previews.is_empty() => window.push_notification(Notification::info(tr("gitToolsNothingNeeds")), cx),
-            Ok(plan) => this.preview_rename(editor, plan, window, cx),
+            Ok(plan) => this.preview_rename(plan, window, cx),
             Err(message) => window.push_notification(crate::failure(message), cx),
           }
         });
@@ -527,8 +528,9 @@ impl Workspace {
   }
 
   /// Lists the files a rename changes with how many edits each gets, and applies them on confirmation.
-  fn preview_rename(&mut self, editor: Entity<EditorPanel>, plan: crate::editor::RenamePlan, window: &mut Window, cx: &mut Context<Self>) {
-    let plan = std::rc::Rc::new(plan);
+  fn preview_rename(&mut self, plan: crate::editor::RenamePlan, window: &mut Window, cx: &mut Context<Self>) {
+    let plan = std::sync::Arc::new(plan);
+    let workspace = cx.entity().downgrade();
     let root = self.projects.active.clone().unwrap_or_default();
     let total: usize = plan.previews.iter().map(|preview| preview.count).sum();
     let shown = plan.clone();
@@ -541,19 +543,15 @@ impl Workspace {
           .child(Label::new(name))
           .child(Label::new(trf("gitToolsEditS", &[&preview.count])).text_size(crate::theme::FONT_SIZE_SM).text_color(muted))
       });
-      let (editor, plan) = (editor.clone(), shown.clone());
+      let (workspace, plan) = (workspace.clone(), shown.clone());
       dialog
         .centered_modal()
         .title(trf("gitToolsRenameTotal", &[&total, &shown.previews.len()]))
         .p_5()
         .child(v_flex().gap_2().id("rename-files").max_h_96().overflow_y_scroll().children(rows))
         .child(Button::new("apply-rename").label(tr("commonApply")).on_click(move |_, window, cx| {
-          let applied = editor.update(cx, |editor, cx| editor.apply_rename(&plan, window, cx));
           window.close_dialog(cx);
-          match applied {
-            Ok(()) => window.push_notification(Notification::success(tr("gitToolsSymbolRenamed")), cx),
-            Err(message) => window.push_notification(crate::failure(message), cx),
-          }
+          let _ = workspace.update(cx, |this, cx| this.apply_rename(plan.clone(), window, cx));
         }))
     });
   }
