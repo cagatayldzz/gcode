@@ -1,4 +1,4 @@
-//! The card of the player: what plays and its controls, or the way to sign in. Also the smaller player under the list of threads.
+//! The card of the player at the foot of the side column: what plays and its controls, or the way to sign in.
 
 use super::{Account, Spotify};
 use crate::{
@@ -12,7 +12,6 @@ use gpui_kit::{
     clipboard::Clipboard,
     h_flex,
     label::Label,
-    popover::Popover,
     progress::Progress,
     separator::Separator,
     spinner::Spinner,
@@ -27,19 +26,26 @@ use ws_spotify_client::{web_address, Track, REDIRECT_URI};
 const DASHBOARD: &str = "https://developer.spotify.com/dashboard";
 
 /// `m:ss`, the way a player writes a time.
-fn clock(milliseconds: u64) -> String {
+pub(super) fn clock(milliseconds: u64) -> String {
   let seconds = milliseconds / 1000;
   format!("{}:{:02}", seconds / 60, seconds % 60)
 }
 
 /// A button that is only an icon, named by its tooltip.
-fn control(id: &'static str, icon: &'static str, tooltip: &str) -> Button {
+pub(super) fn control(id: &'static str, icon: &'static str, tooltip: &str) -> Button {
   Button::new(id).ghost().small().icon(Icon::empty().path(icon)).tooltip(tooltip.to_string())
+}
+
+/// The button that grows the card into the full page.
+fn maximize() -> Button {
+  control("spotify-maximize", "icons/maximize-2.svg", tr("spotifyMaximize"))
+    .xsmall()
+    .on_click(|_, window, cx| window.dispatch_action(Box::new(crate::ToggleSpotifyPage), cx))
 }
 
 impl Spotify {
   /// The steps of registering an app and the field its client id goes into.
-  fn setup(&self, cx: &mut Context<Self>) -> Div {
+  pub(super) fn setup(&self, cx: &mut Context<Self>) -> Div {
     let muted = colors(cx).text_secondary;
     let step = |text: String| Label::new(text).text_size(FONT_SIZE_SM).text_color(muted);
     v_flex()
@@ -84,12 +90,12 @@ impl Spotify {
         .child(div().text_size(FONT_SIZE_SM).text_color(muted).child(tr("spotifyNothingPlayingHint"))),
     };
     let chevron = if self.expanded { "icons/chevron-up.svg" } else { "icons/chevron-down.svg" };
-    h_flex().gap_3().items_center().child(cover).child(names.flex_1().min_w_0()).child(control("spotify-more", chevron, tr("commonMore")).on_click(
-      cx.listener(|this, _, _, cx| {
-        this.expanded = !this.expanded;
-        cx.notify();
-      }),
-    ))
+    let more = control("spotify-more", chevron, tr("commonMore")).xsmall().on_click(cx.listener(|this, _, _, cx| {
+      this.expanded = !this.expanded;
+      cx.notify();
+    }));
+    let tools = h_flex().flex_none().self_start().child(maximize()).child(more);
+    h_flex().gap_3().items_center().child(cover).child(names.flex_1().min_w_0()).child(tools)
   }
 
   /// The progress bar with the times under it.
@@ -102,12 +108,12 @@ impl Spotify {
   }
 
   /// Shuffle, the track buttons and repeat.
-  fn controls(&self, track: &Track, cx: &mut Context<Self>) -> Div {
+  pub(super) fn controls(&self, track: &Track, cx: &mut Context<Self>) -> Div {
     let (icon, tooltip) = if track.playing { ("icons/pause.svg", tr("debugPanelPause")) } else { ("icons/play.svg", tr("projectActionFormPlay")) };
     let repeat = if track.repeat == 2 { "icons/repeat-1.svg" } else { "icons/repeat.svg" };
     h_flex()
       .justify_center()
-      .gap_3()
+      .gap_2()
       .child(
         control("spotify-shuffle", "icons/shuffle.svg", tr("spotifyShuffle"))
           .selected(track.shuffle)
@@ -164,55 +170,14 @@ impl Spotify {
       .child(Button::new("spotify-sign-out").ghost().small().label(tr("spotifyDisconnect")).on_click(cx.listener(|this, _, _, cx| this.sign_out(cx))))
   }
 
-  /// The player under the list of threads, or nothing while no track is known. Collapsed it is one row; otherwise it has the cover,
-  /// the progress and the track buttons. Everything else stays on the card, which the last button opens.
-  pub(crate) fn mini(&self, collapsed: bool, toggle: impl Fn(&mut App) + 'static, cx: &mut Context<Self>) -> Option<AnyElement> {
-    let (track, _) = self.track.as_ref()?;
-    let muted = colors(cx).text_secondary;
-    let (icon, tooltip) = if track.playing { ("icons/pause.svg", tr("debugPanelPause")) } else { ("icons/play.svg", tr("projectActionFormPlay")) };
-    let play = control("spotify-mini-play", icon, tooltip).xsmall().on_click(cx.listener(|this, _, _, _| this.control("toggle")));
-    let (chevron, fold) = if collapsed { ("icons/chevron-up.svg", tr("spotifyExpand")) } else { ("icons/chevron-down.svg", tr("spotifyMinimize")) };
-    let fold = control("spotify-mini-fold", chevron, fold).xsmall().on_click(move |_, _, cx| toggle(cx));
-    let frame = v_flex().id("spotify-mini").test_support().flex_none().px_3().py_2().gap_2().border_t_1().border_color(colors(cx).border);
-    let title = div().truncate().text_size(FONT_SIZE_SM).font_weight(FontWeight::SEMIBOLD).child(track.title.clone());
-    if collapsed {
-      let row = h_flex().gap_2().items_center().child(div().flex_1().min_w_0().child(title)).child(play).child(fold);
-      return Some(frame.child(row).into_any_element());
-    }
-    let cover = div().size_9().flex_none().rounded_md().overflow_hidden().bg(colors(cx).hover);
-    let cover = match &self.cover.1 {
-      Some(image) => cover.child(img(image.clone()).size_full()),
-      None => cover.flex().items_center().justify_center().child(Icon::empty().path("icons/music.svg").text_color(muted)),
-    };
-    let names =
-      v_flex().flex_1().min_w_0().child(title).child(div().truncate().text_size(FONT_SIZE_SM).text_color(muted).child(track.artist.clone()));
-    let position = self.position_ms();
-    let percent = if track.duration_ms == 0 { 0. } else { position as f32 / track.duration_ms as f32 * 100. };
-    // The card opens upward from here, and is the same one the rail's button shows.
-    let (player, content) = (cx.entity(), cx.entity());
-    let more = Popover::new("spotify-mini-popover")
-      .anchor(Anchor::BottomLeft)
-      .trigger(control("spotify-mini-more", "icons/ellipsis.svg", tr("commonMore")).xsmall())
-      .on_open_change(move |open, window, cx| player.update(cx, |player, cx| player.set_open(*open, window, cx)))
-      .content(move |_, _, _| content.clone());
-    let buttons = h_flex()
-      .justify_center()
-      .items_center()
+  /// While the browser is open for signing in.
+  pub(super) fn waiting(&self, cx: &mut Context<Self>) -> Div {
+    v_flex()
       .gap_2()
-      .child(
-        control("spotify-mini-previous", "icons/skip-back.svg", tr("spotifyPreviousTrack"))
-          .xsmall()
-          .on_click(cx.listener(|this, _, _, _| this.control("previous"))),
-      )
-      .child(play)
-      .child(
-        control("spotify-mini-next", "icons/skip-forward.svg", tr("spotifyNextTrack"))
-          .xsmall()
-          .on_click(cx.listener(|this, _, _, _| this.control("next"))),
-      )
-      .child(more);
-    let heading = h_flex().gap_2().items_center().child(cover).child(names).child(fold);
-    Some(frame.child(heading).child(Progress::new("spotify-mini-progress").value(percent).xsmall()).child(buttons).into_any_element())
+      .items_center()
+      .child(Spinner::new())
+      .child(Label::new(tr("spotifyWaiting")).text_size(FONT_SIZE_SM))
+      .child(Button::new("spotify-cancel").small().label(tr("commonCancel")).on_click(cx.listener(|this, _, _, cx| this.cancel_sign_in(cx))))
   }
 
   /// The card of a signed-in account.
@@ -235,25 +200,30 @@ impl Spotify {
 
 impl Render for Spotify {
   /// The card for where the sign-in stands, with the last failure under it.
-  fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+  fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    // The card may be the first thing that needs the account, for one right after the app starts.
+    if self.needs_load() {
+      cx.defer_in(window, |this, window, cx| this.load(window, cx));
+    }
     let body = match &self.account {
       Account::Unread | Account::Reading => h_flex().justify_center().child(Spinner::new()),
       Account::SignedOut => self.setup(cx),
-      Account::SigningIn(_) => v_flex()
-        .gap_2()
-        .items_center()
-        .child(Spinner::new())
-        .child(Label::new(tr("spotifyWaiting")).text_size(FONT_SIZE_SM))
-        .child(Button::new("spotify-cancel").small().label(tr("commonCancel")).on_click(cx.listener(|this, _, _, cx| this.cancel_sign_in(cx)))),
+      Account::SigningIn(_) => self.waiting(cx),
       Account::SignedIn(_) => self.player(cx),
     };
     let danger = cx.theme().danger;
     v_flex()
       .id("spotify-card")
       .test_support()
-      .w_80()
+      .w_full()
+      .p_3()
       .gap_2()
+      .rounded_md()
+      .border_1()
+      .border_color(colors(cx).border)
       .text_size(FONT_SIZE)
+      // A signed-in card has the button beside its names; the other states have it in the corner.
+      .when(!matches!(self.account, Account::SignedIn(_)), |card| card.child(h_flex().justify_end().child(maximize())))
       .child(body)
       .when_some(self.error.clone(), |card, error| card.child(div().text_size(FONT_SIZE_SM).text_color(danger).child(error)))
   }
