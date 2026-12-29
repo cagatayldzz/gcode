@@ -306,13 +306,13 @@ fn the_words_of_a_sent_message_can_be_selected_and_copied(cx: &mut TestAppContex
   // As when writing: the keyboard is in the message box.
   cx.update_window(handle, |_, window, cx| window.click("message-box", cx)).unwrap();
   draw(cx);
-  // The bubble stands right above the buttons of the message and ends at about the same place.
+  // The bubble stands right above the buttons of the message and ends where they end.
   let (from, to) = cx
     .update_window(handle, |_, window, cx| {
       window.render_frame(cx);
       let copy = window.find("chat-copy-0").bounds();
       let height = copy.origin.y - gpui_kit::px(24.);
-      (gpui_kit::point(copy.origin.x + gpui_kit::px(84.), height), gpui_kit::point(copy.origin.x - gpui_kit::px(300.), height))
+      (gpui_kit::point(copy.origin.x + gpui_kit::px(68.), height), gpui_kit::point(copy.origin.x - gpui_kit::px(300.), height))
     })
     .unwrap();
   let mut visual = gpui_kit::VisualTestContext::from_window(handle, cx);

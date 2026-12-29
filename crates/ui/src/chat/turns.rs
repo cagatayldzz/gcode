@@ -11,6 +11,7 @@ use crate::menu::{MenuButton as _, MenuOnRightClick as _};
 use crate::strings::{tr, trf, trn};
 use crate::tool_steps::{self, ToolKind};
 use gpui_kit::base::TextViewState;
+use gpui_kit::component::attachment::{Attachment, AttachmentMedia};
 
 /// Added to the position of a call, for the fold of its row in a list: a group is folded under the position of its first call, which
 /// must not open with that call's row.
@@ -260,7 +261,7 @@ impl Chat {
       .into_iter()
       .map(|(index, path)| {
         let open = self.open_attachment(path.clone(), cx);
-        crate::attachment_view::tile(&format!("chat-sent-{at}"), &path, numbered.then_some(index + 1), None, Some(open), cx)
+        crate::attachment_view::tile(&format!("chat-sent-{at}"), &path, numbered.then_some(index + 1), None, Some(open))
       })
       .collect();
     let reply = self.reply_button(format!("chat-reply-own-{at}"), move |chat| chat.quoted_message(at), tr("turnsReplyMessage"), cx);
@@ -901,18 +902,23 @@ impl Chat {
         let tiles = chunk.iter().map(|(index, path)| {
           let open = self.open_attachment(path.clone(), cx);
           let number = numbered.then(|| crate::attachment_view::number_badge(index + 1));
-          let tile = div()
-            .relative()
-            .id(SharedString::from(format!("chat-sent-{at}-{}", path.display())))
-            .test_support()
+          // The block draws the border and the corners, so the cards have none of their own and take the size of their place.
+          let media = AttachmentMedia::new()
+            .aspect_ratio(width / height)
+            .rounded_none()
+            .child(crate::attachment_view::Preview::new(path.clone()).framed())
+            .when_some(number, |media, number| media.overlay(number));
+          let card = Attachment::new()
+            .id(SharedString::from(format!("chat-sent-media-{at}-{}", path.display())))
+            .axis(Axis::Vertical)
             .w(rems(width))
             .h(rems(height))
-            .flex_none()
-            .overflow_hidden()
-            .cursor_pointer()
-            .child(crate::attachment_view::Preview::new(path.clone()).framed())
-            .children(number)
+            .border_0()
+            .rounded_none()
+            .media(media)
             .on_click(move |event, window, cx| open(event, window, cx));
+          let tile =
+            div().id(SharedString::from(format!("chat-sent-{at}-{}", path.display()))).test_support().flex_none().cursor_pointer().child(card);
           self.with_picture_menu(tile, path, true, cx)
         });
         h_flex().id(SharedString::from(format!("chat-sent-{at}-row-{row}"))).gap_px().bg(palette.border).children(tiles).into_any_element()
