@@ -318,7 +318,6 @@ impl Workspace {
       spotify,
       spotify_open: false,
       spotify_page: None,
-      spotify_return: None,
       window_save: Task::ready(()),
       placement: placement.clone(),
       _window_bounds: cx.observe_window_bounds(window, |this, window, cx| this.remember_window(window, cx)),

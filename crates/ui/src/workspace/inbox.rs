@@ -64,8 +64,7 @@ impl Workspace {
     }
     let (settings, file) = (self.settings.clone(), self.profile.dir().join("inbox.json"));
     let workspace = cx.weak_entity();
-    let spotify = self.spotify.clone();
-    let page = cx.new(|cx| InboxPage::new(settings, workspace, spotify, file, window, cx));
+    let page = cx.new(|cx| InboxPage::new(settings, workspace, file, window, cx));
     self._inbox = vec![
       cx.observe(&page, |_, _, cx| cx.notify()),
       cx.subscribe_in(&page, window, |this, _, event: &InboxEvent, window, cx| match event {

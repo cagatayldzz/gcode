@@ -209,7 +209,6 @@ impl SpotifyPage {
         control("spotify-home", "icons/house.svg", tr("deviceScreenHome")).on_click(cx.listener(|this, _, _, cx| this.show(Section::Home, cx))),
       ),
     };
-    let header = header.child(div().flex_1()).child(Self::restore());
     let content = div().id("spotify-content").size_full().overflow_y_scroll().track_scroll(&self.content_scroll).child(content);
     v_flex()
       .flex_1()

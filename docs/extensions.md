@@ -91,8 +91,8 @@ YouTube Music, Actions and Scanning are announced as `planned` entries and do no
 ## Spotify
 
 The player plays sound in a web view, which the contract does not offer, so `ws-spotify` is only the switch: `ws-ui` adds the button to
-the activity bar while the id `spotify` is active, which shows and hides the player's card at the foot of the side columns (the sidebar,
-the thread column, the Inbox and Automations). `ws-spotify-client` (`crates/spotify`) holds what knows nothing of the interface:
+the activity bar while the id `spotify` is active, which opens the player's page in the main area. `ws-spotify-client`
+(`crates/spotify`) holds what knows nothing of the interface:
 sign-in, the Web API calls and the player page.
 
 - **Sign-in**: the user registers their own app in the Spotify dashboard with the redirect URI `http://127.0.0.1:43821/callback` and
@@ -100,10 +100,9 @@ sign-in, the Web API calls and the player page.
   client id and refresh token are one Keychain item of the profile (`spotify`).
 - **Sound**: Spotify's Web Playback SDK runs in a one-point web view of the window, loaded from a loopback page so that protected media
   playback is available. The window is a Spotify Connect device named after the product. Premium only, macOS only.
-- **Lifetime**: the view is made when the card is first shown and lasts with the window; hiding the card does not stop the music.
-  Whether the card is shown is remembered in `preferences.json`. Switching the extension off drops the view. Each window has its own
-  player, and Spotify plays on one device at a time.
-- **Full page**: the card's maximize button gives the main area to the library (playlists, saved albums and podcasts, with search and
+- **Lifetime**: the view is made when the page is first shown and lasts with the window; leaving the page does not stop the music.
+  Switching the extension off drops the view. Each window has its own player, and Spotify plays on one device at a time.
+- **Page**: the library (playlists, saved albums and podcasts, with search and
   order), a home of cover rows (shortcuts, recently played, top artists and tracks, albums by those artists, saved albums, podcasts) and
   the player across the bottom. It reads the first page of each list from the Web API, which needs the library and history permissions;
   an older sign-in is asked to reconnect. The home is first shown with the lists it cannot do without, and the rest follows. Spotify's

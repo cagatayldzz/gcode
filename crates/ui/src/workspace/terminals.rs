@@ -896,8 +896,7 @@ impl Workspace {
   /// A full-width view is showing: the maximized terminals or the project settings. The sidebar, the editor and the status bar
   /// are hidden then.
   pub(super) fn full_area_open(&self) -> bool {
-    let covering =
-      self.automations_open || self.inbox_open || self.spotify_open || self.spotify_open || self.composer.is_some() || self.shown_chat.is_some();
+    let covering = self.automations_open || self.inbox_open || self.spotify_open || self.composer.is_some() || self.shown_chat.is_some();
     (self.terminal_visible() && self.shown_terminal_place() == TerminalPlace::Full) || covering
   }
 

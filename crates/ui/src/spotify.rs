@@ -1,11 +1,10 @@
-//! The Spotify player: signing in, the hidden page that plays the music, the card at the foot of the side column and the full page.
-//! The entity outlives the card, so hiding the card leaves the music playing.
+//! The Spotify player: signing in, the hidden page that plays the music, and the page that shows it all.
+//! The entity outlives the page, so leaving the page keeps the music playing.
 
 pub(crate) mod page;
 mod view;
 mod web;
 
-use crate::settings::SettingsModel;
 use crate::strings::{tr, trf};
 use futures::{channel::mpsc, StreamExt as _};
 use gpui_kit::{component::input::InputState, *};
@@ -62,12 +61,6 @@ pub(crate) struct Spotify {
   tick: Task<()>,
 }
 
-/// The player's card at the foot of a list column beside the rail, while the extension is on and the card was not hidden.
-pub(crate) fn mini_player(player: &Entity<Spotify>, settings: &Entity<SettingsModel>, cx: &App) -> Option<AnyElement> {
-  let shown = crate::extensions::is_active(EXTENSION, cx) && settings.read(cx).preferences.spotify_card;
-  shown.then(|| div().flex_none().w_full().p_2().child(player.clone()).into_any_element())
-}
-
 /// The address of the player page, served once for the whole app.
 fn page() -> Result<String, String> {
   static PAGE: OnceLock<Result<String, String>> = OnceLock::new();
@@ -111,7 +104,7 @@ impl Spotify {
     }
   }
 
-  /// Starts what a card or page on screen needs: reading the stored sign-in, then the player. A page that failed to start is left
+  /// Starts what the page on screen needs: reading the stored sign-in, then the player. A page that failed to start is left
   /// alone, so that drawing does not try it over and over.
   pub(crate) fn load(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     match &self.account {
@@ -176,7 +169,7 @@ impl Spotify {
       Ok(web) => {
         self.web = Some(web);
         self.error = None;
-        // The player under the list of threads is on screen while the card is closed, so the position moves whenever music plays.
+        // The position moves whenever music plays, wherever it is shown.
         self.tick = cx.spawn(async move |this, cx| loop {
           cx.background_executor().timer(Duration::from_secs(1)).await;
           let alive = this.update(cx, |this, cx| {
@@ -200,7 +193,7 @@ impl Spotify {
     }
   }
 
-  /// Shows a failure on the card.
+  /// Shows a failure on the page.
   fn fail(&mut self, message: impl Into<SharedString>, cx: &mut Context<Self>) {
     let message = message.into();
     ws_activity::error("spotify", || message.to_string());
@@ -298,7 +291,7 @@ impl Spotify {
     (track.position_ms + passed).min(track.duration_ms)
   }
 
-  /// Sends a button of the card to the page.
+  /// Sends a button of the page to the player page.
   fn control(&mut self, action: &str) {
     self.script(&format!("window.control('{action}')"));
   }
@@ -380,7 +373,7 @@ impl Spotify {
           return;
         }
         match result {
-          // The player starts at once, also when the card was closed while the browser was in front.
+          // The player starts at once, also when the page was left while the browser was in front.
           Ok(session) => {
             this.signed_in += 1;
             this.account = Account::SignedIn(Arc::new(Mutex::new(session)));

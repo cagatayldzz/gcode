@@ -230,8 +230,8 @@ impl Workspace {
     self.leave_settings();
     self.automations_open = true;
     if self.automations_page.is_none() {
-      let (settings, workspace, spotify) = (self.settings.clone(), cx.weak_entity(), self.spotify.clone());
-      self.automations_page = Some(cx.new(|cx| AutomationsPage::new(settings, workspace, spotify, window, cx)));
+      let (settings, workspace) = (self.settings.clone(), cx.weak_entity());
+      self.automations_page = Some(cx.new(|cx| AutomationsPage::new(settings, workspace, window, cx)));
     }
     self.focus_handle.focus(window, cx);
     cx.notify();

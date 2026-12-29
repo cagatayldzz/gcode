@@ -52,14 +52,20 @@ impl SpotifyPage {
             .child(time(track.duration_ms)),
         )
       }
-      None => h_flex().justify_center().map(|row| match ready {
-        true => row.child(
-          Button::new("spotify-page-play-here")
-            .primary()
-            .small()
-            .label(tr("spotifyPlayHere"))
-            .on_click(cx.listener(|this, _, _, cx| this.play(|api| api.play_here(), cx))),
-        ),
+      None => h_flex().justify_center().items_center().gap_2().map(|row| match ready {
+        // With nothing playing, what was on elsewhere can be taken over, or a pasted link played.
+        true => {
+          let link = self.player.update(cx, |player, cx| player.link_field(cx));
+          row
+            .child(
+              Button::new("spotify-page-play-here")
+                .primary()
+                .small()
+                .label(tr("spotifyPlayHere"))
+                .on_click(cx.listener(|this, _, _, cx| this.play(|api| api.play_here(), cx))),
+            )
+            .child(link.flex_1().min_w_0())
+        }
         false if error.is_none() => row.child(Spinner::new()),
         false => row,
       }),

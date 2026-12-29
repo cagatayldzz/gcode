@@ -13,7 +13,7 @@ impl ws_extensions::Extension for Switch {
 }
 
 #[gpui_kit::test]
-fn the_button_shows_the_card_which_grows_into_the_page_and_back(cx: &mut TestAppContext) {
+fn the_button_opens_the_page_and_the_code_button_leaves_it(cx: &mut TestAppContext) {
   let data = scratch_data_dir();
   enable_extensions(&data, &["spotify"]);
   cx.update(|cx| {
@@ -25,31 +25,20 @@ fn the_button_shows_the_card_which_grows_into_the_page_and_back(cx: &mut TestApp
   });
   draw_every_window(cx);
 
-  // Nothing runs between the presses, so the test never reaches the Keychain of the computer.
+  // Nothing runs after the press that opens the page is handled, so the test never reaches the Keychain of the computer.
   cx.update_window(cx.windows()[0], |_, window, cx| {
     window.render_frame(cx);
-    assert!(window.try_find("spotify-card").is_none());
-    window.click("spotify-toggle", cx);
-    window.render_frame(cx);
-    assert!(window.try_find("spotify-card").is_some(), "the card is shown");
-    window.click("spotify-maximize", cx);
+    assert!(window.try_find("spotify-page").is_none());
+    window.click("spotify-view", cx);
   })
   .unwrap();
-  // The maximize button sends an action, which arrives after the press.
+  // The button sends an action, which arrives after the press.
   cx.update_window(cx.windows()[0], |_, window, cx| {
     window.render_frame(cx);
     assert!(window.try_find("spotify-page").is_some(), "the page took the main area");
-    assert!(window.try_find("spotify-card").is_none(), "the side column made way");
-    window.click("spotify-restore", cx);
-  })
-  .unwrap();
-  cx.update_window(cx.windows()[0], |_, window, cx| {
+    window.click("code-view", cx);
     window.render_frame(cx);
     assert!(window.try_find("spotify-page").is_none(), "the page closed");
-    assert!(window.try_find("spotify-card").is_some(), "the card is back");
-    window.click("spotify-toggle", cx);
-    window.render_frame(cx);
-    assert!(window.try_find("spotify-card").is_none(), "the card is hidden");
   })
   .unwrap();
 }

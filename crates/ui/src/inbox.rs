@@ -55,8 +55,6 @@ pub(crate) struct InboxPage {
   /// The window, which holds the conversations that items are linked to. Read while drawing, so that a started or deleted
   /// conversation shows at once.
   workspace: WeakEntity<Workspace>,
-  /// The window's player, shown under the list.
-  spotify: Entity<crate::spotify::Spotify>,
   entries: Vec<Arc<Entry>>,
   failures: Vec<String>,
   read: InboxRead,
@@ -91,7 +89,6 @@ impl InboxPage {
   pub(crate) fn new(
     settings: Entity<SettingsModel>,
     workspace: WeakEntity<Workspace>,
-    spotify: Entity<crate::spotify::Spotify>,
     read_file: PathBuf,
     window: &mut Window,
     cx: &mut Context<Self>,
@@ -115,7 +112,6 @@ impl InboxPage {
     Self {
       settings,
       workspace,
-      spotify,
       entries: Vec::new(),
       failures: Vec::new(),
       read: InboxRead::load(&read_file),

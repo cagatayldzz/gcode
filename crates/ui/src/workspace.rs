@@ -808,13 +808,11 @@ pub struct Workspace {
   /// The views that switched-on extensions with their own code add, and which one the sidebar shows.
   contributed: Vec<extension_views::ContributedView>,
   contributed_tab: Option<String>,
-  /// The full page of the Spotify player takes the main area.
+  /// The page of the Spotify player takes the main area.
   spotify_open: bool,
   /// That page, made when it is first shown.
   spotify_page: Option<Entity<crate::spotify::page::SpotifyPage>>,
-  /// The conversation the page covered, which restoring the card brings back.
-  spotify_return: Option<Entity<crate::chat::Chat>>,
-  /// The Spotify player, which keeps playing while its card is hidden.
+  /// The Spotify player, which keeps playing while its page is not shown.
   spotify: Entity<crate::spotify::Spotify>,
   /// Writes where the window is once it has stopped moving or resizing; a newer change replaces (cancels) the pending write.
   window_save: Task<()>,

@@ -183,8 +183,6 @@ impl InboxPage {
             .child(div().id("inbox-list-scrollbar").absolute().inset_0().vertical_scrollbar(&scrollbar)),
         )
       })
-      // Under the list, as in the thread column.
-      .children(crate::spotify::mini_player(&self.spotify, &self.settings, cx))
   }
 
   /// The head of the column: the search field with the filter at its end and a line under it.

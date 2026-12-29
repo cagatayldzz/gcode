@@ -381,7 +381,6 @@ impl Workspace {
     self.automations_open = false;
     self.inbox_open = false;
     self.spotify_open = false;
-    self.spotify_return = None;
     // The draft in that window is remembered, so that the Activity button can go on with it. A window with nothing written
     // clears the memory, since it was the last thing the user was on.
     if let Some(composer) = self.composer.take() {

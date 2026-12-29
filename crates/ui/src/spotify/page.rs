@@ -6,7 +6,7 @@ mod library;
 mod list;
 
 use self::library::{LibraryFilter, Order};
-use super::{view::control, Account, Spotify};
+use super::{Account, Spotify};
 use crate::{
   strings::{tr, trf},
   theme::{colors, FONT_SIZE},
@@ -348,12 +348,6 @@ impl SpotifyPage {
     }
   }
 
-  /// The button that leaves the full page.
-  fn restore() -> Button {
-    control("spotify-restore", "icons/minimize-2.svg", tr("spotifyRestore"))
-      .on_click(|_, window, cx| window.dispatch_action(Box::new(crate::ToggleSpotifyPage), cx))
-  }
-
   /// What fills the page before the lists can be shown: signing in, waiting, or asking to sign in again.
   fn gate(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
     let centered = |child: AnyElement| v_flex().flex_1().items_center().justify_center().child(child).into_any_element();
@@ -400,14 +394,19 @@ impl SpotifyPage {
 }
 
 impl Render for SpotifyPage {
-  /// The library and the content over the player, or what has to happen first; the restore button stays in reach throughout.
-  fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+  /// The library and the content over the player, or what has to happen first.
+  fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    // Signing in again or switching the extension back on can leave the player to start while the page is already on screen.
+    if self.player.read(cx).needs_load() {
+      let player = self.player.clone();
+      window.defer(cx, move |window, cx| player.update(cx, |player, cx| player.load(window, cx)));
+    }
     let lists = match &self.lists {
       Read::Done(lists) => lists.clone(),
       _ => Arc::default(),
     };
     let body = match self.gate(cx) {
-      Some(gate) => v_flex().size_full().child(div().flex().flex_none().justify_end().p_1().child(Self::restore())).child(gate),
+      Some(gate) => v_flex().size_full().child(gate),
       None => {
         let content = match self.section {
           Section::Home => self.home(&lists, cx),
