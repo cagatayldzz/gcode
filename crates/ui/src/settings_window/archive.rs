@@ -245,7 +245,7 @@ impl Render for ArchivePage {
           Button::new(SharedString::from(format!("archive-more-{project}")))
             .small()
             .outline()
-            .label(trf("archiveLoadMore", &[&next]))
+            .label(trf("loadMore", &[&next]))
             .on_click(cx.listener(move |this, _, _, cx| this.show_more(&project, cx))),
         )
       });

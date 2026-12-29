@@ -291,7 +291,7 @@ impl InboxPage {
       .small()
       .w_full()
       .cursor_pointer()
-      .label(trf("inboxLoadMore", &[&next]))
+      .label(trf("loadMore", &[&next]))
       .on_click(cx.listener(|this, _, _, cx| this.show_more(cx)));
     div().id("inbox-more-row").w_full().p_2().child(button)
   }
