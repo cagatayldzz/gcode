@@ -1932,6 +1932,7 @@
   "gitPanelCompareWith": "Compare {branch} with",
   "gitPanelNoOtherBranches": "There is no other branch to compare with.",
   "gitPanelUncommitted": "Uncommitted",
+  "gitPanelBranches": "Branches",
   "commonBranch": "Branch",
   "gitToolsAskingAbout": "Asking about {branch}…",
   "gitToolsNoConnected": "No connected account can say how {branch} is protected.",

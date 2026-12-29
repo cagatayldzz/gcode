@@ -700,7 +700,7 @@ impl Workspace {
           }))
           .children([
             Tab::new().cursor_pointer().label(tr("gitPanelUncommitted")),
-            Tab::new().cursor_pointer().label(tr("commonBranch")),
+            Tab::new().cursor_pointer().label(tr("gitPanelBranches")),
             Tab::new().cursor_pointer().label(tr("commonHistory")),
           ]),
       );
