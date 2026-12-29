@@ -278,7 +278,6 @@ impl Chat {
           Some(at + 1),
           Some(Rc::new(cx.listener(move |this, _, window, cx| this.remove_attachment(&removed, window, cx)))),
           Some(self.open_attachment(path.clone(), cx)),
-          cx,
         );
         let holder = div().id(SharedString::from(format!("chat-attachment-menu-{}", path.display()))).child(tile);
         self.with_picture_menu(holder, path, false, cx)

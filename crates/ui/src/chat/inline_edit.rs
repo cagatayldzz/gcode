@@ -108,7 +108,6 @@ impl Chat {
           Some(index + 1),
           Some(Rc::new(cx.listener(move |this, _, window, cx| this.remove_edited(&removed, window, cx)))),
           Some(self.open_attachment(path.clone(), cx)),
-          cx,
         )
       })
       .collect();

@@ -354,7 +354,13 @@ pub(crate) fn tile(id_prefix: &str, path: &Path, number: Option<usize>, remove: 
     .axis(Axis::Vertical)
     .media(media)
     .tooltip(display_name(path))
-    .when_some(remove, |card, remove| card.on_remove(move |event, window, cx| remove(event, window, cx)))
+    .when_some(remove, |card, remove| {
+      card.on_remove(move |event, window, cx| {
+        // The cross lies over a corner of the card, which must not be clicked along with it.
+        cx.stop_propagation();
+        remove(event, window, cx);
+      })
+    })
     .when_some(open, |card, open| card.on_click(move |event, window, cx| open(event, window, cx)));
   // The card is no element that can be found or hovered as a group, so it has a holder.
   div().id(id).test_support().group(group).flex_none().when(openable, |tile| tile.cursor_pointer()).child(card)

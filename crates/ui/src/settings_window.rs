@@ -461,7 +461,10 @@ impl SettingsWindow {
     // The search matches groups by their words: a page is found by its name and by what is on it.
     let words = SharedString::from(format!("{} {}", page.label(), page.keywords()));
     let groups: Vec<_> = self.parts(page, cx).into_iter().map(|part| part.group(view.clone(), words.clone())).collect();
+    // The heading over the page stands in the same centered column as its blocks, which are padded by a rem on each side.
+    let header = StyleRefinement::default().w_full().max_w(rems(PAGE_WIDTH.0 + 2.)).mx_auto();
     SettingPage::new(page.label())
+      .header_style(&header)
       .icon(Icon::empty().path(page.icon()))
       .description(page.description())
       // The Kit offers to reset its own fields only; the pages here bring their own button.
@@ -484,8 +487,12 @@ impl SettingsWindow {
         .sidebar_size_range(SIDEBAR_WIDTH..SIDEBAR_WIDTH)
         .sidebar_style(&rail),
       |settings, (heading, listed)| {
+        // The Kit stacks the sections of its list with no room between them and takes no style for them. A first, empty line in
+        // the heading sets each one apart from the pages above it; the top section needs none.
+        let heading = crate::strings::uppercase(tr(heading));
+        let heading = if listed.first() == pages().next().as_ref() { heading } else { format!("\n{heading}") };
         let listed: Vec<SettingPage> = listed.iter().map(|page| self.setting_page(*page, cx)).collect();
-        settings.section(SettingSection::new(crate::strings::uppercase(tr(heading))).pages(listed))
+        settings.section(SettingSection::new(heading).pages(listed))
       },
     )
   }

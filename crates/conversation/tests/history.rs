@@ -83,6 +83,7 @@ fn the_time_a_limit_starts_again_is_read_from_claude_codes_words() {
   assert_eq!(ws_conversation::reset_time("11:30am (UTC)", now), parse_time("2026-12-23T11:30:00Z"), "the next one");
   assert_eq!(ws_conversation::reset_time("Dec 26 at 7:59pm (Europe/Istanbul)", now), parse_time("2026-12-26T16:59:00Z"));
   assert_eq!(ws_conversation::reset_time("Jan 2 at 1am (UTC)", now), parse_time("2027-01-02T01:00:00Z"));
+  assert_eq!(ws_conversation::reset_time("Jan 4, 2027 at 3am (UTC)", now), parse_time("2027-01-04T03:00:00Z"), "a named year");
   assert_eq!(ws_conversation::reset_time("soon", now), None);
 }
 

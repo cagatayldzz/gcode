@@ -89,11 +89,12 @@ impl Part {
   pub(super) fn group(self, view: WeakEntity<SettingsWindow>, words: SharedString) -> SettingGroup {
     let item = SettingItem::render(move |_, window, cx| {
       let content = view.update(cx, |view, cx| view.part(self, window, cx)).unwrap_or_else(|_| div().into_any_element());
-      // Rows stay easy to read in a wide window.
-      div().w_full().max_w(PAGE_WIDTH).child(content)
+      div().w_full().child(content)
     })
     .keywords([words]);
-    let group = SettingGroup::new().item(item);
+    // Rows stay easy to read in a wide window, in a column in the middle of it. The group carries the width, so that its title
+    // moves with its cards.
+    let group = SettingGroup::new().w_full().max_w(PAGE_WIDTH).mx_auto().item(item);
     match self.title() {
       Some(title) => group.title(title),
       None => group,

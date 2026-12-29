@@ -611,7 +611,7 @@ impl Workspace {
               false => this.show_video(shown.clone(), window, cx),
             })) as crate::attachment_view::TileAction
           });
-          let tile = crate::attachment_view::tile("composer", path, Some(at + 1), Some(Rc::new(remove)), open, cx);
+          let tile = crate::attachment_view::tile("composer", path, Some(at + 1), Some(Rc::new(remove)), open);
           // Only pictures have the menu; this one already waits in the message, so it is not offered to be added.
           if !picture {
             return tile.into_any_element();
