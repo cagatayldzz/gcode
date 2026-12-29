@@ -143,7 +143,7 @@ file; `ProjectIndex::open` uses the saved one while nothing changed, else walks 
 
 | File | Type | Written |
 | --- | --- | --- |
-| `projects.json` | `ProjectList` (project paths with name, icon, color and category; the categories and whether each is folded; favorites and each project's starred branches; the active project) | when a project is added or selected, or a category changes |
+| `projects.json` | `ProjectList` (project paths with name, icon, color and category; the categories and whether each is folded; whether the other projects are folded in the project menu; favorites and each project's starred branches; the active project) | when a project is added or selected, or a category changes |
 | `accounts.json` | `Accounts` (service, host, organization and user name; **never a token**) | when an account is connected or disconnected, or an issue is set or cleared |
 | `preferences.json` | `Preferences` | on each settings change |
 | `editor-recovery/<path-hash>.json` | Unsaved text, file path and original disk version | background checkpoints about every 500 ms while changes are pending, and before normal quit |
@@ -219,6 +219,7 @@ Each project's optional `editor` object stores `tab_size`, `hard_tabs`, `line_en
     { "path": "/path/to/b", "category": "category-1", "name": "Billing" }
   ],
   "categories": [{ "id": "category-1", "name": "", "collapsed": false }],
+  "others_collapsed": false,
   "active": "/path/to/a"
 }
 ```

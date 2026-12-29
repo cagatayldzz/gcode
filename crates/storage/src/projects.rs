@@ -152,6 +152,8 @@ pub struct Category {
 pub struct ProjectList {
   pub projects: Vec<Project>,
   pub categories: Vec<Category>,
+  /// Whether the project menu folds away the projects that are neither starred nor in a category.
+  pub others_collapsed: bool,
   pub active: Option<PathBuf>,
 }
 
@@ -226,7 +228,8 @@ impl ProjectList {
       }
     }
     let active = root.get("active").and_then(Value::as_str).map(PathBuf::from);
-    let mut list = Self { projects, categories, active };
+    let others_collapsed = root.get("others_collapsed").and_then(Value::as_bool).unwrap_or(false);
+    let mut list = Self { projects, categories, others_collapsed, active };
     // A project never points at a category that does not exist.
     for project in &mut list.projects {
       if project.category.as_ref().is_some_and(|id| !list.categories.iter().any(|category| &category.id == id)) {
@@ -257,6 +260,7 @@ impl ProjectList {
           "folders": project.folders.iter().map(|folder| folder.to_string_lossy()).collect::<Vec<_>>(),
         })).collect::<Vec<_>>(),
       "categories": self.categories.iter().map(|category| json!({ "id": category.id, "name": category.name, "collapsed": category.collapsed })).collect::<Vec<_>>(),
+      "others_collapsed": self.others_collapsed,
       "active": self.active.as_ref().map(|path| path.to_string_lossy()),
     });
     crate::write_document(path, &crate::PROJECTS, value)
@@ -458,6 +462,11 @@ impl ProjectList {
     if let Some(category) = self.categories.iter_mut().find(|category| category.id == id) {
       category.collapsed = !category.collapsed;
     }
+  }
+
+  /// Folds the other projects of the project menu away, or shows them again.
+  pub fn toggle_others(&mut self) {
+    self.others_collapsed = !self.others_collapsed;
   }
 
   /// Sets how a project looks in the rail. An empty name, icon or color goes back to the default.

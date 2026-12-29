@@ -43,6 +43,7 @@ fn categories_are_managed() {
   projects.move_category(&play, true);
   projects.rename_category(&work, "Office");
   projects.toggle_category(&work);
+  projects.toggle_others();
   let file = directory.path().join("projects.json");
   projects.save(&file).unwrap();
   let loaded = ProjectList::load(&file);

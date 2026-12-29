@@ -65,7 +65,6 @@ impl Workspace {
       // The search field is made on the next frame, so the focus is asked for after it.
       let filter = self.project_filter.clone();
       window.defer(cx, move |window, cx| filter.read(cx).focus_handle(cx).focus(window, cx));
-      self.load_issue_counts(cx);
     }
     cx.notify();
   }
@@ -93,7 +92,7 @@ impl Workspace {
     let visible: Vec<&Project> =
       self.navigator_projects().into_iter().filter(|project| query.is_empty() || project.name().to_lowercase().contains(&query)).collect();
     let (favorites, others): (Vec<&Project>, Vec<&Project>) = visible.into_iter().partition(|project| project.favorite);
-    // One row: the star, the avatar, the name and, at the right, the open issues and the settings.
+    // One row: the star, the avatar, the name and, at the right, the settings.
     let make_row = |project: &Project| -> AnyElement {
       let path = project.path.clone();
       let selected = chosen.contains(&path);
@@ -138,20 +137,6 @@ impl Workspace {
             .child(look.letter),
         )
         .child(Label::new(project.name().to_owned()).flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis())
-        // The open issues of the project's repository, when a connected account can tell.
-        .children(self.issue_count(&project.path).filter(|_| !from_column).map(|count| {
-          let told = SharedString::from(trf("projectMenuCountOpen", &[&count]));
-          h_flex()
-            .id(SharedString::from(format!("project-menu-issues-{}", project.path.display())))
-            .flex_none()
-            .gap_1()
-            .items_center()
-            .text_size(FONT_SIZE_SM)
-            .text_color(theme.muted_foreground)
-            .child(Icon::empty().path("icons/circle-dot.svg").size_3p5())
-            .child(count)
-            .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(told.clone()).build(window, cx))
-        }))
         // The project's settings, shown while the pointer is on the row. They are the title band's menu only; the activity list's rows are a
         // box, an avatar and a name.
         .children((!from_column).then(|| {
@@ -267,7 +252,16 @@ impl Workspace {
         rows.extend(inside.into_iter().map(&make_row));
       }
     }
-    section(tr("projectMenuOtherProjects"), others, &mut rows);
+    // The title band's menu folds the other projects like a category; the activity list's boxes are always all there.
+    if from_column {
+      section(tr("projectMenuOtherProjects"), others, &mut rows);
+    } else if !others.is_empty() {
+      rows.push(self.other_projects_row(cx));
+      // A search looks into the folded group too.
+      if !self.projects.others_collapsed || !query.is_empty() {
+        rows.extend(others.into_iter().map(&make_row));
+      }
+    }
     let add = {
       let workspace = workspace.clone();
       Button::new("project-menu-add").outline().label(tr("commonAdd")).on_click(move |_, window, cx| {
@@ -279,7 +273,7 @@ impl Workspace {
       })
     };
     let panel = v_flex()
-      // Without the search field, the issues and the settings the activity list's menu needs less room.
+      // Without the search field and the settings the activity list's menu needs less room.
       .w(if from_column { px(240.) } else { MENU_WIDTH })
       .max_h(menu_height)
       // The search and the way to add a project belong to the title band's menu; the activity list's is only boxes to tick.

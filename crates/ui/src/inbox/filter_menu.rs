@@ -21,6 +21,10 @@ use ws_storage::Project;
 /// How wide the filter's panel is, as that of the thread column: its rows are an icon, a short name and a tick.
 const FILTER_WIDTH: Pixels = px(216.);
 
+/// The height of the window that the panel cannot use: what is above it, down to the funnel under the title band, and the margin
+/// under it. A panel taller than the rest would be moved up as a whole by the popover, under the pointer that unfolded a group.
+const FILTER_CLEARANCE: Pixels = px(100.);
+
 /// A group of choices that can be unfolded.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) enum Group {
@@ -39,7 +43,8 @@ impl InboxPage {
     // since the funnel ends the column's search field.
     Popover::new("inbox-filter-popover").appearance(false).anchor(Anchor::TopRight).trigger(trigger).content(move |_, window, cx| {
       // The content is rebuilt with each frame, so the ticks and the folding follow every press while it is open.
-      let room = window.viewport_size().height * 0.8;
+      // It ends inside the window, so unfolding a group grows it downwards only.
+      let room = window.viewport_size().height - FILTER_CLEARANCE;
       let rows = page.update(cx, |this, cx| this.filter_rows(cx));
       div()
         .id("inbox-filter-panel")
@@ -74,7 +79,10 @@ impl InboxPage {
     // A row that changes the filter when it is pressed: its mark, its name and, at the right end, a tick while it is chosen.
     let choice = |id: String, mark: AnyElement, words: SharedString, chosen: bool, change: Rc<dyn Fn(&mut Filter)>, cx: &App| {
       let page = page.clone();
-      let (selected, selected_hover, hover) = (palette.selected, palette.selected_hover, palette.hover);
+      // The rows of an unfolded group lie on its band, which needs a hover color of its own, as inside a project category.
+      let grouped = !matches!(id.as_str(), "inbox-filter-mine" | "inbox-filter-clear");
+      let (selected, selected_hover) = (palette.selected, palette.selected_hover);
+      let hover = if grouped { palette.rail_item_hover } else { palette.hover };
       h_flex()
         .id(SharedString::from(id))
         .test_support()
@@ -119,6 +127,13 @@ impl InboxPage {
         .into_any_element()
     };
     let line = || Separator::horizontal().my_1().into_any_element();
+    // An unfolded group, its head and its choices, lies on a band of its own from one side of the panel to the other.
+    let band = |rows: &mut Vec<AnyElement>, from: usize, open: bool| {
+      if open {
+        let group = rows.split_off(from);
+        rows.push(v_flex().bg(palette.rail_hover).children(group).into_any_element());
+      }
+    };
     let filter = &self.filter;
 
     let mut rows = vec![
@@ -133,6 +148,7 @@ impl InboxPage {
       line(),
     ];
     // The age is one choice of several.
+    let from = rows.len();
     rows.push(head(Group::Updated, tr("toolUpdateCardUpdated"), cx));
     if self.open_groups.contains(&Group::Updated) {
       for (since, words, icon) in [
@@ -145,7 +161,9 @@ impl InboxPage {
         rows.push(choice(format!("inbox-filter-since-{since:?}"), plain(icon), words.into(), filter.since == since, pick, cx));
       }
     }
+    band(&mut rows, from, self.open_groups.contains(&Group::Updated));
     // States, types and projects add up.
+    let from = rows.len();
     rows.push(head(Group::Status, tr("commonStatus"), cx));
     if self.open_groups.contains(&Group::Status) {
       for (state, words, icon) in [
@@ -158,6 +176,8 @@ impl InboxPage {
         rows.push(choice(format!("inbox-filter-state-{state:?}"), plain(icon), words.into(), filter.states.contains(&state), toggle, cx));
       }
     }
+    band(&mut rows, from, self.open_groups.contains(&Group::Status));
+    let from = rows.len();
     rows.push(head(Group::Type, tr("viewType"), cx));
     if self.open_groups.contains(&Group::Type) {
       rows.push(choice(
@@ -177,9 +197,11 @@ impl InboxPage {
         cx,
       ));
     }
+    band(&mut rows, from, self.open_groups.contains(&Group::Type));
     // Projects are only worth choosing between when the list holds several.
     let projects: BTreeMap<String, &Project> = self.entries.iter().map(|entry| (entry.source.project.name(), &entry.source.project)).collect();
     if projects.len() > 1 {
+      let from = rows.len();
       rows.push(head(Group::Projects, tr("commonProjects"), cx));
       if self.open_groups.contains(&Group::Projects) {
         for (name, project) in projects {
@@ -207,6 +229,7 @@ impl InboxPage {
           rows.push(choice(id, avatar, words, chosen, toggle, cx));
         }
       }
+      band(&mut rows, from, self.open_groups.contains(&Group::Projects));
     }
     rows.push(line());
     rows.push(choice(

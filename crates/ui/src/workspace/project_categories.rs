@@ -51,6 +51,11 @@ impl Workspace {
     self.change_categories(|projects| projects.toggle_category(id), cx);
   }
 
+  /// Folds the other projects of the project menu, or opens them again.
+  fn toggle_other_projects(&mut self, cx: &mut Context<Self>) {
+    self.change_categories(ProjectList::toggle_others, cx);
+  }
+
   /// Asks for the new name of a category.
   fn rename_category(&mut self, id: String, name: String, window: &mut Window, cx: &mut Context<Self>) {
     self.ask_name(
@@ -122,6 +127,28 @@ impl Workspace {
       // A press on the menu button must not fold the category as well.
       .child(div().on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).child(menu))
       .on_click(cx.listener(move |this, _, _, cx| this.toggle_category(&id, cx)))
+      .into_any_element()
+  }
+
+  /// The header of the projects that are neither starred nor in a category. It folds like a category, but has no actions: the
+  /// group is not the user's to rename, move or delete.
+  pub(super) fn other_projects_row(&self, cx: &Context<Self>) -> AnyElement {
+    let label = tr("projectMenuOtherProjects");
+    h_flex()
+      .id("project-menu-others")
+      .test_support()
+      .keyboard_row(cx)
+      .aria_label(label)
+      .gap_1()
+      .px_3()
+      .pt_2()
+      .items_center()
+      .cursor_pointer()
+      .text_size(FONT_SIZE_SM)
+      .text_color(cx.theme().muted_foreground)
+      .child(Icon::new(if self.projects.others_collapsed { IconName::ChevronRight } else { IconName::ChevronDown }).xsmall())
+      .child(Label::new(label).flex_1().min_w_0().truncate().font_weight(FontWeight::SEMIBOLD))
+      .on_click(cx.listener(|this, _, _, cx| this.toggle_other_projects(cx)))
       .into_any_element()
   }
 

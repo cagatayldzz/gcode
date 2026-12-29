@@ -15,6 +15,7 @@ fn sample(home: &std::path::Path) -> ProjectList {
   ProjectList {
     projects: vec![app, elsewhere],
     categories: vec![Category { id: "work".into(), name: "Work".into(), collapsed: true }],
+    others_collapsed: false,
     active: Some(home.join("code/app")),
   }
 }
