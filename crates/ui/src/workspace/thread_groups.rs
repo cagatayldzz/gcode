@@ -2,7 +2,6 @@
 
 use super::*;
 use crate::strings::tr;
-use gpui_kit::component::separator::Separator;
 
 /// One stretch of the thread list, in no particular order; the list's own sorting decides where each stands.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -49,18 +48,6 @@ impl ThreadGroup {
 impl Workspace {
   /// The heading above a group's threads, parted from them by a line.
   pub(super) fn thread_group_row(&self, group: ThreadGroup, cx: &Context<Self>) -> AnyElement {
-    v_flex()
-      .id(SharedString::from(format!("thread-group-{}", group.key())))
-      .test_support()
-      .flex_none()
-      .w_full()
-      .px_3()
-      .py_1p5()
-      .gap_1p5()
-      .text_xs()
-      .text_color(cx.theme().muted_foreground)
-      .child(Label::new(group.title()).truncate().font_weight(FontWeight::SEMIBOLD))
-      .child(Separator::horizontal())
-      .into_any_element()
+    crate::components::list_heading(SharedString::from(format!("thread-group-{}", group.key())), group.title(), cx)
   }
 }

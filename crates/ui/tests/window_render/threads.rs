@@ -1945,6 +1945,36 @@ fn the_inbox_filter_unfolds_its_groups_and_stays_open(cx: &mut TestAppContext) {
   .unwrap();
 }
 
+// In a short window the filter's panel scrolls instead of growing past the edge, which would move it under the pointer.
+#[gpui_kit::test]
+fn the_inbox_filter_stays_in_place_while_groups_unfold(cx: &mut TestAppContext) {
+  let (_data, handle) = open_window_with_project_trust(cx, true);
+  cx.simulate_window_resize(handle, gpui_kit::size(gpui_kit::px(900.), gpui_kit::px(360.)));
+  draw_every_window(cx);
+  // Each press is drawn before the next one looks for its row.
+  let press = |cx: &mut TestAppContext, id: &'static str| {
+    cx.update_window(handle, |_, window, cx| {
+      window.render_frame(cx);
+      window.click(id, cx);
+    })
+    .unwrap();
+    draw_every_window(cx);
+  };
+  let panel = |cx: &mut TestAppContext| {
+    cx.update_window(handle, |_, window, cx| {
+      window.render_frame(cx);
+      window.find("inbox-filter-panel").bounds()
+    })
+    .unwrap()
+  };
+  press(cx, "inbox-view");
+  press(cx, "inbox-filter-menu");
+  let folded = panel(cx);
+  press(cx, "inbox-filter-group-Updated");
+  press(cx, "inbox-filter-group-Status");
+  assert_eq!(panel(cx).origin, folded.origin);
+}
+
 /// Activating the system's notification about a conversation shows that conversation.
 #[gpui_kit::test]
 fn an_activated_notification_opens_its_conversation(cx: &mut TestAppContext) {

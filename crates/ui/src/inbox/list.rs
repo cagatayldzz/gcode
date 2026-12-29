@@ -31,9 +31,10 @@ use ws_hosting::Provider;
 /// The services an account can be connected to, in the order the page lists them.
 const PROVIDERS: [Provider; 3] = [Provider::GitHub, Provider::GitLab, Provider::AzureDevOps];
 
-/// A square button of the column's head, with its name as the tooltip.
-fn header_button(id: &'static str, icon: &'static str, tooltip: &'static str) -> Button {
-  Button::new(id).ghost().small().cursor_pointer().icon(Icon::empty().path(icon)).tooltip(tooltip).accessibility_label(tooltip)
+/// A square button of the column's head, with its name as the tooltip. Its icon is muted, as those of the thread column's are.
+fn header_button(id: &'static str, icon: &'static str, tooltip: &'static str, cx: &App) -> Button {
+  let icon = Icon::empty().path(icon).text_color(cx.theme().muted_foreground);
+  Button::new(id).ghost().small().cursor_pointer().icon(icon).tooltip(tooltip).accessibility_label(tooltip)
 }
 
 /// How many seconds ago a service's date was; `None` when it cannot be read.
@@ -113,7 +114,10 @@ impl InboxPage {
       // No border on the right: the split's handle draws the line to the item, and a second one would double it.
       // It stands where the thread column does, so it has that column's fill rather than the lighter one of the content.
       .bg(crate::theme::surface(palette.rail, cx))
-      .child(self.render_header(loading, cx))
+      // The same room between the search row, the toolbar and the list as in the thread column.
+      .gap_2()
+      .child(self.render_search(cx))
+      .child(self.render_toolbar(loading, cx))
       .children(failures)
       .children(empty)
       .when(!visible.is_empty(), |column| {
@@ -139,21 +143,26 @@ impl InboxPage {
         )
         .track_scroll(&self.scroll)
         .size_full();
+        // The list is ordered by the last change, so it is headed like the thread column's latest ones. The heading stands outside
+        // the list, whose rows all have the height of a card.
+        let heading = crate::components::list_heading("inbox-recent", tr("navRecent"), cx);
         // The bar lies over the list, which keeps its full width.
         column.child(
-          div()
-            .relative()
-            .flex_1()
-            .min_h_0()
-            .w_full()
-            .child(cards)
-            .child(div().id("inbox-list-scrollbar").absolute().inset_0().vertical_scrollbar(&self.scroll)),
+          v_flex().flex_1().min_h_0().w_full().child(heading).child(
+            div()
+              .relative()
+              .flex_1()
+              .min_h_0()
+              .w_full()
+              .child(cards)
+              .child(div().id("inbox-list-scrollbar").absolute().inset_0().vertical_scrollbar(&self.scroll)),
+          ),
         )
       })
   }
 
-  /// The head of the column: the search field with the filter at its end, and under it the services and what acts on the list.
-  fn render_header(&self, loading: bool, cx: &mut Context<Self>) -> Div {
+  /// The head of the column: the search field with the filter at its end and a line under it.
+  fn render_search(&self, cx: &mut Context<Self>) -> Div {
     let muted = cx.theme().muted_foreground;
     // The funnel is tinted while a choice leaves items out, as that of the thread column is.
     let tint = if self.filter != Filter::default() { cx.theme().primary } else { muted };
@@ -164,14 +173,8 @@ impl InboxPage {
       .icon(Icon::empty().path("icons/funnel.svg").text_color(tint))
       .tooltip(tr("commonFilter"))
       .accessibility_label(tr("commonFilter"));
-    let refresh = match loading {
-      true => div().px_2().child(Spinner::new().small()).into_any_element(),
-      false => header_button("inbox-refresh", "icons/refresh-cw.svg", tr("commonRefresh"))
-        .on_click(cx.listener(|this, _, _, cx| this.ask_again(cx)))
-        .into_any_element(),
-    };
     // Laid out like the search row of the thread column: a bare field across the column with a line under it.
-    let search = h_flex()
+    h_flex()
       .flex_none()
       .h_10()
       .px_3()
@@ -181,17 +184,29 @@ impl InboxPage {
       .border_color(colors(cx).border)
       .child(Icon::new(IconName::Search).size_3p5().flex_none().text_color(muted))
       .child(div().flex_1().min_w_0().child(Input::new(&self.search).appearance(false)))
-      .child(self.filter_menu(funnel, cx));
-    let actions = h_flex()
-      .p_2()
+      .child(self.filter_menu(funnel, cx))
+  }
+
+  /// The row under the search field: the services at the left and what acts on the list at the right, with no line under it.
+  fn render_toolbar(&self, loading: bool, cx: &mut Context<Self>) -> Div {
+    let refresh = match loading {
+      true => div().px_2().child(Spinner::new().small()).into_any_element(),
+      false => header_button("inbox-refresh", "icons/refresh-cw.svg", tr("commonRefresh"), cx)
+        .on_click(cx.listener(|this, _, _, cx| this.ask_again(cx)))
+        .into_any_element(),
+    };
+    let mark_read =
+      header_button("inbox-mark-read", "icons/check-check.svg", tr("inboxMarkRead"), cx).on_click(cx.listener(|this, _, _, cx| this.mark_all(cx)));
+    h_flex()
+      .flex_none()
+      .px_2()
       .gap_1()
       .items_center()
       .child(self.render_services(cx))
       .child(div().flex_1())
-      .child(header_button("inbox-mark-read", "icons/check-check.svg", tr("inboxMarkRead")).on_click(cx.listener(|this, _, _, cx| this.mark_all(cx))))
+      .child(mark_read)
       .child(refresh)
-      .child(self.add_connection(cx));
-    v_flex().flex_none().border_b_1().border_color(colors(cx).border).child(search).child(actions)
+      .child(self.add_connection(cx))
   }
 
   /// The connected services that the page knows, in their fixed order.
@@ -250,7 +265,7 @@ impl InboxPage {
         .cursor_pointer()
         .icon(Icon::empty().path("icons/plus.svg"))
         .label(tr("inboxAddConnection")),
-      false => header_button("inbox-add-connection", "icons/plus.svg", tr("inboxAddConnection")),
+      false => header_button("inbox-add-connection", "icons/plus.svg", tr("inboxAddConnection"), cx),
     };
     button.native_dropdown_menu(move |menu, _, _| {
       PROVIDERS.into_iter().fold(menu.label(tr("settingsNameConnections")), |menu, provider| {

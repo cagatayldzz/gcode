@@ -20,6 +20,7 @@ use gpui_kit::{
     menu::PopupMenuItem,
     plot::shape::{Arc, ArcData},
     scroll::{Scrollbar, ScrollbarAxis, ScrollbarHandle, ScrollbarMode, ScrollbarThumbStyle},
+    separator::Separator,
     skeleton::Skeleton,
     text::{TextView, TextViewStyle},
     tooltip::Tooltip,
@@ -1041,4 +1042,21 @@ pub(crate) fn transcript_text_style(cx: &App) -> gpui_kit::base::TextViewStyle {
 /// The button under a list that was read only in part: it reads the next page, and spins while that page is on its way.
 pub(crate) fn load_more_button(id: &'static str, label: impl Into<SharedString>, loading: bool) -> Button {
   Button::new(id).outline().small().w_full().label(label.into()).loading(loading).disabled(loading)
+}
+
+/// The heading above a stretch of a side column's list: a small muted name over a line.
+pub(crate) fn list_heading(id: impl Into<ElementId>, title: &'static str, cx: &App) -> AnyElement {
+  v_flex()
+    .id(id.into())
+    .test_support()
+    .flex_none()
+    .w_full()
+    .px_3()
+    .py_1p5()
+    .gap_1p5()
+    .text_xs()
+    .text_color(cx.theme().muted_foreground)
+    .child(Label::new(title).truncate().font_weight(FontWeight::SEMIBOLD))
+    .child(Separator::horizontal())
+    .into_any_element()
 }
