@@ -142,7 +142,7 @@ impl Workspace {
     v_flex()
       .size_full()
       .min_w_0()
-      .child(div().flex_none().px_3().pb_2().child(crate::components::filter_input(&self.history_filter, cx)))
+      .child(crate::components::search_row(&self.history_filter, cx))
       .children(self.history_scope(cx))
       // A column, so the list below takes the height that is left and scrolls inside it, with its scrollbar.
       .child(v_flex().flex_1().min_h_0().child(self.commit_rows(cx)))
@@ -169,7 +169,7 @@ impl Workspace {
     };
     let all = choice("history-all", tr("commonAll").into(), false, cx);
     let local = choice("history-unpushed", trf("graphNotPushedUnpushed", &[&unpushed]), true, cx);
-    Some(h_flex().flex_none().px_3().pb_2().gap_1().child(all).child(local))
+    Some(h_flex().flex_none().px_3().py_2().gap_1().child(all).child(local))
   }
 
   /// The commits of the branch, newest first. Only the rows in view are built, so scrolling costs the same however many are loaded.

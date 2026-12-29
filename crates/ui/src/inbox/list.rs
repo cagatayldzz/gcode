@@ -16,12 +16,11 @@ use gpui_kit::{
     button::{Button, ButtonVariants as _},
     empty::{Empty, EmptyDescription, EmptyHeader},
     h_flex,
-    input::Input,
     menu::PopupMenuItem,
     scroll::ScrollableElement as _,
     spinner::Spinner,
     tab::{Tab, TabBar},
-    v_flex, ActiveTheme as _, Icon, IconName, Sizable as _,
+    v_flex, ActiveTheme as _, Icon, Sizable as _,
   },
   *,
 };
@@ -173,18 +172,7 @@ impl InboxPage {
       .icon(Icon::empty().path("icons/funnel.svg").text_color(tint))
       .tooltip(tr("commonFilter"))
       .accessibility_label(tr("commonFilter"));
-    // Laid out like the search row of the thread column: a bare field across the column with a line under it.
-    h_flex()
-      .flex_none()
-      .h_10()
-      .px_3()
-      .gap_1()
-      .items_center()
-      .border_b_1()
-      .border_color(colors(cx).border)
-      .child(Icon::new(IconName::Search).size_3p5().flex_none().text_color(muted))
-      .child(div().flex_1().min_w_0().child(Input::new(&self.search).appearance(false)))
-      .child(self.filter_menu(funnel, cx))
+    crate::components::search_row(&self.search, cx).child(self.filter_menu(funnel, cx))
   }
 
   /// The row under the search field: the services at the left and what acts on the list at the right, with no line under it.

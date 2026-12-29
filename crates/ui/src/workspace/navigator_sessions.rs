@@ -11,7 +11,6 @@ use crate::strings::{tr, trf};
 use crate::{activity_state::SessionState, components::avatar_look};
 use gpui_kit::component::{
   empty::{Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyMediaVariant, EmptyTitle},
-  input::Input,
   menu::PopupMenuItem,
 };
 use gpui_kit::component::{popover::Popover, spinner::Spinner};
@@ -104,18 +103,7 @@ impl Workspace {
 
   /// The search field: a row of its own with a line under it, with the filter at its end.
   fn render_navigator_header(&self, cx: &mut Context<Self>) -> impl IntoElement {
-    let muted = cx.theme().muted_foreground;
-    h_flex()
-      .flex_none()
-      .h_10()
-      .px_3()
-      .gap_1()
-      .items_center()
-      .border_b_1()
-      .border_color(colors(cx).border)
-      .child(Icon::new(IconName::Search).size_3p5().flex_none().text_color(muted))
-      .child(div().flex_1().min_w_0().child(Input::new(&self.navigator_search).appearance(false)))
-      .child(self.render_session_filter(cx))
+    crate::components::search_row(&self.navigator_search, cx).child(self.render_session_filter(cx))
   }
 
   /// The button that opens the project menu, in two forms: the wide one of the title band (`compact` off), with the chosen projects'
@@ -403,7 +391,7 @@ impl Workspace {
       Target::Terminal { .. } => false,
       Target::Draft(id) => self.composer.as_ref().is_some_and(|composer| composer.draft.as_ref() == Some(id)),
     };
-    let Session { root, target, project: project_name, title, program: _, state, status, conflicted, awaits, age, archived, pinned, .. } = session;
+    let Session { root, target, project: project_name, title, state, status, conflicted, awaits, age, archived, pinned, .. } = session;
     let project_name: SharedString = if project_name.is_empty() { tr("commonNoProject").into() } else { project_name };
     let title: SharedString = readable_title(&title).into();
     // The mark at the start of the card is the conversation's status, with the icons and colors of the status filter, giving way to a

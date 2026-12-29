@@ -316,7 +316,23 @@ pub(crate) fn soft_input(state: &Entity<InputState>, cx: &App) -> Input {
   Input::new(state).bg(crate::theme::raised(colors(cx).surface_alt, cx)).border_color(colors(cx).border)
 }
 
-/// The field that narrows a list in the side panel. The Git views share it, so their height, icon and text do not differ.
+/// The head of a column that lists things: a magnifier and a bare field across the column, with a line under it. The thread
+/// column, the inbox and the commit history share it; the first two add their filter button at its end.
+pub(crate) fn search_row(state: &Entity<InputState>, cx: &App) -> Div {
+  let muted = cx.theme().muted_foreground;
+  h_flex()
+    .flex_none()
+    .h_10()
+    .px_3()
+    .gap_1()
+    .items_center()
+    .border_b_1()
+    .border_color(colors(cx).border)
+    .child(Icon::new(gpui_kit::component::IconName::Search).size_3p5().flex_none().text_color(muted))
+    .child(div().flex_1().min_w_0().child(Input::new(state).appearance(false)))
+}
+
+/// The boxed field that narrows the branch list of the comparison view.
 pub(crate) fn filter_input(state: &Entity<InputState>, cx: &App) -> Input {
   soft_input(state, cx).prefix(Icon::new(gpui_kit::component::IconName::Search).size_4().text_color(cx.theme().muted_foreground))
 }
