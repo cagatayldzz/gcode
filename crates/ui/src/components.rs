@@ -602,7 +602,9 @@ fn scrollbar_strip_on_axis<H: ScrollbarHandle + Clone>(handle: &H, id: impl Into
     .border_color(palette.border)
     .map(|strip| match axis {
       ScrollbarAxis::Horizontal => strip.w_full().h(STRIP_WIDTH).border_t_1(),
-      _ => strip.w(STRIP_WIDTH).h_full().border_l_1(),
+      // Stretched by the row and not `h_full`: a row whose height comes from its list's cap has none to take a share of, which leaves
+      // the strip with no height and nothing drawn in it.
+      _ => strip.w(STRIP_WIDTH).self_stretch().border_l_1(),
     })
     .child(Scrollbar::new(handle).axis(axis).id(id).mode(ScrollbarMode::Always).viewport_from_layout().styles(|styles| {
       let thumb = |style: ScrollbarThumbStyle| style.width(STRIP_THUMB_WIDTH).inset(STRIP_THUMB_INSET).radius(STRIP_THUMB_WIDTH);
