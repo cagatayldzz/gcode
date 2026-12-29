@@ -585,7 +585,7 @@ impl Workspace {
   /// from the Git panel: the account is marked and the notification offers to connect it again.
   pub(super) fn branch_job_failure(&mut self, id: &str, error: String, window: &mut Window, cx: &mut Context<Self>) {
     if !needs_reconnect(&error) {
-      window.push_notification(crate::failure(error), cx);
+      self.tell_chat(id, gpui_kit::component::notification::NotificationType::Error, error, window, cx);
       return;
     }
     // The conversation's folder may belong to another project than the one on screen.
@@ -594,7 +594,8 @@ impl Workspace {
     if let Some(kind) = refusal_kind(&error) {
       self.flag_account_issue(&url, kind, cx);
     }
-    self.push_remote_failure(error, &url, window, cx);
+    let notification = self.remote_failure(error, &url, cx);
+    self.tell_chat_with(id, notification, window, cx);
   }
 
   /// Asks which files of a turn to commit when they could not be committed by themselves.
@@ -607,7 +608,13 @@ impl Workspace {
       false,
       |this, chat, plan, window, cx| {
         if plan.offers.is_empty() {
-          window.push_notification(Notification::info(trf("branchesAllWorkAlready", &[&plan.branch])), cx);
+          this.tell_chat(
+            &chat.read(cx).conversation.id.clone(),
+            gpui_kit::component::notification::NotificationType::Info,
+            trf("branchesAllWorkAlready", &[&plan.branch]),
+            window,
+            cx,
+          );
         } else {
           this.confirm_branch(chat, plan, After::Wait, window, cx);
         }
@@ -689,26 +696,30 @@ impl Workspace {
 
   /// Says that a turn was not committed by itself, with a button for the dialog that shows its files. A dialog opened unasked would
   /// take the keys from whatever the user is typing.
-  fn offer_turn_review(&self, chat: Entity<Chat>, branch: &str, window: &mut Window, cx: &mut Context<Self>) {
+  fn offer_turn_review(&mut self, chat: Entity<Chat>, branch: &str, window: &mut Window, cx: &mut Context<Self>) {
     let title = chat.read(cx).conversation.title.clone();
     let said = trf("branchesTitleNot", &[&title, &branch]);
     let (workspace, chat) = (cx.entity().downgrade(), chat.downgrade());
+    let id = chat.upgrade().map(|chat| chat.read(cx).conversation.id.clone()).unwrap_or_default();
     // As content the button sits under the message instead of squeezing it.
-    let notification = Notification::warning(said).autohide(false).content(move |_, _, cx| {
+    let notification = move || {
       let (workspace, chat) = (workspace.clone(), chat.clone());
-      h_flex()
-        .pt_2()
-        .child(Button::new("review-turn-files").label(tr("branchesReviewFiles")).small().primary().on_click(cx.listener(
-          move |this, _, window, cx| {
-            this.dismiss(window, cx);
-            // The conversation may have been deleted while the notification stood there.
-            let Some(chat) = chat.upgrade() else { return };
-            let _ = workspace.update(cx, |workspace, cx| workspace.review_turn(chat, window, cx));
-          },
-        )))
-        .into_any_element()
-    });
-    window.push_notification(notification, cx);
+      Notification::warning(said.clone()).autohide(false).content(move |_, _, cx| {
+        let (workspace, chat) = (workspace.clone(), chat.clone());
+        h_flex()
+          .pt_2()
+          .child(Button::new("review-turn-files").label(tr("branchesReviewFiles")).small().primary().on_click(cx.listener(
+            move |this, _, window, cx| {
+              this.dismiss(window, cx);
+              // The conversation may have been deleted while the notification stood there.
+              let Some(chat) = chat.upgrade() else { return };
+              let _ = workspace.update(cx, |workspace, cx| workspace.review_turn(chat, window, cx));
+            },
+          )))
+          .into_any_element()
+      })
+    };
+    self.tell_chat_with(&id, notification, window, cx);
   }
 
   /// Reads in the background what the conversation has to commit and where to, and hands it to `done`.
@@ -849,7 +860,7 @@ impl Workspace {
       },
       move |this, warning: Option<String>, window, cx| {
         if let Some(warning) = warning {
-          window.push_notification(crate::failure(warning), cx);
+          this.tell_chat(&chat.read(cx).conversation.id.clone(), gpui_kit::component::notification::NotificationType::Error, warning, window, cx);
         }
         chat.update(cx, |chat, cx| {
           chat.place(&settled, &committed, cx);
@@ -883,7 +894,13 @@ impl Workspace {
       false,
       |this, chat, plan, window, cx| {
         if plan.offers.is_empty() {
-          window.push_notification(Notification::info(trf("branchesAllWorkAlready", &[&plan.branch])), cx);
+          this.tell_chat(
+            &chat.read(cx).conversation.id.clone(),
+            gpui_kit::component::notification::NotificationType::Info,
+            trf("branchesAllWorkAlready", &[&plan.branch]),
+            window,
+            cx,
+          );
         } else if plan.offers.iter().any(|offer| !offer.notes.is_empty()) {
           this.confirm_branch(chat, plan, After::Wait, window, cx);
         } else {
@@ -950,7 +967,13 @@ impl Workspace {
         if !plan.offers.is_empty() || plan.commits > 0 || known {
           this.confirm_branch(chat, plan, After::Push, window, cx);
         } else {
-          window.push_notification(Notification::info(trf("branchesAllWorkAlready", &[&plan.base])), cx);
+          this.tell_chat(
+            &chat.read(cx).conversation.id.clone(),
+            gpui_kit::component::notification::NotificationType::Info,
+            trf("branchesAllWorkAlready", &[&plan.base]),
+            window,
+            cx,
+          );
           chat.update(cx, |chat, cx| chat.settle(cx));
         }
       },
@@ -983,7 +1006,7 @@ impl Workspace {
       },
       move |this, unlinked: Option<String>, window, cx| {
         if let Some(error) = unlinked {
-          window.push_notification(crate::failure(error), cx);
+          this.tell_chat(&chat.read(cx).conversation.id.clone(), gpui_kit::component::notification::NotificationType::Error, error, window, cx);
         }
         chat.update(cx, |chat, cx| {
           chat.set_branch(target.clone(), cx);

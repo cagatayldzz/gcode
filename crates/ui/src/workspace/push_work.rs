@@ -314,12 +314,18 @@ impl Workspace {
       },
       move |this, Pushes { pushed, failed, delivered }, window, cx| {
         if !pushed.is_empty() {
-          window.push_notification(Notification::success(trf("pushWorkPushed", &[&pushed.join(", ")])), cx);
+          this.tell_chat(
+            &key,
+            gpui_kit::component::notification::NotificationType::Success,
+            trf("pushWorkPushed", &[&pushed.join(", ")]),
+            window,
+            cx,
+          );
         }
         for (target, error) in failed {
           match error {
             Some(error) => this.branch_job_failure(&key, trf("pushWorkFailed", &[&target, &error]), window, cx),
-            None => window.push_notification(Notification::info(trf("pushWorkHeldBack", &[&target])), cx),
+            None => this.tell_chat(&key, gpui_kit::component::notification::NotificationType::Info, trf("pushWorkHeldBack", &[&target]), window, cx),
           }
         }
         if let Some(commit) = delivered {
@@ -347,7 +353,7 @@ impl Workspace {
     let conversation = &chat.read(cx).conversation;
     let (id, folder, project) = (conversation.id.clone(), conversation.folder.clone(), conversation.project.clone());
     let accounts = self.settings.read(cx).accounts.clone();
-    let name = branch.clone();
+    let (name, key) = (branch.clone(), id.clone());
     self.run_branch_job(
       id,
       move || {
@@ -360,7 +366,7 @@ impl Workspace {
         Ok(ws_git::branch_tip(&folder, &name))
       },
       move |this, commit: Option<String>, window, cx| {
-        window.push_notification(Notification::success(trf("pushWorkPushed", &[&branch])), cx);
+        this.tell_chat(&key, gpui_kit::component::notification::NotificationType::Success, trf("pushWorkPushed", &[&branch]), window, cx);
         chat.update(cx, |chat, cx| {
           chat.note_delivered(commit);
           chat.settle(cx);

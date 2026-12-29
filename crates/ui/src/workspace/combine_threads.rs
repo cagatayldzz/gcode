@@ -397,6 +397,7 @@ impl Workspace {
     let id = pending.request.keep.read(cx).conversation.id.clone();
     let (folder, combination) = (pending.folder.clone(), pending.combination.clone());
     let (base, empty) = (pending.request.base.clone(), pending.empty_branches.clone());
+    let about = id.clone();
     self.run_branch_job(
       id,
       move || {
@@ -419,7 +420,7 @@ impl Workspace {
       },
       move |this, published, window, cx| match published {
         Ok(published) => this.join_threads(pending, published, window, cx),
-        Err(error) => window.push_notification(crate::failure(error), cx),
+        Err(error) => this.tell_chat(&about, gpui_kit::component::notification::NotificationType::Error, error, window, cx),
       },
       window,
       cx,
@@ -482,9 +483,15 @@ impl Workspace {
     let project = keep.read(cx).conversation.project.clone();
     self.refresh_job_status(&project, cx);
     if let Some(warning) = published.warning {
-      window.push_notification(crate::failure(warning), cx);
+      self.tell_chat(&keep.read(cx).conversation.id.clone(), gpui_kit::component::notification::NotificationType::Error, warning, window, cx);
     }
-    window.push_notification(Notification::success(trf("combineThreadsWorkTarget", &[&target])), cx);
+    self.tell_chat(
+      &keep.read(cx).conversation.id.clone(),
+      gpui_kit::component::notification::NotificationType::Success,
+      trf("combineThreadsWorkTarget", &[&target]),
+      window,
+      cx,
+    );
     cx.notify();
   }
 }

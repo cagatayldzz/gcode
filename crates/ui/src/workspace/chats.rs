@@ -535,6 +535,7 @@ impl Workspace {
     if self.shown_chat.as_ref() == Some(chat) {
       self.show_new_thread(window, cx);
     }
+    self.chat_notices.forget(&id);
     self.drop_side(&super::side_panel::SideOwner::Chat(id), cx);
     self.chats.retain(|other| other != chat);
     self.run_panel.take_if(|panel| panel == chat);

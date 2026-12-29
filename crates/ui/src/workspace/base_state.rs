@@ -130,21 +130,22 @@ impl Workspace {
 
   /// Says why a base could not be moved. Where changes are in the way, the shown conversation of the folder can be asked to
   /// combine them, since trying again alone would fail the same way.
-  pub(super) fn offer_update(&self, folder: PathBuf, base: String, said: String, resolvable: bool, window: &mut Window, cx: &mut Context<Self>) {
+  pub(super) fn offer_update(&mut self, folder: PathBuf, base: String, said: String, resolvable: bool, window: &mut Window, cx: &mut Context<Self>) {
     let chat = self.shown_chat.as_ref().filter(|chat| resolvable && chat.read(cx).conversation.folder == folder);
     let Some(chat) = chat.map(Entity::downgrade) else {
       let again = move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
         this.catch_up(folder.clone(), base.clone(), false, window, cx);
       };
-      self.offer(said, tr("commonTryAgain"), again, window, cx);
+      self.offer(None, said, tr("commonTryAgain"), again, window, cx);
       return;
     };
+    let about = chat.upgrade().map(|chat| chat.read(cx).conversation.id.clone());
     let resolve = move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
       // The conversation may have been deleted while the notification stood there.
       if let Some(chat) = chat.upgrade() {
         this.resolve_base(chat, base.clone(), window, cx);
       }
     };
-    self.offer(said, tr("commonResolve"), resolve, window, cx);
+    self.offer(about, said, tr("commonResolve"), resolve, window, cx);
   }
 }

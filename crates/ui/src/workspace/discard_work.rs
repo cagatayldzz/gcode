@@ -276,7 +276,7 @@ impl Workspace {
         let discarded = result.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).take();
         match (moved, discarded) {
           (Ok(_), Some(discarded)) => this.finish_discard(&chat, discarded, window, cx),
-          (Err(error), _) => window.push_notification(crate::failure(error), cx),
+          (Err(error), _) => this.tell_chat(&id, gpui_kit::component::notification::NotificationType::Error, error, window, cx),
           (Ok(_), None) => {}
         }
         this.refresh_job_status(&project, cx);
@@ -296,7 +296,11 @@ impl Workspace {
     let said = report(&discarded);
     if let Some(failure) = &discarded.failure {
       // The thread keeps its work, so that the discard can be tried again.
-      window.push_notification(crate::failure(trf("discardWorkNotEverything", &[&failure])).autohide(false), cx);
+      let said = trf("discardWorkNotEverything", &[&failure]);
+      // Only the record is wanted here; the notification itself is made when it is shown.
+      let _ = crate::failure(said.clone());
+      let about = chat.read(cx).conversation.id.clone();
+      self.tell_chat_with(&about, move || Notification::error(said.clone()).autohide(false), window, cx);
       let root = ws_git::repository_root(&chat.read(cx).conversation.folder).unwrap_or_default();
       let gone: Vec<PathBuf> = discarded.done.files.iter().map(|file| root.join(file)).collect();
       let parts: Vec<ws_git::Part> =
@@ -307,7 +311,13 @@ impl Workspace {
     // A branch that was there before stays, but the thread lets go of it just as well.
     let deleted = discarded.done.deleted_branch.is_some() || discarded.done.rewound_branch.is_some();
     chat.update(cx, |chat, cx| chat.discard(said, deleted, cx));
-    window.push_notification(Notification::success(tr("discardWorkWorkThreadDiscarded")), cx);
+    self.tell_chat(
+      &chat.read(cx).conversation.id.clone(),
+      gpui_kit::component::notification::NotificationType::Success,
+      tr("discardWorkWorkThreadDiscarded"),
+      window,
+      cx,
+    );
   }
 
   /// Closes the pull request and deletes the branch on `origin`, as the user chose.
@@ -321,6 +331,7 @@ impl Workspace {
     cx: &mut Context<Self>,
   ) {
     let accounts = self.settings.read(cx).accounts.clone();
+    let about = id.clone();
     self.run_branch_job(
       id,
       move || {
@@ -336,7 +347,9 @@ impl Workspace {
         }
         Ok(())
       },
-      |_, (), window, cx| window.push_notification(Notification::success(tr("discardWorkRemoteUpdated")), cx),
+      move |this, (), window, cx| {
+        this.tell_chat(&about, gpui_kit::component::notification::NotificationType::Success, tr("discardWorkRemoteUpdated"), window, cx)
+      },
       window,
       cx,
     );

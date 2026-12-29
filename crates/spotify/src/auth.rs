@@ -17,8 +17,10 @@ const PORT: u16 = 43821;
 /// The redirect address the user registers. Spotify accepts plain HTTP only for a loopback IP address, not for `localhost`.
 pub const REDIRECT_URI: &str = "http://127.0.0.1:43821/callback";
 
-/// What the account is asked to allow: playing in the app (which Spotify gives only with the profile scopes) and the player controls.
-pub const SCOPES: &str = "streaming user-read-email user-read-private user-read-playback-state user-modify-playback-state";
+/// What the account is asked to allow: playing in the app (which Spotify gives only with the profile scopes), the player controls and
+/// reading the lists the full page shows.
+pub const SCOPES: &str = "streaming user-read-email user-read-private user-read-playback-state user-modify-playback-state \
+  playlist-read-private playlist-read-collaborative user-library-read user-read-recently-played user-top-read";
 
 /// Where codes and refresh tokens are exchanged for access tokens.
 const TOKEN_URL: &str = "https://accounts.spotify.com/api/token";

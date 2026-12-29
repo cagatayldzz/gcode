@@ -93,7 +93,9 @@ impl Workspace {
               chat.update(cx, |chat, cx| chat.set_aside(true, cx));
             }
           }
-          Err(error) => window.push_notification(crate::failure(trf("pullRequestWorkWorkStays", &[&error])), cx),
+          Err(error) => {
+            this.tell_chat(&id, gpui_kit::component::notification::NotificationType::Error, trf("pullRequestWorkWorkStays", &[&error]), window, cx)
+          }
         }
         this.refresh_job_status(&project, cx);
         // The panel lists what the branch holds from here on.
@@ -146,7 +148,7 @@ impl Workspace {
           }
           Err(error) => {
             chat.update(cx, |chat, cx| chat.restore_to_box(&message, window, cx));
-            window.push_notification(crate::failure(error), cx);
+            this.tell_chat(&chat.read(cx).conversation.id.clone(), gpui_kit::component::notification::NotificationType::Error, error, window, cx);
           }
         }
         this.refresh_job_status(&project, cx);
@@ -158,9 +160,11 @@ impl Workspace {
   }
 
   /// Says that a pull request cannot be merged, with a button that has the assistant fix it.
-  pub(super) fn offer_fix(&self, chat: Entity<Chat>, said: String, window: &mut Window, cx: &mut Context<Self>) {
+  pub(super) fn offer_fix(&mut self, chat: Entity<Chat>, said: String, window: &mut Window, cx: &mut Context<Self>) {
+    let about = Some(chat.read(cx).conversation.id.clone());
     let chat = chat.downgrade();
     self.offer(
+      about,
       said,
       tr("commonFix"),
       move |workspace, window, cx| {
@@ -175,12 +179,16 @@ impl Workspace {
   }
 
   /// Says that a pull request was not merged because of failed checks, with a button that has the assistant fix them.
-  pub(super) fn offer_check_fix(&self, chat: Entity<Chat>, number: u64, checks: &[String], window: &mut Window, cx: &mut Context<Self>) {
+  pub(super) fn offer_check_fix(&mut self, chat: Entity<Chat>, number: u64, checks: &[String], window: &mut Window, cx: &mut Context<Self>) {
     let checks = checks.join(", ");
-    let notification = crate::failure(trf("branchesPullRequest", &[&number, &checks]));
+    let said = trf("branchesPullRequest", &[&number, &checks]);
+    // Only the record is wanted here; the notification itself is made when it is shown.
+    let _ = crate::failure(said.clone());
+    let about = Some(chat.read(cx).conversation.id.clone());
     let chat = chat.downgrade();
     self.offer_in(
-      notification,
+      about,
+      move || Notification::error(said.clone()),
       tr("commonFix"),
       move |_, _, cx| {
         // The conversation may have been deleted, or its work merged elsewhere, while the notification stood there.
@@ -194,11 +202,20 @@ impl Workspace {
     );
   }
 
-  /// Says `notification` with a button that merges the pull request, since the notification covers the one in the title band.
-  fn offer_merge(&self, chat: &Entity<Chat>, notification: Notification, window: &mut Window, cx: &mut Context<Self>) {
+  /// Says `said` with a button that merges the pull request, since the notification covers the one in the title band.
+  fn offer_merge(
+    &mut self,
+    chat: &Entity<Chat>,
+    kind: gpui_kit::component::notification::NotificationType,
+    said: String,
+    window: &mut Window,
+    cx: &mut Context<Self>,
+  ) {
+    let about = Some(chat.read(cx).conversation.id.clone());
     let chat = chat.downgrade();
     self.offer_in(
-      notification,
+      about,
+      move || Notification::new().message(said.clone()).with_type(kind),
       tr("commonMergePullRequest"),
       move |workspace, window, cx| {
         // The notification stays, so the request may be merged or gone by now. Approving then would push new work instead.
@@ -215,22 +232,25 @@ impl Workspace {
     );
   }
 
-  /// A warning that stays until it is closed or its one button, which runs `action`, is pressed.
+  /// A warning that stays until it is closed or its one button, which runs `action`, is pressed. One `about` a conversation is
+  /// shown with that conversation only.
   pub(super) fn offer(
-    &self,
+    &mut self,
+    about: Option<String>,
     said: String,
     label: &'static str,
     action: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
     window: &mut Window,
     cx: &mut Context<Self>,
   ) {
-    self.offer_in(Notification::warning(said), label, action, window, cx);
+    self.offer_in(about, move || Notification::warning(said.clone()), label, action, window, cx);
   }
 
   /// The same for a `notification` of any kind.
   fn offer_in(
-    &self,
-    notification: Notification,
+    &mut self,
+    about: Option<String>,
+    notification: impl Fn() -> Notification + 'static,
     label: &'static str,
     action: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
     window: &mut Window,
@@ -238,17 +258,23 @@ impl Workspace {
   ) {
     let (workspace, action) = (cx.entity().downgrade(), std::rc::Rc::new(action));
     // As content the button sits under the message instead of squeezing it.
-    let notification = notification.autohide(false).content(move |_, _, cx| {
+    let build = move || {
       let (workspace, action) = (workspace.clone(), action.clone());
-      h_flex()
-        .pt_2()
-        .child(Button::new("offered-action").label(label).small().primary().on_click(cx.listener(move |this, _, window, cx| {
-          this.dismiss(window, cx);
-          let _ = workspace.update(cx, |workspace, cx| action(workspace, window, cx));
-        })))
-        .into_any_element()
-    });
-    window.push_notification(notification, cx);
+      notification().autohide(false).content(move |_, _, cx| {
+        let (workspace, action) = (workspace.clone(), action.clone());
+        h_flex()
+          .pt_2()
+          .child(Button::new("offered-action").label(label).small().primary().on_click(cx.listener(move |this, _, window, cx| {
+            this.dismiss(window, cx);
+            let _ = workspace.update(cx, |workspace, cx| action(workspace, window, cx));
+          })))
+          .into_any_element()
+      })
+    };
+    match about {
+      Some(chat) => self.tell_chat_with(&chat, build, window, cx),
+      None => window.push_notification(build(), cx),
+    }
   }
 
   /// Writes out the files that conflict with the base on `origin` and asks the conversation's assistant to combine them.
@@ -260,7 +286,13 @@ impl Workspace {
     let Some(branch) = conversation.open_branch().cloned() else { return };
     let (id, folder) = (conversation.id.clone(), conversation.folder.clone());
     let accounts = self.settings.read(cx).accounts.clone();
-    window.push_notification(Notification::info(trf("pullRequestWorkReadingConflicts", &[&branch.name])), cx);
+    self.tell_chat(
+      &id,
+      gpui_kit::component::notification::NotificationType::Info,
+      trf("pullRequestWorkReadingConflicts", &[&branch.name]),
+      window,
+      cx,
+    );
     self.run_branch_job(
       id,
       move || {
@@ -273,8 +305,8 @@ impl Workspace {
         let Some((resolution, root)) = prepared else {
           // The fetch showed that the conflict is gone; until that is read, merging would look for it again.
           this.check_bases(cx);
-          let said = Notification::info(tr("pullRequestWorkNoConflict"));
-          this.offer_merge(&chat, said, window, cx);
+          let said = tr("pullRequestWorkNoConflict").to_string();
+          this.offer_merge(&chat, gpui_kit::component::notification::NotificationType::Info, said, window, cx);
           return;
         };
         let message = request(&resolution, &root);
@@ -328,7 +360,13 @@ impl Workspace {
       move || resolution.publish(&place),
       move |this, result, window, cx| {
         match result {
-          Ok(moved) if moved.kept.is_empty() => window.push_notification(Notification::success(trf("pullRequestWorkUpdated", &[&base])), cx),
+          Ok(moved) if moved.kept.is_empty() => this.tell_chat(
+            &chat.read(cx).conversation.id.clone(),
+            gpui_kit::component::notification::NotificationType::Success,
+            trf("pullRequestWorkUpdated", &[&base]),
+            window,
+            cx,
+          ),
           Ok(moved) => {
             let said = trf("pullRequestWorkFilesChanged", &[&(listed(&moved.kept))]);
             this.offer_update(retry.clone(), base, said, true, window, cx);
@@ -377,7 +415,7 @@ impl Workspace {
           Ok(warning) => {
             chat.update(cx, |chat, cx| chat.mark_pushed(cx));
             if let Some(warning) = warning {
-              window.push_notification(crate::failure(warning), cx);
+              this.tell_chat(&chat.read(cx).conversation.id.clone(), gpui_kit::component::notification::NotificationType::Error, warning, window, cx);
             }
             // Merging by itself goes on with the fixed branch; otherwise the user approves the merge again.
             let open = chat.read(cx).conversation.open_branch().cloned().and_then(|branch| Some((branch.pull_request?, branch)));
@@ -386,8 +424,8 @@ impl Workspace {
               None => {
                 // The pushed branch no longer conflicts, which the button of the notification has to know.
                 this.check_bases(cx);
-                let said = Notification::success(trf("pullRequestWorkFixedConflicts", &[&done]));
-                this.offer_merge(&chat, said, window, cx);
+                let said = trf("pullRequestWorkFixedConflicts", &[&done]);
+                this.offer_merge(&chat, gpui_kit::component::notification::NotificationType::Success, said, window, cx);
               }
             }
           }

@@ -1,6 +1,8 @@
 //! Links, the sign-in, the page server and the messages of the player, without reaching Spotify.
 
-use ws_spotify_client::{answer, authorize_url, code_from_request, is_client_id, spotify_link, web_address, Message, Pkce, Repeat};
+use ws_spotify_client::{
+  answer, authorize_url, code_from_request, entries, is_client_id, lacks_permission, spotify_link, web_address, Message, Pkce, Repeat,
+};
 
 #[test]
 fn only_spotify_links_are_played() {
@@ -51,4 +53,23 @@ fn the_messages_of_the_page_are_read() {
   assert_eq!(serde_json::from_str::<Message>(r#"{"kind":"ready","device":"d"}"#).ok(), Some(Message::Ready { device: "d".into() }));
   assert!(serde_json::from_str::<Message>(r#"{"kind":"other"}"#).is_err());
   assert_eq!(Repeat::Off.next().next().next(), Repeat::Off);
+}
+
+#[test]
+fn the_lists_of_the_account_are_read() {
+  let answer = serde_json::json!({ "items": [
+    { "track": { "uri": "spotify:track:a", "name": "Song", "duration_ms": 5, "artists": [{ "name": "A" }, { "name": "B" }],
+      "album": { "images": [{ "url": "https://i/a" }] } } },
+    { "track": null },
+  ] });
+  let tracks = entries(&answer, Some("track"));
+  assert_eq!(tracks.len(), 1);
+  assert_eq!((tracks[0].detail.as_str(), tracks[0].cover.as_str(), tracks[0].duration_ms), ("A, B", "https://i/a", 5));
+  let lists = entries(
+    &serde_json::json!({ "items": [{ "uri": "spotify:playlist:p", "name": "Mix", "owner": { "display_name": "Me" }, "images": null }] }),
+    None,
+  );
+  assert_eq!((lists[0].detail.as_str(), lists[0].cover.as_str()), ("Me", ""));
+  assert!(lacks_permission("Insufficient client scope (403)"));
+  assert!(!lacks_permission("Not found (404)"));
 }

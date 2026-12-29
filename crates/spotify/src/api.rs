@@ -101,6 +101,18 @@ impl Api {
     self.put(&format!("{BASE}/play?device_id={}", encode(&self.device)), Some(body))
   }
 
+  /// Plays a list of tracks from the one at `start`.
+  pub fn play_tracks(&self, uris: &[String], start: usize) -> Result<(), String> {
+    let body = json!({ "uris": uris, "offset": { "position": start } });
+    self.put(&format!("{BASE}/play?device_id={}", encode(&self.device)), Some(body))
+  }
+
+  /// Plays a playlist from one of its tracks, so that the rest of it follows.
+  pub fn play_from(&self, context: &str, track: &str) -> Result<(), String> {
+    let body = json!({ "context_uri": context, "offset": { "uri": track } });
+    self.put(&format!("{BASE}/play?device_id={}", encode(&self.device)), Some(body))
+  }
+
   /// Moves what the account is playing, or last played, to this device and plays it.
   pub fn play_here(&self) -> Result<(), String> {
     self.put(BASE, Some(json!({ "device_ids": [self.device], "play": true })))

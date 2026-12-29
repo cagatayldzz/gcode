@@ -145,60 +145,17 @@ impl Workspace {
   /// account** button that opens Settings on Git accounts and, over it, the connect dialog for the account that serves `url` (or an
   /// empty one when none does).
   pub(super) fn push_remote_failure(&mut self, message: String, url: &str, window: &mut Window, cx: &mut Context<Self>) {
-    let mut notification = crate::failure(message.clone());
-    if needs_reconnect(&message) {
-      let account = self.settings.read(cx).accounts.items.iter().find(|account| RepoRef::for_account(account, url).is_some()).cloned();
-      let workspace = cx.entity().downgrade();
-      // As content, the button sits under the message (an action would stand beside it and squeeze the text); it keeps the
-      // notification open, as an action does.
-      notification = notification.autohide(false).content(move |_, _, cx| {
-        let (workspace, account) = (workspace.clone(), account.clone());
-        h_flex()
-          .pt_2()
-          .child(Button::new("reconnect-account").label(tr("accountsReconnectAccount")).small().primary().on_click(cx.listener(
-            move |this, _, window, cx| {
-              this.dismiss(window, cx);
-              let account = account.clone();
-              let _ = workspace.update(cx, |workspace, cx| {
-                // The settings stay behind the dialog, so the accounts are at hand once it closes.
-                workspace.open_settings_page("Git accounts", window, cx);
-                workspace.open_connect_account(account, window, cx);
-              });
-            },
-          )))
-          .into_any_element()
-      });
-    }
-    if message.contains(ws_git::LOCAL_CHANGES_IN_THE_WAY) {
-      let workspace = cx.entity().downgrade();
-      notification = notification.autohide(false).content(move |_, _, cx| {
-        let workspace = workspace.clone();
-        h_flex()
-          .pt_2()
-          .child(Button::new("stash-and-pull").label(tr("accountsStashAndPull")).small().primary().on_click(cx.listener(
-            move |this, _, window, cx| {
-              this.dismiss(window, cx);
-              let _ = workspace.update(cx, |workspace, cx| workspace.sync_remote_with(true, window, cx));
-            },
-          )))
-          .into_any_element()
-      });
-    }
-    // The remote has commits the branch lacks: git says to fetch first, so the notification offers it.
-    if message.contains(ws_git::FETCH_FIRST) {
-      let workspace = cx.entity().downgrade();
-      notification = notification.autohide(false).content(move |_, _, cx| {
-        let workspace = workspace.clone();
-        h_flex()
-          .pt_2()
-          .child(Button::new("fetch-first").label(tr("accountsFetchOrigin")).small().primary().on_click(cx.listener(move |this, _, window, cx| {
-            this.dismiss(window, cx);
-            let _ = workspace.update(cx, |workspace, cx| workspace.fetch_remote(window, cx));
-          })))
-          .into_any_element()
-      });
-    }
-    window.push_notification(notification, cx);
+    let notification = self.remote_failure(message, url, cx);
+    window.push_notification(notification(), cx);
+  }
+
+  /// Records such a failure and returns what makes its notification, as often as it has to be shown.
+  pub(super) fn remote_failure(&self, message: String, url: &str, cx: &mut Context<Self>) -> impl Fn() -> Notification + 'static {
+    // Only the record is wanted here, so that showing the notification again does not record it again.
+    let _ = crate::failure(message.clone());
+    let account = self.settings.read(cx).accounts.items.iter().find(|account| RepoRef::for_account(account, url).is_some()).cloned();
+    let workspace = cx.entity().downgrade();
+    move || remote_failure_notification(message.clone(), account.clone(), workspace.clone())
   }
 
   /// Sets or clears what is wrong with an account's token.
@@ -346,4 +303,59 @@ impl Workspace {
     }
     self.run_in_computer_terminal(line, window, cx);
   }
+}
+
+/// The notification of a failed push, pull or fetch, with the button that gets past it where there is one.
+fn remote_failure_notification(message: String, account: Option<ws_hosting::Account>, workspace: WeakEntity<Workspace>) -> Notification {
+  let mut notification = Notification::error(message.clone());
+  if needs_reconnect(&message) {
+    let workspace = workspace.clone();
+    // As content, the button sits under the message (an action would stand beside it and squeeze the text); it keeps the
+    // notification open, as an action does.
+    notification = notification.autohide(false).content(move |_, _, cx| {
+      let (workspace, account) = (workspace.clone(), account.clone());
+      h_flex()
+        .pt_2()
+        .child(Button::new("reconnect-account").label(tr("accountsReconnectAccount")).small().primary().on_click(cx.listener(
+          move |this, _, window, cx| {
+            this.dismiss(window, cx);
+            let account = account.clone();
+            let _ = workspace.update(cx, |workspace, cx| {
+              // The settings stay behind the dialog, so the accounts are at hand once it closes.
+              workspace.open_settings_page("Git accounts", window, cx);
+              workspace.open_connect_account(account, window, cx);
+            });
+          },
+        )))
+        .into_any_element()
+    });
+  }
+  if message.contains(ws_git::LOCAL_CHANGES_IN_THE_WAY) {
+    let workspace = workspace.clone();
+    notification = notification.autohide(false).content(move |_, _, cx| {
+      let workspace = workspace.clone();
+      h_flex()
+        .pt_2()
+        .child(Button::new("stash-and-pull").label(tr("accountsStashAndPull")).small().primary().on_click(cx.listener(move |this, _, window, cx| {
+          this.dismiss(window, cx);
+          let _ = workspace.update(cx, |workspace, cx| workspace.sync_remote_with(true, window, cx));
+        })))
+        .into_any_element()
+    });
+  }
+  // The remote has commits the branch lacks: git says to fetch first, so the notification offers it.
+  if message.contains(ws_git::FETCH_FIRST) {
+    let workspace = workspace.clone();
+    notification = notification.autohide(false).content(move |_, _, cx| {
+      let workspace = workspace.clone();
+      h_flex()
+        .pt_2()
+        .child(Button::new("fetch-first").label(tr("accountsFetchOrigin")).small().primary().on_click(cx.listener(move |this, _, window, cx| {
+          this.dismiss(window, cx);
+          let _ = workspace.update(cx, |workspace, cx| workspace.fetch_remote(window, cx));
+        })))
+        .into_any_element()
+    });
+  }
+  notification
 }
