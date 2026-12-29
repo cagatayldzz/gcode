@@ -13,6 +13,9 @@ const NOTE: &str = include_str!("automation_claims.md");
 /// The start of the line in which a reply names the issues it takes, as the note asks for it, in lower case.
 const CLAIM: &str = "claimed issues:";
 
+/// The start of the line in which a reply names the issues it solved, as the note asks for it, in lower case.
+const SOLVED: &str = "solved issues:";
+
 /// The start of the line in which a reply names its conversation, as the note asks for it, in lower case.
 const TITLE: &str = "title:";
 
@@ -52,12 +55,24 @@ pub fn given_title(items: &[Item]) -> Option<String> {
   named.last()
 }
 
-/// The issues the replies of a run name as taken.
-pub fn claimed_issues(items: &[Item]) -> impl Iterator<Item = u64> + '_ {
+/// The issues named in the lines of the replies that begin with `start`.
+fn listed_issues<'a>(items: &'a [Item], start: &'static str) -> impl Iterator<Item = u64> + 'a {
   reply_lines(items)
-    .filter_map(|line| after(line, CLAIM))
+    .filter_map(move |line| after(line, start))
     .flat_map(|listed| listed.split('#').skip(1))
     .filter_map(|part| part.split(|c: char| !c.is_ascii_digit()).next()?.parse().ok())
+}
+
+/// The issues the replies of a run name as taken.
+pub fn claimed_issues(items: &[Item]) -> impl Iterator<Item = u64> + '_ {
+  listed_issues(items, CLAIM)
+}
+
+/// What became of the issues of a run: those its replies name as solved, and those it took and has not named so.
+pub fn run_issues(items: &[Item]) -> (BTreeSet<u64>, BTreeSet<u64>) {
+  let solved: BTreeSet<u64> = listed_issues(items, SOLVED).collect();
+  let unsolved = claimed_issues(items).filter(|number| !solved.contains(number)).collect();
+  (solved, unsolved)
 }
 
 /// The issues the first message of a conversation started from an issue names.

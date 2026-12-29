@@ -33,6 +33,7 @@ use gpui_kit::{
 };
 use jiff::{tz::TimeZone, Timestamp};
 use serde::Deserialize;
+use std::collections::BTreeSet;
 use std::{
   path::{Path, PathBuf},
   time::{SystemTime, UNIX_EPOCH},
@@ -559,6 +560,15 @@ fn is_running(automation: &Automation) -> bool {
   matches!(automation.runs.last().map(|run| &run.outcome), Some(RunOutcome::Running))
 }
 
+/// The line of a run that lists its solved and its still unsolved issues; `None` for a run that named neither.
+fn issues_line(solved: &BTreeSet<u64>, unsolved: &BTreeSet<u64>) -> Option<String> {
+  let listed = |issues: &BTreeSet<u64>| issues.iter().map(|number| format!("#{number}")).collect::<Vec<_>>().join(", ");
+  let solved = (!solved.is_empty()).then(|| trf("automationsRunSolved", &[&listed(solved)]));
+  let unsolved = (!unsolved.is_empty()).then(|| trf("automationsRunUnsolved", &[&listed(unsolved)]));
+  let parts: Vec<String> = solved.into_iter().chain(unsolved).collect();
+  (!parts.is_empty()).then(|| parts.join(" · "))
+}
+
 /// The mark of how a run went, with the icons and colors of the thread list; without a run it is a muted clock.
 fn outcome_mark(outcome: Option<&RunOutcome>, cx: &App) -> AnyElement {
   let icon = |path: &'static str, tint: Hsla| Icon::empty().path(path).size_4().text_color(tint).into_any_element();
@@ -828,6 +838,9 @@ impl AutomationsPage {
       Some(title) => (title, Some(said)),
       None => (said, None),
     };
+    // Which issues became of the run, so that it need not be opened and read to learn that.
+    let (solved, unsolved) = self.workspace.upgrade().map(|workspace| workspace.read(cx).conversation_issues(conversation, cx)).unwrap_or_default();
+    let issues = issues_line(&solved, &unsolved);
     let palette = colors(cx);
     let hover = crate::theme::raised(palette.hover, cx);
     let row = h_flex()
@@ -843,7 +856,8 @@ impl AutomationsPage {
           .flex_1()
           .min_w_0()
           .child(Label::new(said.clone()))
-          .children(detail.map(|detail| div().text_xs().text_color(cx.theme().muted_foreground).child(detail))),
+          .children(detail.map(|detail| div().text_xs().text_color(cx.theme().muted_foreground).child(detail)))
+          .children(issues.map(|issues| div().text_xs().text_color(cx.theme().muted_foreground).child(issues))),
       )
       .child(div().flex_none().text_xs().text_color(cx.theme().muted_foreground).child(run_time_label(started)));
     // A run that could not start has no conversation, and a deleted one is gone.

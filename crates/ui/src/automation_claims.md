@@ -10,3 +10,7 @@ Issues already taken by other conversations: {taken}. Leave them out entirely: d
 Before you start work on the issues you pick, write one line on its own in your reply, listing every one of them, like this:
 Claimed issues: #12, #15
 Write it again with the further numbers if you take up more later.
+
+When you finish, write one line on its own that lists the issues you solved and verified, or that turned out to be solved already, like this:
+Solved issues: #12
+Leave out the ones that are still open. Write no such line when you solved none.

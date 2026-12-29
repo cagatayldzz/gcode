@@ -1465,6 +1465,8 @@
   "automationsProjectMissing": "proje klasörü artık yok.",
   "automationsStartConversation": "onaylamak için projesinde bir kez tam erişimli konuşma başlatın.",
   "automationsConversationStill": "konuşması hâlâ meşgul.",
+  "automationsRunSolved": "Çözülen: {issues}",
+  "automationsRunUnsolved": "Alınan: {issues}",
   "backupBackupWritten": "Yedek {} konumuna yazıldı.",
   "backupBackupCopiedR2": "Yedek R2'ye kopyalandı.",
   "backupCopyR2Failed": "R2'ye kopyalama başarısız: {message}",

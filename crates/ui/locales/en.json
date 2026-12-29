@@ -1465,6 +1465,8 @@
   "automationsProjectMissing": "its project folder no longer exists.",
   "automationsStartConversation": "start a conversation with full access in its project once to confirm it.",
   "automationsConversationStill": "its conversation is still busy.",
+  "automationsRunSolved": "Solved: {issues}",
+  "automationsRunUnsolved": "Claimed: {issues}",
   "backupBackupWritten": "Backup written to {}.",
   "backupBackupCopiedR2": "The backup was copied to R2.",
   "backupCopyR2Failed": "The copy to R2 failed: {message}",

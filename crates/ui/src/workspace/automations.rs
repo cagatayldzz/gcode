@@ -174,6 +174,12 @@ impl Workspace {
     Some(chat.read(cx).conversation.title.clone()).filter(|title| !title.is_empty())
   }
 
+  /// The issues the run in this conversation solved, and those it took and has not solved; none for one that is gone.
+  pub(crate) fn conversation_issues(&self, id: &str, cx: &App) -> (std::collections::BTreeSet<u64>, std::collections::BTreeSet<u64>) {
+    let chat = self.chats.iter().find(|chat| chat.read(cx).conversation.id == id);
+    chat.map(|chat| crate::automation_claims::run_issues(&chat.read(cx).conversation.items)).unwrap_or_default()
+  }
+
   /// Whether the conversation with this id can still be opened.
   pub(crate) fn has_conversation(&self, id: &str, cx: &App) -> bool {
     self.chats.iter().any(|chat| chat.read(cx).conversation.id == id)
