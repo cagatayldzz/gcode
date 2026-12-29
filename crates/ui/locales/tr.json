@@ -3027,7 +3027,6 @@
   "backupPasteConnect": "Yapıştır ve bağlan",
   "backupStepToken": "Yetki ver",
   "backupStepTokenHint": "Sayfa yetkiler seçili açılır: tüm hesabınız için R2 depolama (düzenleme) ve hesap adları (okuma). Token'ı oluşturup kopyalayın.",
-  "backupStepPaste": "Bağlan",
   "backupStepPasteHint": "Token'ı panodan alır, kontrol eder ve bucket'ı oluşturur. Token'ın kendisi saklanmaz.",
   "backupKeysByHand": "Anahtarları elle gir",
   "archiveNone": "Arşivlenmiş sohbet yok.",

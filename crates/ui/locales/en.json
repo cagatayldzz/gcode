@@ -3027,7 +3027,6 @@
   "backupPasteConnect": "Paste and connect",
   "backupStepToken": "Give permission",
   "backupStepTokenHint": "The page opens with the permissions chosen: R2 storage (edit) and account names (read), for your whole account. Create the token and copy it.",
-  "backupStepPaste": "Connect",
   "backupStepPasteHint": "Takes the token from the clipboard, checks it and makes the bucket. The token itself is not kept.",
   "backupKeysByHand": "Enter keys by hand",
   "archiveNone": "No conversation is archived.",

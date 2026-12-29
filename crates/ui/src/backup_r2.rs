@@ -445,7 +445,7 @@ impl Render for R2Section {
         let steps = Stepper::new("r2-steps").vertical().selected_index(current).items([
           // The space below the first step is where the line to the second one is drawn.
           StepperItem::new().pb_4().child(step_body(tr("backupStepToken"), tr("backupStepTokenHint"), open, cx)),
-          StepperItem::new().child(step_body(tr("backupStepPaste"), tr("backupStepPasteHint"), paste, cx)),
+          StepperItem::new().child(step_body(tr("connectAccountConnect"), tr("backupStepPasteHint"), paste, cx)),
         ]);
         rows.push(div().px_4().py_3().child(steps));
       }
