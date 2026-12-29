@@ -60,17 +60,19 @@ pub(crate) fn agent_name(config: &Config, preferences: &ws_storage::AgentPrefere
 }
 
 /// Everything needed to start the agent, gathered on the interface thread.
-struct AgentRun {
+pub(crate) struct AgentRun {
   id: String,
+  /// What the run is for, as the list of running processes shows it.
+  label: &'static str,
   program: String,
   words: Vec<String>,
   environment: Vec<(String, String)>,
 }
 
 impl AgentRun {
-  /// Runs the agent for one request and returns what it printed.
-  fn ask(&self, system: &str, request: &str, cancel: &CancelToken) -> Result<String, String> {
-    let provider = ws_conversation::provider(&self.id).ok_or("This agent cannot write commit messages.")?;
+  /// Runs the agent for one request and returns what it printed. Blocking: call it off the interface thread.
+  pub(crate) fn ask(&self, system: &str, request: &str, cancel: &CancelToken) -> Result<String, String> {
+    let provider = ws_conversation::provider(&self.id).ok_or("This agent cannot write text.")?;
     // It starts outside the project, so that no instructions, hooks or tool servers of the repository take part.
     let invocation = self.environment.iter().fold(
       ws_process::Invocation::new(self.program.clone())
@@ -78,7 +80,7 @@ impl AgentRun {
         .current_dir(ws_storage::data_dir())
         .input(provider.writing_input(system, request))
         .timeout(PATIENCE)
-        .label("Write a commit message"),
+        .label(self.label),
       |invocation, (name, value)| invocation.env(name.clone(), value.clone()),
     );
     let output = ws_process::run(&invocation, Some(cancel)).map_err(|error| format!("The AI agent did not answer: {error}"))?;
@@ -138,9 +140,25 @@ impl Workspace {
     let assistant = writing_agent(config, preferences).ok_or("No AI agent that can write commit messages is switched on.")?;
     // The rules are an option of some programs, so they have to be known before the start.
     let system = ws_commitgen::system_prompt(config, instructions);
+    let model = config.agent_models.get(&assistant.id).map(String::as_str);
+    self.writing_run(project, &assistant, &system, model, "Write a commit message", cx)
+  }
+
+  /// The command line and variables that make `assistant` answer one written request under the rules `system`, without a session
+  /// or tools, signed in as the account new conversations use. Without a `model` the assistant's writing default answers.
+  pub(crate) fn writing_run(
+    &self,
+    project: &Path,
+    assistant: &Assistant,
+    system: &str,
+    model: Option<&str>,
+    label: &'static str,
+    cx: &App,
+  ) -> Result<AgentRun, String> {
+    let preferences = &self.settings.read(cx).preferences.agents;
     let arguments = ws_conversation::provider(&assistant.id)
-      .and_then(|provider| provider.writing_arguments(&system, config.agent_models.get(&assistant.id).map(String::as_str)))
-      .ok_or("This agent cannot write commit messages.")?;
+      .and_then(|provider| provider.writing_arguments(system, model))
+      .ok_or("This agent cannot write text.")?;
     let launch = Launch { project: project.to_path_buf(), kind: ProcessKind::Agent };
     let (Some((program, words)), mut environment) = self.launch_parts(Some(Start::login_shell(&assistant.program, &arguments)), &launch, cx) else {
       return Err("The AI agent cannot be started.".into());
@@ -148,6 +166,6 @@ impl Workspace {
     if let Some((commands, account)) = assistant.account.as_ref().zip(preferences.selected_account(&assistant.id)) {
       environment.push((commands.variable.clone(), account.folder().to_string_lossy().into_owned()));
     }
-    Ok(AgentRun { id: assistant.id, program, words, environment })
+    Ok(AgentRun { id: assistant.id.clone(), label, program, words, environment })
   }
 }

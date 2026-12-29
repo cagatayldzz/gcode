@@ -9,6 +9,7 @@ mod assets;
 mod attachment_marks;
 pub mod attachment_tokens;
 mod attachment_view;
+pub mod automation_writer;
 mod automations_page;
 mod backup_page;
 mod backup_r2;

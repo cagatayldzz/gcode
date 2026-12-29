@@ -59,6 +59,7 @@ const CONVERSATION: Shape = Shape::Fields(&[
   ("project", Shape::Value),
   ("folder", Shape::Value),
   ("title", Shape::Value),
+  ("automation", Shape::Value),
   ("assistant", Shape::Value),
   ("session", Shape::Value),
   ("past_sessions", Shape::Value),
