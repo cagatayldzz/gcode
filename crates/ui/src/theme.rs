@@ -360,6 +360,9 @@ pub(crate) fn apply_theme(preferences: &Preferences, window: &mut Window, cx: &m
   if cx.default_global::<SeeThroughWindows>().0.insert(window_id, see_through) != Some(see_through) {
     window.set_background_appearance(if see_through { WindowBackgroundAppearance::Blurred } else { WindowBackgroundAppearance::Opaque });
   }
+  // Kept in step with the blur: its layer lies on the blurred one, so it goes when the window stops being see-through.
+  #[cfg(target_os = "macos")]
+  crate::window_dimming::sync(see_through && preferences.window_auto_dim);
   let code_font = preferences.code_font.clone();
   Theme::update(cx, |theme| {
     theme.font_family = font.sans_family().into();

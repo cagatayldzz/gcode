@@ -236,6 +236,8 @@ pub struct Preferences {
   pub code_font: String,
   /// How solid the window is in the dark appearance, in percent; under 100 the desktop shows through.
   pub window_opacity: u32,
+  /// Whether a see-through window dims what is bright behind it, so that a white page does not wash it out.
+  pub window_auto_dim: bool,
   /// The folder new and cloned projects go into; `None` is the folder of the open project, else home.
   pub projects_dir: Option<PathBuf>,
   /// The size of the code in the editor and in changes, in pixels, within [`FONT_SIZES`].
@@ -315,6 +317,7 @@ impl Default for Preferences {
       font: FontChoice::default(),
       code_font: String::new(),
       window_opacity: MAX_WINDOW_OPACITY,
+      window_auto_dim: true,
       projects_dir: None,
       code_font_size: DEFAULT_CODE_FONT_SIZE,
       explorer_font_size: DEFAULT_EXPLORER_FONT_SIZE,
@@ -359,6 +362,7 @@ impl Preferences {
       && self.palette == other.palette
       && self.theme_colors == other.theme_colors
       && self.window_opacity == other.window_opacity
+      && self.window_auto_dim == other.window_auto_dim
       && self.font == other.font
       && self.code_font == other.code_font
       && self.code_font_size == other.code_font_size
@@ -372,6 +376,7 @@ impl Preferences {
     self.palette = other.palette;
     self.theme_colors = other.theme_colors.clone();
     self.window_opacity = other.window_opacity;
+    self.window_auto_dim = other.window_auto_dim;
     self.font = other.font;
     self.code_font = other.code_font.clone();
     self.code_font_size = other.code_font_size;
@@ -390,6 +395,8 @@ impl Preferences {
       palette: root.get("palette").and_then(Value::as_str).map(PaletteChoice::from_name).unwrap_or_default(),
       font: root.get("font").and_then(Value::as_str).map(FontChoice::from_name).unwrap_or_default(),
       code_font: root.get("code_font").and_then(Value::as_str).unwrap_or_default().to_string(),
+      // On unless it was switched off, also for settings saved before it existed.
+      window_auto_dim: root.get("window_auto_dim").and_then(|value| value.as_bool()).unwrap_or(true),
       window_opacity: root
         .get("window_opacity")
         .and_then(Value::as_u64)
@@ -447,6 +454,7 @@ impl Preferences {
       "font": self.font.name(),
       "code_font": self.code_font,
       "window_opacity": self.window_opacity,
+      "window_auto_dim": self.window_auto_dim,
       "projects_dir": self.projects_dir.as_ref().map(|path| path.to_string_lossy()),
       "code_font_size": self.code_font_size,
       "explorer_font_size": self.explorer_font_size,

@@ -6,7 +6,7 @@ use crate::components::KeyboardStop as _;
 use crate::strings::tr;
 use crate::theme::{colors, palette, Colors};
 use gpui_kit::{
-  component::{button::Button, h_flex, label::Label, v_flex, Icon, Sizable as _},
+  component::{button::Button, h_flex, label::Label, switch::Switch, v_flex, Icon, Sizable as _},
   *,
 };
 use ws_storage::{PaletteChoice, ThemeChoice, DEFAULT_CODE_FONT_SIZE, DEFAULT_EXPLORER_FONT_SIZE};
@@ -218,8 +218,19 @@ impl SettingsWindow {
           .child(theme_card_for("theme-gitlab", "GitLab".into(), PaletteChoice::GitLab)),
       );
 
-    // The window: how much of the desktop shows through the window.
-    let interface = card(&palette, vec![row("icons/blend.svg", tr("commonWindowOpacity"), tr("appearanceLowerLets"), self.opacity_control(cx), cx)]);
+    // The window: how much of the desktop shows through it, and whether bright things behind it are dimmed.
+    let auto_dim = self.store.0.read(cx).preferences.window_auto_dim;
+    let store = self.store.clone();
+    let dim_switch = Switch::new("window-auto-dim")
+      .accessibility_label(tr("appearanceAutoDim"))
+      .checked(auto_dim)
+      .on_click(move |value, _, cx| store.update(cx, |preferences| preferences.window_auto_dim = *value));
+    let mut window_rows = vec![row("icons/blend.svg", tr("commonWindowOpacity"), tr("appearanceLowerLets"), self.opacity_control(cx), cx)];
+    // The dimming is a material of macOS; other systems have nothing for the switch to turn on.
+    if cfg!(target_os = "macos") {
+      window_rows.push(row("icons/sun.svg", tr("appearanceAutoDim"), tr("appearanceAutoDimHint"), dim_switch, cx));
+    }
+    let interface = card(&palette, window_rows);
 
     // The typography: each font with its size, and a preview under it.
     let sample = div()

@@ -114,7 +114,7 @@ profiles do not.
 - Connected accounts belong to one profile. **Settings → Git accounts** lists those of the other profiles and copies a chosen one over: its token to
   this profile's Keychain entries (`copy_token`), then its line to `accounts.json`. The other profile keeps its own.
 - The **default** profile (`default`) keeps its files directly in the data directory, so nothing moved when profiles were added.
-- The **appearance** (theme, palette, colors, fonts, opacity) and the **agents** (the `agents` object of `preferences.json`: their
+- The **appearance** (theme, palette, colors, fonts, opacity and dimming) and the **agents** (the `agents` object of `preferences.json`: their
   settings and added accounts, but not the automations) are the same in every profile. The default profile's file keeps them for
   profiles that open later (`share_across_profiles`). At start, accounts still listed only in another profile's file are added to
   it if their `agent-accounts/<id>` folder exists.
@@ -193,6 +193,7 @@ editor as an unsaved edit.
   "explorer_font_size": 14,
   "code_font": "",
   "window_opacity": 100,
+  "window_auto_dim": true,
   "auto_save": false,
   "preview_editors": true,
   "commit_instructions": null,
