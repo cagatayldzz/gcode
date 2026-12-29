@@ -72,7 +72,7 @@ window draws.**
    [recorded baselines](./performance.md#recorded-baselines). A case over its budget is a regression; one within it on a quiet machine
    is a noisy runner.
 
-CI re-runs only jobs that never got a runner (`retry.yml`); a failing test is never retried automatically.
+No job is re-run automatically, so a failing test is never retried.
 
 ## Window state tests
 

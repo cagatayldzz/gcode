@@ -324,7 +324,9 @@ impl Chat {
     let send = if self.conversation.working && !written {
       crate::message_box::stop_button("chat-stop", cx.listener(|this, _, _, cx| this.stop(cx)), cx)
     } else {
-      crate::message_box::send_button("chat-send", written, tr("commonSend"), cx.listener(|this, _, window, cx| this.submit(window, cx)), cx)
+      // Quoted selections are sent also without words of one's own, so they make the button usable too.
+      let usable = written || !self.cites.is_empty();
+      crate::message_box::send_button("chat-send", written, usable, tr("commonSend"), cx.listener(|this, _, window, cx| this.submit(window, cx)), cx)
     };
     // The chat is told what to attach through its handle, so that the files become chips and not text.
     let chat = cx.entity().downgrade();

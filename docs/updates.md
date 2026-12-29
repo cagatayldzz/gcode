@@ -156,19 +156,6 @@ planned*, is not opened again. An open one is closed as completed when a later r
 lists succeeded there. A run opens at most 20 issues, and a failure of this job does not fail the release. By hand:
 `bash scripts/release/report-warnings.sh [--dry-run] <run-id>`.
 
-### Jobs that get no runner
-
-Hosted macOS runners are short at times. `retry.yml` handles this for **CI** and the three products' release workflows in two ways:
-
-- **Watch** (`release.sh watch`) follows each run from its start. When a job has waited more than six minutes for a runner, it cancels the
-  run and starts the unfinished jobs again, at most ten times; jobs that passed are kept. The limit is six minutes, not five, because
-  GitHub hands out late runners just after five. It does not cancel while another job of the run is running, after a job really failed, or
-  while a newer run waits for the same branch.
-- **Run again what got no runner** (`release.sh retry`) covers the rest: after about a quarter of an hour GitHub itself cancels the job
-  and says *not acquired by Runner*. Such jobs are run again, at most three times; anything that really failed is left alone.
-
-A run cancelled by hand stays cancelled. Only the releases ask for macOS runners: the desktop one for its tests and its build, the iOS one for TestFlight.
-
 ### Build caches
 
 A release build takes a few minutes with its Rust cache and about a quarter of an hour without. GitHub keeps 10 GB of cache per

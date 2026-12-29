@@ -585,9 +585,13 @@ impl Workspace {
       cx,
     );
     let left = h_flex().gap_1p5().items_center().child(add).children(model).children(self.render_permissions(composer, cx));
+    // A conversation needs a first message. An assistant that runs in a terminal can be started without one.
+    let chats = self.settings.read(cx).preferences.agents.chat
+      && self.enabled_assistants(&composer.project, cx).iter().any(|one| one.id == composer.assistant && !one.chat.is_empty());
     let send = crate::message_box::send_button(
       "composer-send",
       written,
+      written || !chats,
       tr("composerStartConversation"),
       cx.listener(|this, _, window, cx| this.start_conversation(window, cx)),
       cx,

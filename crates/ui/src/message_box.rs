@@ -10,7 +10,7 @@ use gpui_kit::{
     h_flex,
     input::{InlineTokenHoverEvent, Textarea, TextareaState},
     menu::PopupMenuItem,
-    v_flex, ActiveTheme as _, Icon, Sizable as _, Size,
+    v_flex, ActiveTheme as _, Disableable as _, Icon, Sizable as _, Size,
   },
   prelude::*,
   *,
@@ -154,10 +154,11 @@ pub(crate) fn stop_button(id: &'static str, on_click: impl Fn(&ClickEvent, &mut 
 }
 
 /// The send button of the message box, the same in a conversation and in the window of a new one: a small gray arrow while there
-/// is nothing to send, and a light button that says Send once there is.
+/// is nothing to send, and a light button that says Send once there is. A button that is not `usable` is disabled.
 pub(crate) fn send_button(
   id: &'static str,
   written: bool,
+  usable: bool,
   tooltip: &'static str,
   on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
   cx: &App,
@@ -166,10 +167,12 @@ pub(crate) fn send_button(
   let (fill, letters) = (cx.theme().foreground, Hsla { a: 1., ..cx.theme().background });
   let faded = fill.opacity(HOVER_OPACITY);
   Button::new(id)
-    .cursor_pointer()
     .small()
     .h_7()
     .rounded_md()
+    // A button that would do nothing does not take the pointer or a click.
+    .when(usable, |button| button.cursor_pointer())
+    .disabled(!usable)
     .icon(Icon::empty().path("icons/chevron-up.svg"))
     .when(written, |button| {
       button.custom(ButtonCustomVariant::new(cx).color(fill).foreground(letters).hover(faded).active(faded)).bg(fill).label(tr("commonSend"))
