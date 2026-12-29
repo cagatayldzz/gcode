@@ -1,7 +1,7 @@
 //! Represents visible terminal cells, cursor state, and runs of cells with matching styles.
 
 use crate::palette::{Palette, Rgb};
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::Arc};
 use unicode_width::UnicodeWidthChar as _;
 
 /// A run of cells that share one style.
@@ -43,10 +43,11 @@ pub struct BlockMark {
   pub status: Option<i32>,
 }
 
-/// The visible screen, one `Vec<Span>` per line.
+/// The visible screen, one list of spans per line.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Snapshot {
-  pub lines: Vec<Vec<Span>>,
+  /// A line that did not change since the snapshot before is shared with it, not built again.
+  pub lines: Vec<Arc<[Span]>>,
   pub cursor: Option<Cursor>,
   pub columns: usize,
   /// Lines scrolled back from the bottom; `0` follows the live output.
@@ -54,7 +55,8 @@ pub struct Snapshot {
   /// Number of lines available above the live screen.
   pub history_size: usize,
   /// Explicit OSC 8 hyperlink targets by `(line, column)` viewport cell; most screens have none.
-  pub hyperlinks: HashMap<(usize, usize), String>,
+  /// The cells of one link share its target.
+  pub hyperlinks: HashMap<(usize, usize), Arc<str>>,
   /// Whether each line continues on the next one because the text wrapped, not because of a newline.
   pub wrapped: Vec<bool>,
   /// Where commands start among the visible rows, from the shell integration.
@@ -78,7 +80,7 @@ impl Snapshot {
       while self.hyperlinks.get(&(line, end)) == Some(link) {
         end += 1;
       }
-      return Some((link.clone(), start, end));
+      return Some((link.to_string(), start, end));
     }
     self.lines.get(line)?;
     let mut first = line;
@@ -196,6 +198,48 @@ impl Glyph {
       && self.italic == other.italic
       && self.underline == other.underline
       && self.strikeout == other.strikeout
+  }
+}
+
+/// The rows of the last snapshot with the spans made from them, so that a row that did not change is not built again. It holds one
+/// screen, so it cannot grow past the size of the terminal.
+#[derive(Default)]
+pub(crate) struct RowCache {
+  glyphs: Vec<Glyph>,
+  columns: usize,
+  spans: Vec<Arc<[Span]>>,
+  /// The buffer the next screen is copied into, kept so that a redraw does not allocate it.
+  spare: Vec<Glyph>,
+}
+
+impl RowCache {
+  /// An empty screen of `cells` blanks to copy the next one into, in the buffer that is no longer compared against.
+  pub fn scratch(&mut self, cells: usize, blank: &Glyph) -> Vec<Glyph> {
+    let mut glyphs = std::mem::take(&mut self.spare);
+    glyphs.clear();
+    glyphs.resize(cells, blank.clone());
+    glyphs
+  }
+
+  /// The spans of every row of `glyphs`, a screen `columns` wide. Comparing the cells covers whatever can change a row: output,
+  /// scrolling, the cursor and the palette.
+  pub fn spans(&mut self, glyphs: Vec<Glyph>, columns: usize) -> Vec<Arc<[Span]>> {
+    let same_width = self.columns == columns;
+    let lines: Vec<Arc<[Span]>> = glyphs
+      .chunks(columns.max(1))
+      .enumerate()
+      .map(|(row, cells)| {
+        let before = self.glyphs.get(row * columns..(row + 1) * columns).filter(|_| same_width);
+        match self.spans.get(row).filter(|_| before == Some(cells)) {
+          Some(unchanged) => unchanged.clone(),
+          None => spans(cells).into(),
+        }
+      })
+      .collect();
+    self.spare = std::mem::replace(&mut self.glyphs, glyphs);
+    self.columns = columns;
+    self.spans.clone_from(&lines);
+    lines
   }
 }
 

@@ -7,6 +7,7 @@ mod history;
 mod issue_check;
 mod items;
 mod log_file;
+mod observer;
 mod process;
 mod protocol;
 mod provider;
@@ -32,6 +33,7 @@ pub use history::{
 };
 pub use issue_check::IssueCheck;
 pub use items::Items;
+pub use observer::{Changes, Observer};
 pub use process::{Handoff, Process, Relayed, Start};
 pub use protocol::{
   allow_always_line, allow_line, answers_line, deny_line, initialize_line, interrupt_line, is_heartbeat, limit_reached, parse, proceed_line,
@@ -41,7 +43,7 @@ pub use provider::{provider, AppServerProtocol, Found, Logs, Opening, Protocol, 
 pub use queue::{event_queue, peak_queue_depth, EventSender, Events, COALESCE_LIMIT, QUEUE_LIMIT};
 pub use reference::with_references;
 pub use relay::{busy_elsewhere, finished_runs, remove_finished_runs, run_relay, set_busy};
-pub use store::{revisions_of, saved_text, visit_saved_texts, Unreadable, TRANSCRIPT_VERSION};
+pub use store::{saved_text, visit_saved_texts, Unreadable, TRANSCRIPT_VERSION};
 pub use transcript::{
   closing_description, linked_addresses, linked_issue, load, load_all, load_reporting, named_issues, remove, save, written_in, Conversation,
   IssueStage, Item, NamedIssue, Reach, Status, Unsent, WorkBranch, INTERRUPTED, ISSUE_ASK, PULL_REQUEST_ASK,

@@ -5,7 +5,7 @@ use crate::{
   palette::Palette,
   search::{find_in_row, find_regex_in_row, fold_query, Highlight, Match, RowCell},
   shell_integration::{integration_environment, nonce, CommandLog, CommandRecord},
-  snapshot::{spans, BlockMark, Cursor, CursorShape, Glyph, Snapshot, Span, StyledTail},
+  snapshot::{spans, BlockMark, Cursor, CursorShape, Glyph, RowCache, Snapshot, Span, StyledTail},
 };
 use alacritty_terminal::{
   event::{Event, EventListener, WindowSize},
@@ -314,6 +314,8 @@ pub struct Session {
   pub(crate) commands: Arc<Mutex<CommandLog>>,
   /// The values given to the shell, removed from exported output.
   pub(crate) secrets: Vec<String>,
+  /// What the last snapshot was made of.
+  pub(crate) rows: Mutex<RowCache>,
   #[cfg(unix)]
   pub(crate) child_id: u32,
   #[cfg(unix)]
@@ -402,6 +404,7 @@ impl Session {
       palette,
       commands,
       secrets,
+      rows: Mutex::default(),
       #[cfg(unix)]
       child_id,
       #[cfg(unix)]
@@ -875,20 +878,22 @@ impl Session {
     *self.palette.lock().unwrap_or_else(|error| error.into_inner()) = palette;
   }
 
-  /// The current screen, colored with `palette`.
+  /// The current screen, colored with `palette`. The terminal is locked only while the cells are copied out of it: spans and
+  /// command states are made afterwards, so that output and input do not wait for them.
   pub fn snapshot(&self, palette: &Palette) -> Snapshot {
-    // Read the command log before the terminal is locked: the reader thread takes the two in the other order.
-    let (nonce, records) = {
-      let log = self.commands.lock().unwrap_or_else(|error| error.into_inner());
-      (log.nonce().to_owned(), log.records())
-    };
+    // Read the key before the terminal is locked: the reader thread takes the two locks in the other order.
+    let nonce = self.commands.lock().unwrap_or_else(|error| error.into_inner()).nonce().to_owned();
+    // The row cache is taken before the terminal, and nothing else takes it, so the two cannot wait for each other.
+    let mut cache = self.rows.lock().unwrap_or_else(|error| error.into_inner());
     let term = self.term.lock();
     let (columns, lines) = (term.columns(), term.screen_lines());
     let content = term.renderable_content();
     let offset = content.display_offset;
+    let history_size = term.grid().history_size();
     let blank = Glyph { foreground: palette.foreground, ..Glyph::blank() };
-    let mut rows = vec![vec![blank; columns]; lines];
+    let mut glyphs = cache.scratch(columns * lines, &blank);
     let mut hyperlinks = HashMap::new();
+    let mut last_link: Option<Arc<str>> = None;
     let mut wrapped = vec![false; lines];
     for indexed in content.display_iter {
       let line = indexed.point.line.0 + offset as i32;
@@ -899,18 +904,22 @@ impl Session {
       let cell = indexed.cell;
       // The marks of the shell integration are not links for the person.
       if let Some(link) = cell.hyperlink().filter(|link| !link.uri().starts_with("si:")) {
-        hyperlinks.insert((line as usize, column), link.uri().to_owned());
+        let target = match last_link.as_ref().filter(|last| ***last == *link.uri()) {
+          Some(same) => same.clone(),
+          None => Arc::from(link.uri()),
+        };
+        hyperlinks.insert((line as usize, column), target.clone());
+        last_link = Some(target);
       }
       if cell.flags.contains(Flags::WRAPLINE) {
         wrapped[line as usize] = true;
       }
-      if cell.flags.intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER) {
+      glyphs[line as usize * columns + column] = if cell.flags.intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER) {
         // The wide character before it already fills both cells.
-        rows[line as usize][column] = Glyph { character: '\u{200b}', ..Glyph::blank() };
-        continue;
-      }
-      let glyph = glyph_of(cell, palette);
-      rows[line as usize][column] = glyph;
+        Glyph { character: '\u{200b}', ..Glyph::blank() }
+      } else {
+        glyph_of(cell, palette)
+      };
     }
     let cursor = alacritty_terminal::term::point_to_viewport(offset, content.cursor.point)
       .filter(|point| point.line < lines && point.column.0 < columns)
@@ -923,24 +932,36 @@ impl Session {
         };
         Some(Cursor { line: point.line, column: point.column.0, shape })
       });
-    if let Some(cursor) = cursor.filter(|cursor| cursor.shape == CursorShape::Block) {
-      rows[cursor.line][cursor.column].invert(palette);
-    }
-    let lines = rows.iter().map(spans).collect();
-    // A command starts on the row whose mark differs from the row above; only commands that ran are shown.
-    let top = -(term.grid().history_size() as i32);
-    let marks = (0..term.screen_lines())
-      .filter_map(|row| {
-        let line = row as i32 - offset as i32;
-        let (number, _) = blocks::row_number(&term, line, &nonce)?;
-        if line > top && blocks::row_number(&term, line - 1, &nonce).is_some_and(|(above, _)| above == number) {
-          return None;
+    // A command starts on the row whose mark differs from the row above.
+    let top = -(history_size as i32);
+    let mut above = None;
+    let mut starts = Vec::new();
+    if !nonce.is_empty() {
+      let first = -(offset as i32);
+      if first > top {
+        above = blocks::row_number(&term, first - 1, &nonce).map(|(number, _)| number);
+      }
+      for row in 0..lines {
+        let number = blocks::row_number(&term, row as i32 - offset as i32, &nonce).map(|(number, _)| number);
+        if let Some(number) = number.filter(|number| above != Some(*number)) {
+          starts.push((row, number));
         }
-        let record = records.iter().find(|record| record.number == number)?;
-        Some(BlockMark { row, status: record.status })
-      })
-      .collect();
-    Snapshot { lines, cursor, columns, scrolled: offset, history_size: term.grid().history_size(), hyperlinks, wrapped, blocks: marks }
+        above = number;
+      }
+    }
+    drop(term);
+    if let Some(cursor) = cursor.filter(|cursor| cursor.shape == CursorShape::Block) {
+      glyphs[cursor.line * columns + cursor.column].invert(palette);
+    }
+    let lines = cache.spans(glyphs, columns);
+    // Only commands that ran are shown.
+    let marks = if starts.is_empty() {
+      Vec::new()
+    } else {
+      let log = self.commands.lock().unwrap_or_else(|error| error.into_inner());
+      starts.into_iter().filter_map(|(row, number)| log.status_of(number).map(|status| BlockMark { row, status })).collect()
+    };
+    Snapshot { lines, cursor, columns, scrolled: offset, history_size, hyperlinks, wrapped, blocks: marks }
   }
 }
 

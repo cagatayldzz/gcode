@@ -67,9 +67,11 @@ const LEFT_PAUSE: Duration = Duration::from_millis(100);
 /// The most requests of one connection worked on at once; further ones wait to be read. A phone keeps below it.
 const IN_FLIGHT: usize = 12;
 
-/// How long the connection waits for another request before it looks for finished answers: briefly at first, so that a quick
-/// answer is not delayed, then longer, so that a slow one costs little.
+/// While requests are worked on, how long the connection waits for an answer before it looks for another request: briefly at
+/// first, then longer, so that a slow request costs little. An answer itself ends the wait at once.
 const QUICK_POLL: Duration = Duration::from_millis(2);
+
+/// The wait between looks once a request has taken longer.
 const SLOW_POLL: Duration = Duration::from_millis(20);
 
 /// How long the quick looks go on after the last request or answer.
@@ -245,31 +247,39 @@ impl Shared {
     let mut line = Vec::new();
     let mut started = 0u64;
     let mut active = Instant::now();
+    lines.get_ref().sock.set_read_timeout(Some(IDLE_PATIENCE))?;
     loop {
       while let Ok((done, answer)) = answers.try_recv() {
         flight.0.retain(|(request, ..)| *request != done);
         send(lines.get_mut(), &answer)?;
         active = Instant::now();
       }
-      if flight.0.len() >= IN_FLIGHT {
-        // Nothing more is read until there is room, which leaves the rest with the phone.
-        thread::sleep(QUICK_POLL);
-        continue;
-      }
-      let wait = if flight.0.is_empty() {
-        IDLE_PATIENCE
-      } else if active.elapsed() < QUICK_FOR {
-        QUICK_POLL
-      } else {
-        SLOW_POLL
-      };
-      lines.get_ref().sock.set_read_timeout(Some(wait))?;
-      // A line cut off by the wait stays in `line` and is read on from there.
+      // With nothing being worked on, only the phone can be next, and the read waits for it. Otherwise it only takes what has
+      // arrived, and the wait is for an answer.
+      let waiting = !flight.0.is_empty();
+      // A line that has only partly arrived stays in `line` and is read on from there.
       let room = PAIRED_LINE_LIMIT.saturating_sub(line.len() as u64);
-      match (&mut lines).take(room).read_until(b'\n', &mut line) {
+      let read = if flight.0.len() >= IN_FLIGHT {
+        // Nothing more is read until there is room, which leaves the rest with the phone.
+        Err(io::Error::from(io::ErrorKind::WouldBlock))
+      } else {
+        lines.get_ref().sock.set_nonblocking(waiting)?;
+        let read = (&mut lines).take(room).read_until(b'\n', &mut line);
+        lines.get_ref().sock.set_nonblocking(false)?;
+        read
+      };
+      match read {
         Ok(_) if line.ends_with(b"\n") => {}
         Ok(_) => return Ok(()),
-        Err(error) if matches!(error.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut) && !flight.0.is_empty() => continue,
+        Err(error) if error.kind() == io::ErrorKind::WouldBlock && waiting => {
+          let poll = if active.elapsed() < QUICK_FOR { QUICK_POLL } else { SLOW_POLL };
+          if let Ok((done, answer)) = answers.recv_timeout(poll) {
+            flight.0.retain(|(request, ..)| *request != done);
+            send(lines.get_mut(), &answer)?;
+            active = Instant::now();
+          }
+          continue;
+        }
         Err(error) => return Err(error),
       }
       active = Instant::now();
@@ -282,7 +292,6 @@ impl Shared {
         if !flight.0.is_empty() {
           return Ok(());
         }
-        lines.get_ref().sock.set_read_timeout(Some(IDLE_PATIENCE))?;
         return match method {
           Some("search") => self.search(lines.get_mut(), id, request),
           Some("tunnel") => self.tunnel(lines, id, request),

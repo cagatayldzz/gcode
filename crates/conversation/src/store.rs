@@ -171,9 +171,11 @@ fn take_in(folder: &Path, path: &Path, known: Option<u64>) -> Result<(), String>
   if !newer {
     // What goes in is the conversation as this build writes it, so that an older format is not stored under the current number.
     let mut current = serde_json::to_value(&conversation).map_err(|error| error.to_string())?;
+    let written = current.clone();
     carry_unknown(&mut current, &Value::Object(document), &CONVERSATION);
+    let own = current == written;
     let Value::Object(current) = current else { return Err("The conversation is not an object.".into()) };
-    put(folder, id, current)?;
+    put(folder, id, current, own)?;
   }
   block_on(database::note_file(&connection, id, written))
 }
@@ -206,7 +208,7 @@ pub(crate) fn take_in_all(folder: &Path) -> Result<Vec<Unreadable>, String> {
 }
 
 /// Which conversations the database holds, and when each was saved.
-fn revisions(folder: &Path) -> Result<HashMap<String, u64>, String> {
+pub(crate) fn revisions(folder: &Path) -> Result<HashMap<String, u64>, String> {
   // Looking must not make a database where nothing was ever saved.
   if !folder.exists() {
     return Ok(HashMap::new());
@@ -252,26 +254,47 @@ pub(crate) fn read_all(folder: &Path) -> Result<(Vec<Conversation>, Vec<Unreadab
   Ok((found, unreadable))
 }
 
+/// The rows a document is saved as.
+fn row_of(mut document: Value) -> Result<Row, String> {
+  let Some(header) = document.as_object_mut() else { return Err("The conversation is not an object.".into()) };
+  let items = match header.remove(ITEMS) {
+    Some(Value::Array(items)) => items.iter().map(Value::to_string).collect(),
+    _ => Vec::new(),
+  };
+  // The format has its own column.
+  header.remove(VERSION);
+  Ok(Row { version: TRANSCRIPT_VERSION, saved: database::now(), header: document.to_string(), items })
+}
+
 /// Writes `document` over the rows of the conversation `id`, keeping what a newer build added to them. Rows of a newer format, and
-/// rows that cannot be read, are never replaced.
-fn put(folder: &Path, id: &str, mut document: Map<String, Value>) -> Result<(), String> {
+/// rows that cannot be read, are never replaced. `own` says that `document` holds only what this build writes, so that a later save
+/// can produce all of it again; a file taken in may hold more.
+fn put(folder: &Path, id: &str, document: Map<String, Value>, own: bool) -> Result<(), String> {
+  let plain = row_of(Value::Object(document))?;
+  // Rows that are still the ones written from here hold nothing to keep, so they are not read.
+  if own && block_on(database::replace_remembered(folder, id, &plain))? {
+    return Ok(());
+  }
+  let mut merged = None;
   block_on(database::replace(folder, id, |existing| {
-    let mut whole = Value::Object(std::mem::take(&mut document));
+    let mut whole = Value::Object(document_of(&plain)?);
     if let Some(existing) = existing {
       if existing.version > TRANSCRIPT_VERSION {
         return Err("A newer version of the app wrote this conversation, so it is not replaced.".into());
       }
       carry_unknown(&mut whole, &Value::Object(document_of(existing)?), &CONVERSATION);
     }
-    let Value::Object(mut header) = whole else { return Err("The conversation is not an object.".into()) };
-    let items = match header.remove(ITEMS) {
-      Some(Value::Array(items)) => items.iter().map(Value::to_string).collect(),
-      _ => Vec::new(),
-    };
-    // The format has its own column.
-    header.remove(VERSION);
-    Ok(Row { version: TRANSCRIPT_VERSION, saved: database::now(), header: Value::Object(header).to_string(), items })
-  }))
+    let row = row_of(whole)?;
+    // Only rows without fields of another build can be written again from the conversation alone.
+    if own && row.header == plain.header && row.items == plain.items {
+      merged = Some(Row { version: row.version, saved: row.saved, header: String::new(), items: row.items.clone() });
+    }
+    Ok(row)
+  }))?;
+  if let Some(written) = merged {
+    database::remember(folder, id, &written);
+  }
+  Ok(())
 }
 
 /// Writes a conversation to the database.
@@ -279,7 +302,7 @@ pub(crate) fn write(folder: &Path, conversation: &Conversation) -> Result<(), St
   let Value::Object(document) = serde_json::to_value(conversation).map_err(|error| error.to_string())? else {
     return Err("The conversation is not an object.".into());
   };
-  put(folder, &conversation.id, document)
+  put(folder, &conversation.id, document, true)
 }
 
 /// Deletes a conversation: its rows and the file an earlier version wrote, which would otherwise bring it back.
@@ -292,12 +315,6 @@ pub(crate) fn delete(folder: &Path, id: &str) -> Result<(), String> {
     return Ok(());
   }
   block_on(database::delete(folder, id))
-}
-
-/// When each conversation of `folder` was last saved. A changed number means a changed conversation.
-pub fn revisions_of(folder: &Path) -> Result<HashMap<String, u64>, String> {
-  take_in_all(folder)?;
-  revisions(folder)
 }
 
 /// Hands the text of every saved conversation to `visit`, for looking up what they name. It comes in pieces, each the fields of a

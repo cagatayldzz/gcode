@@ -84,8 +84,8 @@ impl Workspace {
     for chat in &self.chats {
       let shown = chat.read(cx);
       let conversation = &shown.conversation;
-      // The runs of automations are listed on their own page, so that they do not crowd out the threads.
-      if self.is_automation_run(conversation, cx) {
+      // Runs of automations are listed here only while in progress, so that finished ones do not crowd out the threads.
+      if self.is_filed_run(shown, cx) {
         continue;
       }
       let project = self.projects.projects.iter().find(|entry| entry.path == conversation.project);
@@ -121,7 +121,13 @@ impl Workspace {
   /// The rail button, with the number of conversations that wait for the user.
   pub(super) fn render_sessions_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let palette = colors(cx);
-    let waiting = self.sessions(cx).iter().filter(|session| !session.archived && session.awaits).count();
+    // A run held by a question is listed, but the Automations button counts it, so it is left out here.
+    let waiting = self
+      .sessions(cx)
+      .iter()
+      .filter(|session| !session.archived && session.awaits)
+      .filter(|session| !matches!(&session.target, Target::Chat(chat) if self.is_automation_run(&chat.read(cx).conversation, cx)))
+      .count();
     let workspace = cx.entity();
     let button = activity_tab(
       "activity-toggle",

@@ -166,3 +166,19 @@ pub fn write_files(previews: &[&Preview], disk: &dyn Disk) -> Result<(), String>
   }
   Ok(())
 }
+
+/// Writes a preview to files that are only on disk: nothing when one of them changed since the preview, else all or none.
+pub fn write_unchanged(previews: &[Preview]) -> Result<(), String> {
+  if let Some(path) = stale_file(previews, |path| std::fs::read_to_string(path).ok()) {
+    return Err(format!("{} changed after the preview, so no file was written.", path.display()));
+  }
+  write_files(&previews.iter().collect::<Vec<_>>(), &StdDisk)
+}
+
+/// Gives files written by [`write_unchanged`] their earlier text back, for when the rest of a refactoring cannot be applied. A
+/// file that changed again in the meantime is newer work, so then nothing is restored and the error says which file it is.
+pub fn restore_written(previews: &[Preview]) -> Result<(), String> {
+  let reversed: Vec<Preview> =
+    previews.iter().map(|preview| Preview { before: preview.after.clone(), after: preview.before.clone(), ..preview.clone() }).collect();
+  write_unchanged(&reversed)
+}

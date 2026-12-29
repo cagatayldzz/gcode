@@ -651,3 +651,33 @@ fn styled_tail_is_bounded_and_redacted() {
   assert_eq!(column, 4);
   assert_eq!(text[row], "done");
 }
+
+/// A redraw shares the rows that did not change with the snapshot before, and builds the others anew.
+#[test]
+fn only_changed_rows_are_built_again() {
+  let (session, receiver) = run("printf 'first\\nsecond'");
+  wait_for_exit(&receiver);
+  wait_for_screen(&session, |snapshot| snapshot.line_text(1) == "second");
+  let palette = Palette::light();
+  let (before, after) = (session.snapshot(&palette), session.snapshot(&palette));
+  assert!(before.lines.iter().zip(&after.lines).all(|(before, after)| std::sync::Arc::ptr_eq(before, after)));
+
+  // Another palette colors every row differently, so none of them may be reused.
+  let dark = session.snapshot(&Palette::dark());
+  assert_eq!(dark.line_text(0), "first");
+  assert_ne!(dark.lines[0][0].foreground, after.lines[0][0].foreground);
+}
+
+/// Scrolling moves the text to other rows, which must then show what is there now.
+#[test]
+fn rows_follow_the_viewport_when_it_scrolls() {
+  let (session, receiver) = run("i=0; while [ $i -lt 30 ]; do echo line$i; i=$((i + 1)); done");
+  wait_for_exit(&receiver);
+  wait_for_screen(&session, |snapshot| snapshot.text().contains("line29"));
+  let live = session.snapshot(&Palette::light()).text();
+  assert!(session.scroll(3));
+  let scrolled = session.snapshot(&Palette::light());
+  assert_eq!(scrolled.line_text(3), live.lines().next().unwrap());
+  assert!(session.scroll_to(0));
+  assert_eq!(session.snapshot(&Palette::light()).text(), live);
+}

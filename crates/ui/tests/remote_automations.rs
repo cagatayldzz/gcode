@@ -125,7 +125,8 @@ fn a_phone_reads_a_run_it_was_not_there_for(cx: &mut TestAppContext) {
   assert_eq!(ran["runs"].as_array().unwrap().len(), 1);
   let thread = ran["runs"][0]["conversation"].as_str().expect("the run links its conversation").to_string();
   let detail = ask(cx, Method::Thread { thread }).unwrap();
-  assert_eq!(detail["items"][0]["text"], "Check the build");
+  // The prompt is followed by the note on the issues that are taken.
+  assert!(detail["items"][0]["text"].as_str().unwrap().starts_with("Check the build\n\n---\n"));
 
   let path = project.to_string_lossy().into_owned();
   let save = |zone| Method::SaveAutomation { automation: Some("1".into()), draft: draft(&path, zone) };

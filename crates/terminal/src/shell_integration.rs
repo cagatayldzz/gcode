@@ -80,6 +80,13 @@ impl CommandLog {
     &self.nonce
   }
 
+  /// The exit status of the command with this number, `None` inside while it runs; `None` for a command that is not kept. The
+  /// numbers only rise, so it is found without copying or walking the log.
+  pub(crate) fn status_of(&self, number: u64) -> Option<Option<i32>> {
+    let index = self.records.binary_search_by_key(&number, |record| record.number).ok()?;
+    Some(self.records[index].status)
+  }
+
   /// The commands, oldest first.
   pub(crate) fn records(&self) -> Vec<CommandRecord> {
     self.records.iter().cloned().collect()

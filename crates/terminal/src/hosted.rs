@@ -263,6 +263,7 @@ impl Session {
       palette,
       commands,
       secrets: options.environment.iter().map(|(_, value)| value.clone()).collect(),
+      rows: Default::default(),
       child_id: attached.pid,
       foreground,
       leave_running: AtomicBool::new(false),

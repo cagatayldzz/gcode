@@ -233,3 +233,30 @@ fn the_real_disk_refuses_a_read_only_file_before_changing_any_other() {
   assert_eq!(std::fs::read_to_string(&locked).unwrap(), "new\n");
   assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
 }
+
+/// Closed files are written only while all of them are unchanged, and can be given their earlier text back.
+#[test]
+fn closed_files_are_written_only_when_unchanged_and_can_be_restored() {
+  use ws_language::{restore_written, write_unchanged, Preview};
+  let folder = tempfile::tempdir().unwrap();
+  let previews: Vec<Preview> = ["a.rs", "b.rs"]
+    .iter()
+    .map(|name| {
+      let path = folder.path().join(name);
+      std::fs::write(&path, "old\n").unwrap();
+      Preview { path, before: "old\n".into(), after: "new\n".into(), count: 1 }
+    })
+    .collect();
+  let read = |index: usize| std::fs::read_to_string(&previews[index].path).unwrap();
+
+  // One file edited since the preview keeps both from being written.
+  std::fs::write(&previews[1].path, "edited\n").unwrap();
+  assert!(write_unchanged(&previews).is_err());
+  assert_eq!((read(0), read(1)), ("old\n".into(), "edited\n".into()));
+
+  std::fs::write(&previews[1].path, "old\n").unwrap();
+  write_unchanged(&previews).unwrap();
+  assert_eq!((read(0), read(1)), ("new\n".into(), "new\n".into()));
+  restore_written(&previews).unwrap();
+  assert_eq!((read(0), read(1)), ("old\n".into(), "old\n".into()));
+}

@@ -1,5 +1,5 @@
-//! Writes the transcript. The saves made while a reply streams happen in the background, since a long conversation takes a while to
-//! write; a lock and a count keep an older copy from ever replacing a newer one.
+//! Writes the transcript. Saves happen in the background, since a long conversation takes a while to write; a lock and a count keep
+//! an older copy from ever replacing a newer one. What still waits is written at once before the app or the view goes away.
 
 use super::*;
 use crate::strings::tr;
@@ -60,6 +60,17 @@ impl Chat {
   /// Whether a save in the background has yet to end.
   pub(super) fn save_pending(&self) -> bool {
     self.saves.task.as_ref().is_some_and(|task| !task.is_ready())
+  }
+
+  /// Writes now what a background save has yet to write, before the view or the app goes away. No window is left to tell, so a
+  /// failure goes to the log.
+  pub(crate) fn flush_save(&mut self) {
+    if !self.save_pending() {
+      return;
+    }
+    if let Err(error) = self.save_now() {
+      eprintln!("Could not save the conversation: {error}");
+    }
   }
 
   /// Stops all saving before the file is deleted, or allows it again when deleting failed. Waits for a save that is being written.

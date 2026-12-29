@@ -2,7 +2,8 @@
 
 use std::{
   cell::RefCell,
-  collections::HashMap,
+  collections::{hash_map::DefaultHasher, HashMap},
+  hash::{Hash as _, Hasher as _},
   path::{Path, PathBuf},
   sync::{
     atomic::{AtomicU64, Ordering},
@@ -54,6 +55,9 @@ const SELECT_ITEMS: &str = include_str!("sql/select_items.sql");
 
 /// Reads which conversations there are and when each was saved.
 const SELECT_REVISIONS: &str = include_str!("sql/select_revisions.sql");
+
+/// Reads when one conversation was saved.
+const SELECT_SAVED: &str = include_str!("sql/select_saved.sql");
 
 /// Reads the fields of every conversation.
 const SELECT_HEADERS: &str = include_str!("sql/select_headers.sql");
@@ -292,6 +296,58 @@ pub(crate) async fn replace(folder: &Path, id: &str, change: impl FnOnce(Option<
   }
   transaction.execute(UPSERT_CONVERSATION, (id, row.version as i64, row.saved as i64, row.header.as_str())).await.map_err(failed)?;
   transaction.commit().await.map_err(failed)
+}
+
+/// What this process last wrote of one conversation: enough to tell which entries differ without reading them back.
+struct Written {
+  saved: u64,
+  items: Vec<u64>,
+}
+
+/// The last write of each conversation by this process.
+static WRITTEN: LazyLock<Mutex<HashMap<(PathBuf, String), Written>>> = LazyLock::new(Mutex::default);
+
+/// A short mark of one entry, for comparing it with what was written before.
+fn fingerprint(body: &str) -> u64 {
+  let mut hasher = DefaultHasher::new();
+  body.hash(&mut hasher);
+  hasher.finish()
+}
+
+/// Notes that the rows of `id` are exactly `row`, so that the next save of it can leave what did not change unread.
+pub(crate) fn remember(folder: &Path, id: &str, row: &Row) {
+  let written = Written { saved: row.saved, items: row.items.iter().map(|item| fingerprint(item)).collect() };
+  WRITTEN.lock().unwrap_or_else(PoisonError::into_inner).insert((folder.to_path_buf(), id.to_owned()), written);
+}
+
+/// Writes `row` without reading the transcript, when nobody else has saved the conversation since this process remembered it.
+/// `false`, with nothing changed, when that is not known to be so; [`replace`] then reads and merges.
+pub(crate) async fn replace_remembered(folder: &Path, id: &str, row: &Row) -> Result<bool, String> {
+  let key = (folder.to_path_buf(), id.to_owned());
+  // Taken out while it is used: a write that fails leaves nothing that could be trusted.
+  let Some(before) = WRITTEN.lock().unwrap_or_else(PoisonError::into_inner).remove(&key) else { return Ok(false) };
+  let mut connection = connect(folder).await?;
+  let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate).await.map_err(failed)?;
+  let saved = {
+    let mut rows = transaction.query(SELECT_SAVED, (id,)).await.map_err(failed)?;
+    let saved = rows.next().await.map_err(failed)?.map(|row| row.get::<i64>(0)).transpose().map_err(failed)?;
+    while rows.next().await.map_err(failed)?.is_some() {}
+    saved
+  };
+  if saved.map(i64::unsigned_abs) != Some(before.saved) {
+    return Ok(false);
+  }
+  let changed = row.items.iter().enumerate().filter(|(position, body)| before.items.get(*position) != Some(&fingerprint(body)));
+  for (position, body) in changed {
+    transaction.execute(UPSERT_ITEM, (id, position as i64, body.as_str())).await.map_err(failed)?;
+  }
+  if before.items.len() > row.items.len() {
+    transaction.execute(TRIM_ITEMS, (id, row.items.len() as i64)).await.map_err(failed)?;
+  }
+  transaction.execute(UPSERT_CONVERSATION, (id, row.version as i64, row.saved as i64, row.header.as_str())).await.map_err(failed)?;
+  transaction.commit().await.map_err(failed)?;
+  remember(folder, id, row);
+  Ok(true)
 }
 
 /// Deletes the rows of one conversation in a single step.

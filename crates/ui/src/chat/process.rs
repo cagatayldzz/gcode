@@ -461,12 +461,17 @@ impl Chat {
   }
 
   /// Takes in the saved conversation after another running app changed it. A turn that runs here is left alone.
-  pub(crate) fn refresh(&mut self, mut saved: Conversation, cx: &mut Context<Self>) {
+  /// `false` when the copy could not be taken yet and has to be offered again.
+  pub(crate) fn refresh(&mut self, mut saved: Conversation, cx: &mut Context<Self>) -> bool {
     let current = &self.conversation;
     let ours = self.process.is_some() && current.working;
     // An older file than what is held is a read that lost a race with a save from here.
-    if ours || !self.queued.is_empty() || current.pushing || saved.updated < current.updated {
-      return;
+    if saved.updated < current.updated {
+      return true;
+    }
+    // Work of this app comes first; the copy is asked for again once it is over.
+    if ours || !self.queued.is_empty() || current.pushing || self.save_pending() {
+      return false;
     }
     // Reading it in any window or app counts, so the mark of the same work only ever goes away: a copy that still has it must not
     // bring it back, and one without it clears it here. Only later work brings its own mark.
@@ -482,8 +487,12 @@ impl Chat {
     let current = &self.conversation;
     // The box on this screen is what its user sees, so it is not replaced by what another app saved.
     saved.unsent = current.unsent.clone();
-    if serde_json::to_value(&saved).ok() == serde_json::to_value(current).ok() {
-      return;
+    // Most changes add an entry or later work, which tells without writing both transcripts out to compare them.
+    if saved.items.len() == current.items.len()
+      && saved.updated == current.updated
+      && serde_json::to_value(&saved).ok() == serde_json::to_value(current).ok()
+    {
+      return true;
     }
     // An idle assistant of this app knows nothing of what was said elsewhere; the next message resumes the session anew.
     self.end_process();
@@ -495,6 +504,7 @@ impl Chat {
     self.conversation = saved;
     cx.emit(ChatEvent::Changed);
     cx.notify();
+    true
   }
 
   /// Shows whether another running app is at work in this conversation.
