@@ -58,8 +58,11 @@ fn answers_old_and_new_phones() {
     let mut hello = phone["hello"].clone();
     hello["token"] = json!(identity.token);
     let mut client = Client::connect(server.port());
-    let answer = client.ask(hello);
+    let mut answer = client.ask(hello);
     if phone["accepted"] == true {
+      // Differs with every run of a server.
+      let ledger = answer["ok"].as_object_mut().unwrap().remove("ledger");
+      assert!(ledger.is_some_and(|ledger| ledger.is_string()), "{case}");
       // The answer is the one the mobile app is tested to read.
       assert_eq!(&answer, current, "{case}");
     } else {
@@ -313,4 +316,106 @@ fn ends_a_watch_that_is_no_longer_observed() {
     std::thread::sleep(std::time::Duration::from_millis(10));
   }
   assert_eq!(connection.strong_count(), 0);
+}
+
+/// Greets the server and returns the client with the name of the server's record of operations.
+fn greeted(server: &Server, identity: &Identity) -> (Client, Value) {
+  let mut client = Client::connect(server.port());
+  let hello = client.ask(json!({ "id": 1, "method": "hello", "token": identity.token }));
+  (client, hello["ok"]["ledger"].clone())
+}
+
+/// A request that waits for the application holds up none sent after it on the same connection.
+#[test]
+fn answers_a_stop_while_a_read_waits() {
+  let identity = Identity::generate(0).unwrap();
+  let waiting = Arc::new(Mutex::new(None));
+  let kept = waiting.clone();
+  // The list is answered only when the test says so.
+  let server = Server::start(&identity, "Test".into(), move |call| match call.method {
+    Method::Overview => *kept.lock().unwrap() = Some(call.reply),
+    _ => {
+      let _ = call.reply.send(Ok(json!({})));
+    }
+  })
+  .unwrap();
+  let (mut client, _) = greeted(&server, &identity);
+  client.send(json!({ "id": 2, "method": "overview" }));
+  let stopped = client.ask(json!({ "id": 3, "method": "stop", "thread": "a", "operation": "s1" }));
+  assert_eq!(stopped["id"], 3);
+  assert!(stopped["ok"].is_object());
+  waiting.lock().unwrap().take().unwrap().send(Ok(json!({ "threads": [] }))).unwrap();
+  let list = client.read();
+  assert_eq!(list["id"], 2);
+  assert_eq!(list["ok"]["threads"], json!([]));
+}
+
+/// A start or a message sent again after its answer was lost is carried out once and answered as the first time.
+#[test]
+fn does_an_operation_once_across_connections() {
+  let identity = Identity::generate(0).unwrap();
+  let asked = Arc::new(AtomicUsize::new(0));
+  let waiting = Arc::new(Mutex::new(Vec::new()));
+  let (counted, kept) = (asked.clone(), waiting.clone());
+  let server = Server::start(&identity, "Test".into(), move |call| {
+    counted.fetch_add(1, Ordering::SeqCst);
+    kept.lock().unwrap().push(call.reply);
+  })
+  .unwrap();
+  for (number, request) in [
+    json!({ "id": 2, "method": "start", "project": "/p", "text": "go", "operation": "a" }),
+    json!({ "id": 2, "method": "send", "thread": "t", "text": "go on", "operation": "b" }),
+  ]
+  .into_iter()
+  .enumerate()
+  {
+    let (mut first, ledger) = greeted(&server, &identity);
+    first.send(request.clone());
+    while waiting.lock().unwrap().is_empty() {
+      std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    // The phone is gone before the application is done.
+    drop(first);
+    let (mut again, same) = greeted(&server, &identity);
+    assert_eq!(ledger, same);
+    again.send(request.clone());
+    waiting.lock().unwrap().pop().unwrap().send(Ok(json!({ "thread": "new" }))).unwrap();
+    assert_eq!(again.read()["ok"]["thread"], "new");
+    // Also once it is long done, and written in another order.
+    let (mut later, _) = greeted(&server, &identity);
+    assert_eq!(later.ask(request.clone())["ok"]["thread"], "new");
+    assert_eq!(asked.load(Ordering::SeqCst), number + 1);
+  }
+  // An id stands for one request only.
+  let (mut client, _) = greeted(&server, &identity);
+  let other = client.ask(json!({ "id": 2, "method": "start", "project": "/p", "text": "something else", "operation": "a" }));
+  assert!(other["error"].is_string());
+  assert_eq!(asked.load(Ordering::SeqCst), 2);
+}
+
+/// Cancelling a request on an open connection tells the work, and the request is still answered.
+#[test]
+fn cancels_one_request_of_a_connection() {
+  let identity = Identity::generate(0).unwrap();
+  let asked = Arc::new(Mutex::new(None));
+  let kept = asked.clone();
+  let server = Server::start(&identity, "Test".into(), move |call| *kept.lock().unwrap() = Some((call.cancel, call.reply))).unwrap();
+  let (mut client, _) = greeted(&server, &identity);
+  client.send(json!({ "id": 2, "method": "language", "project": "/p", "path": "a.ts", "version": "v", "action": "diagnostics" }));
+  client.send(json!({ "id": 3, "method": "cancel", "request": 2 }));
+  let answer = client.read();
+  assert_eq!(answer["id"], 2);
+  assert!(answer["error"].is_string());
+  assert!(asked.lock().unwrap().as_ref().unwrap().0.is_set());
+}
+
+/// A restarted server says that it no longer remembers, by a new name of its record.
+#[test]
+fn names_its_record_anew_after_a_restart() {
+  let identity = Identity::generate(0).unwrap();
+  let first = server(&identity);
+  let before = greeted(&first, &identity).1;
+  drop(first);
+  let second = server(&identity);
+  assert_ne!(greeted(&second, &identity).1, before);
 }

@@ -316,6 +316,51 @@ fn the_footer_shows_the_five_hour_limit(cx: &mut TestAppContext) {
   }
 }
 
+/// The footer shows the limits of every connected agent, not only of the one new conversations use.
+#[gpui_kit::test]
+fn the_footer_shows_every_connected_agent(cx: &mut TestAppContext) {
+  let data = scratch_data_dir();
+  let mut preferences = ws_storage::Preferences { welcome_shown: true, ..Default::default() };
+  preferences.agents.default_agent = "claude".into();
+  // Both agents are stand-ins, copied to where the test can write; Claude Code's reads its share from the file beside it.
+  for (agent, script) in [("claude", "claude_usage.sh"), ("codex", "codex_usage.sh")] {
+    let program = data.path().join(script);
+    fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(script), &program).unwrap();
+    let provider = ws_storage::AgentProvider { command: program.display().to_string(), ..Default::default() };
+    preferences.agents.providers.insert(agent.into(), provider);
+  }
+  fs::write(data.path().join("used"), "49").unwrap();
+  preferences.save(&data.path().join("preferences.json")).unwrap();
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  draw_every_window(cx);
+  let handle = cx.windows()[0];
+  cx.dispatch_action(handle, ws_ui::NewThread);
+  draw_every_window(cx);
+  // Longer than the time between two questions, so the agents are asked.
+  cx.executor().advance_clock(std::time::Duration::from_secs(301));
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    let said = window.find("footer-usage-said").value().map(ToString::to_string).unwrap_or_default();
+    assert!(said.starts_with("49%") && said.contains("; 21%"), "the footer tells about both agents: {said}");
+    window.click("footer-usage", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    for id in ["footer-account-claude-builtin", "footer-account-codex-builtin"] {
+      assert!(window.try_find(id).is_some(), "{id} is listed");
+    }
+  })
+  .unwrap();
+}
+
 /// A conversation read on an account other than the chosen one says where its next message goes.
 #[gpui_kit::test]
 fn a_conversation_on_another_account_says_where_it_goes_on(cx: &mut TestAppContext) {
@@ -1895,7 +1940,7 @@ fn the_footer_opens_the_usage(cx: &mut TestAppContext) {
   draw_every_window(cx);
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
-    assert!(window.try_find("footer-account-builtin").is_some(), "the accounts are listed");
+    assert!(window.try_find("footer-account-claude-builtin").is_some(), "the accounts are listed");
   })
   .unwrap();
 }

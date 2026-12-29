@@ -1,6 +1,9 @@
 //! The requests a phone makes. A line is `{"id": 1, "method": "…", …}`; the answer carries the same id with `ok`, `unchanged` or
 //! `error`. The first line of a connection must be `hello` with the pairing secret and the phone's protocol version; its answer names the
 //! computer's version and capabilities.
+//! A request is answered when it is done, so a phone may send the next one meanwhile and tells the answers apart by their ids;
+//! `{"method": "cancel", "request": 7}` says that the answer to request 7 is no longer waited for. A request that changes something
+//! carries an `operation` id of the phone's own; sending it again under that id does it once.
 //! After `watch` the connection only carries the computer's lines: the conversation, then each `change` to it, and a `ping` while
 //! there is none.
 
@@ -91,6 +94,12 @@ pub const CAPABILITIES: &[&str] = &[
   "plan_change",
   "change_file",
 ];
+
+/// What this computer does beyond answering methods, listed to the phone with them.
+///
+/// - `multiplex`: requests of one connection are answered as each is done, not in the order sent, and `cancel` is understood.
+/// - `operations`: a request with an `operation` id is carried out once, and `hello` names the `ledger` that remembers it.
+pub const FEATURES: &[&str] = &["multiplex", "operations"];
 
 /// Whose folder a look at files or the repository means: a listed project's, or the one a conversation works in.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]

@@ -45,12 +45,81 @@ extension RemoteCalling {
   public func console(_ request: TerminalRequest, known: String?) async throws -> any ConsoleStream { throw RemoteError.unsupported }
 }
 
-/// The connection to the paired computer. Requests go one at a time; a broken connection is opened again by the next request.
+/// One open connection as the client uses it, so that tests can stand in for the network.
+protocol Wire: AnyObject, Sendable {
+  /// Whether it can still carry requests.
+  var usable: Bool { get }
+  /// Hands bytes over in the order of the calls.
+  func send(_ data: Data, done: @escaping @Sendable (Error?) -> Void)
+  /// The next bytes that arrive.
+  func receive() async throws -> Data
+  /// Ends it; what waits on it fails.
+  func cancel()
+}
+
+extension NWConnection: Wire {
+  var usable: Bool { state == .ready }
+
+  func send(_ data: Data, done: @escaping @Sendable (Error?) -> Void) {
+    send(content: data, completion: .contentProcessed { done($0) })
+  }
+
+  func receive() async throws -> Data {
+    try await withCheckedThrowingContinuation { done in
+      receive(minimumIncompleteLength: 1, maximumLength: 256 * 1024) { data, _, _, error in
+        if let data, !data.isEmpty {
+          done.resume(returning: data)
+        } else {
+          done.resume(throwing: error ?? NWError.posix(.ECONNRESET))
+        }
+      }
+    }
+  }
+}
+
+/// The kinds of places among the requests in flight, so that slow reads never fill those of a stop or a decision.
+private enum Cost: CaseIterable {
+  case read, write, urgent
+
+  /// How many of the kind may be in flight on a computer that answers out of order. Together they stay below what it takes.
+  var limit: Int {
+    switch self {
+    case .read: 4
+    case .write: 3
+    case .urgent: 2
+    }
+  }
+}
+
+/// A request that was written and not answered.
+private struct Pending {
+  /// Nil once nobody waits any more; the place stays taken until the computer answers, which it always does.
+  var waiting: CheckedContinuation<Data, Error>?
+  let cost: Cost
+  let sent: ContinuousClock.Instant
+  var deadline: Task<Void, Never>?
+}
+
+/// The answer to a written request did not come. `kept` says that the connection had served before.
+private struct Lost: Error {
+  let kept: Bool
+}
+
+/// A change whose outcome is not known.
+private struct Unsettled {
+  let operation: String
+  /// The computer's record that can tell.
+  let ledger: String
+  let lane: String
+  let capability: Capability?
+  let until: ContinuousClock.Instant
+}
+
+/// The connection to the paired computer. A computer that can answers requests as each is done, told apart by their ids; an
+/// earlier one is sent one at a time. A broken connection is opened again by the next request.
 public actor Client: RemoteCalling, ThreadStream, ConsoleStream, SearchStream {
   /// The longest a host is tried before the next one.
   private static let connectPatience: Duration = .seconds(5)
-  /// The longest an answer is waited for, a little more than the computer takes to give up.
-  private static let answerPatience: Duration = .seconds(25)
   /// The longest a subscription may stay silent. The computer says something every 15 seconds.
   private static let silencePatience: Duration = .seconds(40)
   /// The longest a connection is reused after its last answer. The computer closes one that was quiet for two minutes, and a
@@ -58,14 +127,32 @@ public actor Client: RemoteCalling, ThreadStream, ConsoleStream, SearchStream {
   private static let reusePatience: Duration = .seconds(60)
   /// The longest answer that is read.
   private static let answerLimit = 16 * 1024 * 1024
+  /// How long a change of unknown outcome can be settled, and how many of them are remembered.
+  private static let settlePatience: Duration = .seconds(600)
+  private static let unsettledLimit = 32
 
   private let pairing: Pairing
-  private let queue = DispatchQueue(label: "remote-client")
-  private var connection: NWConnection?
+  private let queue: DispatchQueue
+  /// Opens a connection to one host of the pairing.
+  private let dial: @Sendable (String) async throws -> any Wire
+  /// The longest an answer is waited for, a little more than the computer takes to give up.
+  private let answerPatience: Duration
+  private var wire: (any Wire)?
   private var buffer = Data()
   private var number = 0
-  /// The request in flight, which the next one waits for.
-  private var last: Task<Void, Never>?
+  /// The connection being opened, which every request that needs one waits for.
+  private var opening: Task<any Wire, Error>?
+  /// The connection whose answers are being read and handed out.
+  private var reading: (any Wire)?
+  private var flight: [Int: Pending] = [:]
+  /// How many places of each kind are taken.
+  private var taken: [Cost: Int] = [:]
+  /// The requests waiting for a place, oldest first.
+  private var line: [(ticket: Int, cost: Cost, go: CheckedContinuation<Void, Error>)] = []
+  /// The last change of each lane, which the next one waits for.
+  private var lanes: [String: Task<Void, Never>] = [:]
+  /// The changes whose outcome is not known, by what was asked.
+  private var unsettled: [Data: Unsettled] = [:]
   /// The host that answered last, tried first.
   private var preferred: String?
   /// What the computer said of itself when it was last greeted; kept while the connection is closed.
@@ -74,27 +161,299 @@ public actor Client: RemoteCalling, ThreadStream, ConsoleStream, SearchStream {
   private var closed = false
   /// When the connection was last answered.
   private var answered = ContinuousClock.now
+  /// When bytes last arrived, which tells a slow answer from a dead connection.
+  private var received = ContinuousClock.now
   /// The connections of the subscriptions, which end with this one.
   private var streams: [Client] = []
 
   public init(pairing: Pairing) {
-    self.pairing = pairing
+    let queue = DispatchQueue(label: "remote-client")
+    let (pin, port) = (pairing.pin, pairing.port)
+    self.init(pairing: pairing, queue: queue) { host in
+      try await Self.connect(to: host, port: port, pin: pin, on: queue)
+    }
   }
 
-  /// Sends a request and reads its answer.
+  init(
+    pairing: Pairing, queue: DispatchQueue = DispatchQueue(label: "remote-client"), answerPatience: Duration = .seconds(25),
+    dial: @escaping @Sendable (String) async throws -> any Wire
+  ) {
+    self.pairing = pairing
+    self.queue = queue
+    self.answerPatience = answerPatience
+    self.dial = dial
+  }
+
+  /// Whether the computer answers requests as each is done.
+  private var multiplexes: Bool { host?.capabilities.contains(.multiplex) == true }
+
+  /// Sends a request and reads its answer. A read is given up when its task is cancelled; a change is seen through.
   public func call<Value: Decodable & Sendable>(_ request: Request, as type: Value.Type, known: String? = nil) async throws -> Answer<Value> {
-    let previous = last
-    let task = Task { () async throws -> Answer<Value> in
-      await previous?.value
-      return try await self.perform(request, as: type, known: known)
+    switch request.effect {
+    case .read:
+      return try decodeAnswer(await read(request, known: known), as: type)
+    case .live(let lane):
+      return try await ordered(lane) {
+        do {
+          return try decodeAnswer(await self.exchange(request, cost: .write, known: known).line, as: type)
+        } catch is Lost {
+          throw RemoteError.unreachable
+        }
+      }
+    case .write(let lane, let keeps):
+      return try await ordered(lane) { try await self.change(request, lane: lane, keeps: keeps, as: type) }
     }
-    last = Task { _ = try? await task.value }
+  }
+
+  /// Runs `body` after everything that was asked of the lane before it.
+  private func ordered<Result: Sendable>(_ lane: String, _ body: @escaping @Sendable () async throws -> Result) async throws -> Result {
+    let previous = lanes[lane]
+    // A task of its own, so that leaving a screen does not cut a change off half way.
+    let task = Task {
+      await previous?.value
+      return try await body()
+    }
+    lanes[lane] = Task { _ = try? await task.value }
     return try await task.value
+  }
+
+  /// A read, asked once more on a new connection when one that had served before turns out to be lost.
+  private func read(_ request: Request, known: String?, again: Bool = true) async throws -> Data {
+    do {
+      return try await exchange(request, cost: .read, known: known).line
+    } catch let lost as Lost {
+      // The connection kept from earlier may have been lost unnoticed, which only using it shows.
+      if lost.kept && again { return try await read(request, known: known, again: false) }
+      throw RemoteError.unreachable
+    }
+  }
+
+  /// A change, under an operation id the computer does once. When the answer is lost it is asked for again on a new
+  /// connection; when that fails too, the id is kept, so that the user's next try asks about the first one instead of doing it
+  /// again.
+  private func change<Value: Decodable & Sendable>(_ request: Request, lane: String, keeps: Bool, as type: Value.Type) async throws
+    -> Answer<Value>
+  {
+    let content = try request.line(id: 0)
+    let earlier = unsettled[content]
+    let operation = earlier?.operation ?? UUID().uuidString
+    // The computer's record that has to still be there, once the request may have reached it.
+    var ledger = earlier?.ledger
+    var lost = false
+    for _ in 0..<2 {
+      do {
+        let reply = try await exchange(request, cost: request.isUrgent ? .urgent : .write, known: nil) {
+          let current = host?.capabilities.contains(.operations) == true ? host?.ledger : nil
+          let expired = earlier.map { $0.until < .now } ?? false
+          // A computer that restarted or waited too long would do it a second time, so the user has to look first.
+          if let ledger, ledger != current || expired {
+            unsettled[content] = nil
+            throw RemoteError.unconfirmed
+          }
+          ledger = current
+          return current == nil ? nil : operation
+        }
+        do {
+          let answer = try decodeAnswer(reply.line, as: type)
+          settle(content, lane: lane, capability: request.capability, keeps: keeps)
+          return answer
+        } catch RemoteError.uncertain {
+          // The computer is still at it; asking again at once would only wait again.
+          lost = true
+          break
+        } catch {
+          unsettled[content] = nil
+          throw error
+        }
+      } catch is Lost {
+        lost = true
+        // A computer without a record cannot be asked.
+        guard ledger != nil else { throw RemoteError.unconfirmed }
+      } catch RemoteError.unconfirmed {
+        throw RemoteError.unconfirmed
+      } catch {
+        // Nothing was written this time. After a lost answer the outcome stays open.
+        if lost { break }
+        throw error
+      }
+    }
+    if keeps, let ledger {
+      let until = earlier?.until ?? ContinuousClock.now + Self.settlePatience
+      unsettled[content] = Unsettled(operation: operation, ledger: ledger, lane: lane, capability: request.capability, until: until)
+      while unsettled.count > Self.unsettledLimit, let oldest = unsettled.min(by: { $0.value.until < $1.value.until }) {
+        unsettled[oldest.key] = nil
+      }
+    }
+    // Without a kept id, trying again would be a new operation.
+    throw keeps ? RemoteError.uncertain : RemoteError.unconfirmed
+  }
+
+  /// Forgets what was open for a change that was answered, and for earlier ones of its kind that the user has since replaced,
+  /// such as a message that was edited and sent.
+  private func settle(_ content: Data, lane: String, capability: Capability?, keeps: Bool) {
+    unsettled[content] = nil
+    guard keeps else { return }
+    unsettled = unsettled.filter { $0.value.lane != lane || $0.value.capability != capability }
+  }
+
+  /// Writes a request once and waits for its answer. `operation` is called right before writing, on the connection that will
+  /// carry it, and may refuse.
+  private func exchange(_ request: Request, cost: Cost, known: String?, operation: () throws -> String? = { nil }) async throws
+    -> (line: Data, kept: Bool)
+  {
+    while true {
+      let before = wire
+      let wire = try await open()
+      let kept = wire === before
+      // Checked after the greeting and before anything is written. The connection stays usable.
+      if let needed = request.capability, host?.capabilities.contains(needed) != true { throw RemoteError.unsupported }
+      try await take(cost)
+      // Lost while waiting for a place.
+      guard self.wire === wire else {
+        release(cost)
+        continue
+      }
+      let id: Int
+      let data: Data
+      do {
+        if cost == .read { try Task.checkCancellation() }
+        number += 1
+        id = number
+        data = try request.line(id: id, known: known, operation: try operation())
+      } catch {
+        release(cost)
+        throw error
+      }
+      do {
+        return (try await answer(to: data, id: id, over: wire, cost: cost), kept)
+      } catch let error as CancellationError {
+        throw error
+      } catch {
+        throw Lost(kept: kept)
+      }
+    }
+  }
+
+  /// Writes a line and waits for the line that carries its id.
+  private func answer(to data: Data, id: Int, over wire: any Wire, cost: Cost) async throws -> Data {
+    let patience = answerPatience
+    return try await withTaskCancellationHandler {
+      try await withCheckedThrowingContinuation { done in
+        var pending = Pending(waiting: done, cost: cost, sent: .now)
+        pending.deadline = Task { [weak self] in
+          try? await Task.sleep(for: patience)
+          if !Task.isCancelled { await self?.expire(id) }
+        }
+        flight[id] = pending
+        wire.send(data) { error in
+          // Ends the reading too, which fails everything on this connection.
+          if error != nil { wire.cancel() }
+        }
+        if reading !== wire {
+          reading = wire
+          Task { await self.route(from: wire) }
+        }
+      }
+    } onCancel: {
+      // Only a read is given up; a change that was written has to be heard out.
+      if cost == .read { Task { await self.abandon(id) } }
+    }
+  }
+
+  /// Hands every answer of a connection to the request it names, until the connection ends.
+  private func route(from wire: any Wire) async {
+    /// The part of an answer that says which request it belongs to.
+    struct Named: Decodable { let id: Int }
+    while self.wire === wire {
+      do {
+        let data = try await readLine(from: wire, patience: nil)
+        guard self.wire === wire else { return }
+        guard let id = try? JSONDecoder().decode(Named.self, from: data).id, let pending = flight.removeValue(forKey: id) else {
+          throw RemoteError.garbled
+        }
+        pending.deadline?.cancel()
+        pending.waiting?.resume(returning: data)
+        release(pending.cost)
+      } catch {
+        if self.wire === wire { disconnect() }
+        return
+      }
+    }
+  }
+
+  /// Stops waiting for a read and tells a computer that can listen, which answers all the same.
+  private func abandon(_ id: Int) {
+    guard let waiting = flight[id]?.waiting else { return }
+    flight[id]?.waiting = nil
+    waiting.resume(throwing: CancellationError())
+    guard multiplexes, let wire else { return }
+    number += 1
+    let cancel: [String: Any] = ["id": number, "method": "cancel", "request": id]
+    guard var data = try? JSONSerialization.data(withJSONObject: cancel) else { return }
+    data.append(0x0A)
+    wire.send(data) { _ in }
+  }
+
+  /// Gives one request up after its time. A connection that brought nothing since it was written is given up with it.
+  private func expire(_ id: Int) {
+    guard let pending = flight[id] else { return }
+    if received <= pending.sent {
+      disconnect()
+    } else {
+      flight[id]?.waiting = nil
+      pending.waiting?.resume(throwing: RemoteError.unreachable)
+    }
+  }
+
+  /// Whether another request of this kind may be written now. An earlier computer takes one at a time.
+  private func hasRoom(_ cost: Cost) -> Bool {
+    multiplexes ? taken[cost, default: 0] < cost.limit : taken.values.allSatisfy { $0 == 0 }
+  }
+
+  /// Takes a place among the requests in flight, waiting for one. A read stops waiting when its task is cancelled.
+  private func take(_ cost: Cost) async throws {
+    if !line.contains(where: { !multiplexes || $0.cost == cost }) && hasRoom(cost) {
+      taken[cost, default: 0] += 1
+      return
+    }
+    number += 1
+    let ticket = number
+    try await withTaskCancellationHandler {
+      try await withCheckedThrowingContinuation { go in
+        line.append((ticket, cost, go))
+      }
+    } onCancel: {
+      if cost == .read { Task { await self.leave(ticket) } }
+    }
+  }
+
+  /// Takes a request out of the queue for places.
+  private func leave(_ ticket: Int) {
+    guard let at = line.firstIndex(where: { $0.ticket == ticket }) else { return }
+    line.remove(at: at).go.resume(throwing: CancellationError())
+  }
+
+  /// Frees a place and lets those waiting take what there is, in the order they came.
+  private func release(_ cost: Cost) {
+    taken[cost, default: 0] -= 1
+    var at = 0
+    while at < line.count {
+      if hasRoom(line[at].cost) {
+        let next = line.remove(at: at)
+        taken[next.cost, default: 0] += 1
+        next.go.resume()
+      } else {
+        at += 1
+      }
+    }
   }
 
   /// Closes the connection and refuses every later request, subscriptions included.
   public func close() async {
     closed = true
+    let waiting = line
+    line = []
+    waiting.forEach { $0.go.resume(throwing: RemoteError.unreachable) }
     disconnect()
     let open = streams
     streams = []
@@ -136,11 +495,11 @@ public actor Client: RemoteCalling, ThreadStream, ConsoleStream, SearchStream {
 
   /// Turns this client's connection into a pipe and forgets it, so that closing the client leaves the pipe to its owner.
   private func handOver(to port: Int) async throws -> Tunnel {
-    let connection = try await open()
+    guard let connection = try await open() as? NWConnection else { throw RemoteError.unsupported }
     guard host?.capabilities.contains(.tunnel) == true else { throw RemoteError.unsupported }
-    _ = try decodeAnswer(await exchange(.tunnel(port: port), over: connection, known: nil), as: Nothing.self)
+    _ = try decodeAnswer(await direct(.tunnel(port: port), over: connection), as: Nothing.self)
     let early = buffer
-    self.connection = nil
+    self.wire = nil
     buffer = Data()
     return Tunnel(connection: connection, early: early)
   }
@@ -196,9 +555,9 @@ public actor Client: RemoteCalling, ThreadStream, ConsoleStream, SearchStream {
 
   /// Reads one line the computer sent by itself; a failure ends the subscription.
   private func pushed<Line: Sendable>(_ decode: @Sendable (Data) throws -> Line) async throws -> Line {
-    guard !closed, let connection else { throw RemoteError.unreachable }
+    guard !closed, let wire else { throw RemoteError.unreachable }
     do {
-      return try decode(await readLine(from: connection, patience: Self.silencePatience))
+      return try decode(await readLine(from: wire, patience: Self.silencePatience))
     } catch let error as RemoteError {
       await close()
       throw error
@@ -215,57 +574,44 @@ public actor Client: RemoteCalling, ThreadStream, ConsoleStream, SearchStream {
 
   /// Asks for something and its changes.
   private func subscribe(to request: Request, known: String?) async throws {
-    let connection = try await open()
+    let wire = try await open()
     guard let needed = request.capability, host?.capabilities.contains(needed) == true else { throw RemoteError.unsupported }
     do {
-      try await write(request, over: connection, known: known)
+      try await write(request, over: wire, known: known)
     } catch {
       throw RemoteError.unreachable
     }
   }
 
-  /// Drops the connection; the next request opens a new one.
+  /// Drops the connection; what waits for an answer on it fails, and the next request opens a new one.
   private func disconnect() {
-    connection?.cancel()
-    connection = nil
+    wire?.cancel()
+    wire = nil
+    reading = nil
     buffer.removeAll()
-  }
-
-  /// One exchange over the open connection, opening it first when needed.
-  private func perform<Value: Decodable & Sendable>(_ request: Request, as type: Value.Type, known: String?) async throws -> Answer<Value> {
-    let before = self.connection
-    let connection = try await open()
-    // A connection kept from an earlier request may have been lost unnoticed, which only using it shows.
-    let kept = connection === before
-    // Checked after the greeting and before anything is written. The connection stays usable.
-    if let needed = request.capability, host?.capabilities.contains(needed) != true { throw RemoteError.unsupported }
-    do {
-      return try decodeAnswer(await exchange(request, over: connection, known: known), as: type)
-    } catch let error as RemoteError {
-      // A refusal leaves the connection usable.
-      if case .refused = error { throw error }
-      disconnect()
-      throw error
-    } catch {
-      disconnect()
-      // Asked once more on a new connection, but only what changes nothing: a message or a decision may have arrived.
-      if kept, Self.onlyReads(request) { return try await perform(request, as: type, known: known) }
-      throw RemoteError.unreachable
+    let failed = flight.values
+    flight = [:]
+    for pending in failed {
+      pending.deadline?.cancel()
+      pending.waiting?.resume(throwing: RemoteError.unreachable)
+      release(pending.cost)
     }
   }
 
-  /// Whether sending the request twice does nothing more than sending it once.
-  private static func onlyReads(_ request: Request) -> Bool {
-    switch request {
-    case .overview, .thread, .input, .previews, .extensions, .notes, .note, .devices, .frame, .language, .buffer, .history, .version, .find(.preview), .find(.plan): true
-    default: false
-    }
-  }
-
-  /// The open connection, or a new one to the first host that answers and accepts the secret.
-  private func open() async throws -> NWConnection {
-    if let connection, connection.state == .ready, answered.duration(to: .now) < Self.reusePatience { return connection }
+  /// The open connection, or a new one. Requests that arrive while it is being opened wait for the same one.
+  private func open() async throws -> any Wire {
+    if let opening { return try await opening.value }
+    // One that carries requests is in use however long ago it was last answered.
+    if let wire, wire.usable, !flight.isEmpty || answered.duration(to: .now) < Self.reusePatience { return wire }
     disconnect()
+    let task = Task { try await self.establish() }
+    opening = task
+    defer { opening = nil }
+    return try await task.value
+  }
+
+  /// A connection to the first host that answers and accepts the secret.
+  private func establish() async throws -> any Wire {
     var hosts = pairing.hosts
     if let preferred, let at = hosts.firstIndex(of: preferred) {
       hosts.remove(at: at)
@@ -274,15 +620,15 @@ public actor Client: RemoteCalling, ThreadStream, ConsoleStream, SearchStream {
     for address in hosts {
       // Closing may happen while an earlier host is tried.
       guard !closed else { break }
-      guard let connection = try? await connect(to: address) else { continue }
+      guard let wire = try? await dial(address) else { continue }
       // Or while this one was connecting, when there was nothing to cancel yet.
       guard !closed else {
-        connection.cancel()
+        wire.cancel()
         break
       }
-      self.connection = connection
+      self.wire = wire
       do {
-        let line = try await exchange(.hello(token: pairing.token), over: connection, known: nil)
+        let line = try await direct(.hello(token: pairing.token), over: wire)
         // An incompatible computer is given up here, before the request that asked for the connection is written.
         host = try decodeHello(line)
       } catch let error as RemoteError {
@@ -293,15 +639,14 @@ public actor Client: RemoteCalling, ThreadStream, ConsoleStream, SearchStream {
         continue
       }
       preferred = address
-      return connection
+      return wire
     }
     throw RemoteError.unreachable
   }
 
   /// A TLS connection that accepts the paired computer's certificate and no other.
-  private func connect(to host: String) async throws -> NWConnection {
+  private static func connect(to host: String, port: UInt16, pin: String, on queue: DispatchQueue) async throws -> NWConnection {
     let tls = NWProtocolTLS.Options()
-    let pin = pairing.pin
     sec_protocol_options_set_verify_block(
       tls.securityProtocolOptions,
       { _, trust, complete in
@@ -310,7 +655,7 @@ public actor Client: RemoteCalling, ThreadStream, ConsoleStream, SearchStream {
         let digest = SHA256.hash(data: SecCertificateCopyData(leaf) as Data)
         complete(digest.map { String(format: "%02x", $0) }.joined() == pin)
       }, queue)
-    guard let port = NWEndpoint.Port(rawValue: pairing.port) else { throw RemoteError.unreachable }
+    guard let port = NWEndpoint.Port(rawValue: port) else { throw RemoteError.unreachable }
     let connection = NWConnection(host: NWEndpoint.Host(host), port: port, using: NWParameters(tls: tls))
     let (states, report) = AsyncStream.makeStream(of: Bool.self)
     connection.stateUpdateHandler = { state in
@@ -323,7 +668,7 @@ public actor Client: RemoteCalling, ThreadStream, ConsoleStream, SearchStream {
     }
     connection.start(queue: queue)
     let timeout = Task {
-      try await Task.sleep(for: Self.connectPatience)
+      try await Task.sleep(for: connectPatience)
       report.yield(false)
     }
     defer { timeout.cancel() }
@@ -335,38 +680,39 @@ public actor Client: RemoteCalling, ThreadStream, ConsoleStream, SearchStream {
     throw RemoteError.unreachable
   }
 
-  /// Writes one request line and reads one answer line.
-  private func exchange(_ request: Request, over connection: NWConnection, known: String?) async throws -> Data {
+  /// Writes one request line and reads one answer line, on a connection that carries nothing else.
+  private func direct(_ request: Request, over wire: any Wire) async throws -> Data {
     // Cancelling the connection ends a send that would otherwise wait for ever.
+    let patience = answerPatience
     let timeout = Task {
-      try await Task.sleep(for: Self.answerPatience)
-      connection.cancel()
+      try await Task.sleep(for: patience)
+      wire.cancel()
     }
     defer { timeout.cancel() }
-    try await write(request, over: connection, known: known)
-    return try await readLine(from: connection, patience: Self.answerPatience)
+    try await write(request, over: wire, known: nil)
+    return try await readLine(from: wire, patience: patience)
   }
 
   /// Writes one request line.
-  private func write(_ request: Request, over connection: NWConnection, known: String?) async throws {
+  private func write(_ request: Request, over wire: any Wire, known: String?) async throws {
     number += 1
     let line = try request.line(id: number, known: known)
     try await withCheckedThrowingContinuation { (done: CheckedContinuation<Void, Error>) in
-      connection.send(
-        content: line,
-        completion: .contentProcessed { error in
-          if let error { done.resume(throwing: error) } else { done.resume() }
-        })
+      wire.send(line) { error in
+        if let error { done.resume(throwing: error) } else { done.resume() }
+      }
     }
   }
 
-  /// Reads one line, giving the connection up when it takes too long or the task is cancelled.
-  private func readLine(from connection: NWConnection, patience: Duration) async throws -> Data {
-    let timeout = Task {
-      try await Task.sleep(for: patience)
-      connection.cancel()
+  /// Reads one line, giving the connection up when it takes longer than `patience` or the task is cancelled.
+  private func readLine(from wire: any Wire, patience: Duration?) async throws -> Data {
+    let timeout = patience.map { patience in
+      Task {
+        try await Task.sleep(for: patience)
+        wire.cancel()
+      }
     }
-    defer { timeout.cancel() }
+    defer { timeout?.cancel() }
     return try await withTaskCancellationHandler {
       while true {
         if let end = buffer.firstIndex(of: 0x0A) {
@@ -376,23 +722,14 @@ public actor Client: RemoteCalling, ThreadStream, ConsoleStream, SearchStream {
           return line
         }
         guard buffer.count < Self.answerLimit else { throw RemoteError.garbled }
-        buffer.append(try await receive(from: connection))
+        let data = try await wire.receive()
+        // Bytes of a connection that was dropped meanwhile must not reach the next one.
+        guard self.wire === wire else { throw RemoteError.unreachable }
+        buffer.append(data)
+        received = .now
       }
     } onCancel: {
-      connection.cancel()
-    }
-  }
-
-  /// The next bytes that arrive.
-  private func receive(from connection: NWConnection) async throws -> Data {
-    try await withCheckedThrowingContinuation { done in
-      connection.receive(minimumIncompleteLength: 1, maximumLength: 256 * 1024) { data, _, _, error in
-        if let data, !data.isEmpty {
-          done.resume(returning: data)
-        } else {
-          done.resume(throwing: error ?? NWError.posix(.ECONNRESET))
-        }
-      }
+      wire.cancel()
     }
   }
 }

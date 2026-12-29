@@ -51,6 +51,11 @@ public enum Capability: String, CaseIterable, Sendable {
   case planChange = "plan_change"
   case changeFile = "change_file"
 
+  /// Not requests: the computer answers requests of one connection as each is done and understands `cancel`.
+  case multiplex
+  /// Not a request: the computer does a request with an operation id once, however often it is sent.
+  case operations
+
   /// What a computer of protocol 1 does without listing it.
   public static let version1: Set<Capability> = [.overview, .thread, .send, .start, .answer, .reply, .stop]
 }
@@ -65,6 +70,8 @@ public struct HostInfo: Equatable, Sendable {
   public let name: String
   public let version: Int
   public let capabilities: Set<Capability>
+  /// The name under which the computer remembers operations; it changes when the computer forgets them.
+  var ledger: String? = nil
 }
 
 /// The version alone, read before the rest, which another version may shape differently.
@@ -76,6 +83,7 @@ private struct Versioned: Decodable, Sendable {
 private struct Hello: Decodable, Sendable {
   let name: String?
   let capabilities: [String]?
+  let ledger: String?
 }
 
 /// Reads the answer to `hello` and refuses a computer this app cannot talk to.
@@ -89,7 +97,7 @@ public func decodeHello(_ line: Data) throws -> HostInfo {
   guard case .value(let hello, _) = try decodeAnswer(line, as: Hello.self) else { throw RemoteError.garbled }
   // A missing list is an earlier computer; an empty one is taken at its word.
   let capabilities = hello.capabilities.map { Set($0.compactMap(Capability.init)) } ?? Capability.version1
-  return HostInfo(name: hello.name ?? "", version: version, capabilities: capabilities)
+  return HostInfo(name: hello.name ?? "", version: version, capabilities: capabilities, ledger: hello.ledger)
 }
 
 /// One request. Every line sent is one of these as a JSON object.
@@ -227,8 +235,9 @@ public enum Request: Sendable {
     }
   }
 
-  /// The line to send, with its newline. `known` is the revision the phone already has.
-  public func line(id: Int, known: String? = nil) throws -> Data {
+  /// The line to send, with its newline. `known` is the revision the phone already has, `operation` the id under which the
+  /// computer does a change once. Keys are sorted, so that the same request is always the same bytes.
+  public func line(id: Int, known: String? = nil, operation: String? = nil) throws -> Data {
     var object: [String: Any] = ["id": id]
     switch self {
     case .find(let request):
@@ -412,7 +421,8 @@ public enum Request: Sendable {
       object["automation"] = id
     }
     object["known"] = known
-    var data = try JSONSerialization.data(withJSONObject: object)
+    object["operation"] = operation
+    var data = try JSONSerialization.data(withJSONObject: object, options: .sortedKeys)
     data.append(0x0A)
     return data
   }
@@ -437,6 +447,10 @@ public enum RemoteError: LocalizedError, Equatable {
   case unsupported
   case unreachable
   case garbled
+  /// A change was sent and its answer did not come. Sending the same again finds out, and does it once at most.
+  case uncertain
+  /// A change was sent, its answer did not come and the computer cannot tell what became of it.
+  case unconfirmed
 
   public var errorDescription: String? {
     switch self {
@@ -447,6 +461,8 @@ public enum RemoteError: LocalizedError, Equatable {
     case .unreachable:
       "The computer cannot be reached. It may be asleep or offline, or mobile access is off there. Your pairing is kept."
     case .garbled: "The answer of the computer is not understood. Update both apps."
+    case .uncertain: "The computer did not confirm this yet. Try again to find out: it is not done twice."
+    case .unconfirmed: "The computer did not confirm this and cannot say whether it happened. Check there before trying again."
     }
   }
 }
@@ -479,6 +495,7 @@ public func decodeAnswer<Value: Decodable & Sendable>(_ line: Data, as type: Val
     switch failure.code {
     case "unpaired": throw RemoteError.unpaired
     case "incompatible": throw RemoteError.incompatible(error)
+    case "uncertain": throw RemoteError.uncertain
     default: throw RemoteError.refused(error)
     }
   }

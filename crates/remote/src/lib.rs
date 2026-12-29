@@ -25,6 +25,8 @@ mod identity;
 mod language;
 // Making, moving and deleting the entries of a folder.
 mod manage;
+// What phones asked to be changed, so that nothing is done twice.
+mod operations;
 mod pairing;
 // A picture the phone sends with a message.
 mod picture;
@@ -57,7 +59,7 @@ pub use preview::{Previews, TUNNELS};
 pub use projects::{approved_folders, clone_source, destination, importable, save_approved_folders, ProjectRefusal};
 pub use protocol::{
   AutomationDraft, Call, Decision, DeviceAction, LanguageAction, LineNote, Method, Place, ShellKind, TouchStroke, Typed, Verdict, CAPABILITIES,
-  OLDEST_PHONE_VERSION, PROTOCOL_VERSION,
+  FEATURES, OLDEST_PHONE_VERSION, PROTOCOL_VERSION,
 };
 pub use review::{Refusal, Review, PREVIEW_LIMIT, REVIEW_LIMIT};
 pub use server::Server;

@@ -54,7 +54,7 @@
     "id": "codex",
     "name": "Codex",
     "program": "codex",
-    "icon": "icons/square-terminal.svg",
+    "icon": "assistants/codex.svg",
     "update": { "latest": "https://registry.npmjs.org/@openai/codex/latest", "args": ["update"] },
     "catalog": { "args": ["debug", "models"] },
     "chat": ["app-server"],

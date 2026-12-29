@@ -1,11 +1,19 @@
-//! Listens for paired phones. Each connection has a thread of its own that reads a request, waits for the application's answer and
-//! writes it, so there is never more than one request per connection in flight. A connection that watches a conversation or a terminal is
-//! written to from then on: its thread sleeps until the application signals a change, so a quiet conversation costs a ping.
+//! Listens for paired phones. Each connection has a thread of its own that reads requests and writes answers; every request is
+//! worked on by a thread of its own, so that a slow one holds up none of the others, and at most `IN_FLIGHT` at a time. A
+//! connection that watches a conversation or a terminal is written to from then on: its thread sleeps until the application signals
+//! a change, so a quiet conversation costs a ping.
 
 use crate::{
-  change, find, review::fingerprint, Call, Cancel, Identity, Method, Previews, Signal, CAPABILITIES, OLDEST_PHONE_VERSION, PROTOCOL_VERSION,
+  change, find,
+  identity::hex,
+  operations::{Ledger, Outcome},
+  review::fingerprint,
+  Call, Cancel, Identity, Method, Previews, Signal, CAPABILITIES, FEATURES, OLDEST_PHONE_VERSION, PROTOCOL_VERSION,
 };
-use ring::digest;
+use ring::{
+  digest,
+  rand::{SecureRandom as _, SystemRandom},
+};
 use rustls::{
   pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer},
   ServerConfig, ServerConnection, StreamOwned,
@@ -18,7 +26,7 @@ use std::{
   path::Path,
   sync::{
     atomic::{AtomicBool, Ordering},
-    mpsc::{self, RecvTimeoutError},
+    mpsc::{self, Receiver, RecvTimeoutError},
     Arc, Mutex, PoisonError,
   },
   thread,
@@ -53,8 +61,19 @@ const IDLE_PATIENCE: Duration = Duration::from_secs(120);
 /// How long the application has to answer.
 const ANSWER_PATIENCE: Duration = Duration::from_secs(20);
 
-/// How often a waiting request looks whether the phone is still there.
+/// How often a waiting request looks whether it is still wanted.
 const LEFT_PAUSE: Duration = Duration::from_millis(100);
+
+/// The most requests of one connection worked on at once; further ones wait to be read. A phone keeps below it.
+const IN_FLIGHT: usize = 12;
+
+/// How long the connection waits for another request before it looks for finished answers: briefly at first, so that a quick
+/// answer is not delayed, then longer, so that a slow one costs little.
+const QUICK_POLL: Duration = Duration::from_millis(2);
+const SLOW_POLL: Duration = Duration::from_millis(20);
+
+/// How long the quick looks go on after the last request or answer.
+const QUICK_FOR: Duration = Duration::from_millis(100);
 
 /// What is said when the application does not answer.
 const TOO_LATE: &str = "The computer did not answer in time.";
@@ -99,6 +118,8 @@ impl Server {
       open: open.clone(),
       watching: Watching::default(),
       previews: previews.clone(),
+      ledger: Arc::new(Ledger::default()),
+      ledger_name: random_name()?,
     };
     let stopping = stopped.clone();
     let accepting = thread::Builder::new().name("remote-accept".into()).spawn(move || shared.accept(listener, &stopping))?;
@@ -144,6 +165,25 @@ fn tls(identity: &Identity) -> io::Result<ServerConfig> {
     .map_err(io::Error::other)
 }
 
+/// A name no other run of a server has.
+fn random_name() -> io::Result<String> {
+  let mut bytes = [0; 12];
+  SystemRandom::new().fill(&mut bytes).map_err(|_| io::Error::other("no random numbers"))?;
+  Ok(hex(&bytes))
+}
+
+/// The requests of one connection that are being worked on. Leaving the connection tells them that nobody waits.
+#[derive(Default)]
+struct Flight(Vec<(u64, Value, Cancel)>);
+
+// Ending the work with the connection.
+impl Drop for Flight {
+  /// Gives up the work that can be given up.
+  fn drop(&mut self) {
+    self.0.iter().for_each(|(_, _, cancel)| cancel.set());
+  }
+}
+
 /// What every connection needs.
 #[derive(Clone)]
 struct Shared {
@@ -154,6 +194,9 @@ struct Shared {
   open: Open,
   watching: Watching,
   previews: Previews,
+  /// The operations phones asked for, and the name under which this run remembers them.
+  ledger: Arc<Ledger>,
+  ledger_name: String,
 }
 
 // Serving.
@@ -194,44 +237,105 @@ impl Shared {
     stream.set_nodelay(true)?;
     let session = ServerConnection::new(self.config.clone()).map_err(io::Error::other)?;
     let mut lines = BufReader::new(StreamOwned::new(session, stream));
-    let mut paired = false;
-    loop {
-      let mut line = String::new();
-      let limit = if paired { PAIRED_LINE_LIMIT } else { LINE_LIMIT };
-      if (&mut lines).take(limit).read_line(&mut line)? == 0 || !line.ends_with('\n') {
-        return Ok(());
-      }
-      let Ok(request) = serde_json::from_str::<Map<String, Value>>(&line) else { return Ok(()) };
-      let id = request.get("id").cloned().unwrap_or(Value::Null);
-      let answer = if paired && matches!(request.get("method").and_then(Value::as_str), Some("watch" | "console")) {
-        // The rest of the connection belongs to the watch.
-        return self.watch(number, lines.get_mut(), id, request);
-      } else if paired && request.get("method").and_then(Value::as_str) == Some("search") {
-        // The rest of the connection belongs to the search, so that closing it is what cancels.
-        return self.search(lines.get_mut(), id, request);
-      } else if paired && request.get("method").and_then(Value::as_str) == Some("tunnel") {
-        // The rest of the connection is bytes to and from the shared server.
-        return self.tunnel(lines, id, request);
-      } else if paired {
-        self.answer(id, request, &lines.get_ref().sock)
-      } else if !self.is_paired(&request) {
-        thread::sleep(REFUSAL_PAUSE);
-        let refusal = json!({ "id": id, "error": "This phone is not paired.", "code": "unpaired" });
-        send(lines.get_mut(), &refusal)?;
-        return Ok(());
-      } else if !is_supported(&request) {
-        // Closed right away, so that nothing the phone sends afterwards is acted on. The secret is checked first: only a paired
-        // phone learns anything about this computer.
-        let refusal = json!({ "id": id, "error": "Update the app on your phone to use it with this computer.", "code": "incompatible" });
-        send(lines.get_mut(), &refusal)?;
-        return Ok(());
-      } else {
-        paired = true;
-        lines.get_ref().sock.set_read_timeout(Some(IDLE_PATIENCE))?;
-        json!({ "id": id, "ok": { "version": PROTOCOL_VERSION, "name": self.name, "capabilities": CAPABILITIES } })
-      };
-      send(lines.get_mut(), &answer)?;
+    if !self.greet(&mut lines)? {
+      return Ok(());
     }
+    let (finished, answers) = mpsc::channel::<(u64, Value)>();
+    let mut flight = Flight::default();
+    let mut line = Vec::new();
+    let mut started = 0u64;
+    let mut active = Instant::now();
+    loop {
+      while let Ok((done, answer)) = answers.try_recv() {
+        flight.0.retain(|(request, ..)| *request != done);
+        send(lines.get_mut(), &answer)?;
+        active = Instant::now();
+      }
+      if flight.0.len() >= IN_FLIGHT {
+        // Nothing more is read until there is room, which leaves the rest with the phone.
+        thread::sleep(QUICK_POLL);
+        continue;
+      }
+      let wait = if flight.0.is_empty() {
+        IDLE_PATIENCE
+      } else if active.elapsed() < QUICK_FOR {
+        QUICK_POLL
+      } else {
+        SLOW_POLL
+      };
+      lines.get_ref().sock.set_read_timeout(Some(wait))?;
+      // A line cut off by the wait stays in `line` and is read on from there.
+      let room = PAIRED_LINE_LIMIT.saturating_sub(line.len() as u64);
+      match (&mut lines).take(room).read_until(b'\n', &mut line) {
+        Ok(_) if line.ends_with(b"\n") => {}
+        Ok(_) => return Ok(()),
+        Err(error) if matches!(error.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut) && !flight.0.is_empty() => continue,
+        Err(error) => return Err(error),
+      }
+      active = Instant::now();
+      let Ok(mut request) = serde_json::from_slice::<Map<String, Value>>(&line) else { return Ok(()) };
+      line.clear();
+      let id = request.get("id").cloned().unwrap_or(Value::Null);
+      let method = request.get("method").and_then(Value::as_str);
+      if matches!(method, Some("watch" | "console" | "search" | "tunnel")) {
+        // The rest of the connection belongs to it, which a phone only asks of a connection that waits for nothing.
+        if !flight.0.is_empty() {
+          return Ok(());
+        }
+        lines.get_ref().sock.set_read_timeout(Some(IDLE_PATIENCE))?;
+        return match method {
+          Some("search") => self.search(lines.get_mut(), id, request),
+          Some("tunnel") => self.tunnel(lines, id, request),
+          _ => self.watch(number, lines.get_mut(), id, request),
+        };
+      }
+      if method == Some("cancel") {
+        // The request is still answered, which is what frees its place on both ends.
+        let cancelled = request.get("request");
+        flight.0.iter().filter(|(_, id, _)| Some(id) == cancelled).for_each(|(_, _, cancel)| cancel.set());
+        continue;
+      }
+      request.remove("id");
+      started += 1;
+      let cancel = Cancel::default();
+      let (shared, finished, given, kept) = (self.clone(), finished.clone(), cancel.clone(), id.clone());
+      let number = started;
+      let spawned = thread::Builder::new().name("remote-request".into()).spawn(move || {
+        // The connection may be gone, which leaves nobody to tell.
+        let _ = finished.send((number, shared.answer(kept, request, &given)));
+      });
+      match spawned {
+        Ok(_) => flight.0.push((started, id, cancel)),
+        Err(_) => send(lines.get_mut(), &json!({ "id": id, "error": TOO_LATE }))?,
+      }
+    }
+  }
+
+  /// Reads the first line and answers it. False ends the connection: the phone is not paired or cannot be served.
+  fn greet(&self, lines: &mut BufReader<StreamOwned<ServerConnection, TcpStream>>) -> io::Result<bool> {
+    let mut line = String::new();
+    if (&mut *lines).take(LINE_LIMIT).read_line(&mut line)? == 0 || !line.ends_with('\n') {
+      return Ok(false);
+    }
+    let Ok(request) = serde_json::from_str::<Map<String, Value>>(&line) else { return Ok(false) };
+    let id = request.get("id").cloned().unwrap_or(Value::Null);
+    if !self.is_paired(&request) {
+      thread::sleep(REFUSAL_PAUSE);
+      let refusal = json!({ "id": id, "error": "This phone is not paired.", "code": "unpaired" });
+      send(lines.get_mut(), &refusal)?;
+      return Ok(false);
+    }
+    if !is_supported(&request) {
+      // Closed right away, so that nothing the phone sends afterwards is acted on. The secret is checked first: only a paired
+      // phone learns anything about this computer.
+      let refusal = json!({ "id": id, "error": "Update the app on your phone to use it with this computer.", "code": "incompatible" });
+      send(lines.get_mut(), &refusal)?;
+      return Ok(false);
+    }
+    let capabilities: Vec<&str> = CAPABILITIES.iter().chain(FEATURES).copied().collect();
+    let host = json!({ "version": PROTOCOL_VERSION, "name": self.name, "capabilities": capabilities, "ledger": self.ledger_name });
+    send(lines.get_mut(), &json!({ "id": id, "ok": host }))?;
+    Ok(true)
   }
 
   /// Whether the first request carries the secret. The hashes are compared, so that the time taken tells nothing.
@@ -242,17 +346,27 @@ impl Shared {
     hello && hash(offered).as_ref() == hash(&self.token).as_ref()
   }
 
-  /// Answers one request. An answer equal to the one the phone already has (`known`) is told in a few bytes.
-  fn answer(&self, id: Value, mut request: Map<String, Value>, socket: &TcpStream) -> Value {
+  /// Answers one request. An answer equal to the one the phone already has (`known`) is told in a few bytes. A request with an
+  /// operation id is carried out once however often it is sent.
+  fn answer(&self, id: Value, mut request: Map<String, Value>, cancel: &Cancel) -> Value {
     let known = request.remove("known");
-    request.remove("id");
-    let Ok(method) = serde_json::from_value::<Method>(Value::Object(request)) else { return not_understood(id) };
-    // The shares are the server's own, so the list needs no window.
-    let answer = match method {
-      Method::Previews => Ok(self.previews.list()),
-      // A language server can take long, and a phone that stops waiting closes the connection, which ends the work.
-      Method::Language { .. } => self.ask_while_wanted(method, socket),
-      method => self.ask(method, None),
+    let operation = request.remove("operation").and_then(|operation| operation.as_str().map(str::to_string));
+    let Ok(method) = serde_json::from_value::<Method>(Value::Object(request.clone())) else { return not_understood(id) };
+    let answer = match (operation, method) {
+      // The shares are the server's own, so the list needs no window.
+      (_, Method::Previews) => Ok(self.previews.list()),
+      // Not given up when the phone stops waiting: what changes something is finished, and the phone asks how it went.
+      (Some(operation), method) => {
+        let start = || self.start(method, None, Cancel::default());
+        match self.ledger.run(&operation, &request, ANSWER_PATIENCE, start) {
+          Outcome::Answered(answer) => answer,
+          Outcome::Unknown => return json!({ "id": id, "error": TOO_LATE, "code": "uncertain" }),
+          Outcome::Reused => return not_understood(id),
+        }
+      }
+      // A language server can take long, and a phone that stops waiting ends the work.
+      (None, method @ Method::Language { .. }) => self.ask_while_wanted(method, cancel),
+      (None, method) => self.ask(method, None),
     };
     match answer {
       Ok(value) => {
@@ -279,24 +393,27 @@ impl Shared {
     pipe.run(lines.into_inner(), &early)
   }
 
-  /// Asks the application and waits for it.
-  fn ask(&self, method: Method, changes: Option<Signal>) -> Result<Value, String> {
+  /// Hands a request to the application and returns where its answer will arrive.
+  fn start(&self, method: Method, changes: Option<Signal>, cancel: Cancel) -> Receiver<Result<Value, String>> {
     let (reply, answered) = mpsc::channel();
-    (self.handler)(Call { method, reply, changes, cancel: Cancel::default() });
-    answered.recv_timeout(ANSWER_PATIENCE).unwrap_or_else(|_| Err(TOO_LATE.to_string()))
+    (self.handler)(Call { method, reply, changes, cancel });
+    answered
   }
 
-  /// Asks the application and waits while the phone does; when it closes the connection, the work is told to stop.
-  fn ask_while_wanted(&self, method: Method, socket: &TcpStream) -> Result<Value, String> {
-    let (reply, answered) = mpsc::channel();
-    let cancel = Cancel::default();
-    (self.handler)(Call { method, reply, changes: None, cancel: cancel.clone() });
+  /// Asks the application and waits for it.
+  fn ask(&self, method: Method, changes: Option<Signal>) -> Result<Value, String> {
+    self.start(method, changes, Cancel::default()).recv_timeout(ANSWER_PATIENCE).unwrap_or_else(|_| Err(TOO_LATE.to_string()))
+  }
+
+  /// Asks the application and waits while the phone does; once it no longer does, the work is told to stop.
+  fn ask_while_wanted(&self, method: Method, cancel: &Cancel) -> Result<Value, String> {
+    let answered = self.start(method, None, cancel.clone());
     let until = Instant::now() + ANSWER_PATIENCE;
-    while Instant::now() < until {
+    while Instant::now() < until && !cancel.is_set() {
       match answered.recv_timeout(LEFT_PAUSE) {
         Ok(answer) => return answer,
-        Err(RecvTimeoutError::Timeout) if !left(socket).unwrap_or(true) => {}
-        Err(_) => break,
+        Err(RecvTimeoutError::Timeout) => {}
+        Err(RecvTimeoutError::Disconnected) => break,
       }
     }
     cancel.set();

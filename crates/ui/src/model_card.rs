@@ -119,9 +119,14 @@ pub(crate) fn toggle_favorite(favorites: &mut Vec<String>, key: String) {
   }
 }
 
-/// The logo of an assistant: its own in the accent color, else a plain mark in a quiet one.
+/// The logo of an assistant in its brand's color (orange for Claude, the text color for the other logos), else a plain mark in
+/// a quiet one.
 pub(crate) fn agent_icon(icon: Option<&str>, cx: &App) -> Icon {
-  let color = if icon.is_some_and(|icon| icon.starts_with("assistants/")) { cx.theme().warning } else { cx.theme().muted_foreground };
+  let color = match icon {
+    Some("assistants/claude.svg") => cx.theme().warning,
+    Some(icon) if icon.starts_with("assistants/") => cx.theme().foreground,
+    _ => cx.theme().muted_foreground,
+  };
   Icon::empty().path(icon.unwrap_or("icons/bot.svg").to_string()).text_color(color)
 }
 
