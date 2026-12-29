@@ -1,19 +1,14 @@
-//! The rules of automatic backups: when one is due, which old ones are pruned, when the person is reminded, and that a destination that is
-//! missing, full or lost halfway never leaves a partial archive behind. The clock is a number the test sets; every folder is temporary.
+//! The rules of automatic backups: when one is due, which old ones are pruned, when the person is reminded, and that a folder that is
+//! unusable, full or lost halfway never leaves a partial archive behind. The clock is a number the test sets; every folder is temporary.
 
 use std::{fs, path::Path};
 use ws_storage::{
-  auto_name, check_destination, create_backup, data_changed_since, due, ensure_space, health, list_automatic, parse_auto_name, prune_automatic,
+  auto_name, create_backup, data_changed_since, due, ensure_space, health, list_automatic, parse_auto_name, prepare_backup_dir, prune_automatic,
   prune_plan, reminder_due, write_atomically, BackupSettings, BackupState, Health, Interval, Trigger, RETRY_AFTER_FAILURE,
 };
 
 /// One day in seconds.
 const DAY: u64 = 86_400;
-
-/// Settings with a destination, so the schedule can run.
-fn with_destination() -> BackupSettings {
-  BackupSettings { destination: Some("/somewhere".into()), ..BackupSettings::default() }
-}
 
 /// An archive of an empty data folder.
 fn small_archive() -> ws_storage::Archive {
@@ -30,7 +25,6 @@ fn settings_round_trip_and_are_clamped() {
     on_quit: true,
     interval: Some(Interval::Daily),
     keep_newest: 3,
-    destination: Some("/Volumes/Sync".into()),
     include_secrets: true,
     remind: false,
     last_reminder: Some(9),
@@ -43,13 +37,12 @@ fn settings_round_trip_and_are_clamped() {
   assert_eq!((loaded.keep_newest, loaded.keep_weekly, loaded.stale_days, loaded.interval), (1, 52, 1, None));
 }
 
-/// Quit, timer and change each follow their own switch; nothing runs without a destination; a failure waits an hour; a burst of changes
+/// Quit, timer and change each follow their own switch; a failure waits an hour; a burst of changes
 /// is debounced.
 #[test]
 fn a_backup_is_due_by_its_trigger_with_a_fake_clock() {
-  let settings = BackupSettings { on_quit: true, after_changes: true, interval: Some(Interval::Daily), ..with_destination() };
+  let settings = BackupSettings { on_quit: true, after_changes: true, interval: Some(Interval::Daily), ..BackupSettings::default() };
   let state = BackupState { last_backup: Some(1_000_000), ..BackupState::default() };
-  assert!(!due(&BackupSettings::default(), &state, 9_999_999, Trigger::Timer, true), "no destination, nothing runs");
   assert!(!due(&settings, &state, 1_000_000 + DAY - 1, Trigger::Timer, false));
   assert!(due(&settings, &state, 1_000_000 + DAY, Trigger::Timer, false));
   assert!(
@@ -99,19 +92,16 @@ fn pruning_touches_only_the_archives_the_app_made() {
   assert_eq!(parse_auto_name("app", "app-auto-bad.json"), None);
 }
 
-/// A missing destination is reported, never created; a file is not a folder; a good one passes and leaves nothing behind.
+/// A missing backup folder is made; a file in its place is reported; the check leaves nothing behind.
 #[test]
-fn a_missing_destination_is_reported_and_never_created() {
+fn the_backup_folder_is_made_and_checked() {
   let directory = tempfile::tempdir().unwrap();
-  let missing = directory.path().join("Volumes/Backup");
-  let error = check_destination(&missing).unwrap_err();
-  assert!(error.contains("not available"), "{error}");
-  assert!(!missing.exists());
+  let folder = directory.path().join("backups");
+  assert!(prepare_backup_dir(&folder).is_ok());
+  assert_eq!(fs::read_dir(&folder).unwrap().count(), 0, "the check left no file behind");
   let file = directory.path().join("file");
   fs::write(&file, "x").unwrap();
-  assert!(check_destination(&file).unwrap_err().contains("not a folder"));
-  assert!(check_destination(directory.path()).is_ok());
-  assert_eq!(fs::read_dir(directory.path()).unwrap().count(), 1, "the check left no file behind");
+  assert!(prepare_backup_dir(&file).unwrap_err().contains("cannot be made"));
 }
 
 /// A destination that disappears between the temporary file and the rename leaves nothing; a finished archive is never half written.
@@ -149,7 +139,7 @@ fn a_write_that_fails_removes_its_temporary_file() {
     fs::set_permissions(destination.path(), fs::Permissions::from_mode(0o700)).unwrap();
     return;
   }
-  assert!(check_destination(destination.path()).is_err());
+  assert!(prepare_backup_dir(destination.path()).is_err());
   assert!(write_atomically(destination.path(), "a.json", &small_archive(), &|| {}).is_err());
   fs::set_permissions(destination.path(), fs::Permissions::from_mode(0o700)).unwrap();
   assert_eq!(fs::read_dir(destination.path()).unwrap().count(), 0);
@@ -158,7 +148,7 @@ fn a_write_that_fails_removes_its_temporary_file() {
 /// The reminder shows once per period, never when switched off, and the health says what the status bar shows.
 #[test]
 fn the_reminder_is_quiet_and_follows_a_fake_clock() {
-  let mut settings = BackupSettings { stale_days: 14, ..with_destination() };
+  let mut settings = BackupSettings { stale_days: 14, ..BackupSettings::default() };
   let none = BackupState::default();
   assert!(!reminder_due(&settings, &none, 100 * DAY, false), "nothing to lose yet");
   assert_eq!(health(&settings, &none, 100 * DAY, false), Health::Fine);

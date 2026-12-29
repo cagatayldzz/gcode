@@ -10,7 +10,6 @@ mod backup_schedule;
 mod backup_settings;
 mod backup_state;
 mod crash_log;
-mod destinations;
 mod files;
 mod launch_guard;
 mod leftovers;
@@ -53,13 +52,12 @@ pub use backup_restore::{
   restore as restore_backup, Conflict as RestoreConflict, Conflicts, MissingProject, RestoreOptions, RestoreReport, SectionPreview, TrustReview,
 };
 pub use backup_schedule::{
-  auto_name, check_destination, data_changed_since, due, ensure_space, health, list_automatic, parse_auto_name, prune_automatic, prune_plan,
-  reminder_due, write_atomically, Health, Trigger, CHANGE_DEBOUNCE, RETRY_AFTER_FAILURE,
+  auto_name, backup_dir, data_changed_since, due, ensure_space, health, list_automatic, parse_auto_name, prepare_backup_dir, prune_automatic,
+  prune_plan, reminder_due, write_atomically, Health, Trigger, CHANGE_DEBOUNCE, RETRY_AFTER_FAILURE,
 };
 pub use backup_settings::{BackupSettings, Interval};
 pub use backup_state::BackupState;
 pub use crash_log::{file_stamp, format_report, install_panic_hook, logs_dir, write_report, KEPT_REPORTS};
-pub use destinations::{check_writable, cloud_folders, prepare_cloud_destination, CloudFolder, CloudService};
 pub use environments::{Environments, ProjectEnvironments, DEFAULT_ENVIRONMENT, MAX_VALUE, MAX_VARIABLES};
 pub use files::{read_json, write_atomic, write_if_current, write_json, write_new, write_private, FileVersion};
 pub use inbox::InboxRead;

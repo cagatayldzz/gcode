@@ -1,12 +1,9 @@
-//! What the person chose about automatic backups (`backup_settings.json`): when they run, where they go, how many are kept, what they
-//! contain and whether the app reminds them. It describes this machine (a destination folder exists here, not elsewhere), so it is not part
+//! What the person chose about automatic backups (`backup_settings.json`): when they run, how many are kept, what they
+//! contain and whether the app reminds them. It describes this machine (its schedule suits this computer, not another one), so it is not part
 //! of a backup.
 
 use serde_json::{json, Value};
-use std::{
-  io,
-  path::{Path, PathBuf},
-};
+use std::{io, path::Path};
 
 /// The file in the data folder.
 const FILE: &str = "backup_settings.json";
@@ -51,8 +48,6 @@ pub struct BackupSettings {
   pub keep_weekly: usize,
   /// How many more are kept, the newest of each of this many months.
   pub keep_monthly: usize,
-  /// The folder the backups go to; nothing runs on its own without one.
-  pub destination: Option<PathBuf>,
   /// Seal the secrets into scheduled backups. Needs a backup password kept in the credential store.
   pub include_secrets: bool,
   /// Include the saved versions of edited files (`local-history`).
@@ -72,7 +67,7 @@ pub struct BackupSettings {
 }
 
 impl Default for BackupSettings {
-  /// A weekly timer that does nothing until a destination is chosen, keeping the newest 7, one a week for 4 weeks and one a month for 6.
+  /// A weekly timer, keeping the newest 7, one a week for 4 weeks and one a month for 6.
   fn default() -> Self {
     Self {
       on_quit: false,
@@ -81,7 +76,6 @@ impl Default for BackupSettings {
       keep_newest: 7,
       keep_weekly: 4,
       keep_monthly: 6,
-      destination: None,
       include_secrets: false,
       include_history: false,
       include_recovery: false,
@@ -117,7 +111,6 @@ impl BackupSettings {
       keep_newest: count("keep_newest", default.keep_newest, 200).max(1),
       keep_weekly: count("keep_weekly", default.keep_weekly, 52),
       keep_monthly: count("keep_monthly", default.keep_monthly, 60),
-      destination: root.get("destination").and_then(Value::as_str).filter(|path| !path.is_empty()).map(PathBuf::from),
       include_secrets: flag("include_secrets", default.include_secrets),
       include_history: flag("include_history", default.include_history),
       include_recovery: flag("include_recovery", default.include_recovery),
@@ -138,7 +131,6 @@ impl BackupSettings {
       "keep_newest": self.keep_newest,
       "keep_weekly": self.keep_weekly,
       "keep_monthly": self.keep_monthly,
-      "destination": self.destination.as_ref().map(|path| path.to_string_lossy()),
       "include_secrets": self.include_secrets,
       "include_history": self.include_history,
       "include_recovery": self.include_recovery,

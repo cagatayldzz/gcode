@@ -30,7 +30,8 @@ Everything gCode owns lives in one data directory:
 ├── thumbnails/<hash>/<name>.png   still pictures of attached videos, made once by Quick Look (macOS)
 ├── restore-points/<id>/     what a restore replaced, so it can be undone (see Backup archive)
 ├── backup_state.json        when the last backup was made, its size and place, whether it has a password (never the password)
-├── backup_settings.json     the destination, schedule, retention and options of automatic backups (see backup.md)
+├── backup_settings.json     the schedule, retention and options of automatic backups (see backup.md)
+├── backups/                 the automatic backups (see backup.md)
 ├── extensions.json          the extensions switched on (see Extensions); shared by all profiles
 ├── projects.json            ┐
 ├── accounts.json            ├─ the "default" profile keeps these directly here
@@ -326,7 +327,7 @@ create|verify|restore` runs all of it (the app will call the same functions). Th
 - Paths under the home folder are written as `~/…` (only in the places that hold a path, never in free text), and clone addresses lose any
   user name or token. A restore expands them for the machine it runs on.
 - **Left out on purpose** (`BACKUP_EXCLUDED`): `index/`, `logs/`, the launch markers, `update-failed`, `notifications.json`,
-  `activity.log`, `secret-files/`, `restore-points/`, `backup_state.json` and `backup_settings.json`; `editor-recovery/`, `local-history/` and
+  `activity.log`, `secret-files/`, `restore-points/`, `backup_state.json`, `backup_settings.json` and `backups/`; `editor-recovery/`, `local-history/` and
   `terminal_layouts.json` are carried only when chosen (below). A test lists the data folder and fails
   for a file that no section carries and no exclusion names, so a new file cannot be forgotten.
 - **Environment profiles** hold plain variables. A variable whose name or value looks like a credential is left out of the archive and

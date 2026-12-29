@@ -1,5 +1,5 @@
 //! The rules of automatic backups, kept free of the clock and the screen so a test can drive them: when a backup is due, which old ones
-//! are removed, when the person is reminded, and how an archive reaches a destination folder without a sync client ever seeing half of it.
+//! are removed, when the person is reminded, and how an archive reaches the backup folder without ever being seen half written.
 
 use crate::{backup::Archive, BackupSettings, BackupState};
 use std::{
@@ -16,6 +16,11 @@ pub const CHANGE_DEBOUNCE: u64 = 300;
 
 /// How long after a failed attempt the next one waits, so an unmounted disk is not tried again every minute.
 pub const RETRY_AFTER_FAILURE: u64 = 3_600;
+
+/// The folder of the backups inside the data folder. It is fixed, so there is nothing to choose or lose track of.
+pub fn backup_dir(data_dir: &Path) -> PathBuf {
+  data_dir.join("backups")
+}
 
 /// What made the app consider a backup.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -44,9 +49,6 @@ pub fn parse_auto_name(slug: &str, name: &str) -> Option<u64> {
 
 /// Whether a backup of `reason` is due at `now`. The clock is a parameter, so a test can set it.
 pub fn due(settings: &BackupSettings, state: &BackupState, now: u64, reason: Trigger, changed: bool) -> bool {
-  if settings.destination.is_none() {
-    return false;
-  }
   // After a failure the next try waits, whatever asked for it.
   if state.last_error.is_some() && state.last_attempt.is_some_and(|attempt| now < attempt.saturating_add(RETRY_AFTER_FAILURE)) {
     return false;
@@ -124,17 +126,9 @@ pub fn prune_automatic(dir: &Path, slug: &str, settings: &BackupSettings) -> io:
   Ok(removed)
 }
 
-/// Checks that a destination folder can take a backup: it exists (a disk that is not mounted is never created in its place), is a folder
-/// and accepts a new file. The error says what to do.
-pub fn check_destination(dir: &Path) -> Result<(), String> {
-  match fs::metadata(dir) {
-    Ok(metadata) if metadata.is_dir() => {}
-    Ok(_) => return Err(format!("{} is not a folder.", dir.display())),
-    Err(error) if error.kind() == io::ErrorKind::NotFound => {
-      return Err(format!("{} is not available. Connect the disk or the network folder, or choose another destination.", dir.display()))
-    }
-    Err(error) => return Err(format!("{} cannot be used: {error}", dir.display())),
-  }
+/// Makes the backup folder when it is missing and checks that it accepts a new file. The error says what is wrong.
+pub fn prepare_backup_dir(dir: &Path) -> Result<(), String> {
+  fs::create_dir_all(dir).map_err(|error| format!("{} cannot be made: {error}", dir.display()))?;
   // A file that is made and removed shows whether the folder is writable and has room for it.
   let probe = dir.join(format!(".backup-check-{}", std::process::id()));
   match fs::write(&probe, b"ok") {
@@ -155,12 +149,7 @@ pub fn ensure_space(dir: &Path, needed: u64) -> Result<(), String> {
   let free = fs4::available_space(dir).map_err(unreadable)?;
   let wanted = needed.saturating_add(needed / 10).saturating_add(1024 * 1024);
   if free < wanted {
-    return Err(format!(
-      "{} has {} free and the backup needs about {}. Free some space or choose another destination.",
-      dir.display(),
-      human(free),
-      human(wanted)
-    ));
+    return Err(format!("{} has {} free and the backup needs about {}. Free some space.", dir.display(), human(free), human(wanted)));
   }
   Ok(())
 }

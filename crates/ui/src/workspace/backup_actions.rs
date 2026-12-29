@@ -48,13 +48,8 @@ impl Workspace {
     window.push_notification(note, cx);
   }
 
-  /// Makes a backup now. Without a destination the person is taken to the settings page where one is chosen.
+  /// Makes a backup now.
   pub(super) fn back_up_now(&mut self, _: &crate::BackUpNow, window: &mut Window, cx: &mut Context<Self>) {
-    if ws_storage::BackupSettings::load(&ws_storage::data_dir()).destination.is_none() {
-      window.push_notification(Notification::info(tr("backupChooseDestinationFolder")), cx);
-      self.open_settings_page("Backup", window, cx);
-      return;
-    }
     let Some(service) = BackupService::global(cx) else { return };
     if service.read(cx).running() {
       window.push_notification(Notification::info(tr("backupBackupAlready")), cx);

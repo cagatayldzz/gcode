@@ -29,7 +29,7 @@ credential store (the macOS Keychain). See [Persistence](../../../docs/persisten
 | Update check | GitHub | A request for the latest release. |
 | Assistant update and usage checks | The npm registry; the assistant program's service | A request for the newest version, and for the limits of your account. **Settings → About → Check for updates on launch** turns off the background checks. |
 | Device setup | Google, Adoptium and the providers of the tools | Downloads of the tools you choose to install. |
-| [Backup](../../../docs/backup.md) | The folder you choose; Cloudflare R2 if you set it up | The backup. Secrets are included only sealed under your password. |
+| [Backup](../../../docs/backup.md) | The data directory; Cloudflare R2 if you set it up | The backup. Secrets are included only sealed under your password. |
 | Built-in browser | The pages you open | What a browser sends. |
 
 **Send Feedback…** only opens a filled-in issue in your browser, with the app version and operating system. Nothing is sent until you

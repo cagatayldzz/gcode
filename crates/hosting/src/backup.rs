@@ -10,8 +10,8 @@ use crate::{
 };
 use std::path::{Path, PathBuf};
 use ws_storage::{
-  add_extras, auto_name, check_destination, create_backup, ensure_space, prune_automatic, recover_restores, restore_backup, restore_point_dir,
-  undo_restore, write_atomically, Archive, BackupSettings, BackupState, Conflicts, Extras, RestoreOptions, SECRETS_SECTION,
+  add_extras, auto_name, backup_dir, create_backup, ensure_space, prepare_backup_dir, prune_automatic, recover_restores, restore_backup,
+  restore_point_dir, undo_restore, write_atomically, Archive, BackupSettings, BackupState, Conflicts, Extras, RestoreOptions, SECRETS_SECTION,
 };
 
 /// The machine a command works on: where the data folder and the home folder are and which credential stores hold the secrets.
@@ -146,16 +146,16 @@ pub fn create(env: &Environment, args: &CreateArgs, password: Option<&str>) -> R
 pub enum Scheduled {
   /// A backup was written.
   Written(Created),
-  /// Nothing was written, for a reason that is not a failure of the app (no destination, the folder is offline).
+  /// Nothing was written, for a reason that is not a failure of the app (the folder cannot be written to, the disk is full).
   Skipped(String),
 }
 
-/// Writes one automatic backup into the destination folder of the settings, prunes the old ones the app made, and records the outcome in
+/// Writes one automatic backup into the backup folder, prunes the old ones the app made, and records the outcome in
 /// the backup state. The secrets go in only when the settings ask for them and the password kept for scheduled backups opens them; a
-/// backup without them says so in its notes. A destination that is missing (a disk that is not mounted) is never created: the backup is
-/// skipped and the state says why, once.
+/// backup without them says so in its notes. When the folder cannot be used the backup is skipped and the
+/// state says why, once.
 pub fn scheduled(env: &Environment, settings: &BackupSettings, password: Option<&str>) -> Scheduled {
-  let Some(destination) = settings.destination.clone() else { return Scheduled::Skipped("No destination folder is chosen.".into()) };
+  let folder = backup_dir(&env.data_dir);
   let fail = |reason: String| {
     let mut state = BackupState::load(&env.data_dir);
     state.last_attempt = Some(env.now);
@@ -163,7 +163,7 @@ pub fn scheduled(env: &Environment, settings: &BackupSettings, password: Option<
     let _ = state.save(&env.data_dir);
     Scheduled::Skipped(reason)
   };
-  if let Err(reason) = check_destination(&destination) {
+  if let Err(reason) = prepare_backup_dir(&folder) {
     return fail(reason);
   }
   let args = CreateArgs {
@@ -176,17 +176,17 @@ pub fn scheduled(env: &Environment, settings: &BackupSettings, password: Option<
     Err(reason) => return fail(reason),
   };
   // A full disk is found before anything is written.
-  if let Err(reason) = ensure_space(&destination, assembled.archive.to_text().len() as u64) {
+  if let Err(reason) = ensure_space(&folder, assembled.archive.to_text().len() as u64) {
     return fail(reason);
   }
   let name = auto_name(&ws_product::slug(), env.now);
-  if let Err(error) = write_atomically(&destination, &name, &assembled.archive, &|| {}) {
-    return fail(format!("Could not write the backup to {}: {error}", destination.display()));
+  if let Err(error) = write_atomically(&folder, &name, &assembled.archive, &|| {}) {
+    return fail(format!("Could not write the backup to {}: {error}", folder.display()));
   }
-  let path = destination.join(&name);
+  let path = folder.join(&name);
   remember(env, &path, &assembled);
   // Old automatic backups beyond the retention rules are removed; files the app did not make are never touched.
-  let _ = prune_automatic(&destination, &ws_product::slug(), settings);
+  let _ = prune_automatic(&folder, &ws_product::slug(), settings);
   Scheduled::Written(finished(path, assembled))
 }
 
