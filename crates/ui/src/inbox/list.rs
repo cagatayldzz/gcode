@@ -8,6 +8,7 @@ use crate::{
   menu::{Menu, MenuButton as _, MenuOnRightClick as _},
   strings::{tr, trf},
   theme::{colors, FONT_SIZE, FONT_SIZE_SM},
+  time_periods::row_heading,
 };
 use gpui_kit::component::tag::Tag;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -24,11 +25,21 @@ use gpui_kit::{
   },
   *,
 };
-use std::{collections::HashMap, rc::Rc, sync::Arc};
+use std::{cell::OnceCell, collections::HashMap, rc::Rc, sync::Arc};
 use ws_hosting::Provider;
 
 /// The services an account can be connected to, in the order the page lists them.
 const PROVIDERS: [Provider; 3] = [Provider::GitHub, Provider::GitLab, Provider::AzureDevOps];
+
+/// One row of the list.
+enum ListRow {
+  /// The name of the stretch of time the cards under it last changed in.
+  Heading(&'static str),
+  /// The card of the listed item at this place.
+  Card(usize),
+  /// The button that shows the next page.
+  More,
+}
 
 /// A square button of the column's head, with its name as the tooltip. Its icon is muted, as those of the thread column's are.
 fn header_button(id: &'static str, icon: &'static str, tooltip: &'static str, cx: &App) -> Button {
@@ -116,39 +127,60 @@ impl InboxPage {
         // One row after the last card holds the button, while items are left without a card.
         let cards_shown = visible.len().min(self.shown);
         let left = visible.len() - cards_shown;
-        let count = cards_shown + usize::from(left > 0);
-        let cards = uniform_list(
-          "inbox-list",
-          count,
-          cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
-            // Looked up once for all the cards of this frame.
-            let linked = this.linked(cx);
-            // What a right click on a picked card starts: every picked item that still has work to start.
-            let picked: Rc<Vec<Arc<Entry>>> =
-              Rc::new(visible.iter().filter(|entry| this.picked.contains(&entry.key) && startable(entry, &linked)).cloned().collect());
-            let rows = range.map(|at| match visible.get(at).filter(|_| at < cards_shown) {
-              Some(entry) => this.render_card(entry, &linked, &picked, cx),
-              None => this.render_more(left.min(PAGE), cx),
-            });
-            rows.collect::<Vec<_>>()
+        // The list is ordered by the last change, so a heading goes wherever the stretch of time changes.
+        let zone = jiff::tz::TimeZone::system();
+        let now = jiff::Timestamp::now();
+        let mut rows = Vec::new();
+        let mut heading = "";
+        for (at, entry) in visible.iter().take(cards_shown).enumerate() {
+          let updated = entry.issue.updated.parse::<jiff::Timestamp>().ok().map(|date| date.as_second());
+          let next = row_heading(at, updated, now, &zone);
+          if next != heading {
+            heading = next;
+            rows.push(ListRow::Heading(next));
+          }
+          rows.push(ListRow::Card(at));
+        }
+        if left > 0 {
+          rows.push(ListRow::More);
+        }
+        // The list only has to be told when the number of rows changes: the rows in view are measured anew on every frame.
+        if self.list.item_count() != rows.len() {
+          let top = self.list.logical_scroll_top();
+          self.list.reset(rows.len());
+          self.list.scroll_to(top);
+        }
+        // Looked up once for all the cards of a frame, when the first of them is built.
+        let found = OnceCell::new();
+        let cards = list(
+          self.list.clone(),
+          cx.processor(move |this, ix: usize, _, cx| match rows.get(ix) {
+            Some(ListRow::Heading(title)) => crate::components::list_heading(SharedString::from(format!("inbox-heading-{title}")), title, cx),
+            Some(ListRow::Card(at)) => {
+              let (linked, picked) = found.get_or_init(|| {
+                let linked = this.linked(cx);
+                // What a right click on a picked card starts: every picked item that still has work to start.
+                let picked: Rc<Vec<Arc<Entry>>> =
+                  Rc::new(visible.iter().filter(|entry| this.picked.contains(&entry.key) && startable(entry, &linked)).cloned().collect());
+                (linked, picked)
+              });
+              visible.get(*at).map_or_else(|| div().into_any_element(), |entry| this.render_card(entry, linked, picked, cx).into_any_element())
+            }
+            Some(ListRow::More) => this.render_more(left.min(PAGE), cx).into_any_element(),
+            None => div().into_any_element(),
           }),
         )
-        .track_scroll(&self.scroll)
         .size_full();
-        // The list is ordered by the last change, so it is headed like the thread column's latest ones. The heading stands outside
-        // the list, whose rows all have the height of a card.
-        let heading = crate::components::list_heading("inbox-recent", tr("navRecent"), cx);
         // The bar lies over the list, which keeps its full width.
+        let scrollbar = crate::components::ListScrollbar(self.list.clone());
         column.child(
-          v_flex().flex_1().min_h_0().w_full().child(heading).child(
-            div()
-              .relative()
-              .flex_1()
-              .min_h_0()
-              .w_full()
-              .child(cards)
-              .child(div().id("inbox-list-scrollbar").absolute().inset_0().vertical_scrollbar(&self.scroll)),
-          ),
+          div()
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .child(cards)
+            .child(div().id("inbox-list-scrollbar").absolute().inset_0().vertical_scrollbar(&scrollbar)),
         )
       })
   }

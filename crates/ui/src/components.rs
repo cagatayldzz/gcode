@@ -57,6 +57,18 @@ pub(crate) fn thinking_dots(id: &'static str, color: Hsla) -> impl IntoElement {
   })
 }
 
+/// Three small bars that rise and fall while music plays, as tall as the line of the pill around them.
+pub(crate) fn playing_bars(id: &'static str, color: Hsla) -> impl IntoElement {
+  h_flex().flex_none().size_2p5().items_end().justify_between().with_animation(id, working_animation(8), move |row, delta| {
+    // Each bar starts at its own point of the round, so that they never move as one block.
+    let bars = [0., 0.45, 0.2].map(|start| {
+      let level = 0.5 + 0.5 * ((delta + start) * std::f32::consts::TAU).sin();
+      div().w(rems(0.125)).h(relative(0.3 + 0.7 * level)).rounded_full().bg(color)
+    });
+    row.children(bars)
+  })
+}
+
 /// Words that say what is being done right now, slowly fading out and back in.
 pub(crate) fn working_text(words: impl Into<SharedString>) -> impl IntoElement {
   let words: SharedString = words.into();
@@ -1076,6 +1088,11 @@ pub(crate) fn chip_dot(color: Hsla) -> AnyElement {
 
 /// The heading above a stretch of a side column's list: a small muted name over a line.
 pub(crate) fn list_heading(id: impl Into<ElementId>, title: &'static str, cx: &App) -> AnyElement {
+  tinted_list_heading(id, title, cx.theme().muted_foreground)
+}
+
+/// The same heading with its name in another color, for a stretch that asks for attention.
+pub(crate) fn tinted_list_heading(id: impl Into<ElementId>, title: impl Into<SharedString>, color: Hsla) -> AnyElement {
   v_flex()
     .id(id.into())
     .test_support()
@@ -1085,8 +1102,8 @@ pub(crate) fn list_heading(id: impl Into<ElementId>, title: &'static str, cx: &A
     .py_1p5()
     .gap_1p5()
     .text_xs()
-    .text_color(cx.theme().muted_foreground)
-    .child(Label::new(title).truncate().font_weight(FontWeight::SEMIBOLD))
+    // A label takes the theme's foreground on its own, so the color is set on it and not on the column.
+    .child(Label::new(title.into()).truncate().font_weight(FontWeight::SEMIBOLD).text_color(color))
     .child(Separator::horizontal())
     .into_any_element()
 }

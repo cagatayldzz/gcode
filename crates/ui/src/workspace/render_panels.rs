@@ -522,7 +522,7 @@ impl Workspace {
     }
     // Spotify opens a card beside its button instead of a view of the sidebar.
     if crate::extensions::is_active(crate::spotify::EXTENSION, cx) {
-      buttons.push(cell().child(self.render_spotify_button()).into_any_element());
+      buttons.push(cell().child(self.render_spotify_button(cx)).into_any_element());
     }
     // The tooltip says that a command runs, even when the terminal is hidden or docked below the editor.
     let terminal_active =

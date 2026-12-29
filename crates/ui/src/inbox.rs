@@ -31,6 +31,10 @@ const FRESH: Duration = Duration::from_secs(60);
 /// How many cards the list shows at first, and how many more each press of its last button adds.
 const PAGE: usize = 25;
 
+/// How far beyond the list's edges rows are built ahead, and the height a card is taken to have until it is measured.
+const LIST_OVERDRAW: Pixels = px(200.);
+const CARD_HEIGHT_GUESS: Pixels = px(84.);
+
 /// What the page asks of the window.
 pub(crate) enum InboxEvent {
   /// Start a conversation about an item, in its project.
@@ -71,7 +75,8 @@ pub(crate) struct InboxPage {
   /// What was written under other items and not sent.
   drafts: HashMap<String, String>,
   loaded_at: Option<Instant>,
-  scroll: UniformListScrollHandle,
+  /// The scroll position and row heights of the list, whose headings and cards differ in height.
+  list: ListState,
   _load: Option<Task<()>>,
   _subscriptions: Vec<Subscription>,
 }
@@ -122,7 +127,7 @@ impl InboxPage {
       comment,
       drafts: HashMap::new(),
       loaded_at: None,
-      scroll: UniformListScrollHandle::new(),
+      list: ListState::new(0, ListAlignment::Top, LIST_OVERDRAW).with_uniform_item_height(CARD_HEIGHT_GUESS),
       _load: None,
       _subscriptions: subscriptions,
     }
@@ -213,7 +218,7 @@ impl InboxPage {
   /// Goes back to the first page, at the top, after what is listed was narrowed or widened.
   fn first_page(&mut self) {
     self.shown = PAGE;
-    self.scroll.scroll_to_item(0, ScrollStrategy::Top);
+    self.list.scroll_to(ListOffset::default());
   }
 
   /// Adds the next page of cards. The items were all read already, so nothing is asked of the services.
