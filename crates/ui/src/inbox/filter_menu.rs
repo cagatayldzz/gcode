@@ -79,10 +79,10 @@ impl InboxPage {
     // A row that changes the filter when it is pressed: its mark, its name and, at the right end, a tick while it is chosen.
     let choice = |id: String, mark: AnyElement, words: SharedString, chosen: bool, change: Rc<dyn Fn(&mut Filter)>, cx: &App| {
       let page = page.clone();
-      // The rows of an unfolded group lie on its band, which needs a hover color of its own, as inside a project category.
+      // A chosen row and the row under the pointer share one neutral fill, and the tick tells them apart. The rows of an unfolded
+      // group lie on its band, which needs a fill of its own, as inside a project category.
       let grouped = !matches!(id.as_str(), "inbox-filter-mine" | "inbox-filter-clear");
-      let (selected, selected_hover) = (palette.selected, palette.selected_hover);
-      let hover = if grouped { palette.rail_item_hover } else { palette.hover };
+      let fill = if grouped { palette.rail_item_hover } else { palette.hover };
       h_flex()
         .id(SharedString::from(id))
         .test_support()
@@ -94,8 +94,8 @@ impl InboxPage {
         .items_center()
         .text_size(FONT_SIZE)
         .cursor_pointer()
-        .when(chosen, |row| row.bg(selected))
-        .hover(move |row| row.bg(if chosen { selected_hover } else { hover }))
+        .when(chosen, |row| row.bg(fill))
+        .hover(move |row| row.bg(fill))
         .child(mark)
         .child(Label::new(words).flex_1().min_w_0().truncate())
         .when(chosen, |row| row.child(Icon::new(IconName::Check).size_3p5().flex_none()))
@@ -162,6 +162,8 @@ impl InboxPage {
       }
     }
     band(&mut rows, from, self.open_groups.contains(&Group::Updated));
+    // A line sets each group apart from the one above it, folded or not.
+    rows.push(line());
     // States, types and projects add up.
     let from = rows.len();
     rows.push(head(Group::Status, tr("commonStatus"), cx));
@@ -177,6 +179,7 @@ impl InboxPage {
       }
     }
     band(&mut rows, from, self.open_groups.contains(&Group::Status));
+    rows.push(line());
     let from = rows.len();
     rows.push(head(Group::Type, tr("viewType"), cx));
     if self.open_groups.contains(&Group::Type) {
@@ -201,6 +204,7 @@ impl InboxPage {
     // Projects are only worth choosing between when the list holds several.
     let projects: BTreeMap<String, &Project> = self.entries.iter().map(|entry| (entry.source.project.name(), &entry.source.project)).collect();
     if projects.len() > 1 {
+      rows.push(line());
       let from = rows.len();
       rows.push(head(Group::Projects, tr("commonProjects"), cx));
       if self.open_groups.contains(&Group::Projects) {

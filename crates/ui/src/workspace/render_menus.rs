@@ -153,7 +153,8 @@ impl Workspace {
       let new_branch = {
         let (workspace, suggestion) = (workspace.clone(), query.trim().to_string());
         Button::new("branch-create")
-          .outline()
+          .ghost()
+          .xsmall()
           .label(tr("renderMenusNewBranch"))
           .on_click(move |_, window, cx| workspace.update(cx, |this, cx| this.new_branch(suggestion.clone(), window, cx)))
       };
@@ -161,9 +162,8 @@ impl Workspace {
         .w(MENU_WIDTH)
         .max_h(menu_height)
         .min_h_0()
-        .child(
-          h_flex().flex_none().gap_2().items_center().p_3().child(div().flex_1().child(crate::components::soft_input(&filter, cx))).child(new_branch),
-        )
+        // The same search row as the project menu's and the thread column's, with creating at its end.
+        .child(crate::components::search_row(&filter, cx).child(new_branch))
         // A strip that stays visible while the rows overflow, so that it is clear there are more branches below.
         .child(Self::scrolling_list(
           div().id("branch-list").max_h(list_height).overflow_y_scroll().track_scroll(&self.branch_scroll).child(
