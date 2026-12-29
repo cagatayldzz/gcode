@@ -17,7 +17,8 @@ const WAIT: Duration = Duration::from_secs(30);
 const CODEX_REQUESTS: &str = include_str!("usage_codex.jsonl");
 
 /// When a window starts again, from the words of Claude Code such as `Dec 26 at 7:59pm (Europe/Istanbul)` or `7pm (UTC)`, in seconds
-/// since 1970. A time without a date is the next one after `now`; other words give `None`.
+/// since 1970. A date in another year than the current one names it, as in `Jan 4, 2027 at 3am (UTC)`. A time without a date is
+/// the next one after `now`; other words give `None`.
 pub fn reset_time(text: &str, now: u64) -> Option<u64> {
   let (when, zone) = text.strip_suffix(')')?.split_once(" (")?;
   let zone = jiff::tz::TimeZone::get(zone).ok()?;
@@ -43,13 +44,18 @@ pub fn reset_time(text: &str, now: u64) -> Option<u64> {
       let (month, day) = date.split_once(' ')?;
       let month = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"].iter().position(|name| *name == month)?;
       let month = i8::try_from(month + 1).ok()?;
-      let date = |year: i16| jiff::civil::Date::new(year, month, day.parse().ok()?).ok();
-      let this = at(date(today.year())?)?;
-      // A date that is long past is one of next year.
-      if this + 86_400 * 30 < i64::try_from(now).ok()? {
-        at(date(today.year() + 1)?)?
+      let date = |year: i16, day: &str| jiff::civil::Date::new(year, month, day.parse().ok()?).ok();
+      // A named year is taken as it is; only a date without one has to be placed.
+      if let Some((day, year)) = day.split_once(", ") {
+        at(date(year.parse().ok()?, day)?)?
       } else {
-        this
+        let this = at(date(today.year(), day)?)?;
+        // A date that is long past is one of next year.
+        if this + 86_400 * 30 < i64::try_from(now).ok()? {
+          at(date(today.year() + 1, day)?)?
+        } else {
+          this
+        }
       }
     }
     None => {

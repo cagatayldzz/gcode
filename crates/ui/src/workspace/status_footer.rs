@@ -10,7 +10,7 @@ use crate::{
   assistants::{enabled, Assistant},
   components::CardRequest,
   menu::{DropdownButton, Menu, MenuButton as _},
-  usage_window::{limit_bar, now, passed_share, Answer, FIVE_HOURS, LIMIT_BAR, WEEK},
+  usage_window::{limit_bar, now, passed_share, Answer, FIVE_HOURS, WEEK},
 };
 use gpui_kit::{
   component::{button::ButtonCustomVariant, popover::Popover},
@@ -41,7 +41,8 @@ impl Render for UsageMeter {
   }
 }
 
-/// How thick the bar of the meter under the message box is, in rems: thinner than the popover's, to sit quietly in its row.
+/// How thick the bars of the meter under the message box and of its popover are, in rems: thinner than the usage page's, to sit
+/// quietly.
 const METER_BAR: f32 = 0.25;
 
 /// One limit window of an account, ready to be drawn.
@@ -268,7 +269,7 @@ impl Workspace {
             .flex_1()
             .gap_1()
             .child(h_flex().justify_between().text_color(muted).child(when).child(window.percent()))
-            .child(h_flex().child(window.bar(LIMIT_BAR, cx)))
+            .child(h_flex().child(window.bar(METER_BAR, cx)))
         });
         let ticked = account == chosen;
         let agent = assistant.id.clone();
