@@ -698,11 +698,21 @@ impl Workspace {
               this.set_git_view(GitView::History, cx);
             }
           }))
-          .children([
-            Tab::new().cursor_pointer().label(tr("gitPanelUncommitted")),
-            Tab::new().cursor_pointer().label(tr("gitPanelBranches")),
-            Tab::new().cursor_pointer().label(tr("commonHistory")),
-          ]),
+          // Marks without words keep the switch small; the tooltip and the accessible label still say what each view is.
+          .children(
+            [
+              ("icons/file-diff.svg", tr("gitPanelUncommitted")),
+              ("icons/git-compare-arrows.svg", tr("gitPanelBranches")),
+              ("icons/rotate-ccw-clock.svg", tr("commonHistory")),
+            ]
+            .map(|(icon, name)| {
+              Tab::new()
+                .cursor_pointer()
+                .icon(Icon::empty().path(icon))
+                .aria_label(name)
+                .tooltip(move |window, cx| Tooltip::new(name).build(window, cx))
+            }),
+          ),
       );
     let body = match view {
       GitView::Changes => {

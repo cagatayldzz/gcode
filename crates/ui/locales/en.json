@@ -3177,6 +3177,16 @@
   "spotifyRepeat": "Repeat",
   "spotifyPlayHere": "Play here",
   "spotifyDisconnect": "Disconnect account",
-  "spotifyMinimize": "Minimize player",
-  "spotifyExpand": "Expand player"
+  "spotifyMaximize": "Maximize player",
+  "spotifyRestore": "Restore player",
+  "spotifyLibrary": "Your Library",
+  "spotifyLiked": "Liked Songs",
+  "spotifyFilter": "Search your library",
+  "spotifyRecent": "Recently played",
+  "spotifyTopArtists": "Your top artists",
+  "spotifyTopTracks": "Your top tracks",
+  "spotifyReconnectTitle": "Reconnect to see your library",
+  "spotifyReconnectHint": "Your sign-in does not include reading playlists and listening history.",
+  "spotifyLoadFailed": "Could not load: {}",
+  "spotifyEmptyList": "There is nothing here."
 }

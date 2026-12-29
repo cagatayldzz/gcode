@@ -3177,6 +3177,16 @@
   "spotifyRepeat": "Tekrarla",
   "spotifyPlayHere": "Burada çal",
   "spotifyDisconnect": "Hesap bağlantısını kes",
-  "spotifyMinimize": "Player'ı küçült",
-  "spotifyExpand": "Player'ı büyüt"
+  "spotifyMaximize": "Oynatıcıyı büyüt",
+  "spotifyRestore": "Oynatıcıyı küçült",
+  "spotifyLibrary": "Kitaplığın",
+  "spotifyLiked": "Beğenilen Şarkılar",
+  "spotifyFilter": "Kitaplığında ara",
+  "spotifyRecent": "Son çalınanlar",
+  "spotifyTopArtists": "En çok dinlediğin sanatçılar",
+  "spotifyTopTracks": "En çok dinlediğin parçalar",
+  "spotifyReconnectTitle": "Kitaplığını görmek için yeniden bağlan",
+  "spotifyReconnectHint": "Oturumun, çalma listelerini ve dinleme geçmişini okuma iznini içermiyor.",
+  "spotifyLoadFailed": "Yüklenemedi: {}",
+  "spotifyEmptyList": "Burada bir şey yok."
 }
