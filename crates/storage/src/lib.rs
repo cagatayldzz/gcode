@@ -41,7 +41,8 @@ mod trust;
 mod window;
 
 pub use agents::{
-  AgentAccount, AgentPreferences, AgentProvider, Automation, AutomationRun, DeletedAutomation, Every, RunOutcome, Schedule, ScheduleError,
+  AgentAccount, AgentPreferences, AgentProvider, Automation, AutomationRun, DeletedAutomation, Every, MissingAccount, RunOutcome, Schedule,
+  ScheduleError, OWN_SIGN_IN,
 };
 pub use attachments::{attachments_named_in, remove_old_attachments, remove_unreferenced_attachments, unused_attachments, UNUSED_ATTACHMENT_AGE};
 pub use backup::{
