@@ -4,7 +4,7 @@ use super::{data::Entry, InboxEvent, InboxPage, PAGE};
 use crate::{
   chat::Chat,
   components::avatar_look,
-  inbox_filter::{Filter, ItemState, Since},
+  inbox_filter::{Filter, ItemState},
   menu::{Menu, MenuButton as _, MenuOnRightClick as _},
   strings::{tr, trf},
   theme::{colors, FONT_SIZE, FONT_SIZE_SM},
@@ -25,11 +25,7 @@ use gpui_kit::{
   },
   *,
 };
-use std::{
-  collections::{BTreeSet, HashMap},
-  rc::Rc,
-  sync::Arc,
-};
+use std::{collections::HashMap, rc::Rc, sync::Arc};
 use ws_hosting::Provider;
 
 /// The services an account can be connected to, in the order the page lists them.
@@ -275,7 +271,7 @@ impl InboxPage {
   }
 
   /// Changes the filter. Closed items are only asked of the service once they are listed, so that may take a new request.
-  fn choose(&mut self, change: impl FnOnce(&mut Filter), cx: &mut Context<Self>) {
+  pub(super) fn choose(&mut self, change: impl FnOnce(&mut Filter), cx: &mut Context<Self>) {
     let closed = self.filter.wants_closed();
     change(&mut self.filter);
     self.first_page();
@@ -283,20 +279,6 @@ impl InboxPage {
       self.ask_again(cx);
     }
     cx.notify();
-  }
-
-  /// The filter button with its choices. The system's menu closes at each choice, as that of the thread column does; several are
-  /// made by opening it again.
-  fn filter_menu(&self, button: Button, cx: &mut Context<Self>) -> impl IntoElement {
-    let page = cx.entity().downgrade();
-    button.native_dropdown_menu(move |menu, window, cx| {
-      let Some(entity) = page.upgrade() else { return menu };
-      // Copied out, since building the submenus needs the app mutably.
-      let inbox = entity.read(cx);
-      let filter = inbox.filter.clone();
-      let projects: BTreeSet<String> = inbox.entries.iter().map(|entry| entry.source.project.name()).collect();
-      filter_choices(menu, &filter, projects, page.clone(), window, cx)
-    })
   }
 
   /// The row under the last card, whose button shows the next `next` items.
@@ -422,60 +404,6 @@ impl InboxPage {
     // No line parts the cards: the room around them does, and the wrapper keeps the fill of a card inset and rounded.
     div().id(SharedString::from(entry.key.clone())).w_full().px_2().py_0p5().child(card.native_context_menu(menu, cx))
   }
-}
-
-/// The rows of the filter menu: ticks for the choices that add up and for the age, of which one holds. Each kind of choice has a
-/// submenu of its own, so that the menu stays short however many projects there are.
-fn filter_choices(menu: Menu, filter: &Filter, projects: BTreeSet<String>, page: WeakEntity<InboxPage>, window: &mut Window, cx: &mut App) -> Menu {
-  let row = |words: SharedString, chosen: bool, apply: Rc<dyn Fn(&mut Filter)>| {
-    let page = page.clone();
-    PopupMenuItem::new(words).checked(chosen).on_click(move |_, _, cx| {
-      let _ = page.update(cx, |this, cx| this.choose(|filter| apply(filter), cx));
-    })
-  };
-  let menu = menu
-    .item(row(tr("viewAssignedToMe").into(), filter.assigned_to_me, Rc::new(|filter| filter.assigned_to_me = !filter.assigned_to_me)))
-    .separator()
-    .submenu(tr("toolUpdateCardUpdated"), window, cx, |menu, _, _| {
-      [
-        (Since::Any, tr("inboxAnyTime")),
-        (Since::Day, tr("navigatorSessionsToday")),
-        (Since::Week, tr("navLast7Days")),
-        (Since::Month, tr("filterLast30Days")),
-      ]
-      .into_iter()
-      .fold(menu, |menu, (since, words)| menu.item(row(words.into(), filter.since == since, Rc::new(move |filter| filter.since = since))))
-    })
-    .submenu(tr("commonStatus"), window, cx, |menu, _, _| {
-      [
-        (ItemState::Open, tr("commonOpen")),
-        (ItemState::Draft, tr("viewDraft")),
-        (ItemState::Closed, tr("viewClosed")),
-        (ItemState::Merged, tr("viewMerged")),
-      ]
-      .into_iter()
-      .fold(menu, |menu, (state, words)| {
-        menu.item(row(words.into(), filter.states.contains(&state), Rc::new(move |filter| filter.toggle_state(state))))
-      })
-    })
-    .submenu(tr("viewType"), window, cx, |menu, _, _| {
-      menu.item(row(tr("commonIssues").into(), filter.issues, Rc::new(|filter| filter.issues = !filter.issues))).item(row(
-        tr("inboxPullRequests").into(),
-        filter.pulls,
-        Rc::new(|filter| filter.pulls = !filter.pulls),
-      ))
-    });
-  let menu = if projects.len() > 1 {
-    menu.submenu(tr("commonProjects"), window, cx, |menu, _, _| {
-      projects.iter().fold(menu, |menu, project| {
-        let name = project.clone();
-        menu.item(row(project.clone().into(), filter.projects.contains(project), Rc::new(move |filter| filter.toggle_project(&name))))
-      })
-    })
-  } else {
-    menu
-  };
-  menu.separator().item(row(tr("viewClearFilters").into(), false, Rc::new(|filter| *filter = Filter::default())))
 }
 
 /// Whether a conversation can be started for the item: it is still open and has none yet.

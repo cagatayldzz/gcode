@@ -3,6 +3,7 @@
 
 pub(crate) mod data;
 mod detail;
+mod filter_menu;
 mod list;
 
 use crate::{chat::Chat, inbox_filter::Filter, settings::SettingsModel, strings::tr, workspace::Workspace};
@@ -55,6 +56,8 @@ pub(crate) struct InboxPage {
   read: InboxRead,
   read_file: PathBuf,
   filter: Filter,
+  /// The groups of the filter panel that are unfolded; all start folded, so that the panel opens short.
+  open_groups: HashSet<filter_menu::Group>,
   /// Only the items of this service, when one is chosen.
   provider: Option<Provider>,
   search: Entity<InputState>,
@@ -109,6 +112,7 @@ impl InboxPage {
       read: InboxRead::load(&read_file),
       read_file,
       filter: Filter::default(),
+      open_groups: HashSet::new(),
       provider: None,
       search,
       selected: None,
