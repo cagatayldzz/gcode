@@ -100,7 +100,8 @@ holds what knows nothing of the interface: sign-in, the Web API calls and the pl
 - **Sound**: Spotify's Web Playback SDK runs in a one-point web view of the window, loaded from a loopback page so that protected media
   playback is available. The window is a Spotify Connect device named after the product. Premium only, macOS only.
 - **Lifetime**: the view is made when the card is first opened and lasts with the window; closing the card does not stop the music.
-  Switching the extension off drops it. Each window has its own player, and Spotify plays on one device at a time.
+  While a track is known, a smaller player stands under the list of
+  threads; it can be collapsed to one row, which is remembered in `preferences.json`. Switching the extension off drops it. Each window has its own player, and Spotify plays on one device at a time.
 
 Planned next: seeking on the progress bar, playlists and search, and Linux and Windows once their web views are tried.
 

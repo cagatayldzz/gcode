@@ -33,6 +33,23 @@ impl RenderOnce for RailTrigger {
 }
 
 impl Workspace {
+  /// The player at the foot of the list of threads, while the extension is on and a track is known.
+  pub(super) fn render_mini_player(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    if !crate::extensions::is_active(crate::spotify::EXTENSION, cx) {
+      return None;
+    }
+    let collapsed = self.settings.read(cx).preferences.spotify_mini_collapsed;
+    let settings = self.settings.clone();
+    // The choice is a setting, so it is the same in the next window and at the next start.
+    let toggle = move |cx: &mut App| {
+      settings.update(cx, |model, cx| {
+        model.preferences.spotify_mini_collapsed = !collapsed;
+        cx.notify();
+      });
+    };
+    self.spotify.update(cx, |player, cx| player.mini(collapsed, toggle, cx))
+  }
+
   /// The button with its card, and the mark over its corner while music plays.
   pub(super) fn render_spotify_button(&self, cx: &App) -> impl IntoElement {
     let (player, content) = (self.spotify.clone(), self.spotify.clone());

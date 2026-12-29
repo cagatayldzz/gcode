@@ -3,6 +3,7 @@
 
 use crate::menu::MenuButton as _;
 use crate::strings::{tr, translate, trf, Locale};
+use crate::time_periods::row_heading;
 use crate::{
   agent_settings::update_agents,
   assistants::{enabled, Assistant},
@@ -550,52 +551,9 @@ impl Render for AutomationForm {
   }
 }
 
-/// The groups the list is parted into, in the order they are shown.
-#[derive(Clone, Copy, PartialEq)]
-enum Group {
-  Running,
-  Scheduled,
-  Paused,
-  Completed,
-}
-
-// Which group an automation belongs to, and what the group is called.
-impl Group {
-  /// All groups, in the order of the list.
-  const ALL: [Self; 4] = [Self::Running, Self::Scheduled, Self::Paused, Self::Completed];
-
-  /// The group of an automation; one that is running is listed as such, whatever its schedule says.
-  fn of(automation: &Automation) -> Self {
-    if matches!(automation.runs.last().map(|run| &run.outcome), Some(RunOutcome::Running)) {
-      Self::Running
-    } else if automation.completed {
-      Self::Completed
-    } else if !automation.enabled {
-      Self::Paused
-    } else {
-      Self::Scheduled
-    }
-  }
-
-  /// The heading shown above the group.
-  fn title(self) -> &'static str {
-    match self {
-      Self::Running => tr("commonRunning"),
-      Self::Scheduled => tr("autoScheduled"),
-      Self::Paused => tr("automationsPagePaused"),
-      Self::Completed => tr("commonCompleted"),
-    }
-  }
-
-  /// The name in the id of the heading; it does not change with the language of the interface.
-  fn id(self) -> &'static str {
-    match self {
-      Self::Running => "automation-group-running",
-      Self::Scheduled => "automation-group-scheduled",
-      Self::Paused => "automation-group-paused",
-      Self::Completed => "automation-group-completed",
-    }
-  }
+/// Whether the latest run of an automation is still going, whatever its schedule says.
+fn is_running(automation: &Automation) -> bool {
+  matches!(automation.runs.last().map(|run| &run.outcome), Some(RunOutcome::Running))
 }
 
 /// The mark of how a run went, with the icons and colors of the thread list; without a run it is a muted clock.
@@ -908,7 +866,8 @@ impl AutomationsPage {
     // A failure is shown until a later run succeeds, so that a run nobody watched is not missed.
     let failed = matches!(outcome, Some(RunOutcome::Failed(_)));
     let project = projects.iter().find(|(path, _)| *path == automation.project).map_or(tr("autoProjectNotListed"), |(_, name)| name.as_str());
-    // A paused or finished one is told by its group, so the line says how often it was meant to run instead.
+    // A paused or finished one has no next run, so the line says so and how often it was meant to run.
+    let state = if automation.completed { Some(tr("commonCompleted")) } else { (!automation.enabled).then(|| tr("automationsPagePaused")) };
     let next = if automation.enabled && !automation.completed { next_run_label(automation) } else { tr(schedule_label(automation)).to_string() };
     let title = h_flex()
       .gap_2()
@@ -923,6 +882,7 @@ impl AutomationsPage {
       .child(div().size_4().flex().flex_none().items_center().justify_center().child(self.project_mark(&automation.project, cx)))
       .child(div().min_w_0().truncate().child(project.to_string()))
       .when(failed, |line| line.child(div().flex_none().text_color(cx.theme().danger).child(tr("commonFailed"))))
+      .children(state.map(|state| div().flex_none().child(state)))
       // The times of all rows end at one edge, so that they can be compared down the list.
       .child(div().flex_1())
       .child(div().flex_none().child(next));
@@ -948,8 +908,8 @@ impl AutomationsPage {
     div().flex_none().w_full().px_2().py_0p5().child(card).into_any_element()
   }
 
-  /// The left column, laid out as the thread column is: the search field, the button for a new automation and the saved ones
-  /// under their groups.
+  /// The left column, laid out as the thread column is: the search field, the button for a new automation and the saved ones,
+  /// what runs first and the rest under the time of their latest run.
   fn render_list(&self, automations: &[Automation], projects: &[(PathBuf, String)], cx: &mut Context<Self>) -> impl IntoElement {
     let palette = colors(cx);
     let muted = cx.theme().muted_foreground;
@@ -976,16 +936,23 @@ impl AutomationsPage {
       .child(div().flex_1().min_w_0().child(Input::new(&self.search).appearance(false)));
     let query = self.search.read(cx).value().trim().to_lowercase();
     let found: Vec<&Automation> = automations.iter().filter(|automation| automation.name.to_lowercase().contains(&query)).collect();
+    let (running, mut others): (Vec<&Automation>, Vec<&Automation>) = found.into_iter().partition(|automation| is_running(automation));
+    // The days are those of the user's clock. One that never ran is new rather than old, so it counts as of now.
+    let zone = jiff::tz::TimeZone::system();
+    let now = jiff::Timestamp::now();
+    let ran = |automation: &Automation| automation.runs.last().map_or(now.as_second(), |run| i64::try_from(run.started).unwrap_or(i64::MAX));
+    others.sort_by_key(|automation| std::cmp::Reverse(ran(automation)));
+    let running = running.into_iter().map(|automation| (tr("commonRunning"), automation));
+    let others = others.into_iter().enumerate().map(|(at, automation)| (row_heading(at, Some(ran(automation)), now, &zone), automation));
     let mut rows = Vec::new();
-    for group in Group::ALL {
-      let mut members = found.iter().filter(|automation| Group::of(automation) == group).peekable();
-      // A group with nothing in it has no heading.
-      if members.peek().is_some() {
-        rows.push(list_heading(group.id(), group.title(), cx));
+    let mut heading = "";
+    for (next, automation) in running.chain(others) {
+      // A heading goes wherever the stretch of the list changes.
+      if next != heading {
+        heading = next;
+        rows.push(list_heading(SharedString::from(format!("automation-group-{next}")), next, cx));
       }
-      for automation in members {
-        rows.push(self.list_item(automation, marked.as_ref() == Some(&automation.id), projects, cx));
-      }
+      rows.push(self.list_item(automation, marked.as_ref() == Some(&automation.id), projects, cx));
     }
     let none = rows.is_empty().then(|| {
       let said = if automations.is_empty() { tr("autoNoAutomationsYet") } else { tr("autoNoMatching") };

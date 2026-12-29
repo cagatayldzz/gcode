@@ -33,6 +33,7 @@ fn preferences_survive_a_save_and_load() {
     auto_save: true,
     preview_editors: false,
     devices_ready: true,
+    spotify_mini_collapsed: true,
     commit_instructions: Some("Be brief.".into()),
     branch_after_turn: true,
     merge_after_turn: true,

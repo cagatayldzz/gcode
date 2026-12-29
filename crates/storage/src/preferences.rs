@@ -251,6 +251,8 @@ pub struct Preferences {
   pub preview_editors: bool,
   /// The one-time setup of the device pane (simulators and emulators) was completed.
   pub devices_ready: bool,
+  /// The player under the list of threads is shown as one slim row.
+  pub spotify_mini_collapsed: bool,
   /// The instructions the commit message generator follows besides its rules; `None` is the built-in text, `Some("")` none at all.
   pub commit_instructions: Option<String>,
   /// Commit what a conversation changed to its own branch whenever a turn ends.
@@ -325,6 +327,7 @@ impl Default for Preferences {
       auto_save: false,
       preview_editors: true,
       devices_ready: false,
+      spotify_mini_collapsed: false,
       commit_instructions: None,
       branch_after_turn: false,
       merge_after_turn: false,
@@ -408,6 +411,7 @@ impl Preferences {
       auto_save: root.get("auto_save").and_then(Value::as_bool).unwrap_or(false),
       preview_editors: root.get("preview_editors").and_then(Value::as_bool).unwrap_or(true),
       devices_ready: root.get("devices_ready").and_then(Value::as_bool).unwrap_or(false),
+      spotify_mini_collapsed: root.get("spotify_mini_collapsed").and_then(Value::as_bool).unwrap_or(false),
       commit_instructions: root.get("commit_instructions").and_then(Value::as_str).map(str::to_owned),
       branch_after_turn: root.get("branch_after_turn").and_then(Value::as_bool).unwrap_or(false),
       merge_after_turn: root.get("merge_after_turn").and_then(Value::as_bool).unwrap_or(false),
@@ -475,6 +479,7 @@ impl Preferences {
       "auto_save": self.auto_save,
       "preview_editors": self.preview_editors,
       "devices_ready": self.devices_ready,
+      "spotify_mini_collapsed": self.spotify_mini_collapsed,
       "commit_instructions": self.commit_instructions,
       "branch_after_turn": self.branch_after_turn,
       "merge_after_turn": self.merge_after_turn,

@@ -59,7 +59,7 @@ pub(crate) struct Spotify {
   link: Entity<InputState>,
   /// Receives what the page reports, for as long as the page lives.
   messages: Task<()>,
-  /// Moves the progress bar while the card is open.
+  /// Moves the progress bars for as long as the page lives.
   tick: Task<()>,
 }
 
@@ -108,23 +108,6 @@ impl Spotify {
 
   /// Follows the card opening and closing. The first opening reads the stored sign-in and starts the player.
   pub(crate) fn set_open(&mut self, open: bool, window: &mut Window, cx: &mut Context<Self>) {
-    // Only the open card needs its progress bar to move.
-    self.tick = match open {
-      true => cx.spawn(async move |this, cx| loop {
-        cx.background_executor().timer(Duration::from_secs(1)).await;
-        if this
-          .update(cx, |this, cx| {
-            if this.playing() {
-              cx.notify()
-            }
-          })
-          .is_err()
-        {
-          break;
-        }
-      }),
-      false => Task::ready(()),
-    };
     if !open {
       return;
     }
@@ -163,6 +146,18 @@ impl Spotify {
       Ok(web) => {
         self.web = Some(web);
         self.error = None;
+        // The player under the list of threads is on screen while the card is closed, so the position moves whenever music plays.
+        self.tick = cx.spawn(async move |this, cx| loop {
+          cx.background_executor().timer(Duration::from_secs(1)).await;
+          let alive = this.update(cx, |this, cx| {
+            if this.playing() {
+              cx.notify()
+            }
+          });
+          if alive.is_err() {
+            break;
+          }
+        });
         self.messages = cx.spawn(async move |this, cx| {
           while let Some(text) = receiver.next().await {
             if this.update(cx, |this, cx| this.receive(&text, cx)).is_err() {
@@ -262,7 +257,7 @@ impl Spotify {
   }
 
   /// Whether something is playing here.
-  fn playing(&self) -> bool {
+  pub(crate) fn playing(&self) -> bool {
     self.track.as_ref().is_some_and(|(track, _)| track.playing)
   }
 
@@ -385,6 +380,7 @@ impl Spotify {
   fn sign_out(&mut self, cx: &mut Context<Self>) {
     self.web = None;
     self.messages = Task::ready(());
+    self.tick = Task::ready(());
     self.device = None;
     self.track = None;
     self.cover = Default::default();
@@ -403,6 +399,7 @@ impl Spotify {
     }
     self.web = None;
     self.messages = Task::ready(());
+    self.tick = Task::ready(());
     self.device = None;
     self.track = None;
     cx.notify();

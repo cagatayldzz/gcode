@@ -43,6 +43,7 @@ impl Workspace {
       .child(crate::components::scrolling_row(list, &self.navigator_scroll, "navigator-scrollbar", cx))
       // Under the list, so that it stays in view however far the sessions are scrolled.
       .children(self.render_tool_update_card(cx))
+      .children(self.render_mini_player(cx))
   }
 
   /// What the column shows when no thread is listed: the reason (nothing archived, a search or project without a match, no thread yet)
