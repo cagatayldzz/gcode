@@ -1,7 +1,7 @@
-//! The Privacy, Computer use and AppSnap pages, and the cards of the General page about quitting and the app's own files.
+//! The cards of the Privacy, Computer use and AppSnap pages, and those of the General page about quitting and the app's own files.
 
 use super::look::{badge, empty, tile, Mark};
-use super::{card, plain_row, row, section, Page, SettingsWindow};
+use super::{card, plain_row, row, Page, SettingsWindow};
 use crate::strings::{tr, trf};
 use crate::theme::{colors, FONT_SIZE_SM};
 use gpui_kit::{
@@ -9,7 +9,7 @@ use gpui_kit::{
     button::{Button, ButtonVariants as _},
     h_flex,
     label::Label,
-    v_flex, Sizable as _,
+    Sizable as _,
   },
   *,
 };
@@ -47,8 +47,8 @@ impl SettingsWindow {
       .collect()
   }
 
-  /// Build the page about controlling the desktop. Assistants cannot do it yet, and the page says so.
-  pub(super) fn computer_use(&self, cx: &mut Context<Self>) -> impl IntoElement {
+  /// What controlling the desktop can do today. Assistants cannot do it yet, and the card says so.
+  pub(super) fn computer_state_card(&self, cx: &App) -> Div {
     let palette = colors(cx);
     let state = h_flex()
       .gap_3()
@@ -57,14 +57,17 @@ impl SettingsWindow {
       .child(tile("icons/monitor.svg", cx))
       .child(div().flex_1().min_w_0().text_size(FONT_SIZE_SM).text_color(palette.text_secondary).child(tr("computerNotYet")))
       .child(badge(tr("computerNotAvailable"), cx));
-    v_flex()
-      .gap_8()
-      .child(card(&palette, vec![state]))
-      .child(section(tr("systemPermissions"), card(&palette, self.permission_rows(&PERMISSIONS, cx))))
+    card(&palette, vec![state])
   }
 
-  /// Build the page that pictures a window of another application for a conversation.
-  pub(super) fn app_snap(&self, cx: &mut Context<Self>) -> impl IntoElement {
+  /// The system permissions controlling the desktop needs.
+  pub(super) fn computer_permissions_card(&self, cx: &App) -> Div {
+    let palette = colors(cx);
+    card(&palette, self.permission_rows(&PERMISSIONS, cx))
+  }
+
+  /// The button that pictures a window of another application for a conversation.
+  pub(super) fn app_snap_card(&self, cx: &App) -> Div {
     let palette = colors(cx);
     let workspace = self.workspace.clone();
     let capture = Button::new("capture-window")
@@ -72,17 +75,20 @@ impl SettingsWindow {
       .primary()
       .label(tr("appSnapCapture"))
       .on_click(move |_, window, cx| workspace.update(cx, |workspace, cx| workspace.capture_window(window, cx)));
-    v_flex()
-      .gap_8()
-      .child(card(&palette, vec![row("icons/camera.svg", tr("appSnapWindow"), tr("appSnapHint"), capture, cx)]))
-      .child(section(tr("systemPermissions"), card(&palette, self.permission_rows(&PERMISSIONS[1..], cx))))
+    card(&palette, vec![row("icons/camera.svg", tr("appSnapWindow"), tr("appSnapHint"), capture, cx)])
   }
 
-  /// Build the page about what leaves the computer and what assistants inherit.
-  pub(super) fn privacy(&self, cx: &mut Context<Self>) -> impl IntoElement {
+  /// The system permission picturing a window needs.
+  pub(super) fn app_snap_permissions_card(&self, cx: &App) -> Div {
+    let palette = colors(cx);
+    card(&palette, self.permission_rows(&PERMISSIONS[1..], cx))
+  }
+
+  /// What leaves the computer.
+  pub(super) fn network_card(&self, cx: &App) -> Div {
     let palette = colors(cx);
     let preferences = self.store.preferences(cx);
-    let network = card(
+    card(
       &palette,
       vec![
         plain_row("icons/eye-off.svg", tr("privacyAnalytics"), badge(tr("privacyNoneCollected"), cx), cx),
@@ -96,7 +102,13 @@ impl SettingsWindow {
           cx,
         ),
       ],
-    );
+    )
+  }
+
+  /// The environment variables assistants inherit.
+  pub(super) fn inherited_card(&self, cx: &App) -> Div {
+    let palette = colors(cx);
+    let preferences = self.store.preferences(cx);
     let inherited = preferences.agent_environment.iter().map(|name| {
       let (store, removed) = (self.store.clone(), name.clone());
       let button =
@@ -117,18 +129,19 @@ impl SettingsWindow {
     if environment.is_empty() {
       environment.push(div().child(empty("icons/braces.svg", tr("privacyNoVariables"), cx)));
     }
-    let access = card(
+    card(&palette, environment)
+  }
+
+  /// The ways to the pages that say what projects and programs may reach.
+  pub(super) fn access_card(&self, cx: &mut Context<Self>) -> Div {
+    let palette = colors(cx);
+    card(
       &palette,
       vec![
         row("icons/shield-check.svg", tr("privacyTrust"), tr("settingsProjectsTrust"), self.page_link("privacy-trust", Page::Trust, cx), cx),
         row("icons/lock-keyhole.svg", tr("commonSecrets"), tr("settingsPasswordsKeys"), self.page_link("privacy-secrets", Page::Secrets, cx), cx),
       ],
-    );
-    v_flex()
-      .gap_8()
-      .child(section(tr("privacyNetwork"), network))
-      .child(section(tr("privacyInherited"), card(&palette, environment)))
-      .child(section(tr("privacyAccess"), access))
+    )
   }
 
   /// The choice about leaving the app, shown on the General page.

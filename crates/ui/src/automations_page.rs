@@ -21,7 +21,9 @@ use gpui_kit::{
     input::{Input, InputState, TextareaState},
     label::Label,
     menu::PopupMenuItem,
+    stepper::{Stepper, StepperItem},
     switch::Switch,
+    time_field::{TimeField, TimeFieldState},
     v_flex, ActiveTheme as _, Disableable as _, Icon, IconName, Selectable as _, Sizable as _, WindowExt as _,
   },
   *,
@@ -142,6 +144,15 @@ fn field(title: &'static str, control: impl IntoElement) -> Div {
   v_flex().gap_1().min_w_0().child(Label::new(title).text_size(FONT_SIZE_SM).font_weight(FontWeight::SEMIBOLD)).child(control)
 }
 
+/// One step of the task: its icon on the line, and beside it the title over the control.
+fn step(icon: &'static str, title: &'static str, control: impl IntoElement) -> StepperItem {
+  // A step is only as wide as its content unless stretched, and the control has to take the room beside the icon.
+  StepperItem::new()
+    .icon(Icon::empty().path(icon))
+    .items_stretch()
+    .child(v_flex().flex_1().min_w_0().gap_2().text_size(FONT_SIZE).child(Label::new(title).font_weight(FontWeight::SEMIBOLD)).child(control))
+}
+
 /// A titled group of the editor's controls inside one bordered box.
 fn section(title: &'static str, palette: &Colors, content: impl IntoElement) -> Div {
   v_flex()
@@ -166,7 +177,7 @@ struct AutomationForm {
   projects: Vec<(PathBuf, String)>,
   name: Entity<InputState>,
   prompt: Entity<TextareaState>,
-  time: Entity<InputState>,
+  time: Entity<TimeFieldState>,
   project: PathBuf,
   agent: String,
   repeat: bool,
@@ -194,14 +205,6 @@ impl AutomationForm {
     }
   }
 
-  /// The time written, as hours and minutes of the day.
-  fn written_time(&self, cx: &App) -> Option<(i8, i8)> {
-    let text = self.time.read(cx).value();
-    let (hour, minute) = text.trim().split_once(':')?;
-    let (hour, minute) = (hour.parse::<i8>().ok()?, minute.parse::<i8>().ok()?);
-    ((0..24).contains(&hour) && (0..60).contains(&minute)).then_some((hour, minute))
-  }
-
   /// Fills the name, the instructions and the frequency from a ready-made task.
   fn apply(&mut self, template: Template, window: &mut Window, cx: &mut Context<Self>) {
     self.name.update(cx, |name, cx| name.set_value(tr(&template.name).to_string(), window, cx));
@@ -216,12 +219,9 @@ impl AutomationForm {
     let now = since_epoch();
     let every = if self.repeat { self.every } else { Every::Day };
     let mut automation = self.original.clone().unwrap_or_else(|| Automation { id: now.as_nanos().to_string(), enabled: true, ..Default::default() });
-    // One that repeats within a day counts from now and has no time to write.
-    let written = self.written_time(cx);
-    if written.is_none() && !(self.repeat && every.within_day()) {
-      return Err(tr("autoWriteTimeHours"));
-    }
-    let (hour, minute) = written.unwrap_or_default();
+    // The field always holds a time of the day; one that repeats within a day counts from now and does not look at it.
+    let time = self.time.read(cx).time();
+    let (hour, minute) = (time.hour(), time.minute());
     let schedule = Schedule { once: !self.repeat, every, hour, minute, weekday: self.weekday, zone: automation.zone.clone() };
     // The schedule starts over only when it was changed; an edit of the words leaves the next run where it was.
     automation.set_schedule(now.as_secs(), &schedule).map_err(|_| tr("autoWorkOutFirstFailed"))?;
@@ -262,7 +262,19 @@ impl AutomationForm {
         .child(h_flex().w_full().gap_2().items_center().child(icon_tile(template.icon.clone(), None, palette)).child(words))
         .on_click(cx.listener(move |this, _, window, cx| this.apply(template.clone(), window, cx)))
     });
-    Some(field(tr("autoStartTemplate"), div().grid().grid_cols(3).gap_2().children(cards)))
+    Some(div().grid().grid_cols(3).gap_2().children(cards))
+  }
+
+  /// The task as numbered steps under each other: a ready-made one to start from, if offered, then its name and instructions.
+  fn render_steps(&self, templates: Option<Div>, cx: &App) -> Stepper {
+    // The steps fill up to the first field that is still empty; with both written, all of them are filled.
+    let unnamed = self.name.read(cx).value().trim().is_empty();
+    let offered = usize::from(templates.is_some());
+    let current = offered + usize::from(!unnamed);
+    let templates = templates.map(|cards| step("icons/layout-template.svg", tr("autoStartTemplate"), cards).pb_6());
+    let name = step("icons/type.svg", tr("commonName"), soft_input(&self.name, cx)).pb_6();
+    let prompt = step("icons/text-align-start.svg", tr("autoInstructions"), soft_textarea(&self.prompt, cx).h(rems(12.)));
+    Stepper::new("automation-steps").vertical().selected_index(current).items(templates.into_iter().chain([name, prompt]))
   }
 
   /// How often, then the day and the time where they mean something for that choice, then when that makes it run next. The
@@ -281,7 +293,9 @@ impl AutomationForm {
       let set_day = Self::setter(cx, |this, value| this.weekday = value);
       choice_button("automation-weekday", "icons/calendar-days.svg", days, self.weekday, set_day)
     });
-    let time = (!self.repeat || !self.every.within_day()).then(|| soft_input(&self.time, cx).small());
+    // The Kit's time field, with the soft fill and border of the form's other fields.
+    let time = (!self.repeat || !self.every.within_day())
+      .then(|| TimeField::new(&self.time).small().bg(crate::theme::raised(palette.surface_alt, cx)).border_color(palette.border));
     let next = match self.scheduled(cx) {
       Ok(automation) => {
         let mut said = next_run_label(&automation);
@@ -401,13 +415,9 @@ impl Render for AutomationForm {
           .disabled(missing.is_some())
           .on_click(cx.listener(|this, _, window, cx| this.save(window, cx))),
       );
-    let task = v_flex()
-      .gap_3()
-      .child(field(tr("commonName"), soft_input(&self.name, cx)))
-      .child(field(tr("autoInstructions"), soft_textarea(&self.prompt, cx).h(rems(12.))));
     let schedule = v_flex().gap_3().child(self.render_schedule(cx)).children(same);
     // The task is written in a column of readable width in the middle of the room left of the settings.
-    let written = v_flex().w_full().max_w(rems(48.)).mx_auto().p_6().gap_6().children(templates).child(section(tr("commonTask"), &palette, task));
+    let written = v_flex().w_full().max_w(rems(48.)).mx_auto().p_6().child(self.render_steps(templates, cx));
     // Who runs it and when stay in a column of fixed width at the right. Each column scrolls on its own under the header.
     let settings =
       v_flex().id("automation-settings").w_80().flex_none().h_full().overflow_y_scroll().border_l_1().border_color(palette.border).child(
@@ -574,13 +584,19 @@ impl AutomationsPage {
     let saved = original.clone().unwrap_or_default();
     // The time and the day shown are those of the next run, on the clock of the automation's zone.
     let next = original.as_ref().and_then(Automation::wall);
-    let time = next.map_or_else(|| "09:00".to_string(), |(hour, minute, _)| format!("{hour:02}:{minute:02}"));
+    // A new automation starts at nine in the morning.
+    let (hour, minute) = next.map_or((9, 0), |(hour, minute, _)| (hour, minute));
     let weekday = next.map_or(0, |(.., day)| day);
     let projects = self.projects(cx);
     let store = self.store.clone();
     let name = cx.new(|cx| InputState::new(window, cx).placeholder(tr("autoAutomationTitle")).default_value(saved.name.clone()));
     let prompt = cx.new(|cx| TextareaState::new(window, cx).placeholder(tr("autoShouldAgentEach")).default_value(saved.prompt.clone()));
-    let time = cx.new(|cx| InputState::new(window, cx).placeholder("09:00").default_value(time));
+    let time = cx.new(|cx| {
+      let mut state = TimeFieldState::new(window, cx);
+      // Setting the time here emits no change event, so opening the editor does not count as an edit.
+      state.set_time(jiff::civil::time(hour, minute, 0, 0), window, cx);
+      state
+    });
     let focused = name.clone();
     let form = cx.new(|cx| AutomationForm {
       _subscriptions: vec![

@@ -1,15 +1,11 @@
-//! The General page (language and notifications), the Editor page (saving and what is shown beside the text), the Terminal page and
-//! the Commits page, each as titled cards of rows.
+//! The cards of the General page (language, notifications and power), the Editor page, the Terminal page and the Commits page.
 
 use super::look::Mark;
-use super::{card, row, section, SettingsWindow};
+use super::{card, row, SettingsWindow};
 use crate::components::choice_menu;
 use crate::strings::tr;
 use crate::theme::colors;
-use gpui_kit::{
-  component::{switch::Switch, v_flex},
-  *,
-};
+use gpui_kit::{component::switch::Switch, *};
 use std::rc::Rc;
 use ws_storage::{KeepAwake, Preferences};
 
@@ -47,13 +43,17 @@ impl SettingsWindow {
     choice_menu("keep-awake", labels, chosen, pick)
   }
 
-  /// Build the profile's general preferences controls.
-  pub(super) fn general(&self, cx: &mut Context<Self>) -> impl IntoElement {
+  /// The choice of the interface language.
+  pub(super) fn language_card(&self, cx: &App) -> Div {
+    let palette = colors(cx);
+    card(&palette, vec![row("icons/languages.svg", tr("commonLanguage"), tr("generalLanguageInterface"), self.language_control(cx), cx)])
+  }
+
+  /// The choices about notifications.
+  pub(super) fn notifications_card(&self, cx: &App) -> Div {
     let palette = colors(cx);
     let preferences = self.store.preferences(cx);
-    let language =
-      card(&palette, vec![row("icons/languages.svg", tr("commonLanguage"), tr("generalLanguageInterface"), self.language_control(cx), cx)]);
-    let notifications = card(
+    card(
       &palette,
       vec![self.switch_row(
         "icons/bell.svg",
@@ -64,31 +64,24 @@ impl SettingsWindow {
         |preferences, value| preferences.command_finished_notice = value,
         cx,
       )],
-    );
-    let power = crate::keep_awake::SUPPORTED.then(|| {
-      let state = if crate::keep_awake::active(cx) { tr("generalAwakeNow") } else { tr("generalAwakeIdle") };
-      let control = self.keep_awake_control(preferences.keep_awake);
-      let described = format!("{} {state}", tr("generalKeepAwakeHint"));
-      let awake = row("icons/coffee.svg", tr("generalKeepAwake"), described, control, cx);
-      section(tr("generalPower"), card(&palette, vec![awake]))
-    });
-    v_flex()
-      .gap_8()
-      // Updates come first: "Check for Updates" opens this page and its answer has to be in sight.
-      .child(section(tr("generalUpdates"), self.updates_card(cx)))
-      .child(section(tr("commonLanguage"), language))
-      .child(section(tr("commonNotifications"), notifications))
-      .children(power)
-      .child(section(tr("advancedBehavior"), self.behavior_card(cx)))
-      .child(section(tr("advancedTools"), self.tools_card(cx)))
-      .children(self.project_links(cx))
+    )
   }
 
-  /// Build the settings of new terminals: what their shell records and how much they keep.
-  pub(super) fn terminal(&self, cx: &mut Context<Self>) -> impl IntoElement {
+  /// When the computer is kept awake, and whether it is right now.
+  pub(super) fn power_card(&self, cx: &App) -> Div {
     let palette = colors(cx);
     let preferences = self.store.preferences(cx);
-    let shell = card(
+    let state = if crate::keep_awake::active(cx) { tr("generalAwakeNow") } else { tr("generalAwakeIdle") };
+    let control = self.keep_awake_control(preferences.keep_awake);
+    let described = format!("{} {state}", tr("generalKeepAwakeHint"));
+    card(&palette, vec![row("icons/coffee.svg", tr("generalKeepAwake"), described, control, cx)])
+  }
+
+  /// What the shell of a new terminal records and whether its commands outlive the window.
+  pub(super) fn shell_card(&self, cx: &App) -> Div {
+    let palette = colors(cx);
+    let preferences = self.store.preferences(cx);
+    card(
       &palette,
       vec![
         self.switch_row(
@@ -110,17 +103,20 @@ impl SettingsWindow {
           cx,
         ),
       ],
-    );
-    let history =
-      card(&palette, vec![row("icons/history.svg", tr("generalTerminalHistory"), tr("generalLinesEachNew"), self.scrollback_control(cx), cx)]);
-    v_flex().gap_8().child(section("Shell", shell)).child(section(tr("commonHistory"), history))
+    )
   }
 
-  /// Build the saving settings of the editor.
-  pub(super) fn editor(&self, cx: &mut Context<Self>) -> impl IntoElement {
+  /// How much history new terminals keep.
+  pub(super) fn history_card(&self, cx: &App) -> Div {
+    let palette = colors(cx);
+    card(&palette, vec![row("icons/history.svg", tr("generalTerminalHistory"), tr("generalLinesEachNew"), self.scrollback_control(cx), cx)])
+  }
+
+  /// The saving settings of the editor.
+  pub(super) fn files_card(&self, cx: &App) -> Div {
     let palette = colors(cx);
     let preferences = self.store.preferences(cx);
-    let files = card(
+    card(
       &palette,
       vec![self.switch_row(
         "icons/save.svg",
@@ -131,15 +127,14 @@ impl SettingsWindow {
         |preferences, value| preferences.auto_save = value,
         cx,
       )],
-    );
-    v_flex().gap_8().child(section(tr("commonFiles2"), files))
+    )
   }
 
-  /// Build the committing settings: the check of a message and what follows an assistant's turn.
-  pub(super) fn commits(&self, cx: &mut Context<Self>) -> impl IntoElement {
+  /// The check of a commit message.
+  pub(super) fn messages_card(&self, cx: &App) -> Div {
     let palette = colors(cx);
     let preferences = self.store.preferences(cx);
-    let messages = card(
+    card(
       &palette,
       vec![self.switch_row(
         "icons/check-check.svg",
@@ -150,8 +145,14 @@ impl SettingsWindow {
         |preferences, value| preferences.conventional_commits = value,
         cx,
       )],
-    );
-    let turns = card(
+    )
+  }
+
+  /// What follows each turn of an assistant.
+  pub(super) fn turns_card(&self, cx: &App) -> Div {
+    let palette = colors(cx);
+    let preferences = self.store.preferences(cx);
+    card(
       &palette,
       vec![
         self.switch_row(
@@ -173,8 +174,14 @@ impl SettingsWindow {
           cx,
         ),
       ],
-    );
-    let issues = card(
+    )
+  }
+
+  /// What assistants do with issues.
+  pub(super) fn issues_card(&self, cx: &App) -> Div {
+    let palette = colors(cx);
+    let preferences = self.store.preferences(cx);
+    card(
       &palette,
       vec![
         self.switch_row(
@@ -196,11 +203,6 @@ impl SettingsWindow {
           cx,
         ),
       ],
-    );
-    v_flex()
-      .gap_8()
-      .child(section(tr("generalMessages"), messages))
-      .child(section(tr("generalAfterEachTurn"), turns))
-      .child(section(tr("commonIssues"), issues))
+    )
   }
 }

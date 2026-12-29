@@ -4,16 +4,15 @@
 use crate::attachment_marks::{find, insertion, Kind};
 // Re-exported so that the views of attachments keep one place to take these from.
 pub(crate) use crate::attachment_tokens::{drop_deleted, sync_tokens};
-use crate::strings::tr;
 use crate::theme::colors;
 // Two globs below export the derive of `IntoElement`, so it is named here.
 use gpui_kit::IntoElement;
 use gpui_kit::{
   base::SelectableText,
   component::{
-    button::Button,
+    attachment::{Attachment, AttachmentMedia},
     input::{InlineTokenContext, InlineTokenHoverEvent, TextareaState},
-    v_flex, ActiveTheme as _, Icon, IconName, Sizable as _,
+    v_flex, ActiveTheme as _, Icon, Sizable as _,
   },
   prelude::*,
   *,
@@ -324,19 +323,16 @@ pub(crate) fn number_badge(number: usize) -> Div {
 }
 
 /// One attachment as a small square tile with its number. `remove` puts a cross on it; with `open`, a click on it does that.
-pub(crate) fn tile(
-  id_prefix: &str,
-  path: &Path,
-  number: Option<usize>,
-  remove: Option<TileAction>,
-  open: Option<TileAction>,
-  cx: &App,
-) -> impl IntoElement {
+pub(crate) fn tile(id_prefix: &str, path: &Path, number: Option<usize>, remove: Option<TileAction>, open: Option<TileAction>) -> impl IntoElement {
   let id = SharedString::from(format!("{id_prefix}-attachment-{}", path.display()));
   let group = id.clone();
   let kind = Kind::drawn(path);
-  let name = SharedString::from(display_name(path));
   let openable = open.is_some();
+  // The Kit draws a picture from its source, rounded with the card; the other kinds bring their own drawing.
+  let media = match kind {
+    Kind::Image => AttachmentMedia::new().src(path.to_path_buf()),
+    _ => AttachmentMedia::new().child(Preview::new(path)),
+  };
   // A picture that opens says so under the pointer; a video has its play mark already and the others only take the click.
   let magnifier = (openable && kind == Kind::Image).then(|| {
     div()
@@ -350,38 +346,18 @@ pub(crate) fn tile(
       .group_hover(group.clone(), |cover| cover.opacity(1.))
       .child(Icon::empty().path("icons/zoom-in.svg").size_5().text_color(gpui_kit::white()))
   });
-  let cross = remove.map(|remove| {
-    div().absolute().top_0p5().right_0p5().child(
-      Button::new(SharedString::from(format!("{id_prefix}-attachment-remove-{}", path.display())))
-        .xsmall()
-        .rounded_md()
-        .icon(IconName::Close)
-        .tooltip(tr("commonRemove"))
-        // The cross must not also open what is under it.
-        .on_click(move |event, window, cx| {
-          cx.stop_propagation();
-          remove(event, window, cx);
-        }),
-    )
-  });
-  div()
-    .id(id)
-    .test_support()
-    .group(group)
-    .relative()
-    .size_12()
-    .flex_none()
-    .rounded_md()
-    .overflow_hidden()
-    .border_1()
-    .border_color(colors(cx).border)
-    .when(openable, |tile| tile.cursor_pointer())
-    .child(Preview::new(path))
-    .children(number.map(number_badge))
-    .children(magnifier)
-    .children(cross)
-    .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(name.clone()).build(window, cx))
-    .when_some(open, |tile, open| tile.on_click(move |event, window, cx| open(event, window, cx)))
+  let media = media.when_some(number, |media, number| media.overlay(number_badge(number))).when_some(magnifier, |media, cover| media.overlay(cover));
+  // A card without words is a square that its media fills. The Kit adds the cross, the click and the tooltip with the name.
+  let card = Attachment::new()
+    .id(id.clone())
+    .small()
+    .axis(Axis::Vertical)
+    .media(media)
+    .tooltip(display_name(path))
+    .when_some(remove, |card, remove| card.on_remove(move |event, window, cx| remove(event, window, cx)))
+    .when_some(open, |card, open| card.on_click(move |event, window, cx| open(event, window, cx)));
+  // The card is no element that can be found or hovered as a group, so it has a holder.
+  div().id(id).test_support().group(group).flex_none().when(openable, |tile| tile.cursor_pointer()).child(card)
 }
 
 /// How a mark is drawn inside a message box: underlined in the link color of the theme.

@@ -13,14 +13,16 @@ use crate::{
 };
 use gpui_kit::{
   component::{
+    attachment::{Attachment, AttachmentContent, AttachmentDescription, AttachmentMedia, AttachmentStatus, AttachmentTitle},
     button::{Button, ButtonVariants as _},
     h_flex,
     input::InputState,
     label::Label,
-    progress::Progress,
     spinner::Spinner,
-    v_flex, ActiveTheme as _, Disableable as _, Icon, Sizable as _,
+    stepper::{Stepper, StepperItem},
+    v_flex, ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _,
   },
+  prelude::FluentBuilder as _,
   *,
 };
 use ws_hosting::{
@@ -63,6 +65,8 @@ pub(crate) struct R2Section {
   checks: Option<[Check; CHECKS.len()]>,
   /// The accounts to choose from.
   pending: Option<Pending>,
+  /// Whether the page that makes a token was opened, which moves the steps on to connecting.
+  opened: bool,
   /// Whether the fields for typing the keys are shown.
   by_hand: bool,
   /// What the last Save or Remove said.
@@ -109,6 +113,7 @@ impl R2Section {
       secret,
       checks: None,
       pending: None,
+      opened: false,
       by_hand: false,
       note: None,
       job: None,
@@ -157,6 +162,8 @@ impl R2Section {
       input.update(cx, |input, cx| input.set_value("", window, cx));
     }
     self.config = None;
+    // Connecting again starts from the first step.
+    self.opened = false;
     self.note = Some(tr("backupR2RemovedCopy").into());
     let work = cx.background_spawn(async {
       schedule_store().delete(SECRET_KEY);
@@ -288,35 +295,45 @@ impl R2Section {
   }
 }
 
-/// The row of an upload: what is happening, how much has gone and the bar.
+/// What one step of connecting says, with its button below.
+fn step_body(title: &'static str, hint: &'static str, action: Button, cx: &App) -> Div {
+  // The Kit sizes a step to its content, so the width is bounded here for the hint to wrap.
+  v_flex()
+    .max_w_96()
+    .gap_1()
+    .items_start()
+    .child(Label::new(title).font_weight(FontWeight::MEDIUM))
+    .child(Label::new(hint).text_size(FONT_SIZE_SM).text_color(colors(cx).text_secondary))
+    .child(action)
+}
+
+/// The row of an upload: the copy as an attachment, with what is happening, how much has gone and the bar.
 fn upload_row(upload: UploadProgress, cx: &App) -> Div {
   let UploadProgress { sent, total, done } = upload;
   // The last twentieth belongs to R2's answer, so the bar is only full once the copy is confirmed.
-  let percent = if done { 100. } else { sent as f32 / total.max(1) as f32 * 95. };
-  let (status, color) = if done {
-    (tr("backupR2UploadDone"), cx.theme().success)
+  let percent = sent as f32 / total.max(1) as f32 * 95.;
+  // Only the sending can be measured; preparing and waiting for the answer show a spinner.
+  let (status, words) = if done {
+    (AttachmentStatus::Complete, tr("backupR2UploadDone"))
   } else if total == 0 {
-    (tr("backupR2UploadPreparing"), cx.theme().muted_foreground)
+    (AttachmentStatus::Processing, tr("backupR2UploadPreparing"))
   } else if sent < total {
-    (tr("backupR2Uploading"), cx.theme().muted_foreground)
+    (AttachmentStatus::Uploading, tr("backupR2Uploading"))
   } else {
-    (tr("backupR2UploadConfirming"), cx.theme().muted_foreground)
+    (AttachmentStatus::Processing, tr("backupR2UploadConfirming"))
   };
-  let amount = (total > 0).then(|| format!("{} / {} · {percent:.0}%", size_label(sent.min(total)), size_label(total)));
-  let bar = Progress::new("r2-upload-progress").small().value(percent).loading(total == 0 && !done);
-  v_flex()
-    .gap_2()
-    .px_4()
-    .py_3()
-    .child(
-      h_flex()
-        .justify_between()
-        .gap_3()
-        .text_size(FONT_SIZE_SM)
-        .child(div().text_color(color).child(status))
-        .children(amount.map(|amount| div().text_color(cx.theme().muted_foreground).child(amount))),
-    )
-    .child(if done { bar.color(cx.theme().success) } else { bar })
+  let icon = match done {
+    true => Icon::new(IconName::CircleCheck).text_color(cx.theme().success),
+    false => Icon::empty().path("icons/cloud-upload.svg"),
+  };
+  // The Kit puts the percentage behind the amount while the copy is being sent.
+  let amount = (total > 0).then(|| format!("{} / {}", size_label(sent.min(total)), size_label(total)));
+  let content = AttachmentContent::new()
+    .title(AttachmentTitle::new(words))
+    .when_some(amount, |content, amount| content.description(AttachmentDescription::new(amount)));
+  let card =
+    Attachment::new().id("r2-upload-card").w_full().status(status).progress(percent).media(AttachmentMedia::new().child(icon)).content(content);
+  div().px_4().py_3().child(card)
 }
 
 /// Runs one check in the background and shows how it went; returns what it found when it passed.
@@ -411,7 +428,11 @@ impl Render for R2Section {
           .outline()
           .icon(Icon::empty().path("icons/external-link.svg"))
           .label(tr("backupOpenCloudflare"))
-          .on_click(|_, _, cx| cx.open_url(&token_page(&format!("{} backups", ws_product::NAME))));
+          .on_click(cx.listener(|this, _, _, cx| {
+            cx.open_url(&token_page(&format!("{} backups", ws_product::NAME)));
+            this.opened = true;
+            cx.notify();
+          }));
         let paste = Button::new("r2-connect")
           .small()
           .primary()
@@ -419,8 +440,14 @@ impl Render for R2Section {
           .label(tr("backupPasteConnect"))
           .disabled(connecting)
           .on_click(cx.listener(|this, _, window, cx| this.connect(window, cx)));
-        rows.push(row("icons/key-round.svg", tr("backupStepToken"), tr("backupStepTokenHint"), open, cx));
-        rows.push(row("icons/copy.svg", tr("backupStepPaste"), tr("backupStepPasteHint"), paste, cx));
+        // A token from an earlier visit can be pasted at once, so a try to connect also reaches the second step.
+        let current = usize::from(self.opened || self.checks.is_some());
+        let steps = Stepper::new("r2-steps").vertical().selected_index(current).items([
+          // The space below the first step is where the line to the second one is drawn.
+          StepperItem::new().pb_4().child(step_body(tr("backupStepToken"), tr("backupStepTokenHint"), open, cx)),
+          StepperItem::new().child(step_body(tr("backupStepPaste"), tr("backupStepPasteHint"), paste, cx)),
+        ]);
+        rows.push(div().px_4().py_3().child(steps));
       }
     }
     if let Some(checks) = &self.checks {

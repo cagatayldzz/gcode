@@ -1,6 +1,7 @@
-//! The Settings view, shown in a large modal over the window: pages grouped by what they are for in a list on the left (with a
-//! search that finds a page by the settings on it), and on the right the chosen page as titled cards of rows. A row is a setting's
-//! name and description with its control at the right. It looks like the project settings view and uses the app's own text size.
+//! The Settings view, shown in a large modal over the window and built on the Kit's `Settings`: pages grouped by what they are for
+//! in a list on the left (with a search that finds a page by the settings on it), where the shown page unfolds into its blocks, and on
+//! the right the chosen page as titled groups of cards. A row of a card is a setting's name and description with its control at the
+//! right.
 
 use crate::menu::MenuButton as _;
 use crate::strings::{tr, trf};
@@ -8,13 +9,13 @@ use crate::{
   agent_accounts::AgentAccountsPage,
   agent_settings::AgentSettings,
   backup_page::BackupPage,
-  components::{choice_menu, display_path, soft_input},
+  components::{choice_menu, display_path},
   connections::AccountsList,
   disk_usage::DiskUsage,
   language_servers::LanguageServers,
   profiles::ProfileManager,
   secrets_list::SecretsList,
-  settings::{choose_projects_folder, SettingsModel, Store},
+  settings::{choose_projects_folder, SettingsModel, Store, SIDEBAR_WIDTH},
   theme::{colors, Colors, FONT_SIZE, FONT_SIZE_SM},
   trust_list::TrustList,
   updates::UpdatePanel,
@@ -26,14 +27,13 @@ use gpui_kit::{
   component::{
     button::{Button, ButtonVariants as _},
     h_flex,
-    input::{InputEvent, InputState},
+    input::Enter,
     label::Label,
     menu::PopupMenuItem,
-    scroll::{Scrollbar, ScrollbarAxis, ScrollbarMode},
-    sidebar::{Sidebar, SidebarCollapsible, SidebarGroup, SidebarItem, SidebarMenu, SidebarMenuItem},
+    setting::{SelectIndex, SettingPage, SettingSection, Settings, SettingsState},
     slider::{Slider, SliderEvent, SliderState},
     switch::Switch,
-    v_flex, ActiveTheme as _, Collapsible, Disableable as _, Icon, IconName, Sizable as _, StyledExt as _,
+    v_flex, ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _,
   },
   *,
 };
@@ -50,6 +50,7 @@ mod library;
 pub(crate) mod look;
 mod mobile;
 mod models;
+mod parts;
 mod profile;
 mod shortcuts;
 mod storage;
@@ -266,38 +267,6 @@ impl Page {
   }
 }
 
-/// A section of the page list that keeps its distance from the one above. The Kit draws each section as its own row of a
-/// virtual list, so the sidebar's own gap does not reach between them and they would touch.
-#[derive(Clone)]
-struct SpacedGroup {
-  /// The Kit's section: its heading and pages.
-  group: SidebarGroup<SidebarMenu>,
-  /// Whether space is added above, which every section but the first one shown needs.
-  spaced: bool,
-}
-
-// Collapsing is passed on to the section, as the sidebar asks it of every child.
-impl Collapsible for SpacedGroup {
-  /// Whether the section is drawn collapsed.
-  fn is_collapsed(&self) -> bool {
-    self.group.is_collapsed()
-  }
-
-  /// Draws the section collapsed or expanded.
-  fn collapsed(mut self, collapsed: bool) -> Self {
-    self.group = self.group.collapsed(collapsed);
-    self
-  }
-}
-
-// Lets the sidebar take the wrapper where it takes a section.
-impl SidebarItem for SpacedGroup {
-  /// The section, below its space.
-  fn render(self, id: impl Into<ElementId>, window: &mut Window, cx: &mut App) -> impl IntoElement {
-    div().when(self.spaced, |this| this.pt_4()).child(self.group.render(id, window, cx))
-  }
-}
-
 /// The Settings view's content.
 pub(crate) struct SettingsWindow {
   page: Page,
@@ -322,14 +291,14 @@ pub(crate) struct SettingsWindow {
   view: Option<(Page, AnyView)>,
   /// Made when first shown: it needs a window for its search field.
   shortcuts: Option<Entity<shortcuts::ShortcutList>>,
-  search: Entity<InputState>,
+  /// The Kit's state of the list and the search: the shown page is chosen through it.
+  state: Entity<SettingsState>,
   /// The window opacity slider.
   opacity: Entity<SliderState>,
   /// Holds the keyboard inside the modal, so that Escape and Tab reach it and not what is under it.
   focus: FocusHandle,
   /// Gets the keyboard back when the modal is closed.
   previous_focus: Option<FocusHandle>,
-  scroll: ScrollHandle,
   _subscriptions: Vec<Subscription>,
 }
 
@@ -352,7 +321,7 @@ impl SettingsWindow {
     let backup = cx.new(|cx| BackupPage::new(window, cx));
     let disk = cx.new(|_| DiskUsage::new(model.clone(), fallback_dir.clone()));
     let language_servers = cx.new(|cx| LanguageServers::new(model.clone(), workspace.clone(), cx));
-    let search = cx.new(|cx| InputState::new(window, cx).placeholder(tr("commonSearch")));
+    let state = cx.new(|cx| SettingsState::new(window, cx));
     let percent = model.read(cx).preferences.window_opacity;
     let opacity = cx.new(|_| SliderState::new().min(MIN_WINDOW_OPACITY as f32).max(MAX_WINDOW_OPACITY as f32).step(1.).default_value(percent as f32));
     let subscriptions = vec![
@@ -367,18 +336,14 @@ impl SettingsWindow {
       cx.observe(&model, |_, _, cx| cx.notify()),
       // The pairing code appears once it is made, and changes with a new secret.
       cx.observe_global::<crate::remote::RemoteAccess>(|_, cx| cx.notify()),
-      cx.subscribe_in(&search, window, |this, _, event: &InputEvent, _, cx| match event {
-        InputEvent::Change => cx.notify(),
-        // Enter opens the first page that matches.
-        InputEvent::PressEnter { .. } => {
-          let query = this.query(cx);
-          // A page asked for by its own name wins over one that only mentions the words.
-          match pages().find(|page| page.label().to_lowercase() == query).or_else(|| pages().find(|page| page.matches(&query))) {
-            Some(page) => this.select(page, cx),
-            None => cx.notify(),
-          }
+      // A page chosen in the list, or by the search hiding the shown one, is entered here. The view reads the state, so it is
+      // drawn again for every change of it.
+      cx.observe(&state, |this: &mut Self, state, cx| {
+        let shown = state.read(cx).selected_index().page_ix;
+        if let Some(page) = pages().nth(shown).filter(|page| *page != this.page) {
+          this.enter(page, cx);
         }
-        _ => {}
+        cx.notify();
       }),
     ];
     let page = Page::named(page);
@@ -402,18 +367,15 @@ impl SettingsWindow {
       usage: None,
       view: None,
       shortcuts: None,
-      search: {
-        // The search field has the keyboard when Settings opens, so pages can be chosen without the mouse.
-        search.update(cx, |search, cx| search.focus(window, cx));
-        search
-      },
-      scroll: ScrollHandle::new(),
+      state,
       opacity,
       focus: cx.focus_handle(),
       previous_focus,
       _subscriptions: subscriptions,
     };
     settings.select(page, cx);
+    // The search field has the keyboard when Settings opens, so pages can be chosen without the mouse.
+    settings.focus_search(window, cx);
     settings
   }
 
@@ -422,11 +384,17 @@ impl SettingsWindow {
     self.select(Page::named(name), cx);
   }
 
-  /// Shows `page`, and gets what it needs from the application's window.
+  /// Shows `page` from its top.
   fn select(&mut self, page: Page, cx: &mut Context<Self>) {
+    let page_ix = pages().position(|listed| listed == page).unwrap_or(0);
+    self.state.update(cx, |state, cx| state.set_selected_index(SelectIndex { page_ix, group_ix: None }, cx));
+    self.enter(page, cx);
+  }
+
+  /// Gets what `page` needs from the application's window as it comes to be shown.
+  fn enter(&mut self, page: Page, cx: &mut Context<Self>) {
     self.page = page;
     self.view = None;
-    self.scroll.set_offset(Default::default());
     // The servers that can be shared with a phone are looked for when the page is opened.
     if page == Page::Mobile {
       cx.defer(crate::remote_previews::look);
@@ -447,7 +415,7 @@ impl SettingsWindow {
 
   /// Puts the keyboard in the search field.
   pub(crate) fn focus_search(&self, window: &mut Window, cx: &mut Context<Self>) {
-    self.search.update(cx, |search, cx| search.focus(window, cx));
+    self.state.read(cx).focus_handle(cx).focus(window, cx);
   }
 
   /// What had the keyboard before Settings opened.
@@ -457,7 +425,7 @@ impl SettingsWindow {
 
   /// Read the current settings search text.
   fn query(&self, cx: &App) -> String {
-    self.search.read(cx).value().trim().to_lowercase()
+    self.state.read(cx).query(cx).trim().to_lowercase()
   }
 
   /// Move to the page before or after the shown one among those matching the search.
@@ -474,56 +442,52 @@ impl SettingsWindow {
     self.select(pages[next], cx);
   }
 
-  /// One line of the list on the left.
-  fn nav_item(&self, page: Page, cx: &mut Context<Self>) -> SidebarMenuItem {
-    SidebarMenuItem::new(page.label())
-      // The English name keeps the id the same in every language.
-      .id(SharedString::from(format!("settings-page-{}", page.english())))
-      .icon(Icon::empty().path(page.icon()))
-      .active(page == self.page)
-      .on_click(cx.listener(move |this, _, _, cx| this.select(page, cx)))
+  /// Enter in the search opens the page asked for by its own name, or else the first one that matches.
+  fn open_match(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    // Enter in a field of a page belongs to that field.
+    if !self.state.read(cx).focus_handle(cx).is_focused(window) {
+      cx.propagate();
+      return;
+    }
+    let query = self.query(cx);
+    if let Some(page) = pages().find(|page| page.label().to_lowercase() == query).or_else(|| pages().find(|page| page.matches(&query))) {
+      self.select(page, cx);
+    }
   }
 
-  /// Render the settings navigation for the available pages.
-  fn sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
-    let palette = colors(cx);
-    let query = self.query(cx);
-    let mut groups: Vec<SpacedGroup> = SECTIONS
-      .iter()
-      .filter_map(|(heading, pages)| {
-        let shown: Vec<Page> = pages.iter().copied().filter(|page| page.matches(&query)).collect();
-        (!shown.is_empty()).then(|| {
-          let items: Vec<SidebarMenuItem> = shown.into_iter().map(|page| self.nav_item(page, cx)).collect();
-          let group = SidebarGroup::new(crate::strings::uppercase(tr(heading))).child(SidebarMenu::new().children(items));
-          SpacedGroup { group, spaced: true }
-        })
+  /// One page as the Kit lists it: a group for each of its blocks, drawn only while the page is shown.
+  fn setting_page(&self, page: Page, cx: &mut Context<Self>) -> SettingPage {
+    let view = cx.weak_entity();
+    // The search matches groups by their words: a page is found by its name and by what is on it.
+    let words = SharedString::from(format!("{} {}", page.label(), page.keywords()));
+    let groups: Vec<_> = self.parts(page, cx).into_iter().map(|part| part.group(view.clone(), words.clone())).collect();
+    SettingPage::new(page.label())
+      .icon(Icon::empty().path(page.icon()))
+      .description(page.description())
+      // The Kit offers to reset its own fields only; the pages here bring their own button.
+      .resettable(false)
+      .title_suffix(move |_, cx| {
+        let restore = view.upgrade().and_then(|view| view.read(cx).restore_defaults(page, cx));
+        h_flex().id(SharedString::from(format!("settings-title-{}", page.english()))).test_support().pl_3().children(restore)
       })
-      .collect();
-    // The first group already sits below the search field; a search may have removed the first section, so this goes by what is shown.
-    if let Some(first) = groups.first_mut() {
-      first.spaced = false;
-    }
-    let search = v_flex()
-      .w_full()
-      .gap_3()
-      .pt_2()
-      // The arrows are unused by a one-line field, so from the search they walk the list of pages.
-      .capture_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| match event.keystroke.key.as_str() {
-        "up" | "down" => {
-          this.step_page(event.keystroke.key == "down", cx);
-          cx.stop_propagation();
-        }
-        _ => {}
-      }))
-      .child(
-        soft_input(&self.search, cx).bg(palette.surface_alt).prefix(Icon::empty().path("icons/search.svg").size_4()).suffix(
-          Label::new(if cfg!(target_os = "macos") { "⌘F" } else { tr("settingsWindowCtrlF") })
-            .text_size(FONT_SIZE_SM)
-            .text_color(palette.text_secondary),
-        ),
-      )
-      .when(groups.is_empty(), |column| column.child(div().px_2().text_color(palette.text_secondary).child(tr("settingsNoSettings"))));
-    Sidebar::new("settings-pages").collapsible(SidebarCollapsible::None).w_full().border_r_0().bg(palette.rail).header(search).children(groups)
+      .groups(groups)
+  }
+
+  /// The list of pages beside the chosen one.
+  fn settings(&self, cx: &mut Context<Self>) -> Settings {
+    let rail = StyleRefinement::default().bg(colors(cx).rail);
+    SECTIONS.iter().fold(
+      // The list has one width: there is nothing in it to widen.
+      Settings::new("settings-pages")
+        .state(&self.state)
+        .sidebar_width(SIDEBAR_WIDTH)
+        .sidebar_size_range(SIDEBAR_WIDTH..SIDEBAR_WIDTH)
+        .sidebar_style(&rail),
+      |settings, (heading, listed)| {
+        let listed: Vec<SettingPage> = listed.iter().map(|page| self.setting_page(*page, cx)).collect();
+        settings.section(SettingSection::new(crate::strings::uppercase(tr(heading))).pages(listed))
+      },
+    )
   }
 
   /// The choice of interface language.
@@ -913,9 +877,9 @@ impl SettingsWindow {
   }
 
   /// The view of one of the pages that have their own, made when the page is first drawn after being chosen.
-  fn made_view(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyView {
+  fn made_view(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
     if let Some((_, view)) = self.view.as_ref().filter(|(page, _)| *page == self.page) {
-      return view.clone();
+      return view.clone().into_any_element();
     }
     let (model, workspace) = (self.store.0.clone(), self.workspace.clone());
     let view: AnyView = match self.page {
@@ -930,98 +894,36 @@ impl SettingsWindow {
       _ => cx.new(|cx| profile::ProfilePage::new(model, cx)).into(),
     };
     self.view = Some((self.page, view.clone()));
-    view
+    view.into_any_element()
   }
 }
 
 // The modal itself: the list of pages beside the chosen page.
 impl Render for SettingsWindow {
-  /// Draw the settings navigation and the page matching the current selection.
-  fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-    let palette = colors(cx);
-    let content = match self.page {
-      Page::Agents => {
-        let model = self.store.0.clone();
-        self.agents.get_or_insert_with(|| cx.new(|cx| AgentSettings::new(model, cx))).clone().into_any_element()
-      }
-      Page::AgentAccounts => {
-        let (model, workspace) = (self.store.0.clone(), self.workspace.clone());
-        self.agent_accounts.get_or_insert_with(|| cx.new(|cx| AgentAccountsPage::new(model, workspace, cx))).clone().into_any_element()
-      }
-      // Empty for the one frame until the view is made.
-      Page::Usage => self.usage.clone().map_or_else(|| div().into_any_element(), IntoElement::into_any_element),
-      Page::Shortcuts => self.shortcuts.get_or_insert_with(|| cx.new(|cx| shortcuts::ShortcutList::new(window, cx))).clone().into_any_element(),
-      Page::General => self.general(cx).into_any_element(),
-      Page::Appearance => self.appearance(cx).into_any_element(),
-      Page::Editor => self.editor(cx).into_any_element(),
-      Page::Terminal => self.terminal(cx).into_any_element(),
-      Page::Commits => self.commits(cx).into_any_element(),
-      Page::LanguageServers => self.language_servers.clone().into_any_element(),
-      Page::ProjectsFolder => self.projects_folder_page(cx).into_any_element(),
-      Page::Profiles => self.profiles.clone().into_any_element(),
-      Page::Accounts => self.accounts.clone().into_any_element(),
-      Page::Secrets => self.secrets.clone().into_any_element(),
-      Page::Trust => self.trust.clone().into_any_element(),
-      Page::Backup => self.backup.clone().into_any_element(),
-      Page::Layout => self.layout(cx).into_any_element(),
-      Page::Conversations => self.conversations(cx).into_any_element(),
-      Page::ComputerUse => self.computer_use(cx).into_any_element(),
-      Page::AppSnap => self.app_snap(cx).into_any_element(),
-      Page::Mobile => self.mobile(cx).into_any_element(),
-      Page::Privacy => self.privacy(cx).into_any_element(),
-      Page::Profile | Page::Models | Page::Skills | Page::Connectors | Page::Storage | Page::Archive => self.made_view(window, cx).into_any_element(),
-    };
-    let page = self.page;
-    let restore = self.restore_defaults(page, cx);
-    let title =
-      div().id(SharedString::from(format!("settings-title-{}", page.english()))).test_support().text_xl().font_semibold().child(page.label());
-    // The Profile page opens with who is using the app, so a title above that would only repeat it.
-    let header = (page != Page::Profile).then(|| {
-      h_flex()
-        .w_full()
-        .gap_4()
-        .items_start()
-        .child(
-          v_flex()
-            .flex_1()
-            .min_w_0()
-            .gap_2()
-            .child(h_flex().gap_3().items_center().child(tile(page.icon(), cx)).child(title))
-            .child(Label::new(page.description()).text_size(FONT_SIZE_SM).text_color(palette.text_secondary)),
-        )
-        .children(restore)
-    });
+  /// Draw the Kit's settings with the close button over its corner.
+  fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let close = Button::new("settings-close")
       .ghost()
       .small()
       .icon(Icon::new(IconName::Close))
       .tooltip(tr("commonCloseEsc"))
       .on_click(|_, window, cx| window.dispatch_action(Box::new(crate::CloseSettings), cx));
-    // The scrolled area is as wide as the page's side of the modal, so its scrollbar is at the modal's edge.
-    let body = div()
+    div()
+      .id("settings-body")
+      .test_support()
       .relative()
-      .flex_1()
-      .min_w_0()
-      .h_full()
-      .child(
-        div()
-          .id("settings-body")
-          .test_support()
-          .size_full()
-          .overflow_y_scroll()
-          .track_scroll(&self.scroll)
-          // A centered column: rows stay easy to read in a wide window. The title is the first thing in it and scrolls away with
-          // the rest.
-          .child(
-            v_flex().w_full().items_center().child(v_flex().w_full().max_w(PAGE_WIDTH).px_6().pt_10().pb_6().gap_4().children(header).child(content)),
-          ),
-      )
-      .child(div().absolute().inset_0().child(
-        Scrollbar::new(&self.scroll).id("settings-scrollbar").axis(ScrollbarAxis::Vertical).mode(ScrollbarMode::Always).viewport_from_layout(),
-      ))
-      .child(div().absolute().top_2().right_4().child(close));
-    let menu = div().size_full().child(self.sidebar(cx));
-    div().size_full().text_size(FONT_SIZE).child(crate::settings::settings_split(menu, body, cx))
+      .size_full()
+      .text_size(FONT_SIZE)
+      // The arrows are unused by a one-line field, so from the search they walk the list of pages.
+      .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+        if matches!(event.keystroke.key.as_str(), "up" | "down") && this.state.read(cx).focus_handle(cx).is_focused(window) {
+          this.step_page(event.keystroke.key == "down", cx);
+          cx.stop_propagation();
+        }
+      }))
+      .capture_action(cx.listener(|this, _: &Enter, window, cx| this.open_match(window, cx)))
+      .child(self.settings(cx))
+      .child(div().absolute().top_2().right_4().child(close))
   }
 }
 

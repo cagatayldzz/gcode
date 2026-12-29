@@ -1,4 +1,4 @@
-//! The Appearance page: the color scheme as three small pictures of the window, the themes as cards with a light and a dark ball, the
+//! The cards of the Appearance page: the color scheme as three small pictures of the window, the themes as cards with a light and a dark ball, the
 //! opacity of the window and the fonts with a preview of each.
 
 use super::{card, row, SettingsWindow};
@@ -140,15 +140,9 @@ fn theme_card(
     .into_any_element()
 }
 
-/// A heading of the page with, at its right, what belongs to the whole section.
-fn heading(title: &'static str, actions: Option<AnyElement>) -> Div {
-  h_flex().items_center().justify_between().child(super::section_title(title)).children(actions)
-}
-
 impl SettingsWindow {
-  /// Build the theme and font settings.
-  pub(super) fn appearance(&self, cx: &mut Context<Self>) -> impl IntoElement {
-    let palette = colors(cx);
+  /// The choice of the color scheme.
+  pub(super) fn color_schemes(&self, cx: &App) -> Div {
     let preferences = self.store.preferences(cx);
 
     // The color scheme: the light and the dark window side by side, and "System" as half of each.
@@ -180,14 +174,17 @@ impl SettingsWindow {
       let store = self.store.clone();
       scheme_card(id, label, preferences.theme == choice, picture, move |_, cx| store.update(cx, |preferences| preferences.theme = choice), cx)
     };
-    let scheme = h_flex()
+    h_flex()
       .gap_3()
       .items_stretch()
       .child(scheme_card_for("scheme-system", tr("commonSystem"), ThemeChoice::System, system))
       .child(scheme_card_for("scheme-light", tr("appearanceLight"), ThemeChoice::Light, window_picture(&light)))
-      .child(scheme_card_for("scheme-dark", tr("appearanceDark"), ThemeChoice::Dark, window_picture(&dark)));
+      .child(scheme_card_for("scheme-dark", tr("appearanceDark"), ThemeChoice::Dark, window_picture(&dark)))
+  }
 
-    // The themes: one card each, the chosen one ringed.
+  /// The themes, one card each with the chosen one ringed, and the way to their colors.
+  pub(super) fn themes(&self, cx: &App) -> Div {
+    let preferences = self.store.preferences(cx);
     let theme_card_for = |id: &'static str, name: SharedString, family: PaletteChoice| {
       let store = self.store.clone();
       theme_card(id, name, family, preferences.palette == family, move |_, cx| store.update(cx, |preferences| preferences.palette = family), cx)
@@ -199,7 +196,7 @@ impl SettingsWindow {
       .outline()
       .on_click(|_, window, cx| window.dispatch_action(Box::new(crate::EditThemeColors), cx));
     // Two rows of three, so that every card keeps room for its two balls and name.
-    let themes = v_flex()
+    v_flex()
       .gap_3()
       .child(
         h_flex()
@@ -216,9 +213,13 @@ impl SettingsWindow {
           .child(theme_card_for("theme-vercel", "Vercel".into(), PaletteChoice::Vercel))
           .child(theme_card_for("theme-azure-devops", "Azure DevOps".into(), PaletteChoice::AzureDevOps))
           .child(theme_card_for("theme-gitlab", "GitLab".into(), PaletteChoice::GitLab)),
-      );
+      )
+      .child(h_flex().justify_end().child(customize))
+  }
 
-    // The window: how much of the desktop shows through it, and whether bright things behind it are dimmed.
+  /// How much of the desktop shows through the window, and whether bright things behind it are dimmed.
+  pub(super) fn window_card(&self, cx: &App) -> Div {
+    let palette = colors(cx);
     let auto_dim = self.store.0.read(cx).preferences.window_auto_dim;
     let store = self.store.clone();
     let dim_switch = Switch::new("window-auto-dim")
@@ -230,9 +231,12 @@ impl SettingsWindow {
     if cfg!(target_os = "macos") {
       window_rows.push(row("icons/sun.svg", tr("appearanceAutoDim"), tr("appearanceAutoDimHint"), dim_switch, cx));
     }
-    let interface = card(&palette, window_rows);
+    card(&palette, window_rows)
+  }
 
-    // The typography: each font with its size, and a preview under it.
+  /// Each font with its size, and a preview under it.
+  pub(super) fn fonts_card(&self, cx: &App) -> Div {
+    let palette = colors(cx);
     let sample = div()
       .mx_4()
       .mb_3()
@@ -243,7 +247,7 @@ impl SettingsWindow {
       .border_color(palette.border)
       .bg(palette.background)
       .child(Label::new(tr("appearanceAskAnything")));
-    let fonts = card(
+    card(
       &palette,
       vec![
         v_flex().child(row("icons/type.svg", tr("appearanceInterfaceFont"), tr("appearanceMenusLists"), self.font_picker(cx), cx)).child(sample),
@@ -265,13 +269,6 @@ impl SettingsWindow {
           cx,
         ),
       ],
-    );
-
-    v_flex()
-      .gap_8()
-      .child(v_flex().gap_3().child(heading(tr("appearanceColorScheme"), None)).child(scheme))
-      .child(v_flex().gap_3().child(heading(tr("appearanceThemes"), Some(customize.into_any_element()))).child(themes))
-      .child(v_flex().gap_3().child(heading(tr("appearanceWindow"), None)).child(interface))
-      .child(v_flex().gap_3().child(heading(tr("appearanceTypography"), None)).child(fonts))
+    )
   }
 }

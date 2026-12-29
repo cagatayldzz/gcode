@@ -2,10 +2,7 @@
 
 use crate::strings::{tr, trf};
 use crate::updates::{UpdateState, UPDATES_ENABLED};
-use gpui_kit::{
-  component::{h_flex, resizable::ResizableState},
-  *,
-};
+use gpui_kit::{component::resizable::ResizableState, *};
 use std::collections::HashMap;
 use ws_commitgen::Config;
 use ws_hosting::Accounts;
@@ -40,14 +37,6 @@ pub(crate) const SIDEBAR_MIN_WIDTH: Pixels = px(260.);
 
 /// How wide the sidebar can be dragged.
 pub(crate) const SIDEBAR_MAX_WIDTH: Pixels = px(960.);
-
-/// The menu and the page of the Settings modal. The menu has one width: there is nothing in it to widen.
-pub(crate) fn settings_split(menu: impl IntoElement, body: impl IntoElement, cx: &App) -> impl IntoElement {
-  h_flex()
-    .size_full()
-    .child(div().w(SIDEBAR_WIDTH).h_full().flex_none().border_r_1().border_color(crate::theme::colors(cx).border).child(menu))
-    .child(div().flex_1().min_w_0().h_full().child(body))
-}
 
 /// The width of the sidebar the user chose, kept inside the range the panel allows. The left column has this one width in every view
 /// of the rail (files, Git, search, threads, the computer's terminals, extensions, notes): widening it in one widens it in the others. The menus of the settings views and the activity

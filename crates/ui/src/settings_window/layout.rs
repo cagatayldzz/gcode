@@ -1,10 +1,10 @@
-//! The Layout and Conversations pages: which parts of the window show, and how conversations are read.
+//! The cards of the Layout and Conversations pages: which parts of the window show, and how conversations are read.
 
-use super::{card, row, section, SettingsWindow};
+use super::{card, row, SettingsWindow};
 use crate::components::choice_menu;
 use crate::strings::tr;
 use crate::theme::colors;
-use gpui_kit::{component::v_flex, *};
+use gpui_kit::*;
 use std::rc::Rc;
 use ws_storage::TerminalDock;
 
@@ -20,8 +20,8 @@ impl SettingsWindow {
     choice_menu("terminal-dock", labels, chosen, pick)
   }
 
-  /// Build the choices about the parts of the window.
-  pub(super) fn layout(&self, cx: &mut Context<Self>) -> impl IntoElement {
+  /// The choices about which panels of the window show and where.
+  pub(super) fn panels_card(&self, cx: &App) -> Div {
     let palette = colors(cx);
     let preferences = self.store.preferences(cx);
     let workspace = self.workspace.clone();
@@ -32,14 +32,20 @@ impl SettingsWindow {
         let visible = *value;
         workspace.update(cx, |workspace, cx| workspace.set_sidebar_visible(visible, cx))
       });
-    let panels = card(
+    card(
       &palette,
       vec![
         row("icons/panel-left.svg", tr("layoutShowSidebar"), tr("layoutShowSidebarHint"), sidebar, cx),
         row("icons/panel-bottom.svg", tr("layoutTerminalSide"), tr("layoutTerminalSideHint"), self.terminal_dock_control(cx), cx),
       ],
-    );
-    let parts = card(
+    )
+  }
+
+  /// The choices about the parts inside those panels.
+  pub(super) fn parts_card(&self, cx: &App) -> Div {
+    let palette = colors(cx);
+    let preferences = self.store.preferences(cx);
+    card(
       &palette,
       vec![self.switch_row(
         "icons/eye.svg",
@@ -50,15 +56,14 @@ impl SettingsWindow {
         |preferences, value| preferences.preview_editors = value,
         cx,
       )],
-    );
-    v_flex().gap_8().child(section(tr("layoutPanels"), panels)).child(section(tr("layoutParts"), parts))
+    )
   }
 
-  /// Build the choices about conversations.
-  pub(super) fn conversations(&self, cx: &mut Context<Self>) -> impl IntoElement {
+  /// The choices about how conversations are read.
+  pub(super) fn reading_card(&self, cx: &App) -> Div {
     let palette = colors(cx);
     let preferences = self.store.preferences(cx);
-    let reading = card(
+    card(
       &palette,
       vec![self.switch_row(
         "icons/list-tree.svg",
@@ -69,7 +74,6 @@ impl SettingsWindow {
         |preferences, value| preferences.expand_tool_steps = value,
         cx,
       )],
-    );
-    v_flex().gap_8().child(section(tr("generalDisplay"), reading))
+    )
   }
 }

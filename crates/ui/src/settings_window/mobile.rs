@@ -1,6 +1,6 @@
-//! The Mobile page: the switch for mobile access and, while it is on, the code a phone is paired with.
+//! The cards of the Mobile page: the switch for mobile access and, while it is on, the code a phone is paired with.
 
-use super::{card, row, section, SettingsWindow};
+use super::{card, row, SettingsWindow};
 use crate::remote::{renew_remote_pairing, set_remote_enabled, set_remote_terminals, RemoteAccess};
 use crate::strings::{tr, trf};
 use crate::theme::{colors, FONT_SIZE_SM};
@@ -16,19 +16,23 @@ use gpui_kit::{
 };
 
 impl SettingsWindow {
-  /// Build the page that lets the mobile app follow and continue conversations.
-  pub(super) fn mobile(&self, cx: &mut Context<Self>) -> impl IntoElement {
+  /// The switch for mobile access, with why it could not be turned on.
+  pub(super) fn mobile_access_card(&self, cx: &App) -> Div {
     let palette = colors(cx);
     let remote = cx.try_global::<RemoteAccess>();
     let on = remote.is_some_and(RemoteAccess::enabled);
     let error = remote.and_then(RemoteAccess::error).cloned();
-    let pairing = remote.and_then(RemoteAccess::pairing).map(|pairing| (pairing.link.clone(), pairing.code.clone()));
     let switch =
       Switch::new("mobile-access").accessibility_label(tr("mobileAccess")).checked(on).on_click(|value, _, cx| set_remote_enabled(*value, cx));
     let description = error.unwrap_or_else(|| trf("mobileAccessHint", &[&ws_product::NAME]).into());
-    let access = card(&palette, vec![row("icons/smartphone.svg", tr("mobileAccess"), description, switch, cx)]);
-    let page = v_flex().gap_8().child(access);
-    let Some((link, code)) = pairing else { return page };
+    card(&palette, vec![row("icons/smartphone.svg", tr("mobileAccess"), description, switch, cx)])
+  }
+
+  /// The code a phone is paired with, while mobile access has made one.
+  pub(super) fn mobile_pair_card(&self, cx: &App) -> Option<Div> {
+    let palette = colors(cx);
+    let pairing = cx.try_global::<RemoteAccess>().and_then(RemoteAccess::pairing).map(|pairing| (pairing.link.clone(), pairing.code.clone()));
+    let (link, code) = pairing?;
     let copied = link.clone();
     let copy = Button::new("mobile-copy-link")
       .small()
@@ -43,15 +47,11 @@ impl SettingsWindow {
       .child(img(code).size_64())
       .child(Label::new(tr("mobileScan")).text_size(FONT_SIZE_SM).text_color(palette.text_secondary))
       .child(h_flex().gap_2().child(copy).child(renew));
-    page
-      .child(section(tr("mobilePair"), card(&palette, vec![scan])))
-      .child(section(tr("mobileTerminals"), self.phone_terminals(cx)))
-      .child(section(tr("mobileFolders"), self.project_folders(cx)))
-      .child(section(tr("mobilePreviews"), self.shared_servers(cx)))
+    Some(card(&palette, vec![scan]))
   }
 
   /// The switch that lets paired phones type into terminals, which is off until it is used.
-  fn phone_terminals(&self, cx: &mut Context<Self>) -> impl IntoElement {
+  pub(super) fn phone_terminals(&self, cx: &App) -> Div {
     let palette = colors(cx);
     let on = cx.try_global::<RemoteAccess>().is_some_and(RemoteAccess::terminals_allowed);
     let switch = Switch::new("mobile-terminals")
@@ -62,7 +62,7 @@ impl SettingsWindow {
   }
 
   /// The folders in which a paired phone may add projects. Without one, it can add none.
-  fn project_folders(&self, cx: &mut Context<Self>) -> impl IntoElement {
+  pub(super) fn project_folders(&self, cx: &App) -> Div {
     let palette = colors(cx);
     let rows: Vec<Div> = crate::remote_projects::folders()
       .into_iter()
@@ -97,7 +97,7 @@ impl SettingsWindow {
   }
 
   /// The local servers with a switch each. Only those switched on can be opened on the phone.
-  fn shared_servers(&self, cx: &mut Context<Self>) -> impl IntoElement {
+  pub(super) fn shared_servers(&self, cx: &App) -> Div {
     let palette = colors(cx);
     let rows: Vec<Div> = crate::remote_previews::listed(cx)
       .into_iter()
