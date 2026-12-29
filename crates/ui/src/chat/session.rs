@@ -132,7 +132,8 @@ impl Chat {
     self.changed(cx);
   }
 
-  /// The words under the message box that say where the next message goes, shown only when that changes.
+  /// The mark under the message box that says the next message goes elsewhere, shown only when that changes. The words are in its
+  /// tooltip, so that the row stays short.
   pub(super) fn continues_on(&self, cx: &App) -> Option<AnyElement> {
     let (assistant, account) = self.next_selection(cx)?;
     let text =
@@ -141,12 +142,11 @@ impl Chat {
       div()
         .id("chat-continues")
         .test_support()
+        // The icon alone says nothing to assistive technology, so the words are also its value.
         .aria_value(text.clone())
-        .min_w_0()
-        .truncate()
-        .text_size(FONT_SIZE_SM)
-        .text_color(cx.theme().muted_foreground)
-        .child(text)
+        .flex_none()
+        .child(Icon::new(IconName::ArrowRight).size_4().text_color(cx.theme().muted_foreground))
+        .tooltip(move |window, cx| Tooltip::new(text.clone()).build(window, cx))
         .into_any_element(),
     )
   }
