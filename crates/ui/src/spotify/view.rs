@@ -13,14 +13,13 @@ use gpui_kit::{
     h_flex,
     label::Label,
     progress::Progress,
-    separator::Separator,
     spinner::Spinner,
     v_flex, ActiveTheme as _, Icon, Selectable as _, Sizable as _,
   },
   prelude::FluentBuilder as _,
   *,
 };
-use ws_spotify_client::{web_address, Track, REDIRECT_URI};
+use ws_spotify_client::{Track, REDIRECT_URI};
 
 /// Where the user registers their own Spotify app.
 const DASHBOARD: &str = "https://developer.spotify.com/dashboard";
@@ -72,7 +71,7 @@ impl Spotify {
       )
   }
 
-  /// The cover, the names and the button that shows the rest.
+  /// The cover, the names and the button that opens the full page.
   fn heading(&self, track: Option<&Track>, cx: &mut Context<Self>) -> Div {
     let muted = colors(cx).text_secondary;
     let cover = div().size_12().flex_none().rounded_md().overflow_hidden().bg(colors(cx).hover);
@@ -89,12 +88,7 @@ impl Spotify {
         .child(div().font_weight(FontWeight::SEMIBOLD).child(tr("spotifyNothingPlaying")))
         .child(div().text_size(FONT_SIZE_SM).text_color(muted).child(tr("spotifyNothingPlayingHint"))),
     };
-    let chevron = if self.expanded { "icons/chevron-up.svg" } else { "icons/chevron-down.svg" };
-    let more = control("spotify-more", chevron, tr("commonMore")).xsmall().on_click(cx.listener(|this, _, _, cx| {
-      this.expanded = !this.expanded;
-      cx.notify();
-    }));
-    let tools = h_flex().flex_none().self_start().child(maximize()).child(more);
+    let tools = h_flex().flex_none().self_start().child(maximize());
     h_flex().gap_3().items_center().child(cover).child(names.flex_1().min_w_0()).child(tools)
   }
 
@@ -139,37 +133,6 @@ impl Spotify {
     )
   }
 
-  /// Volume, the track's link and signing out.
-  fn more(&self, track: Option<&Track>, cx: &mut Context<Self>) -> Div {
-    let address = track.and_then(|track| web_address(&track.uri));
-    v_flex()
-      .gap_2()
-      .child(Separator::horizontal())
-      .child(
-        h_flex()
-          .justify_center()
-          .items_center()
-          .gap_2()
-          .child(
-            control("spotify-volume-down", "icons/volume-1.svg", tr("spotifyVolumeDown"))
-              .on_click(cx.listener(|this, _, _, cx| this.change_volume(false, cx))),
-          )
-          .child(div().text_size(FONT_SIZE_SM).text_color(colors(cx).text_secondary).child(format!("{}%", self.volume)))
-          .child(
-            control("spotify-volume-up", "icons/volume-2.svg", tr("spotifyVolumeUp"))
-              .on_click(cx.listener(|this, _, _, cx| this.change_volume(true, cx))),
-          )
-          .when_some(address, |row, address| {
-            row.child(control("spotify-copy-link", "icons/link.svg", tr("viewCopyLink")).on_click(move |_, _, cx| {
-              cx.write_to_clipboard(ClipboardItem::new_string(address.clone()));
-            }))
-          }),
-      )
-      // With nothing playing the field is already above.
-      .when(track.is_some(), |column| column.child(self.link_field(cx)))
-      .child(Button::new("spotify-sign-out").ghost().small().label(tr("spotifyDisconnect")).on_click(cx.listener(|this, _, _, cx| this.sign_out(cx))))
-  }
-
   /// While the browser is open for signing in.
   pub(super) fn waiting(&self, cx: &mut Context<Self>) -> Div {
     v_flex()
@@ -194,7 +157,7 @@ impl Spotify {
       None if self.error.is_none() => card.child(h_flex().justify_center().child(Spinner::new())),
       None => card,
     };
-    card.when(self.expanded, |card| card.child(self.more(track, cx)))
+    card
   }
 }
 

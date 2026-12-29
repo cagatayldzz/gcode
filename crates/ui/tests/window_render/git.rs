@@ -953,6 +953,30 @@ fn a_turn_puts_only_its_own_lines_on_its_branch(cx: &mut TestAppContext) {
   // The committed line left the folder for the branch; what another one changed stays.
   assert_eq!(fs::read_to_string(project.join("a.txt")).unwrap(), "1\n2\n3\n4\n5\nby another\n");
   assert_eq!(saved()[0].board_status(), ws_conversation::Status::PullRequest);
+
+  use gpui_kit::test::{TestEventExt as _, TestQueryExt as _};
+  // What the thread's push reported stays with the thread: the window of a new one is not covered by it, and it is back with the thread.
+  let count = |cx: &mut TestAppContext| {
+    cx.executor().advance_clock(std::time::Duration::from_millis(500));
+    draw_every_window(cx);
+    cx.update_window(handle, |_, window, cx| window.notifications(cx).len()).unwrap()
+  };
+  let with_thread = count(cx);
+  cx.dispatch_action(handle, ws_ui::NewThread);
+  draw_every_window(cx);
+  let elsewhere = count(cx);
+  assert!(elsewhere < with_thread, "{elsewhere} of {with_thread} notifications are left");
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    let row = window.elements().into_iter().find(|element| format!("{:?}", element.path()).contains("nav-session-chat-")).expect("the row");
+    let point = row.bounds().center();
+    window.pointer_move(point, None, cx);
+    window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
+    window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  assert_eq!(count(cx), with_thread);
 }
 
 /// With the message box left empty the main button commits nothing.

@@ -28,9 +28,6 @@ const KEY: &str = "spotify";
 /// The volume of a new player, in percent.
 const VOLUME: u8 = 80;
 
-/// How much one press of a volume button changes.
-const VOLUME_STEP: u8 = 10;
-
 /// Where the sign-in stands.
 enum Account {
   /// The Keychain was not read yet.
@@ -54,8 +51,6 @@ pub(crate) struct Spotify {
   /// The address of the cover and its picture once read.
   cover: (String, Option<Arc<Image>>),
   volume: u8,
-  /// Whether the card shows the volume, the link field and signing out.
-  expanded: bool,
   error: Option<SharedString>,
   /// Counts the sign-ins, so that the full page reads the lists again after one.
   signed_in: u32,
@@ -107,7 +102,6 @@ impl Spotify {
       track: None,
       cover: Default::default(),
       volume: VOLUME,
-      expanded: false,
       error: None,
       signed_in: 0,
       client_id: cx.new(|cx| InputState::new(window, cx).placeholder(tr("spotifyClientId"))),
@@ -309,11 +303,6 @@ impl Spotify {
     self.script(&format!("window.control('{action}')"));
   }
 
-  /// Turns the volume one step up or down.
-  fn change_volume(&mut self, up: bool, cx: &mut Context<Self>) {
-    self.set_volume(if up { (self.volume + VOLUME_STEP).min(100) } else { self.volume.saturating_sub(VOLUME_STEP) }, cx);
-  }
-
   /// Sets the volume, in percent.
   fn set_volume(&mut self, volume: u8, cx: &mut Context<Self>) {
     self.volume = volume.min(100);
@@ -416,22 +405,6 @@ impl Spotify {
       self.account = Account::SignedOut;
       cx.notify();
     }
-  }
-
-  /// Stops the player and forgets the sign-in.
-  fn sign_out(&mut self, cx: &mut Context<Self>) {
-    self.web = None;
-    self.messages = Task::ready(());
-    self.tick = Task::ready(());
-    self.device = None;
-    self.track = None;
-    self.cover = Default::default();
-    self.expanded = false;
-    self.error = None;
-    self.account = Account::SignedOut;
-    let keychain = self.keychain.clone();
-    cx.background_spawn(async move { keychain.delete(KEY) }).detach();
-    cx.notify();
   }
 
   /// Stops the sound when the extension is switched off; the sign-in stays for the next time.

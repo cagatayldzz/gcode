@@ -573,6 +573,8 @@ fn outcome_mark(outcome: Option<&RunOutcome>, cx: &App) -> AnyElement {
 pub(crate) struct AutomationsPage {
   store: Store,
   workspace: WeakEntity<Workspace>,
+  /// The window's player, shown under the list.
+  spotify: Entity<crate::spotify::Spotify>,
   /// The id of the automation whose runs are shown; none, or one that was deleted, shows the introduction.
   selected: Option<String>,
   /// The automation being written, with the listener for its end. It is kept while the page shows something else, so that a
@@ -592,12 +594,19 @@ pub(crate) struct AutomationsPage {
 impl AutomationsPage {
   /// Makes the page. It redraws when the settings change, as when a run was started or another window edited the list, and
   /// when the search is typed in.
-  pub(crate) fn new(model: Entity<SettingsModel>, workspace: WeakEntity<Workspace>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+  pub(crate) fn new(
+    model: Entity<SettingsModel>,
+    workspace: WeakEntity<Workspace>,
+    spotify: Entity<crate::spotify::Spotify>,
+    window: &mut Window,
+    cx: &mut Context<Self>,
+  ) -> Self {
     let search = cx.new(|cx| InputState::new(window, cx).placeholder(tr("autoSearchAutomations")));
     let subscriptions = vec![cx.observe(&model, |_, _, cx| cx.notify()), cx.observe(&search, |_, _, cx| cx.notify())];
     Self {
       store: Store(model),
       workspace,
+      spotify,
       selected: None,
       draft: None,
       writing: false,
@@ -971,6 +980,8 @@ impl AutomationsPage {
       .child(header)
       .child(h_flex().flex_none().px_2().justify_end().child(new))
       .child(scrolling_row(list, &self.scroll, "automation-scrollbar", cx))
+      // Under the list, as in the thread column.
+      .children(crate::spotify::mini_player(&self.spotify, &self.store.0, cx))
   }
 
   /// What the right side says while no automation is chosen.
