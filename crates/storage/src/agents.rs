@@ -65,6 +65,16 @@ impl AgentPreferences {
     self.account(id).filter(|account| account.agent == agent)
   }
 
+  /// The account a run of `automation` uses, with `None` for the agent's own sign-in. It is an error when the account chosen
+  /// for it is gone, so that a run never spends another account's limits unasked.
+  pub fn automation_account(&self, automation: &Automation) -> Result<Option<&AgentAccount>, MissingAccount> {
+    match automation.account.as_str() {
+      "" => Ok(self.selected_account(&automation.agent)),
+      OWN_SIGN_IN => Ok(None),
+      id => self.account(id).filter(|account| account.agent == automation.agent).map(Some).ok_or(MissingAccount),
+    }
+  }
+
   /// An added account by its id.
   pub fn account(&self, id: &str) -> Option<&AgentAccount> {
     self.accounts.iter().find(|account| account.id == id)
@@ -272,6 +282,10 @@ pub struct Schedule {
   pub zone: String,
 }
 
+/// The account chosen for an automation is no longer there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MissingAccount;
+
 /// Why a written schedule cannot be used.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ScheduleError {
@@ -295,6 +309,9 @@ fn zoned(seconds: u64, zone: &TimeZone) -> Option<ZonedDateTime> {
   Some(Timestamp::from_second(i64::try_from(seconds).ok()?).ok()?.to_zoned_datetime(zone.clone()))
 }
 
+/// What an automation keeps as its account when it runs on the agent's own sign-in, which has no id.
+pub const OWN_SIGN_IN: &str = "builtin";
+
 /// A prompt an agent is given again and again, or once, while the app is open.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -315,6 +332,9 @@ pub struct Automation {
   /// The names of the model and effort its runs ask for; empty means what new conversations ask for.
   pub model: String,
   pub effort: String,
+  /// The account its runs use: the id of an added one, [`OWN_SIGN_IN`] for the agent's own, or empty for the one new
+  /// conversations use.
+  pub account: String,
   /// Later runs go on in the conversation of the earlier ones.
   pub same_conversation: bool,
   /// The id of the conversation of the last run.

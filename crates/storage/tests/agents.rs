@@ -1,6 +1,6 @@
 //! When an automation starts, and which added account is used.
 
-use ws_storage::{AgentAccount, AgentPreferences, Automation, Every, RunOutcome};
+use ws_storage::{AgentAccount, AgentPreferences, Automation, Every, MissingAccount, RunOutcome, OWN_SIGN_IN};
 
 /// An automation starts once its period has passed, and never while it is off.
 #[test]
@@ -129,4 +129,17 @@ fn runs_left_over_are_ended_and_the_history_is_bounded() {
   assert_eq!(automation.runs.len(), 10);
   assert!(automation.interrupt_runs(20));
   assert!(!automation.running(100));
+}
+
+#[test]
+fn an_automation_runs_on_its_chosen_account_and_never_on_another_for_a_removed_one() {
+  let account = |id: &str| AgentAccount { id: id.into(), agent: "claude".into(), ..Default::default() };
+  let mut agents = AgentPreferences { accounts: vec![account("work"), account("home")], ..Default::default() };
+  agents.selected.insert("claude".into(), "work".into());
+  let chosen = |account: &str| Automation { agent: "claude".into(), account: account.into(), ..Default::default() };
+  let used = |account: &str| agents.automation_account(&chosen(account)).map(|found| found.map(|account| account.id.as_str()));
+  assert_eq!(used(""), Ok(Some("work")));
+  assert_eq!(used("home"), Ok(Some("home")));
+  assert_eq!(used(OWN_SIGN_IN), Ok(None));
+  assert_eq!(used("removed"), Err(MissingAccount));
 }

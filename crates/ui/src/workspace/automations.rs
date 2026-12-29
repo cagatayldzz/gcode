@@ -296,13 +296,19 @@ impl Workspace {
     let Some(assistant) = enabled(&agents).into_iter().find(|assistant| assistant.id == automation.agent && !assistant.chat.is_empty()) else {
       return Err(failed(self, tr("automationsAgentSwitched"), window, cx));
     };
-    // One that keeps a conversation goes on in it, unless that was archived, deleted or belongs to another project or agent by now.
+    // A removed account is reported rather than replaced, which would spend the limits of one that was not chosen for this.
+    let Ok(account) = agents.automation_account(&automation).map(|account| account.map(|account| account.id.clone())) else {
+      return Err(failed(self, tr("automationsAccountMissing"), window, cx));
+    };
+    // One that keeps a conversation goes on in it, unless that was archived, deleted or belongs to another project or agent by
+    // now, or another account was chosen for the automation since.
     let earlier = self.chats.iter().find(|chat| {
       let conversation = &chat.read(cx).conversation;
       automation.same_conversation
         && conversation.id == automation.conversation
         && conversation.project == automation.project
         && conversation.assistant == automation.agent
+        && (automation.account.is_empty() || conversation.account == account)
         && !conversation.archived
     });
     let earlier = earlier.cloned();
@@ -355,7 +361,7 @@ impl Workspace {
         chat
       }
       None => {
-        conversation.account = agents.selected_account(&assistant.id).map(|account| account.id.clone());
+        conversation.account = account;
         self.start_quietly(conversation, prompt, window, cx)
       }
     };

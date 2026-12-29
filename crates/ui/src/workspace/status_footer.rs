@@ -17,7 +17,7 @@ use gpui_kit::{
   Anchor,
 };
 use ws_conversation::{reset_time, Limit, Usage};
-use ws_storage::ProjectAction;
+use ws_storage::{Automation, ProjectAction, OWN_SIGN_IN};
 
 /// The actions at the right of a conversation's header. A view of its own, drawn by the window, which knows the project, its
 /// servers and its actions; the conversation only places it.
@@ -190,6 +190,23 @@ impl Workspace {
     // The agent the next message goes to: that of the conversation being written, else the one chosen for the app.
     let (selected, _) = self.new_conversation_account(cx)?;
     let (assistant, account) = self.footer_accounts(cx).into_iter().find(|(assistant, _)| assistant.id == selected)?;
+    Some(self.usage_meter(assistant, account, None, cx))
+  }
+
+  /// The same meter for the account the runs of `automation` use, whose popover chooses it. `None` when its agent cannot say
+  /// what its limits are.
+  pub(crate) fn render_automation_usage(&self, automation: &Automation, cx: &mut Context<Self>) -> Option<Div> {
+    let agents = &self.settings.read(cx).preferences.agents;
+    let assistant =
+      enabled(agents).into_iter().find(|assistant| assistant.id == automation.agent && ws_conversation::provider(&assistant.id).is_some())?;
+    // A removed account leaves the agent's own sign-in on the meter; the run itself says that the account is gone.
+    let account = agents.automation_account(automation).ok().flatten().map(|account| account.id.clone());
+    Some(self.usage_meter(assistant, account, Some(automation.id.clone()), cx))
+  }
+
+  /// The meter of one account and the popover it opens. With `automation`, the popover chooses the account of that automation;
+  /// without, the one the next message goes to.
+  fn usage_meter(&self, assistant: Assistant, account: Option<String>, automation: Option<String>, cx: &mut Context<Self>) -> Div {
     let palette = colors(cx);
     let line = |window: &LimitWindow| [Some(window.percent()), window.again.map(time_left)].into_iter().flatten().collect::<Vec<_>>().join(" ");
     // The names of the windows are in the full text color, so that they stand out from the gray shares.
@@ -235,18 +252,20 @@ impl Workspace {
           .child(meter),
       );
     let workspace = cx.entity();
+    let open = if automation.is_some() { self.automation_usage } else { self.footer_usage };
     let popover = Popover::new("footer-usage-popover")
-      // The meter sits under the message box, so the popover opens upwards.
-      .anchor(Anchor::BottomLeft)
+      // Under the message box the popover opens upwards; at the top of an automation, downwards.
+      .anchor(if automation.is_some() { Anchor::TopLeft } else { Anchor::BottomLeft })
       .p_0()
       .rounded_md()
-      .open(self.footer_usage)
+      .open(open)
       .on_open_change({
         let workspace = workspace.clone();
+        let of_automation = automation.is_some();
         move |open, window, cx| {
           let open = *open;
           workspace.update(cx, |this, cx| {
-            this.footer_usage = open;
+            *(if of_automation { &mut this.automation_usage } else { &mut this.footer_usage }) = open;
             // Looking is a request for current figures of every account.
             if open {
               this.refresh_usage(cx);
@@ -261,15 +280,14 @@ impl Workspace {
         }
       })
       .trigger(trigger)
-      .content(move |_, _, cx| workspace.update(cx, |this, cx| this.render_usage_popover(cx)));
+      .content(move |_, _, cx| workspace.update(cx, |this, cx| this.render_usage_popover(automation.as_deref(), cx)));
     // The area stays lit while the popover it opened is on screen.
-    let open = self.footer_usage;
-    Some(h_flex().items_center().rounded_md().when(open, |area| area.bg(palette.hover)).hover(|area| area.bg(palette.hover)).child(popover))
+    h_flex().items_center().rounded_md().when(open, |area| area.bg(palette.hover)).hover(|area| area.bg(palette.hover)).child(popover)
   }
 
   /// The content of the popover: a search with the way to manage accounts beside it, then every account of the connected agents with its limits, in one list like the project menu's, each
-  /// marked with its agent's icon and the one the next message goes to highlighted.
-  fn render_usage_popover(&self, cx: &mut Context<Self>) -> Div {
+  /// marked with its agent's icon and the one in use highlighted: that of `automation`, else the one the next message goes to.
+  fn render_usage_popover(&self, automation: Option<&str>, cx: &mut Context<Self>) -> Div {
     // Several agents with several accounts can outgrow the window, so the list scrolls.
     let list = v_flex().id("footer-usage-accounts").max_h(rems(28.)).overflow_y_scroll().py_1().gap_1();
     let query = self.account_filter.read(cx).value().trim().to_lowercase();
@@ -277,9 +295,26 @@ impl Workspace {
     let muted = palette.text_secondary;
     let answers = self.usage_answers(cx);
     let mut rows = Vec::new();
-    // Every agent has an account in use, but the next message goes to only one of them: the meter's.
-    let current = self.new_conversation_account(cx);
-    for (assistant, _) in self.footer_accounts(cx) {
+    // Every agent has an account in use, but only one of them is the meter's.
+    let agents = &self.settings.read(cx).preferences.agents;
+    let current = match automation {
+      Some(id) => agents.automations.iter().find(|saved| saved.id == id).map(|saved| {
+        let account = agents.automation_account(saved).ok().flatten().map(|account| account.id.clone());
+        (saved.agent.clone(), account)
+      }),
+      None => self.new_conversation_account(cx),
+    };
+    let mut listed = self.footer_accounts(cx);
+    if automation.is_some() {
+      // Runs are conversations, so only agents that talk in them can do one. The automation's own agent is listed even while
+      // its limits are unknown.
+      listed.retain(|(assistant, _)| !assistant.chat.is_empty());
+      let own = current.as_ref().filter(|(agent, _)| listed.iter().all(|(assistant, _)| assistant.id != *agent));
+      if let Some((agent, account)) = own {
+        listed.extend(enabled(agents).into_iter().find(|assistant| assistant.id == *agent).map(|assistant| (assistant, account.clone())));
+      }
+    }
+    for (assistant, _) in listed {
       let labels = account_names::labels(&self.settings.read(cx).preferences.agents, &assistant.id, cx);
       // The agent's name finds all of its accounts, as no heading of its own is there to say it.
       let agent_matches = assistant.name.to_lowercase().contains(&query);
@@ -299,6 +334,7 @@ impl Workspace {
         });
         let ticked = current.as_ref() == Some(&key);
         let agent = assistant.id.clone();
+        let automation = automation.map(str::to_string);
         v_flex()
           .id(SharedString::from(format!("footer-account-{}-{}", assistant.id, account.as_deref().unwrap_or("builtin"))))
           .flex_none()
@@ -306,7 +342,7 @@ impl Workspace {
           .px_3()
           .py_2p5()
           .cursor_pointer()
-          // The conversation's account is highlighted across the whole row, as the open project is in its menu.
+          // The account in use is highlighted across the whole row, as the open project is in its menu.
           .when(ticked, |row| row.bg(palette.selected))
           .hover(|row| row.bg(if ticked { palette.selected_hover } else { palette.hover }))
           .child(
@@ -320,7 +356,10 @@ impl Workspace {
           // The meters start under the name, past the width of the icon and the gap after it.
           .child(h_flex().gap_3().pl(rems(1.375)).children(meters))
           .test_support()
-          .on_click(cx.listener(move |this, _, window, cx| this.use_account(agent.clone(), account.clone(), window, cx)))
+          .on_click(cx.listener(move |this, _, window, cx| match &automation {
+            Some(id) => this.use_automation_account(id, agent.clone(), account.clone(), cx),
+            None => this.use_account(agent.clone(), account.clone(), window, cx),
+          }))
       }));
     }
     let manage = Button::new("footer-account-manage")
@@ -333,7 +372,7 @@ impl Workspace {
       .accessibility_label(tr("footerManageAccounts"))
       .tooltip(tr("footerManageAccounts"))
       .on_click(cx.listener(|this, _, window, cx| {
-        this.footer_usage = false;
+        (this.footer_usage, this.automation_usage) = (false, false);
         this.open_settings_page("Agent accounts", window, cx);
       }));
     let none = rows.is_empty().then(|| div().px_3().py_1().text_color(muted).child(tr("footerNoMatchingAccounts")));
@@ -343,6 +382,22 @@ impl Workspace {
       // The search row of the project menu, with the way to the settings, where accounts are added, at its end.
       .child(crate::components::search_row(&self.account_filter, cx).child(manage))
       .child(list.children(none).children(rows))
+  }
+
+  /// Makes the runs of the automation `id` use this account of `agent`, and closes the popover it was chosen in.
+  fn use_automation_account(&mut self, id: &str, agent: String, account: Option<String>, cx: &mut Context<Self>) {
+    self.automation_usage = false;
+    self.settings.update(cx, |model, cx| {
+      if let Some(automation) = model.preferences.agents.automations.iter_mut().find(|automation| automation.id == id) {
+        // Another agent has other models, so its choices start over.
+        if automation.agent != agent {
+          (automation.agent, automation.model, automation.effort) = (agent, String::new(), String::new());
+        }
+        automation.account = account.unwrap_or_else(|| OWN_SIGN_IN.to_string());
+        cx.notify();
+      }
+    });
+    cx.notify();
   }
 
   /// The button that opens the menu of the project's actions, where a row runs one. It reads "Action" whichever ran last.

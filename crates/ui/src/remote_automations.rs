@@ -124,7 +124,8 @@ pub(crate) fn save(id: Option<String>, draft: AutomationDraft, cx: &mut App) -> 
   })?;
   // The models of one agent mean nothing to another.
   if automation.agent != draft.agent {
-    (automation.model, automation.effort) = (String::new(), String::new());
+    // Models and accounts belong to one agent.
+    (automation.model, automation.effort, automation.account) = (String::new(), String::new(), String::new());
   }
   (automation.name, automation.prompt, automation.project, automation.agent) = (name, prompt, project, draft.agent);
   automation.same_conversation &= !automation.once;

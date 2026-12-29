@@ -472,6 +472,7 @@ impl Workspace {
       shared_actions: HashMap::new(),
       card_changes: None,
       footer_usage: false,
+      automation_usage: false,
       account_filter: account_filter.clone(),
       composer_checked_out: None,
       recent_authors: Vec::new(),

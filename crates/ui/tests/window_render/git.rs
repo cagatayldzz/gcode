@@ -105,8 +105,8 @@ fn a_commit_in_the_graph_unfolds_into_its_files(cx: &mut TestAppContext) {
   let handle = cx.windows()[0];
   cx.dispatch_action(handle, ws_ui::ShowChangesPane);
   draw_every_window(cx);
-  // The graph is the third segment of the Git view switch, at the right end of its header row.
-  cx.update_window(handle, |_, window, cx| window.click_at("git-view-header", gpui_kit::point(gpui_kit::px(225.), gpui_kit::px(16.)), cx)).unwrap();
+  // The graph is the third segment of the Git view switch; its place in pixels depends on the label widths.
+  cx.update_window(handle, |_, window, cx| window.within("git-view-switch").click(2usize, cx)).unwrap();
   draw_every_window(cx);
   let row = SharedString::from(format!("commit-{commit}"));
   cx.update_window(handle, |_, window, cx| window.click(row, cx)).unwrap();
@@ -1243,8 +1243,8 @@ fn commits_that_are_not_pushed_can_be_listed_alone(cx: &mut TestAppContext) {
   let handle = cx.windows()[0];
   cx.dispatch_action(handle, ws_ui::ShowChangesPane);
   draw_every_window(cx);
-  // The graph is the third segment of the Git view switch, at the right end of its header row.
-  cx.update_window(handle, |_, window, cx| window.click_at("git-view-header", gpui_kit::point(gpui_kit::px(225.), gpui_kit::px(16.)), cx)).unwrap();
+  // The graph is the third segment of the Git view switch; its place in pixels depends on the label widths.
+  cx.update_window(handle, |_, window, cx| window.within("git-view-switch").click(2usize, cx)).unwrap();
   draw_every_window(cx);
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
