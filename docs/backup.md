@@ -13,7 +13,7 @@ is made from **Settings → Backup**, from the command palette (**Backup: Back U
   minutes after settings, projects or secrets change. The work runs on a background thread owned by the app, so typing and opening files do not wait
   for it. A folder you already sync (iCloud Drive, Dropbox, a NAS, an external disk) is a good destination: the file is written under a hidden name
   and renamed when complete, so a sync client never uploads half an archive.
-- **Secrets in automatic backups.** They are included only when you turn **Secrets** on and keep a password for scheduled backups (it is stored in
+- **Secrets in automatic backups.** They are included only when you turn **Secrets** on (its own section, always open, below the cloud copy) and keep a password for scheduled backups (it is stored in
   the system's credential store, never in a file). Without it the backup holds everything else and its notes say the secrets were left out. A
   secret is never written unsealed, in a synced folder or anywhere else.
 - **Retention.** The newest backups are kept (7 by default), plus the newest of each of the last weeks (4) and months (6). Only files the app
