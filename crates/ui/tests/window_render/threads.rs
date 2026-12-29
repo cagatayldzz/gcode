@@ -1313,7 +1313,15 @@ fn a_pasted_image_becomes_an_attachment(cx: &mut TestAppContext) {
   assert_eq!(attached(), 3, "text is not an attachment");
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
-    let tiles = window.elements().into_iter().filter(|element| format!("{:?}", element.path()).contains("composer-attachment-remove-")).count();
+    let tiles = window
+      .elements()
+      .into_iter()
+      .filter(|element| {
+        // Each card has one cross, which is the Kit's own.
+        let path = format!("{:?}", element.path());
+        path.contains("composer-attachment-") && path.ends_with(r#""remove")]"#)
+      })
+      .count();
     assert!(tiles >= 2, "both pictures wait above the box");
   })
   .unwrap();
@@ -1323,7 +1331,15 @@ fn a_pasted_image_becomes_an_attachment(cx: &mut TestAppContext) {
   draw_every_window(cx);
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
-    let tiles = window.elements().into_iter().filter(|element| format!("{:?}", element.path()).contains("composer-attachment-remove-")).count();
+    let tiles = window
+      .elements()
+      .into_iter()
+      .filter(|element| {
+        // Each card has one cross, which is the Kit's own.
+        let path = format!("{:?}", element.path());
+        path.contains("composer-attachment-") && path.ends_with(r#""remove")]"#)
+      })
+      .count();
     assert_eq!(tiles, 0, "no picture waits without its mark");
   })
   .unwrap();

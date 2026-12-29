@@ -79,13 +79,14 @@ fn a_message_keeps_its_attachments_while_it_is_edited_in_place(cx: &mut TestAppC
   draw_every_window(cx);
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
-    assert!(drawn(window, "chat-editing") && drawn(window, "chat-edit-attachment-remove-"), "the message is changed where it stands");
+    assert!(drawn(window, "chat-editing") && drawn(window, "chat-edit-attachment-"), "the message is changed where it stands");
     let remove = window
       .elements()
       .into_iter()
       .find(|element| {
         let path = format!("{:?}", element.path());
-        path.contains("chat-edit-attachment-remove-") && path.contains("notes.txt")
+        // The cross is the Kit's own, named after its card.
+        path.contains("chat-edit-attachment-") && path.ends_with(r#""remove")]"#) && path.contains("notes.txt")
       })
       .expect("the cross of the first file");
     click(window, remove.bounds().center(), cx);
@@ -97,7 +98,7 @@ fn a_message_keeps_its_attachments_while_it_is_edited_in_place(cx: &mut TestAppC
     let waiting = |window: &mut gpui_kit::Window, name: &str| {
       window.elements().iter().any(|element| {
         let path = format!("{:?}", element.path());
-        path.contains("chat-edit-attachment-remove-") && path.contains(name)
+        path.contains("chat-edit-attachment-") && path.ends_with(r#""remove")]"#) && path.contains(name)
       })
     };
     assert!(!waiting(window, "notes.txt") && waiting(window, "plan.txt"), "only the second file is left");
