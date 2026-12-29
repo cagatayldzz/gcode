@@ -16,36 +16,12 @@ pub(super) fn show_settings_page(cx: &mut TestAppContext, handle: gpui_kit::AnyW
 /// The trust page lists a trusted project with the secrets it may receive and takes its trust back.
 #[gpui_kit::test]
 fn the_trust_page_lists_a_trusted_project_and_revokes_it(cx: &mut TestAppContext) {
-  use gpui_kit::test::{TestEventExt as _, TestQueryExt as _};
-
   let grants = serde_json::json!([{ "secret": "EXAMPLE_KEY", "project": "{project}", "process": null }]);
   let (data, handle) = open_window_with_trust_grants(cx, true, grants);
   let canonical = data.path().join("project").canonicalize().unwrap();
   cx.dispatch_action(handle, ws_ui::OpenSettings);
   draw_every_window(cx);
-  // The menu scrolls inside the modal: the search brings the page to its top.
-  cx.dispatch_action(handle, ws_ui::FocusSettingsSearch);
-  draw_every_window(cx);
-  cx.simulate_input(handle, "trust");
-  draw_every_window(cx);
-  cx.update_window(handle, |_, window, cx| {
-    window.render_frame(cx);
-    // A menu entry is a plain element, so it is found through the label inside it and clicked there.
-    // The line's id is scoped by the menu around it, so it is found by name.
-    let page = "settings-page-Trust";
-    let point = window
-      .elements()
-      .into_iter()
-      .find(|element| format!("{:?}", element.path()).contains(page))
-      .expect("the line of Trust is in the menu")
-      .bounds()
-      .center();
-    window.pointer_move(point, None, cx);
-    window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
-    window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
-  })
-  .unwrap();
-  draw_every_window(cx);
+  show_settings_page(cx, handle, "Trust");
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
     assert!(window.try_find(format!("trust-remove-{}-EXAMPLE_KEY", canonical.display())).is_some(), "the secret the project may receive is listed");
@@ -242,25 +218,15 @@ fn the_language_servers_page_lists_every_family_and_saves_a_switched_off_one(cx:
 
 #[gpui_kit::test]
 fn settings_open_in_a_modal_that_the_command_and_escape_close(cx: &mut TestAppContext) {
-  use gpui_kit::test::{TestEventExt as _, TestQueryExt as _};
-
   let (_data, handle) = open_window_with_project(cx);
   cx.dispatch_action(handle, ws_ui::OpenSettings);
   draw_every_window(cx);
+  show_settings_page(cx, handle, "Appearance");
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
     // The window stays as it was under the modal.
     assert!(window.try_find("code-view").is_some(), "the rail stays");
     assert!(window.try_find("settings-view").is_some(), "Settings are a modal over it");
-    // A menu entry is a plain element, so it is found through the label inside it and clicked there.
-    // The line's id is scoped by the menu around it, so it is found by name.
-    let page = "settings-page-Appearance";
-    let entry = window.elements().into_iter().find(|element| format!("{:?}", element.path()).contains(page)).expect("Appearance is in the menu");
-    let point = entry.bounds().center();
-    window.pointer_move(point, None, cx);
-    window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
-    window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
-    window.render_frame(cx);
     assert!(window.try_find("custom-colors").is_some(), "the theme settings are on the Appearance page");
     for id in [
       "scheme-system",
@@ -335,18 +301,25 @@ fn settings_pages_are_chosen_with_the_keyboard(cx: &mut TestAppContext) {
   let (_data, handle) = open_window_with_project(cx);
   cx.dispatch_action(handle, ws_ui::OpenSettings);
   draw_every_window(cx);
-  // "server" matches only the language servers page; an arrow opens it.
+  // The first page matching "server" shows as it is typed; the arrows walk the matches and come back to it.
   cx.simulate_input(handle, "server");
+  draw_every_window(cx);
+  let shows = |cx: &mut TestAppContext| {
+    cx.update_window(handle, |_, window, cx| {
+      use gpui_kit::test::TestQueryExt as _;
+
+      window.render_frame(cx);
+      window.elements().iter().any(|element| format!("{:?}", element.path()).contains("language_servers.rs"))
+    })
+    .unwrap()
+  };
+  assert!(shows(cx), "the language servers page is drawn");
   cx.simulate_keystrokes(handle, "down");
   draw_every_window(cx);
-  cx.update_window(handle, |_, window, cx| {
-    use gpui_kit::test::TestQueryExt as _;
-
-    window.render_frame(cx);
-    let shown = window.elements().iter().any(|element| format!("{:?}", element.path()).contains("language_servers.rs"));
-    assert!(shown, "the language servers page is drawn");
-  })
-  .unwrap();
+  assert!(!shows(cx), "the next match took its place");
+  cx.simulate_keystrokes(handle, "up");
+  draw_every_window(cx);
+  assert!(shows(cx), "the language servers page is back");
 }
 
 /// A file of the user's that cannot be written while the app starts is told in the first window.
@@ -467,9 +440,8 @@ fn every_settings_page_opens_and_draws(cx: &mut TestAppContext) {
     draw_every_window(cx);
     cx.update_window(handle, |_, window, cx| {
       window.render_frame(cx);
-      // The Profile page has no title of its own; it starts with the profile.
       let titled = window.try_find(gpui_kit::SharedString::from(format!("settings-title-{name}"))).is_some();
-      assert_eq!(titled, name != "Profile", "{name} has the expected title");
+      assert!(titled, "{name} has its title");
     })
     .unwrap();
   }

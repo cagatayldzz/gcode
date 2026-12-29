@@ -153,12 +153,14 @@ fn step(icon: &'static str, title: &'static str, control: impl IntoElement) -> S
     .child(v_flex().flex_1().min_w_0().gap_2().text_size(FONT_SIZE).child(Label::new(title).font_weight(FontWeight::SEMIBOLD)).child(control))
 }
 
-/// A titled group of the editor's controls inside one bordered box.
+/// Content under the heading that names it.
+fn titled(title: &'static str, content: impl IntoElement) -> Div {
+  v_flex().gap_2().child(Label::new(title).font_weight(FontWeight::SEMIBOLD)).child(content)
+}
+
+/// A titled text of the chosen automation inside one bordered box.
 fn section(title: &'static str, palette: &Colors, content: impl IntoElement) -> Div {
-  v_flex()
-    .gap_2()
-    .child(Label::new(title).font_weight(FontWeight::SEMIBOLD))
-    .child(div().p_4().rounded_lg().border_1().border_color(palette.border).child(content))
+  titled(title, div().p_4().rounded_lg().border_1().border_color(palette.border).child(content))
 }
 
 /// Tells the page that the editor is finished with.
@@ -254,6 +256,8 @@ impl AutomationForm {
         .child(div().w_full().truncate().text_size(FONT_SIZE_SM).text_color(palette.text_secondary).child(tr(template.every.label())));
       Button::new(SharedString::from(format!("automation-template-{}", template.name)))
         .outline()
+        // The theme's thin line in place of the kit's control outline, which is too strong for a grid of cards.
+        .border_color(palette.border)
         .selected(chosen)
         .h_auto()
         .p_2()
@@ -421,7 +425,8 @@ impl Render for AutomationForm {
     // Who runs it and when stay in a column of fixed width at the right. Each column scrolls on its own under the header.
     let settings =
       v_flex().id("automation-settings").w_80().flex_none().h_full().overflow_y_scroll().border_l_1().border_color(palette.border).child(
-        v_flex().p_4().gap_6().child(section(tr("toolStepsAgent"), &palette, runner)).child(section(tr("backupPageSchedule"), &palette, schedule)),
+        // Without boxes of their own: the column's line already sets these controls apart from the task.
+        v_flex().p_4().gap_6().child(titled(tr("toolStepsAgent"), runner)).child(titled(tr("backupPageSchedule"), schedule)),
       );
     let columns =
       h_flex().flex_1().min_h_0().child(div().id("automation-fields").flex_1().min_w_0().h_full().overflow_y_scroll().child(written)).child(settings);
