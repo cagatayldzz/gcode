@@ -1,28 +1,23 @@
 //! The Layout and Conversations pages: which parts of the window show, and how conversations are read.
 
 use super::{card, row, section, SettingsWindow};
+use crate::components::choice_menu;
 use crate::strings::tr;
 use crate::theme::colors;
-use gpui_kit::{
-  component::{h_flex, v_flex},
-  *,
-};
+use gpui_kit::{component::v_flex, *};
+use std::rc::Rc;
 use ws_storage::TerminalDock;
 
 impl SettingsWindow {
-  /// The side the terminal panel shows on, one button each.
+  /// The choice of the side the terminal panel shows on.
   fn terminal_dock_control(&self, cx: &App) -> impl IntoElement {
     let current = self.store.preferences(cx).terminal_dock;
-    let sides = [
-      (TerminalDock::Right, "dock-right", tr("commonRight")),
-      (TerminalDock::Bottom, "dock-bottom", tr("commonBottom")),
-      (TerminalDock::Full, "dock-full", tr("commonFullArea")),
-    ];
-    h_flex().gap_1().children(sides.map(|(dock, id, label)| {
-      let workspace = self.workspace.clone();
-      Self::choice(id, label, current == dock, cx)
-        .on_click(move |_, _, cx| workspace.update(cx, |workspace, cx| workspace.set_terminal_dock(dock, cx)))
-    }))
+    let sides = [TerminalDock::Right, TerminalDock::Bottom, TerminalDock::Full];
+    let labels = vec![tr("commonRight").into(), tr("commonBottom").into(), tr("commonFullArea").into()];
+    let chosen = sides.iter().position(|side| *side == current).unwrap_or(0);
+    let workspace = self.workspace.clone();
+    let pick = Rc::new(move |position: usize, cx: &mut App| workspace.update(cx, |workspace, cx| workspace.set_terminal_dock(sides[position], cx)));
+    choice_menu("terminal-dock", labels, chosen, pick)
   }
 
   /// Build the choices about the parts of the window.

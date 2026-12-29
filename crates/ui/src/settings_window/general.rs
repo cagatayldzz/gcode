@@ -3,12 +3,14 @@
 
 use super::look::Mark;
 use super::{card, row, section, SettingsWindow};
+use crate::components::choice_menu;
 use crate::strings::tr;
 use crate::theme::colors;
 use gpui_kit::{
-  component::{h_flex, switch::Switch, v_flex},
+  component::{switch::Switch, v_flex},
   *,
 };
+use std::rc::Rc;
 use ws_storage::{KeepAwake, Preferences};
 
 impl SettingsWindow {
@@ -31,17 +33,18 @@ impl SettingsWindow {
     row(mark, title, description, switch, cx)
   }
 
-  /// The choice of when the computer is kept awake, one button each.
-  fn keep_awake_control(&self, current: KeepAwake, cx: &App) -> Div {
-    let choices = [(KeepAwake::On, tr("extensionsOn")), (KeepAwake::Agent, tr("toolStepsAgent")), (KeepAwake::Off, tr("commonOff"))];
-    h_flex().gap_1().children(choices.map(|(choice, label)| {
-      let store = self.store.clone();
-      Self::choice(SharedString::from(format!("keep-awake-{}", choice.name())), label, current == choice, cx).on_click(move |_, _, cx| {
-        store.update(cx, |preferences| preferences.keep_awake = choice);
-        // Deferred: the windows are asked what they want, this one among them.
-        cx.defer(crate::keep_awake::refresh);
-      })
-    }))
+  /// The choice of when the computer is kept awake.
+  fn keep_awake_control(&self, current: KeepAwake) -> impl IntoElement {
+    let choices = [KeepAwake::On, KeepAwake::Agent, KeepAwake::Off];
+    let labels = vec![tr("extensionsOn").into(), tr("toolStepsAgent").into(), tr("commonOff").into()];
+    let chosen = choices.iter().position(|choice| *choice == current).unwrap_or(0);
+    let store = self.store.clone();
+    let pick = Rc::new(move |position: usize, cx: &mut App| {
+      store.update(cx, |preferences| preferences.keep_awake = choices[position]);
+      // Deferred: the windows are asked what they want, this one among them.
+      cx.defer(crate::keep_awake::refresh);
+    });
+    choice_menu("keep-awake", labels, chosen, pick)
   }
 
   /// Build the profile's general preferences controls.
@@ -64,7 +67,7 @@ impl SettingsWindow {
     );
     let power = crate::keep_awake::SUPPORTED.then(|| {
       let state = if crate::keep_awake::active(cx) { tr("generalAwakeNow") } else { tr("generalAwakeIdle") };
-      let control = self.keep_awake_control(preferences.keep_awake, cx);
+      let control = self.keep_awake_control(preferences.keep_awake);
       let described = format!("{} {state}", tr("generalKeepAwakeHint"));
       let awake = row("icons/coffee.svg", tr("generalKeepAwake"), described, control, cx);
       section(tr("generalPower"), card(&palette, vec![awake]))

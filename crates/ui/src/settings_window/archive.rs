@@ -1,5 +1,5 @@
 //! The Archive page: the conversations that were set aside, searched and grouped by project, to read, bring back or delete one at a
-//! time or several together.
+//! time or several together. A project with many of them lists a page at a time, with a button for the next one.
 
 use super::card;
 use super::look::{badge, empty};
@@ -20,9 +20,12 @@ use gpui_kit::{
   *,
 };
 use std::{
-  collections::{BTreeMap, HashSet},
+  collections::{BTreeMap, HashMap, HashSet},
   time::{Duration, UNIX_EPOCH},
 };
+
+/// How many conversations of one project are listed at first, and how many more each press of the button under them adds.
+const PAGE: usize = 25;
 
 /// One archived conversation as the page lists it.
 struct Entry {
@@ -40,6 +43,8 @@ pub(super) struct ArchivePage {
   search: Entity<InputState>,
   /// The ids of the ticked conversations. One that the search hides stays ticked but is left out of what the buttons do.
   picked: HashSet<String>,
+  /// How many conversations each project lists, by its name; a project that is not here lists the first page.
+  shown: HashMap<String, usize>,
   _changes: [Subscription; 2],
 }
 
@@ -49,13 +54,15 @@ impl ArchivePage {
     let search = cx.new(|cx| InputState::new(window, cx).placeholder(tr("archiveSearch")));
     let _changes = [
       cx.observe(&workspace, |_, _, cx| cx.notify()),
-      cx.subscribe(&search, |_, _, event: &InputEvent, cx| {
+      cx.subscribe(&search, |this: &mut Self, _, event: &InputEvent, cx| {
         if matches!(event, InputEvent::Change) {
+          // Other words list other conversations, so every project starts from its first page again.
+          this.shown.clear();
           cx.notify();
         }
       }),
     ];
-    Self { workspace, search, picked: HashSet::new(), _changes }
+    Self { workspace, search, picked: HashSet::new(), shown: HashMap::new(), _changes }
   }
 
   /// The archived conversations whose title or project holds the searched words, newest first.
@@ -114,7 +121,13 @@ impl ArchivePage {
     cx.notify();
   }
 
-  /// The row over the list: the box that ticks everything shown, how many there are and what can be done with the ticked ones.
+  /// Lists the next page of one project.
+  fn show_more(&mut self, project: &str, cx: &mut Context<Self>) {
+    *self.shown.entry(project.to_owned()).or_insert(PAGE) += PAGE;
+    cx.notify();
+  }
+
+  /// The row over the list: the box that ticks everything the search found, listed or not yet, how many there are and what can be done with the ticked ones.
   fn toolbar(&self, entries: &[Entry], cx: &mut Context<Self>) -> Div {
     let palette = colors(cx);
     let ids: Vec<String> = entries.iter().map(|entry| entry.id.clone()).collect();
@@ -200,7 +213,7 @@ impl ArchivePage {
 }
 
 impl Render for ArchivePage {
-  /// The search box, the actions and then one card of conversations per project.
+  /// The search box, the actions and then one card of conversations per project, with a button under a card that holds back some.
   fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let palette = colors(cx);
     let (total, entries) = self.entries(cx);
@@ -221,9 +234,22 @@ impl Render for ArchivePage {
     let mut groups = Vec::new();
     for (project, entries) in projects {
       let heading =
-        h_flex().gap_2().items_center().child(Label::new(project).font_weight(FontWeight::SEMIBOLD)).child(badge(entries.len().to_string(), cx));
-      let rows = entries.into_iter().map(|entry| self.row(entry, cx)).collect();
-      groups.push(v_flex().gap_2().child(heading).child(card(&palette, rows)));
+        h_flex().gap_2().items_center().child(Label::new(&project).font_weight(FontWeight::SEMIBOLD)).child(badge(entries.len().to_string(), cx));
+      // Only the listed rows are built; the badge above still counts all of the project's conversations.
+      let limit = self.shown.get(&project).copied().unwrap_or(PAGE);
+      let next = entries.len().saturating_sub(limit).min(PAGE);
+      let rows = entries.into_iter().take(limit).map(|entry| self.row(entry, cx)).collect();
+      // The row around the button keeps it at the left and at its own width.
+      let more = (next > 0).then(|| {
+        h_flex().child(
+          Button::new(SharedString::from(format!("archive-more-{project}")))
+            .small()
+            .outline()
+            .label(trf("archiveLoadMore", &[&next]))
+            .on_click(cx.listener(move |this, _, _, cx| this.show_more(&project, cx))),
+        )
+      });
+      groups.push(v_flex().gap_2().child(heading).child(card(&palette, rows)).children(more));
     }
     page.child(toolbar).children(groups)
   }

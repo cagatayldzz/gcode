@@ -6,8 +6,7 @@ use crate::settings_window::look::tile;
 use crate::strings::{tr, trf};
 use crate::{
   assistants::{assistants, configured, Assistant, Choice},
-  components::soft_input,
-  components::{segmented, Segment},
+  components::{choice_menu, soft_input},
   settings::{SettingsModel, Store},
   settings_window::{card, group, row},
   theme::{colors, FONT_SIZE_SM},
@@ -332,34 +331,18 @@ impl AgentSettings {
       });
     let mode_store = self.store.clone();
     let chosen = MODES.iter().position(|(_, value)| agents.mode == *value).unwrap_or(0);
-    let icons = ["icons/settings-2.svg", "icons/hand.svg", "icons/pencil.svg", "icons/wand-sparkles.svg", "icons/shield-alert.svg"];
-    let segments = MODES.iter().zip(icons).map(|((label, _), icon)| Segment { label: tr(label), icon }).collect();
+    let labels = MODES.iter().map(|(label, _)| tr(label).into()).collect();
     let pick = Rc::new(move |position: usize, cx: &mut App| {
       let value = MODES[position].1;
       update_agents(&mode_store, cx, |agents| agents.mode = value.to_string())
     });
-    // Five named choices are wider than the space beside their explanation, so they take a row of their own under it.
-    let mode = v_flex()
-      .gap_2()
-      .px_4()
-      .py_3()
-      .child(
-        h_flex().gap_3().items_center().child(tile("icons/shield-check.svg", cx)).child(
-          v_flex()
-            .flex_1()
-            .min_w_0()
-            .gap_0p5()
-            .child(Label::new(tr("agentPermissionMode")).font_weight(FontWeight::MEDIUM))
-            .child(Label::new(tr("agentAgentsSettingsUses")).text_size(FONT_SIZE_SM).text_color(palette.text_secondary)),
-        ),
-      )
-      .child(segmented("agent-mode", segments, chosen, pick, cx));
+    let mode = choice_menu("agent-mode", labels, chosen, pick);
     let (plan_store, chat_store) = (self.store.clone(), self.store.clone());
     let sessions = card(
       &palette,
       vec![
         row("icons/bot.svg", tr("agentDefaultAgent"), tr("agentStartsNew"), default_picker, cx),
-        mode,
+        row("icons/shield-check.svg", tr("agentPermissionMode"), tr("agentAgentsSettingsUses"), mode, cx),
         row(
           "icons/map.svg",
           tr("agentStartPlanMode"),

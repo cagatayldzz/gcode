@@ -5,8 +5,8 @@ use crate::settings_window::look::{badge, tile};
 use crate::strings::{tr, trf};
 use crate::{
   backup_service::{BackupEvent, BackupService},
+  components::{choice_menu, icon_tile},
   components::{display_path, size_label},
-  components::{icon_tile, segmented, Segment},
   settings_window::{card, row, section},
   theme::{colors, FONT_SIZE_SM},
 };
@@ -487,6 +487,8 @@ impl BackupPage {
       ("backupReadySchedule", self.settings.interval.is_some() || self.settings.on_quit || self.settings.after_changes),
       ("backupReadyBackup", self.state.last_backup.is_some()),
       ("backupReadyCloud", self.r2.read(cx).healthy()),
+      // Secrets are only sealed into automatic backups when they are switched on and a password is kept for them.
+      ("commonSecrets", self.settings.include_secrets && self.password_kept == Some(true)),
     ];
     h_flex().flex_wrap().gap_4().children(items.map(|(title, done)| {
       let (path, color) = if done { ("icons/circle-check.svg", theme.success) } else { ("icons/circle-dot.svg", theme.muted_foreground) };
@@ -579,17 +581,8 @@ impl Render for BackupPage {
         this.changed(cx);
       })
     });
-    let interval = segmented(
-      "backup-interval",
-      vec![
-        Segment { label: tr("commonOff"), icon: "icons/circle-off.svg" },
-        Segment { label: tr("backupPageDaily"), icon: "icons/calendar-clock.svg" },
-        Segment { label: tr("commonWeekly"), icon: "icons/calendar-days.svg" },
-      ],
-      chosen,
-      pick,
-      cx,
-    );
+    let labels = vec![tr("commonOff").into(), tr("backupPageDaily").into(), tr("commonWeekly").into()];
+    let interval = choice_menu("backup-interval", labels, chosen, pick);
     let schedule = vec![
       row("icons/calendar-clock.svg", tr("backupPageSchedule"), self.next_run(), interval, cx),
       row(
@@ -632,7 +625,9 @@ impl Render for BackupPage {
       cx,
     ));
     let size_of = |slot: usize| self.sizes.map_or("measuring…".to_owned(), |sizes| trf("backupPageAbout", &[&(size_label(sizes[slot]))]));
-    let mut content = vec![row(
+    // Secrets have a section of their own that is always open: they are off by default, and hidden in a closed section the person
+    // would only learn that a backup has no keys after reading the file.
+    let mut secrets = vec![row(
       "icons/lock-keyhole.svg",
       tr("commonSecrets"),
       tr("backupScheduledBackupsSeal"),
@@ -641,7 +636,7 @@ impl Render for BackupPage {
     )];
     if self.settings.include_secrets {
       let kept = self.password_kept.unwrap_or(false);
-      content.push(
+      secrets.push(
         v_flex()
           .gap_2()
           .px_4()
@@ -678,7 +673,7 @@ impl Render for BackupPage {
           ),
       );
     }
-    content.extend([
+    let content = vec![
       row(
         "icons/history.svg",
         tr("backupSavedVersions2"),
@@ -700,11 +695,11 @@ impl Render for BackupPage {
         self.flag("backup-terminals", tr("backupTerminalLayouts2"), self.settings.include_terminals, |s, v| s.include_terminals = v, cx),
         cx,
       ),
-    ]);
+    ];
     // Each section shows only its own line until it is opened.
     let included =
       1 + [self.settings.include_history, self.settings.include_recovery, self.settings.include_terminals].into_iter().filter(|on| *on).count();
-    let extras = trf("backupSettingsProjectsPlus", &[&(included - 1 + usize::from(self.settings.include_secrets))]);
+    let extras = trf("backupSettingsProjectsPlus", &[&(included - 1)]);
     let kept = trf("backupPageKeepsNewest", &[&self.settings.keep_newest]);
     let mut advanced = vec![div().child(self.section("backup-options", tr("backupPageOptions"), kept, cx))];
     if self.open.contains("backup-options") {
@@ -719,6 +714,7 @@ impl Render for BackupPage {
       .child(card(&palette, vec![div().child(hero)]))
       .child(section(tr("backupWhereTitle"), self.places(cx)))
       .child(section(tr("backupCloudTitle"), self.r2.clone()))
+      .child(section(tr("commonSecrets"), card(&palette, secrets)))
       .child(section(tr("backupWhenTitle"), card(&palette, schedule)))
       .child(v_flex().gap_3().child(card(&palette, advanced)).child(card(&palette, holds)))
   }

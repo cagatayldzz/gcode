@@ -8,7 +8,7 @@ use crate::{
   agent_accounts::AgentAccountsPage,
   agent_settings::AgentSettings,
   backup_page::BackupPage,
-  components::{display_path, soft_input},
+  components::{choice_menu, display_path, soft_input},
   connections::AccountsList,
   disk_usage::DiskUsage,
   language_servers::LanguageServers,
@@ -24,7 +24,7 @@ use crate::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
   component::{
-    button::{Button, ButtonCustomVariant, ButtonVariants as _},
+    button::{Button, ButtonVariants as _},
     h_flex,
     input::{InputEvent, InputState},
     label::Label,
@@ -39,6 +39,7 @@ use gpui_kit::{
 };
 use look::{tile, Mark};
 use std::path::PathBuf;
+use std::rc::Rc;
 use ws_storage::{FontChoice, Preferences, DEFAULT_TERMINAL_SCROLLBACK, FONT_SIZES, MAX_WINDOW_OPACITY, MIN_WINDOW_OPACITY, TERMINAL_SCROLLBACK};
 
 mod appearance;
@@ -525,39 +526,30 @@ impl SettingsWindow {
     Sidebar::new("settings-pages").collapsible(SidebarCollapsible::None).w_full().border_r_0().bg(palette.rail).header(search).children(groups)
   }
 
-  /// One of a row of choices: filled with the accent while chosen, outlined otherwise.
-  fn choice(id: impl Into<ElementId>, label: impl Into<SharedString>, chosen: bool, cx: &App) -> Button {
-    let palette = colors(cx);
-    let button = Button::new(id).label(label.into()).small();
-    if chosen {
-      button
-        .custom(
-          ButtonCustomVariant::new(cx).color(palette.accent).foreground(palette.on_accent).hover(palette.accent_hover).active(palette.accent_hover),
-        )
-        .bg(palette.accent)
-    } else {
-      button.outline()
-    }
-  }
-
   /// The choice of interface language.
   fn language_control(&self, cx: &App) -> impl IntoElement {
     let current = crate::strings::Locale::from_tag(&self.store.0.read(cx).preferences.locale);
-    h_flex().gap_1().children(crate::strings::Locale::ALL.map(|locale| {
-      let store = self.store.clone();
-      Self::choice(SharedString::from(format!("language-{}", locale.tag())), locale.name(), current == locale, cx)
-        .on_click(move |_, _, cx| store.update(cx, |preferences| preferences.locale = locale.tag().to_owned()))
-    }))
+    let locales = crate::strings::Locale::ALL;
+    let chosen = locales.iter().position(|locale| *locale == current).unwrap_or(0);
+    let store = self.store.clone();
+    let pick = Rc::new(move |position: usize, cx: &mut App| store.update(cx, |preferences| preferences.locale = locales[position].tag().to_owned()));
+    choice_menu("language", locales.iter().map(|locale| locale.name().into()).collect(), chosen, pick)
   }
 
   /// The history new terminals keep.
   fn scrollback_control(&self, cx: &App) -> impl IntoElement {
     let current = self.store.0.read(cx).preferences.terminal_scrollback;
-    h_flex().gap_1().children([1_000, DEFAULT_TERMINAL_SCROLLBACK, 50_000, *TERMINAL_SCROLLBACK.end()].map(|lines| {
-      let store = self.store.clone();
-      Self::choice(("scrollback", lines), format!("{}k", lines / 1_000), current == lines, cx)
-        .on_click(move |_, _, cx| store.update(cx, |preferences| preferences.terminal_scrollback = lines))
-    }))
+    let mut sizes = vec![1_000, DEFAULT_TERMINAL_SCROLLBACK, 50_000, *TERMINAL_SCROLLBACK.end()];
+    // A size written into the preferences by hand is offered too, so the button never names another one.
+    if !sizes.contains(&current) {
+      sizes.push(current);
+      sizes.sort_unstable();
+    }
+    let labels = sizes.iter().map(|lines| format!("{}k", lines / 1_000).into()).collect();
+    let chosen = sizes.iter().position(|lines| *lines == current).unwrap_or(0);
+    let store = self.store.clone();
+    let pick = Rc::new(move |position: usize, cx: &mut App| store.update(cx, |preferences| preferences.terminal_scrollback = sizes[position]));
+    choice_menu("scrollback", labels, chosen, pick)
   }
 
   /// A size in pixels with buttons to make it smaller and larger, and one to bring back the default.

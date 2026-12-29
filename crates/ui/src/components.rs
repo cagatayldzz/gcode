@@ -1,5 +1,6 @@
 //! Interface pieces used in more than one place.
 
+use crate::menu::MenuButton as _;
 use crate::strings::{tr, trf};
 use crate::theme::{colors, project_color, row_divider, Colors, FONT_SIZE, FONT_SIZE_SM};
 use gpui_kit::component::{
@@ -16,6 +17,7 @@ use gpui_kit::{
     h_flex,
     input::{Input, InputState, Textarea, TextareaState},
     label::Label,
+    menu::PopupMenuItem,
     plot::shape::{Arc, ArcData},
     scroll::{Scrollbar, ScrollbarAxis, ScrollbarHandle, ScrollbarMode, ScrollbarThumbStyle},
     skeleton::Skeleton,
@@ -915,6 +917,19 @@ pub(crate) fn segmented(id: &'static str, segments: Vec<Segment>, chosen: usize,
       )
     }),
   )
+}
+
+/// A single choice as a button naming the chosen one, whose system menu offers `labels` and hands the picked position to
+/// `pick`. Used by the settings, where the choices would otherwise take a row of buttons each.
+pub(crate) fn choice_menu(id: &'static str, labels: Vec<SharedString>, chosen: usize, pick: PickSegment) -> impl IntoElement {
+  let label = labels.get(chosen).cloned().unwrap_or_default();
+  // The button ends its row, so the menu hangs from its right edge and stays inside the window.
+  Button::new(id).small().outline().label(label).dropdown_caret(true).native_dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
+    labels.iter().enumerate().fold(menu, |menu, (position, label)| {
+      let pick = pick.clone();
+      menu.item(PopupMenuItem::new(label.clone()).checked(position == chosen).on_click(move |_, _, cx| pick(position, cx)))
+    })
+  })
 }
 
 /// How much of a limit is used: the name and the share over a bar that warns as it fills, with when it starts again under it.
