@@ -344,7 +344,14 @@ fn answers_a_stop_while_a_read_waits() {
   let stopped = client.ask(json!({ "id": 3, "method": "stop", "thread": "a", "operation": "s1" }));
   assert_eq!(stopped["id"], 3);
   assert!(stopped["ok"].is_object());
-  waiting.lock().unwrap().take().unwrap().send(Ok(json!({ "threads": [] }))).unwrap();
+  // Each request has a thread of its own, so the stop can be answered before the list has reached the application.
+  let reply = loop {
+    if let Some(reply) = waiting.lock().unwrap().take() {
+      break reply;
+    }
+    std::thread::sleep(std::time::Duration::from_millis(5));
+  };
+  reply.send(Ok(json!({ "threads": [] }))).unwrap();
   let list = client.read();
   assert_eq!(list["id"], 2);
   assert_eq!(list["ok"]["threads"], json!([]));
