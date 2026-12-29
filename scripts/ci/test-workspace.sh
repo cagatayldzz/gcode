@@ -44,7 +44,7 @@ read -r -a flags <<<"${CI_CARGO_FLAGS:---locked}"
 case "${2:-test}" in
   check) cargo check "${flags[@]}" "${selection[@]}" --all-targets ;;
   lint) cargo clippy "${flags[@]}" "${selection[@]}" --all-targets -- -D warnings ;;
-  test) cargo test "${flags[@]}" "${selection[@]}" ;;
+  test) bash "$(dirname "$0")/tidy-test-output.sh" cargo test "${flags[@]}" "${selection[@]}" ;;
   # The tests compiled and not run, so that a caller can tell a failed build from a failed test.
   build) cargo test "${flags[@]}" "${selection[@]}" --no-run ;;
   # Only that it compiles: what the oldest supported compiler is asked.

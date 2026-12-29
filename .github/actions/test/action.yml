@@ -96,20 +96,20 @@ runs:
     - name: Test the terminal on ConPTY
       if: inputs.target == 'windows'
       shell: bash
-      run: cargo test --locked -p ws-terminal --test platform_smoke --test keys --test mouse --test project_scripts
+      run: bash scripts/ci/tidy-test-output.sh cargo test --locked -p ws-terminal --test platform_smoke --test keys --test mouse --test project_scripts
     - name: Test the Credential Manager
       if: inputs.target == 'windows'
       shell: bash
       env:
         REQUIRE_SYSTEM_VAULT: "1"
-      run: cargo test --locked -p ws-hosting --test system_vault
+      run: bash scripts/ci/tidy-test-output.sh cargo test --locked -p ws-hosting --test system_vault
     - name: Test backup and restore
       if: inputs.target == 'windows'
       shell: bash
       run: |
-        cargo test --locked -p ws-storage --test backup --test restore --test backup_schedule
-        cargo test --locked -p ws-hosting --test secrets_backup --test scheduled_backup
-        cargo test --locked -p ws-cli --test backup --test backup_end_to_end
+        bash scripts/ci/tidy-test-output.sh cargo test --locked -p ws-storage --test backup --test restore --test backup_schedule
+        bash scripts/ci/tidy-test-output.sh cargo test --locked -p ws-hosting --test secrets_backup --test scheduled_backup
+        bash scripts/ci/tidy-test-output.sh cargo test --locked -p ws-cli --test backup --test backup_end_to_end
     # The first step that builds the app's whole dependency tree (the editor, its grammars and the window toolkit). Without a
     # cache and without the quick profile above it took 14, 17 and then 20 minutes.
     - name: Test the clipboard
@@ -117,7 +117,7 @@ runs:
       shell: bash
       env:
         REQUIRE_SYSTEM_CLIPBOARD: "1"
-      run: cargo test --locked -p ws-desktop --test clipboard --test shortcuts
+      run: bash scripts/ci/tidy-test-output.sh cargo test --locked -p ws-desktop --test clipboard --test shortcuts
     - name: Build the app
       if: inputs.target == 'windows'
       shell: bash
