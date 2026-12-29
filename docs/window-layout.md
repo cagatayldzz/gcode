@@ -54,8 +54,12 @@ A run is claimed once per due time, never overlaps the run before it, is tried u
 saved ones at the left, in a column laid out like the thread list (a search by name, then rows grouped as running, scheduled,
 paused and completed, each with its project and next run), and shows the chosen one's runs beside it; an editor there writes and changes them, with
 the task at the left and, in a fixed column at the right, who runs it and when, with a preview of the next run. A new one can be filled from the ready-made tasks of
-`assets/automations.json`. A run the user starts opens its conversation, a
+`assets/automations.json`. The conversations of runs are not listed among the threads (the Activity list and its count): their lines
+on this page open them, the ones too old to be kept in the history follow as earlier runs, and the rail button counts those that wait
+for the user. With the automation deleted or the extension off they are threads again. A run the user starts opens its conversation, a
 scheduled one leaves the window as it is. In a project not agreed to yet, a run the user starts asks first, while a scheduled or remote one is noted as failed. Every window looks at the schedule once a minute and starts nothing while the extension is off.
+A deleted automation is recorded in the profile's preferences (`agents.deleted_automations`: id, name, time). Saving, reading and the
+minute's look at the schedule apply that record, so another running copy of the app that still holds the automation cannot bring it back.
 
 **Title band** (`TOOLBAR_HEIGHT`). The part right of the sidebar's edge is drawn by the window from what the page offers: the editor's tabs with
 the split, bottom-terminal and maximize buttons (`editor/tab_actions.rs`), a diff's or a conversation's header (`band_slot`), or the second

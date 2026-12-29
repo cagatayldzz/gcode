@@ -18,6 +18,7 @@ fn preferences_survive_a_save_and_load() {
       accounts: vec![ws_storage::AgentAccount { id: "7".into(), agent: "codex".into(), name: "Account 2".into() }],
       selected: [("codex".to_string(), "7".to_string())].into(),
       automations: vec![ws_storage::Automation { id: "1".into(), every: ws_storage::Every::Week, enabled: true, last_run: 5, ..Default::default() }],
+      deleted_automations: vec![ws_storage::DeletedAutomation { id: "2".into(), name: "Old".into(), deleted: 9 }],
       skipped_updates: [("codex".to_string(), "1.2.3".to_string())].into(),
     },
     theme: ThemeChoice::Dark,
