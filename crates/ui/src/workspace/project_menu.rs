@@ -264,7 +264,7 @@ impl Workspace {
     }
     let add = {
       let workspace = workspace.clone();
-      Button::new("project-menu-add").outline().label(tr("commonAdd")).on_click(move |_, window, cx| {
+      Button::new("project-menu-add").ghost().xsmall().label(tr("commonAdd")).on_click(move |_, window, cx| {
         workspace.update(cx, |this, cx| {
           this.projects_menu_open = false;
           cx.notify();
@@ -277,15 +277,8 @@ impl Workspace {
       .w(if from_column { px(240.) } else { MENU_WIDTH })
       .max_h(menu_height)
       // The search and the way to add a project belong to the title band's menu; the activity list's is only boxes to tick.
-      .children((!from_column).then(|| {
-        h_flex()
-          .flex_none()
-          .gap_2()
-          .items_center()
-          .p_3()
-          .child(div().flex_1().child(crate::components::soft_input(&self.project_filter, cx)))
-          .child(add)
-      }))
+      // It is the same search row as the thread column's, with adding where that one has its filter.
+      .children((!from_column).then(|| crate::components::search_row(&self.project_filter, cx).child(add)))
       // The Kit draws the scrollbar inside the list when the rows overflow.
       .child(
         div().id("project-menu-list").max_h(list_height).overflow_y_scrollbar().child(

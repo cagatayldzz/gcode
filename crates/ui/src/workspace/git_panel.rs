@@ -644,10 +644,15 @@ impl Workspace {
         v_flex()
           .flex_1()
           .min_h_0()
-          .child(div().flex_none().px_3().pb_2().child(self.render_compare_field(cx)))
+          .child(self.render_compare_field(cx))
           // What choosing a row of the list does.
           .child(
-            Label::new(trf("gitPanelCompareWith", &[&current])).flex_none().px_3().text_size(FONT_SIZE_SM).text_color(cx.theme().muted_foreground),
+            Label::new(trf("gitPanelCompareWith", &[&current]))
+              .flex_none()
+              .px_3()
+              .pt_2()
+              .text_size(FONT_SIZE_SM)
+              .text_color(cx.theme().muted_foreground),
           )
           .child(v_flex().flex_1().min_h_0().child(self.render_compare_choices(cx)))
           .into_any_element()

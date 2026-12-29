@@ -317,7 +317,7 @@ pub(crate) fn soft_input(state: &Entity<InputState>, cx: &App) -> Input {
 }
 
 /// The head of a column that lists things: a magnifier and a bare field across the column, with a line under it. The thread
-/// column, the inbox and the commit history share it; the first two add their filter button at its end.
+/// column, the inbox, the commit history and the project and branch menus share it; a button of theirs goes at its end.
 pub(crate) fn search_row(state: &Entity<InputState>, cx: &App) -> Div {
   let muted = cx.theme().muted_foreground;
   h_flex()
@@ -330,11 +330,6 @@ pub(crate) fn search_row(state: &Entity<InputState>, cx: &App) -> Div {
     .border_color(colors(cx).border)
     .child(Icon::new(gpui_kit::component::IconName::Search).size_3p5().flex_none().text_color(muted))
     .child(div().flex_1().min_w_0().child(Input::new(state).appearance(false)))
-}
-
-/// The boxed field that narrows the branch list of the comparison view.
-pub(crate) fn filter_input(state: &Entity<InputState>, cx: &App) -> Input {
-  soft_input(state, cx).prefix(Icon::new(gpui_kit::component::IconName::Search).size_4().text_color(cx.theme().muted_foreground))
 }
 
 /// A multi-line field with the same soft border.

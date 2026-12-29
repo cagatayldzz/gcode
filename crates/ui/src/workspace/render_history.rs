@@ -273,19 +273,19 @@ impl Workspace {
     }
   }
 
-  /// The field that narrows the branch list. While a comparison waits behind the list, a button in the field goes back to it.
+  /// The search row that narrows the branch list, the same as the one over the commits in History. While a comparison waits
+  /// behind the list, a button at the end of the row goes back to it.
   pub(super) fn render_compare_field(&self, cx: &mut Context<Self>) -> AnyElement {
-    let input = crate::components::filter_input(&self.compare_filter, cx).when(self.compare.is_some(), |input| {
-      input.suffix(
-        Button::new("compare-close")
-          .ghost()
-          .xsmall()
-          .icon(Icon::empty().path("icons/x.svg").size_4())
-          .tooltip(tr("commonClose"))
-          .on_click(cx.listener(|this, _, window, cx| this.close_compare_list(window, cx))),
-      )
+    let close = self.compare.is_some().then(|| {
+      Button::new("compare-close")
+        .ghost()
+        .xsmall()
+        .icon(Icon::empty().path("icons/x.svg").size_4())
+        .tooltip(tr("commonClose"))
+        .on_click(cx.listener(|this, _, window, cx| this.close_compare_list(window, cx)))
     });
-    div().id("compare-field").test_support().w_full().child(input).into_any_element()
+    let row = crate::components::search_row(&self.compare_filter, cx).children(close);
+    div().id("compare-field").test_support().flex_none().w_full().child(row).into_any_element()
   }
 
   /// The branch being compared with: choosing it lists the branches again, and the button beside it ends the comparison.
