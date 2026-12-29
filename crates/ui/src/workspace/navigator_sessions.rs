@@ -361,9 +361,9 @@ impl Workspace {
     cards
   }
 
-  /// One session on up to three lines: the mark of its status with its title, then its project's letter and name with the last
-  /// update, then its pull request, the word that asks for attention, its branch and changed lines. A session with none of the
-  /// last has two lines.
+  /// One session on three lines, laid out like an item of the inbox: the mark of its status and its project's name with the last
+  /// update, then its title, then its project's letter with its branch and changed lines and, at the right edge, the chips of its
+  /// pull request and of the word that asks for attention.
   fn render_session_card(&self, session: Session, cx: &mut Context<Self>) -> AnyElement {
     let palette = colors(cx);
     let muted = cx.theme().muted_foreground;
@@ -466,14 +466,12 @@ impl Workspace {
         (false, true) => ("icons/git-pull-request.svg", cx.theme().warning),
         (false, false) => ("icons/git-pull-request.svg", cx.theme().success),
       };
-      h_flex().flex_none().gap_1().items_center().text_color(tint).child(small_icon(icon, tint)).child(format!("#{number}"))
+      crate::components::chip(format!("#{number}"), Some(small_icon(icon, tint).into_any_element()), cx).text_color(tint)
     });
     // How long ago it last did anything, which the second line shows.
     let age = SharedString::from(age);
-    // The name beside the letter takes the room its line has left, and is cut only where it meets the last update.
+    // The name beside the status mark takes the room its line has left, and is cut only where it meets the last update.
     let project_label = div().flex_1().min_w_0().truncate().child(project_name.clone());
-    // The third line is about the work of the thread; without any, the card stays on two lines rather than holding an empty one.
-    let has_work_line = pull_request.is_some() || corner.is_some() || branch.is_some() || changed_lines.is_some();
     // A command left running in the project's terminals, such as a development server, is told on its threads. A terminal's own
     // card already says so with the mark of its status.
     let terminal_runs = !matches!(target, Target::Terminal { .. }) && self.project_has_terminal_activity(&root, cx);
@@ -615,24 +613,14 @@ impl Workspace {
           .flex_1()
           .min_w_0()
           .gap_1()
-          // What tells the state at a glance comes first, then what the thread is about.
+          // Where the thread is and what state it is in; the pin, the last update and the unread dot at the right edge.
           .child(
             h_flex()
-              .gap_2()
-              .items_center()
-              .child(div().size_4().flex().flex_none().items_center().justify_center().child(mark))
-              .child(div().flex_1().min_w_0().truncate().font_weight(FontWeight::MEDIUM).child(title)),
-          )
-          // Under it the project at the left; the pin, the last update and the unread dot at the right edge.
-          .child(
-            h_flex()
-              .gap_2()
+              .gap_1p5()
               .items_center()
               .text_xs()
               .text_color(muted)
-              // In a box as wide as the status mark, so that the lines share one edge.
-              .child(div().size_4().flex().flex_none().items_center().justify_center().child(project_mark))
-              // Under the title's first letter, as the mark is under that of the status.
+              .child(div().size_4().flex().flex_none().items_center().justify_center().child(mark))
               .child(project_label)
               // Beside the project, since its terminals are shared by all of its threads.
               .when(terminal_runs, |line| line.child(crate::components::running_terminal_mark(terminal_tint)))
@@ -642,39 +630,40 @@ impl Workspace {
               // The dot closes the line, so that an unread card to review is told apart as well.
               .when(unread, |line| line.child(div().id("session-unread").test_support().flex_none().size_2().rounded_full().bg(unread_tint))),
           )
-          // Last the pull request, the word that asks for attention and the branch at the left; the changed lines at the right edge.
-          .when(has_work_line, |lines| {
-            lines.child(
-              h_flex()
-                .gap_2()
-                .items_center()
-                .text_xs()
-                .text_color(muted)
-                // An empty box as wide as the status mark, so that this line begins under the title as well.
-                .child(div().size_4().flex_none())
-                .children(pull_request)
-                .children(corner.map(|corner| div().min_w_0().truncate().text_color(corner_tint).child(corner)))
-                // It takes the room that is left, so that the branch is what gets cut in a narrow column.
-                .child(h_flex().flex_1().min_w_0().gap_1().items_center().children(branch.map(|branch| {
-                  h_flex()
-                    .min_w_0()
-                    .gap_1()
-                    .items_center()
-                    .child(small_icon("icons/git-branch.svg", muted))
-                    .child(div().min_w_0().truncate().child(branch))
-                })))
-                // In the colors of the diff, as on the header's button.
-                .children(changed_lines.map(|(added, removed)| {
-                  h_flex()
-                    .id("session-changed-lines")
-                    .test_support()
-                    .flex_none()
-                    .gap_1()
-                    .child(div().text_color(palette.new).child(format!("+{added}")))
-                    .child(div().text_color(palette.deleted).child(format!("-{removed}")))
-                })),
-            )
-          }),
+          // What the thread is about, on a line of its own.
+          .child(div().w_full().truncate().font_weight(FontWeight::SEMIBOLD).child(title))
+          // The project's letter and the work of the thread, with its chips at the right edge. The line keeps the height of a
+          // chip, so that all cards are equally tall.
+          .child(
+            h_flex()
+              .h_5()
+              .gap_1p5()
+              .items_center()
+              .text_xs()
+              .text_color(muted)
+              .child(div().size_4().flex().flex_none().items_center().justify_center().child(project_mark))
+              // It takes the room that is left, so that the branch is what gets cut in a narrow column.
+              .child(h_flex().flex_1().min_w_0().gap_1().items_center().children(branch.map(|branch| {
+                h_flex()
+                  .min_w_0()
+                  .gap_1()
+                  .items_center()
+                  .child(small_icon("icons/git-branch.svg", muted))
+                  .child(div().min_w_0().truncate().child(branch))
+              })))
+              // In the colors of the diff, as on the header's button.
+              .children(changed_lines.map(|(added, removed)| {
+                h_flex()
+                  .id("session-changed-lines")
+                  .test_support()
+                  .flex_none()
+                  .gap_1()
+                  .child(div().text_color(palette.new).child(format!("+{added}")))
+                  .child(div().text_color(palette.deleted).child(format!("-{removed}")))
+              }))
+              .children(pull_request)
+              .children(corner.map(|corner| crate::components::chip(corner, Some(crate::components::chip_dot(corner_tint)), cx))),
+          ),
       )
       .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| match &open_target {
         Target::Chat(chat) => {

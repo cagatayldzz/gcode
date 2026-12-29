@@ -6,6 +6,7 @@ use crate::theme::{colors, project_color, row_divider, Colors, FONT_SIZE, FONT_S
 use gpui_kit::component::{
   progress::Progress,
   tab::{Tab, TabBar},
+  tag::Tag,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -1053,6 +1054,24 @@ pub(crate) fn transcript_text_style(cx: &App) -> gpui_kit::base::TextViewStyle {
 /// The button under a list that was read only in part: it reads the next page, and spins while that page is on its way.
 pub(crate) fn load_more_button(id: &'static str, label: impl Into<SharedString>, loading: bool) -> Button {
   Button::new(id).outline().small().w_full().label(label.into()).loading(loading).disabled(loading)
+}
+
+/// A small chip at the foot of a card in a side column: its text after an optional mark, such as a dot or an icon.
+pub(crate) fn chip(text: impl Into<SharedString>, mark: Option<AnyElement>, cx: &App) -> Tag {
+  let palette = colors(cx);
+  Tag::custom(crate::theme::raised(palette.surface_alt, cx), palette.text_secondary, transparent_black())
+    .small()
+    .flex_none()
+    .max_w_24()
+    .gap_1()
+    .text_size(FONT_SIZE_SM)
+    .children(mark)
+    .child(div().min_w_0().truncate().child(text.into()))
+}
+
+/// The colored dot that marks a chip.
+pub(crate) fn chip_dot(color: Hsla) -> AnyElement {
+  div().flex_none().size_1p5().rounded_full().bg(color).into_any_element()
 }
 
 /// The heading above a stretch of a side column's list: a small muted name over a line.

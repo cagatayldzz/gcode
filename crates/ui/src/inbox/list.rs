@@ -3,7 +3,7 @@
 use super::{data::Entry, InboxEvent, InboxPage, PAGE};
 use crate::{
   chat::Chat,
-  components::avatar_look,
+  components::{avatar_look, chip, chip_dot},
   inbox_filter::{Filter, ItemState},
   menu::{Menu, MenuButton as _, MenuOnRightClick as _},
   strings::{tr, trf},
@@ -76,16 +76,9 @@ pub(super) fn state_mark(entry: &Entry, cx: &App) -> (Icon, Hsla) {
 
 /// A label as a small chip, with the dot in the color the repository gives it.
 pub(super) fn label_chip(name: &str, entry: &Entry, cx: &App) -> Tag {
-  let palette = colors(cx);
   let color = entry.colors.get(name).and_then(|hex| u32::from_str_radix(hex.trim_start_matches('#'), 16).ok());
-  Tag::custom(crate::theme::raised(palette.surface_alt, cx), palette.text_secondary, transparent_black())
-    .small()
-    .max_w_24()
-    .gap_1()
-    .text_size(FONT_SIZE_SM)
-    // The color is the repository's own data, not a color of the app.
-    .children(color.map(|color| div().flex_none().size_1p5().rounded_full().bg(rgb(color))))
-    .child(div().min_w_0().truncate().child(name.to_string()))
+  // The color is the repository's own data, not a color of the app.
+  chip(name.to_string(), color.map(|color| chip_dot(rgb(color).into())), cx)
 }
 
 // The drawing of the left column.
