@@ -1,7 +1,6 @@
-//! The Settings view, shown in a large modal over the window and built on the Kit's `Settings`: pages grouped by what they are for
-//! in a list on the left (with a search that finds a page by the settings on it), where the shown page unfolds into its blocks, and on
-//! the right the chosen page as titled groups of cards. A row of a card is a setting's name and description with its control at the
-//! right.
+//! The Settings view, shown in a large modal over the window: pages grouped by what they are for in a flat list on the left (with a
+//! search that finds a page by the settings on it), and on the right the chosen page as titled groups of cards. A row of a card is a
+//! setting's name and description with its control at the right.
 
 use crate::menu::MenuButton as _;
 use crate::strings::{tr, trf};
@@ -15,7 +14,7 @@ use crate::{
   language_servers::LanguageServers,
   profiles::ProfileManager,
   secrets_list::SecretsList,
-  settings::{choose_projects_folder, SettingsModel, Store, SIDEBAR_WIDTH},
+  settings::{choose_projects_folder, SettingsModel, Store},
   theme::{colors, Colors, FONT_SIZE, FONT_SIZE_SM},
   trust_list::TrustList,
   updates::UpdatePanel,
@@ -27,10 +26,10 @@ use gpui_kit::{
   component::{
     button::{Button, ButtonVariants as _},
     h_flex,
-    input::Enter,
+    input::{Enter, InputEvent, InputState},
     label::Label,
     menu::PopupMenuItem,
-    setting::{SelectIndex, SettingPage, SettingSection, Settings, SettingsState},
+    scroll::ScrollableElement as _,
     slider::{Slider, SliderEvent, SliderState},
     switch::Switch,
     v_flex, ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _,
@@ -50,6 +49,7 @@ mod library;
 pub(crate) mod look;
 mod mobile;
 mod models;
+mod nav;
 mod parts;
 mod profile;
 mod shortcuts;
@@ -117,6 +117,8 @@ impl Page {
     match self {
       // The English name is also what the archive action of a conversation says, which other languages word as a verb.
       Self::Archive => tr("settingsNameArchive"),
+      // Named for what it shows, so that it is not mistaken for Profiles.
+      Self::Profile => tr("commonActivity"),
       _ => tr(self.english()),
     }
   }
@@ -291,8 +293,12 @@ pub(crate) struct SettingsWindow {
   view: Option<(Page, AnyView)>,
   /// Made when first shown: it needs a window for its search field.
   shortcuts: Option<Entity<shortcuts::ShortcutList>>,
-  /// The Kit's state of the list and the search: the shown page is chosen through it.
-  state: Entity<SettingsState>,
+  /// The search over the list of pages.
+  search: Entity<InputState>,
+  /// Where the list of pages is scrolled to.
+  nav_scroll: ScrollHandle,
+  /// Where the shown page is scrolled to.
+  page_scroll: ScrollHandle,
   /// The window opacity slider.
   opacity: Entity<SliderState>,
   /// Holds the keyboard inside the modal, so that Escape and Tab reach it and not what is under it.
@@ -321,7 +327,7 @@ impl SettingsWindow {
     let backup = cx.new(|cx| BackupPage::new(window, cx));
     let disk = cx.new(|_| DiskUsage::new(model.clone(), fallback_dir.clone()));
     let language_servers = cx.new(|cx| LanguageServers::new(model.clone(), workspace.clone(), cx));
-    let state = cx.new(|cx| SettingsState::new(window, cx));
+    let search = cx.new(|cx| InputState::new(window, cx).placeholder(tr("settingsSearch")));
     let percent = model.read(cx).preferences.window_opacity;
     let opacity = cx.new(|_| SliderState::new().min(MIN_WINDOW_OPACITY as f32).max(MAX_WINDOW_OPACITY as f32).step(1.).default_value(percent as f32));
     let subscriptions = vec![
@@ -336,14 +342,16 @@ impl SettingsWindow {
       cx.observe(&model, |_, _, cx| cx.notify()),
       // The pairing code appears once it is made, and changes with a new secret.
       cx.observe_global::<crate::remote::RemoteAccess>(|_, cx| cx.notify()),
-      // A page chosen in the list, or by the search hiding the shown one, is entered here. The view reads the state, so it is
-      // drawn again for every change of it.
-      cx.observe(&state, |this: &mut Self, state, cx| {
-        let shown = state.read(cx).selected_index().page_ix;
-        if let Some(page) = pages().nth(shown).filter(|page| *page != this.page) {
-          this.enter(page, cx);
+      // A search that hides the shown page moves to the first one it leaves.
+      cx.subscribe(&search, |this: &mut Self, _, event: &InputEvent, cx| {
+        if matches!(event, InputEvent::Change) {
+          let query = this.query(cx);
+          match pages().find(|page| page.matches(&query)).filter(|_| !this.page.matches(&query)) {
+            Some(page) => this.select(page, cx),
+            None => this.reveal_row(cx),
+          }
+          cx.notify();
         }
-        cx.notify();
       }),
     ];
     let page = Page::named(page);
@@ -367,7 +375,9 @@ impl SettingsWindow {
       usage: None,
       view: None,
       shortcuts: None,
-      state,
+      search,
+      nav_scroll: ScrollHandle::new(),
+      page_scroll: ScrollHandle::new(),
       opacity,
       focus: cx.focus_handle(),
       previous_focus,
@@ -384,11 +394,11 @@ impl SettingsWindow {
     self.select(Page::named(name), cx);
   }
 
-  /// Shows `page` from its top.
+  /// Shows `page` from its top, with its row of the list in sight.
   fn select(&mut self, page: Page, cx: &mut Context<Self>) {
-    let page_ix = pages().position(|listed| listed == page).unwrap_or(0);
-    self.state.update(cx, |state, cx| state.set_selected_index(SelectIndex { page_ix, group_ix: None }, cx));
+    self.page_scroll.set_offset(Point::default());
     self.enter(page, cx);
+    self.reveal_row(cx);
   }
 
   /// Gets what `page` needs from the application's window as it comes to be shown.
@@ -415,7 +425,7 @@ impl SettingsWindow {
 
   /// Puts the keyboard in the search field.
   pub(crate) fn focus_search(&self, window: &mut Window, cx: &mut Context<Self>) {
-    self.state.read(cx).focus_handle(cx).focus(window, cx);
+    self.search.read(cx).focus_handle(cx).focus(window, cx);
   }
 
   /// What had the keyboard before Settings opened.
@@ -425,7 +435,7 @@ impl SettingsWindow {
 
   /// Read the current settings search text.
   fn query(&self, cx: &App) -> String {
-    self.state.read(cx).query(cx).trim().to_lowercase()
+    self.search.read(cx).value().trim().to_lowercase()
   }
 
   /// Move to the page before or after the shown one among those matching the search.
@@ -445,7 +455,7 @@ impl SettingsWindow {
   /// Enter in the search opens the page asked for by its own name, or else the first one that matches.
   fn open_match(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     // Enter in a field of a page belongs to that field.
-    if !self.state.read(cx).focus_handle(cx).is_focused(window) {
+    if !self.search.read(cx).focus_handle(cx).is_focused(window) {
       cx.propagate();
       return;
     }
@@ -455,46 +465,56 @@ impl SettingsWindow {
     }
   }
 
-  /// One page as the Kit lists it: a group for each of its blocks, drawn only while the page is shown.
-  fn setting_page(&self, page: Page, cx: &mut Context<Self>) -> SettingPage {
-    let view = cx.weak_entity();
-    // The search matches groups by their words: a page is found by its name and by what is on it.
-    let words = SharedString::from(format!("{} {}", page.label(), page.keywords()));
-    let groups: Vec<_> = self.parts(page, cx).into_iter().map(|part| part.group(view.clone(), words.clone())).collect();
-    // The heading over the page stands in the same centered column as its blocks, which are padded by a rem on each side.
-    let header = StyleRefinement::default().w_full().max_w(rems(PAGE_WIDTH.0 + 2.)).mx_auto();
-    SettingPage::new(page.label())
-      .header_style(&header)
-      .icon(Icon::empty().path(page.icon()))
-      .description(page.description())
-      // The Kit offers to reset its own fields only; the pages here bring their own button.
-      .resettable(false)
-      .title_suffix(move |_, cx| {
-        let restore = view.upgrade().and_then(|view| view.read(cx).restore_defaults(page, cx));
-        h_flex().id(SharedString::from(format!("settings-title-{}", page.english()))).test_support().pl_3().children(restore)
-      })
-      .groups(groups)
-  }
-
-  /// The list of pages beside the chosen one.
-  fn settings(&self, cx: &mut Context<Self>) -> Settings {
-    let rail = StyleRefinement::default().bg(colors(cx).rail);
-    SECTIONS.iter().fold(
-      // The list has one width: there is nothing in it to widen.
-      Settings::new("settings-pages")
-        .state(&self.state)
-        .sidebar_width(SIDEBAR_WIDTH)
-        .sidebar_size_range(SIDEBAR_WIDTH..SIDEBAR_WIDTH)
-        .sidebar_style(&rail),
-      |settings, (heading, listed)| {
-        // The Kit stacks the sections of its list with no room between them and takes no style for them. A first, empty line in
-        // the heading sets each one apart from the pages above it; the top section needs none.
-        let heading = crate::strings::uppercase(tr(heading));
-        let heading = if listed.first() == pages().next().as_ref() { heading } else { format!("\n{heading}") };
-        let listed: Vec<SettingPage> = listed.iter().map(|page| self.setting_page(*page, cx)).collect();
-        settings.section(SettingSection::new(heading).pages(listed))
-      },
-    )
+  /// The shown page: its name, what it is for and its restore button, over its blocks.
+  fn page_view(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    let palette = colors(cx);
+    let page = self.page;
+    // A search that finds nothing leaves no page to show; the list says so.
+    let found = pages().any(|listed| listed.matches(&self.query(cx)));
+    let parts = if found { self.parts(page, cx) } else { Vec::new() };
+    let blocks: Vec<AnyElement> = parts.into_iter().map(|part| self.block(part, window, cx)).collect();
+    // The heading stands in the same centered column as the blocks under it.
+    let column = || div().w_full().max_w(PAGE_WIDTH).mx_auto();
+    let header = found.then(|| {
+      column().child(
+        v_flex()
+          .gap_1()
+          .child(
+            h_flex()
+              .id(SharedString::from(format!("settings-title-{}", page.english())))
+              .test_support()
+              .min_h_8()
+              .gap_3()
+              .items_center()
+              .child(div().text_lg().font_weight(FontWeight::SEMIBOLD).child(page.label()))
+              .children(self.restore_defaults(page, cx)),
+          )
+          .child(div().text_size(FONT_SIZE_SM).text_color(palette.text_secondary).child(page.description())),
+      )
+    });
+    v_flex()
+      .flex_1()
+      .min_w_0()
+      .h_full()
+      // The room at the right keeps the heading clear of the close button.
+      .child(div().flex_none().px_4().py_3().pr_12().border_b_1().border_color(palette.border).children(header))
+      .child(
+        div()
+          .flex_1()
+          .min_h_0()
+          .relative()
+          .child(
+            v_flex()
+              .id("settings-page")
+              .size_full()
+              .overflow_y_scroll()
+              .track_scroll(&self.page_scroll)
+              .p_4()
+              .gap_6()
+              .children(blocks.into_iter().map(|block| column().flex_none().child(block))),
+          )
+          .vertical_scrollbar(&self.page_scroll),
+      )
   }
 
   /// The choice of interface language.
@@ -907,8 +927,8 @@ impl SettingsWindow {
 
 // The modal itself: the list of pages beside the chosen page.
 impl Render for SettingsWindow {
-  /// Draw the Kit's settings with the close button over its corner.
-  fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+  /// Draw the list beside the chosen page, with the close button over the corner.
+  fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let close = Button::new("settings-close")
       .ghost()
       .small()
@@ -923,13 +943,13 @@ impl Render for SettingsWindow {
       .text_size(FONT_SIZE)
       // The arrows are unused by a one-line field, so from the search they walk the list of pages.
       .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
-        if matches!(event.keystroke.key.as_str(), "up" | "down") && this.state.read(cx).focus_handle(cx).is_focused(window) {
+        if matches!(event.keystroke.key.as_str(), "up" | "down") && this.search.read(cx).focus_handle(cx).is_focused(window) {
           this.step_page(event.keystroke.key == "down", cx);
           cx.stop_propagation();
         }
       }))
       .capture_action(cx.listener(|this, _: &Enter, window, cx| this.open_match(window, cx)))
-      .child(self.settings(cx))
+      .child(h_flex().size_full().items_start().child(self.nav(cx)).child(self.page_view(window, cx)))
       .child(div().absolute().top_2().right_4().child(close))
   }
 }

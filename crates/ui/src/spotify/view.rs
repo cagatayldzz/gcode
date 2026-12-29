@@ -1,4 +1,4 @@
-//! The card of the player: what plays and its controls, or the way to sign in.
+//! The card of the player: what plays and its controls, or the way to sign in. Also the smaller player under the list of threads.
 
 use super::{Account, Spotify};
 use crate::{
@@ -9,8 +9,10 @@ use crate::{
 use gpui_kit::{
   component::{
     button::{Button, ButtonVariants as _},
+    clipboard::Clipboard,
     h_flex,
     label::Label,
+    popover::Popover,
     progress::Progress,
     separator::Separator,
     spinner::Spinner,
@@ -44,11 +46,14 @@ impl Spotify {
       .gap_2()
       .child(Label::new(tr("spotifyConnectTitle")).font_weight(FontWeight::SEMIBOLD))
       .child(step(tr("spotifyStepApp").to_string()))
-      .child(h_flex().gap_1().items_center().child(div().flex_1().min_w_0().truncate().text_size(FONT_SIZE_SM).child(REDIRECT_URI)).child(
-        control("spotify-copy-redirect", "icons/copy.svg", tr("spotifyCopyAddress")).on_click(|_, _, cx| {
-          cx.write_to_clipboard(ClipboardItem::new_string(REDIRECT_URI.to_string()));
-        }),
-      ))
+      // The Kit's copy button, as everywhere else in the app: it shows a check mark once the address is copied.
+      .child(
+        h_flex()
+          .gap_1()
+          .items_center()
+          .child(div().flex_1().min_w_0().truncate().text_size(FONT_SIZE_SM).child(REDIRECT_URI))
+          .child(Clipboard::new("spotify-copy-redirect").value(REDIRECT_URI).tooltip(tr("spotifyCopyAddress"))),
+      )
       .child(Button::new("spotify-dashboard").small().label(tr("spotifyOpenDashboard")).on_click(|_, _, cx| cx.open_url(DASHBOARD)))
       .child(step(tr("spotifyStepId").to_string()))
       .child(soft_input(&self.client_id, cx))
@@ -157,6 +162,57 @@ impl Spotify {
       // With nothing playing the field is already above.
       .when(track.is_some(), |column| column.child(self.link_field(cx)))
       .child(Button::new("spotify-sign-out").ghost().small().label(tr("spotifyDisconnect")).on_click(cx.listener(|this, _, _, cx| this.sign_out(cx))))
+  }
+
+  /// The player under the list of threads, or nothing while no track is known. Collapsed it is one row; otherwise it has the cover,
+  /// the progress and the track buttons. Everything else stays on the card, which the last button opens.
+  pub(crate) fn mini(&self, collapsed: bool, toggle: impl Fn(&mut App) + 'static, cx: &mut Context<Self>) -> Option<AnyElement> {
+    let (track, _) = self.track.as_ref()?;
+    let muted = colors(cx).text_secondary;
+    let (icon, tooltip) = if track.playing { ("icons/pause.svg", tr("debugPanelPause")) } else { ("icons/play.svg", tr("projectActionFormPlay")) };
+    let play = control("spotify-mini-play", icon, tooltip).xsmall().on_click(cx.listener(|this, _, _, _| this.control("toggle")));
+    let (chevron, fold) = if collapsed { ("icons/chevron-up.svg", tr("spotifyExpand")) } else { ("icons/chevron-down.svg", tr("spotifyMinimize")) };
+    let fold = control("spotify-mini-fold", chevron, fold).xsmall().on_click(move |_, _, cx| toggle(cx));
+    let frame = v_flex().id("spotify-mini").test_support().flex_none().px_3().py_2().gap_2().border_t_1().border_color(colors(cx).border);
+    let title = div().truncate().text_size(FONT_SIZE_SM).font_weight(FontWeight::SEMIBOLD).child(track.title.clone());
+    if collapsed {
+      let row = h_flex().gap_2().items_center().child(div().flex_1().min_w_0().child(title)).child(play).child(fold);
+      return Some(frame.child(row).into_any_element());
+    }
+    let cover = div().size_9().flex_none().rounded_md().overflow_hidden().bg(colors(cx).hover);
+    let cover = match &self.cover.1 {
+      Some(image) => cover.child(img(image.clone()).size_full()),
+      None => cover.flex().items_center().justify_center().child(Icon::empty().path("icons/music.svg").text_color(muted)),
+    };
+    let names =
+      v_flex().flex_1().min_w_0().child(title).child(div().truncate().text_size(FONT_SIZE_SM).text_color(muted).child(track.artist.clone()));
+    let position = self.position_ms();
+    let percent = if track.duration_ms == 0 { 0. } else { position as f32 / track.duration_ms as f32 * 100. };
+    // The card opens upward from here, and is the same one the rail's button shows.
+    let (player, content) = (cx.entity(), cx.entity());
+    let more = Popover::new("spotify-mini-popover")
+      .anchor(Anchor::BottomLeft)
+      .trigger(control("spotify-mini-more", "icons/ellipsis.svg", tr("commonMore")).xsmall())
+      .on_open_change(move |open, window, cx| player.update(cx, |player, cx| player.set_open(*open, window, cx)))
+      .content(move |_, _, _| content.clone());
+    let buttons = h_flex()
+      .justify_center()
+      .items_center()
+      .gap_2()
+      .child(
+        control("spotify-mini-previous", "icons/skip-back.svg", tr("spotifyPreviousTrack"))
+          .xsmall()
+          .on_click(cx.listener(|this, _, _, _| this.control("previous"))),
+      )
+      .child(play)
+      .child(
+        control("spotify-mini-next", "icons/skip-forward.svg", tr("spotifyNextTrack"))
+          .xsmall()
+          .on_click(cx.listener(|this, _, _, _| this.control("next"))),
+      )
+      .child(more);
+    let heading = h_flex().gap_2().items_center().child(cover).child(names).child(fold);
+    Some(frame.child(heading).child(Progress::new("spotify-mini-progress").value(percent).xsmall()).child(buttons).into_any_element())
   }
 
   /// The card of a signed-in account.

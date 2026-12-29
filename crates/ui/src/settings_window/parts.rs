@@ -1,14 +1,11 @@
-//! The blocks of the Settings pages. Each is a group of the Kit's page, so the list on the left names the titled ones under their page
-//! and can jump to them. A block's content is built only when the Kit draws it, which keeps pages that are not shown free.
+//! The blocks of the Settings pages: which a page has and what each is called. Only the blocks of the shown page are built, which
+//! keeps the other pages free.
 
-use super::{Page, SettingsWindow, PAGE_WIDTH};
+use super::{section, Page, SettingsWindow};
 use crate::agent_accounts::AgentAccountsPage;
 use crate::agent_settings::AgentSettings;
 use crate::strings::tr;
-use gpui_kit::{
-  component::setting::{SettingGroup, SettingItem},
-  *,
-};
+use gpui_kit::*;
 
 /// One block of a page.
 #[derive(Clone, Copy)]
@@ -50,7 +47,7 @@ pub(super) enum Part {
 }
 
 impl Part {
-  /// The heading over the block, which also names it in the list; none for a block that needs none.
+  /// The heading over the block; none for a block that needs none.
   fn title(self) -> Option<&'static str> {
     let key = match self {
       Self::Updates => "generalUpdates",
@@ -84,26 +81,10 @@ impl Part {
     };
     Some(tr(key))
   }
-
-  /// The block as a group of the Kit's page, found by the search through `words`.
-  pub(super) fn group(self, view: WeakEntity<SettingsWindow>, words: SharedString) -> SettingGroup {
-    let item = SettingItem::render(move |_, window, cx| {
-      let content = view.update(cx, |view, cx| view.part(self, window, cx)).unwrap_or_else(|_| div().into_any_element());
-      div().w_full().child(content)
-    })
-    .keywords([words]);
-    // Rows stay easy to read in a wide window, in a column in the middle of it. The group carries the width, so that its title
-    // moves with its cards.
-    let group = SettingGroup::new().w_full().max_w(PAGE_WIDTH).mx_auto().item(item);
-    match self.title() {
-      Some(title) => group.title(title),
-      None => group,
-    }
-  }
 }
 
 impl SettingsWindow {
-  /// The blocks of `page`, in the order they show. Those with nothing to show are left out, so the list never names them.
+  /// The blocks of `page`, in the order they show. Those with nothing to show are left out, so no heading stands alone.
   pub(super) fn parts(&self, page: Page, cx: &App) -> Vec<Part> {
     match page {
       // Updates come first: "Check for Updates" opens this page and its answer has to be in sight.
@@ -135,6 +116,15 @@ impl SettingsWindow {
       }
       Page::Mobile => vec![Part::MobileAccess],
       _ => vec![Part::Whole(page)],
+    }
+  }
+
+  /// One block under its heading.
+  pub(super) fn block(&mut self, part: Part, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    let content = self.part(part, window, cx);
+    match part.title() {
+      Some(title) => section(title, content).into_any_element(),
+      None => content,
     }
   }
 
