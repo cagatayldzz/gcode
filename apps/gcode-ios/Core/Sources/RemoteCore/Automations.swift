@@ -2,7 +2,15 @@ import Foundation
 
 /// How often an automation runs.
 public enum Frequency: String, Codable, CaseIterable, Sendable {
+  case minute
+  case fiveMinutes = "fiveminutes"
+  case tenMinutes = "tenminutes"
+  case fifteenMinutes = "fifteenminutes"
+  case thirtyMinutes = "thirtyminutes"
   case hour, day, week
+
+  /// Whether it repeats within a day: such a schedule counts from when it is saved and has no time of day.
+  public var withinDay: Bool { self != .day && self != .week }
 }
 
 /// The scheduled tasks of the computer, with what a new one can be made of. The computer keeps the schedule and starts the runs;

@@ -8,7 +8,7 @@ use gpui_kit::component::input::InputState;
 use std::{cell::RefCell, collections::HashSet, rc::Rc};
 use ws_hosting::{
   backup::{self, Environment, OnConflict, RestoreArgs, Restored},
-  r2::{self, R2Config, SECRET_KEY},
+  r2::{self, R2Config, RemoteBackup, SECRET_KEY},
   secrets_backup::{points_store, schedule_store, secrets_store},
 };
 use ws_storage::{Archive, SECRETS_SECTION};
@@ -25,12 +25,16 @@ struct Choice {
   skipped: HashSet<String>,
 }
 
+/// The time in seconds since 1970, which signs a request and dates a restore.
+fn seconds_now() -> u64 {
+  std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |elapsed| elapsed.as_secs())
+}
+
 /// The home folder and the clock the engine needs, with the real credential stores.
 fn run_engine<T>(work: impl FnOnce(&Environment) -> Result<T, String>) -> Result<T, String> {
   let (store, points) = (secrets_store(), points_store());
   let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from).unwrap_or_default();
-  let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |elapsed| elapsed.as_secs());
-  work(&Environment { data_dir: ws_storage::data_dir(), home, store: &store, points: &points, now })
+  work(&Environment { data_dir: ws_storage::data_dir(), home, store: &store, points: &points, now: seconds_now() })
 }
 
 /// A short line for a section of the review: what it holds and what it replaces.
@@ -56,19 +60,66 @@ impl Workspace {
     .detach();
   }
 
-  /// Fetches the copy kept in R2 into the data folder and opens the review of it.
+  /// Looks at the copies kept in R2. A single one is fetched at once; of several the person chooses.
   pub(super) fn restore_from_r2(&mut self, _: &crate::RestoreFromR2, window: &mut Window, cx: &mut Context<Self>) {
-    let data_dir = ws_storage::data_dir();
-    let Some(config) = R2Config::load(&data_dir) else {
+    let Some(config) = R2Config::load(&ws_storage::data_dir()) else {
       window.push_notification(Notification::info(tr("restoreSetUpCloudflare")), cx);
       self.open_settings_page("Backup", window, cx);
       return;
     };
+    let looked = cx.background_spawn(async move {
+      let secret = schedule_store().get(SECRET_KEY).ok_or(tr("restoreSecretAccessKey"))?;
+      let backups = r2::list(&config, &secret, &config.endpoint(), seconds_now())?;
+      Ok::<_, String>((config, backups))
+    });
+    cx.spawn_in(window, async move |this, cx| {
+      let result = looked.await;
+      let _ = this.update_in(cx, |this, window, cx| match result {
+        Ok((config, backups)) => match backups.as_slice() {
+          [] => window.push_notification(crate::failure(tr("restoreR2NoBackup")), cx),
+          [only] => this.fetch_from_r2(config, only.key.clone(), window, cx),
+          _ => this.choose_r2_backup(config, backups, window, cx),
+        },
+        Err(message) => window.push_notification(crate::failure(message), cx),
+      });
+    })
+    .detach();
+  }
+
+  /// Lists the copies in the bucket by the time they were made, the newest first and marked.
+  fn choose_r2_backup(&mut self, config: R2Config, backups: Vec<RemoteBackup>, window: &mut Window, cx: &mut Context<Self>) {
+    let workspace = cx.entity();
+    window.open_dialog(cx, move |dialog, _, _| {
+      let choices = backups.iter().enumerate().map(|(position, backup)| {
+        let time = backup.made.map_or_else(|| tr("restoreR2SingleCopy").to_owned(), crate::backup_page::local_stamp);
+        let label = if position == 0 { trf("restoreR2Newest", &[&time]) } else { time };
+        let (send, config, key) = (workspace.clone(), config.clone(), backup.key.clone());
+        let button = Button::new(SharedString::from(format!("restore-r2-{}", backup.key))).label(label).on_click(move |_, window, cx| {
+          window.close_dialog(cx);
+          send.update(cx, |this, cx| this.fetch_from_r2(config.clone(), key.clone(), window, cx));
+        });
+        // The newest is the usual choice.
+        if position == 0 {
+          button.primary()
+        } else {
+          button.outline()
+        }
+      });
+      dialog.text_size(crate::theme::FONT_SIZE).centered_modal().title(tr("restoreR2Choose")).p_5().child(
+        v_flex().gap_3().child(v_flex().id("restore-r2-backups").max_h_64().overflow_y_scrollbar().gap_2().children(choices)).child(
+          h_flex().justify_end().child(Button::new("restore-r2-cancel").label(tr("commonCancel")).on_click(|_, window, cx| window.close_dialog(cx))),
+        ),
+      )
+    });
+  }
+
+  /// Fetches the copy `key` into the data folder and opens the review of it.
+  fn fetch_from_r2(&mut self, config: R2Config, key: String, window: &mut Window, cx: &mut Context<Self>) {
+    let data_dir = ws_storage::data_dir();
     window.push_notification(Notification::info(tr("restoreDownloadingR2")), cx);
     let fetched = cx.background_spawn(async move {
       let secret = schedule_store().get(SECRET_KEY).ok_or(tr("restoreSecretAccessKey"))?;
-      let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |elapsed| elapsed.as_secs());
-      let bytes = r2::download(&config, &secret, &config.endpoint(), now)?;
+      let bytes = r2::download(&config, &secret, &config.endpoint(), &key, seconds_now())?;
       let file = data_dir.join("r2-download");
       ws_storage::write_private(&file, &bytes).map_err(|error| trf("restoreKeepDownloadFailed", &[&error]))?;
       Ok::<_, String>(file)

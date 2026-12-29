@@ -247,7 +247,7 @@ pub struct AutomationDraft {
   pub agent: String,
   pub once: bool,
   pub every: Every,
-  /// `HH:MM` on the clock of the zone; not looked at for an hourly one.
+  /// `HH:MM` on the clock of the zone; not looked at for one that repeats within a day.
   pub time: String,
   /// The day of a weekly one, Monday being 0.
   pub weekday: i8,
@@ -259,9 +259,9 @@ pub struct AutomationDraft {
 impl AutomationDraft {
   /// When it runs; nothing when a time is needed and the one written is not hours and minutes.
   pub fn schedule(&self) -> Option<Schedule> {
-    let hourly = !self.once && self.every == Every::Hour;
+    let within_day = !self.once && self.every.within_day();
     let written = self.time.split_once(':').and_then(|(hour, minute)| Some((hour.parse().ok()?, minute.parse().ok()?)));
-    let (hour, minute) = if hourly { written.unwrap_or_default() } else { written? };
+    let (hour, minute) = if within_day { written.unwrap_or_default() } else { written? };
     Some(Schedule { once: self.once, every: self.every, hour, minute, weekday: self.weekday, zone: self.zone.clone() })
   }
 }

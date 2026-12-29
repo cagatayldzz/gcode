@@ -136,6 +136,11 @@ private func scheduleText(_ automation: Automation, computer: String) -> String 
   let day = weekdays[min(max(automation.weekday, 0), weekdays.count - 1)]
   if automation.once { return "Once at \(automation.time), \(zone)" }
   switch automation.every {
+  case .minute: return "Every minute"
+  case .fiveMinutes: return "Every 5 minutes"
+  case .tenMinutes: return "Every 10 minutes"
+  case .fifteenMinutes: return "Every 15 minutes"
+  case .thirtyMinutes: return "Every 30 minutes"
   case .hour: return "Every hour"
   case .day: return "Every day at \(automation.time), \(zone)"
   case .week: return "Every \(day) at \(automation.time), \(zone)"
@@ -313,6 +318,11 @@ private struct AutomationEditor: View {
     Section("Schedule") {
       Picker("Repeats", selection: repeats) {
         Text("Once").tag(Frequency?.none)
+        Text("Every minute").tag(Frequency?.some(.minute))
+        Text("Every 5 minutes").tag(Frequency?.some(.fiveMinutes))
+        Text("Every 10 minutes").tag(Frequency?.some(.tenMinutes))
+        Text("Every 15 minutes").tag(Frequency?.some(.fifteenMinutes))
+        Text("Every 30 minutes").tag(Frequency?.some(.thirtyMinutes))
         Text("Every hour").tag(Frequency?.some(.hour))
         Text("Every day").tag(Frequency?.some(.day))
         Text("Every week").tag(Frequency?.some(.week))
@@ -322,8 +332,8 @@ private struct AutomationEditor: View {
           ForEach(weekdays.indices, id: \.self) { Text(weekdays[$0]).tag($0) }
         }
       }
-      // An hourly one counts from when it is saved.
-      if repeats.wrappedValue != .hour {
+      // One that repeats within a day counts from when it is saved.
+      if repeats.wrappedValue?.withinDay != true {
         // The picker holds a time of day only, so it works in a zone without clock changes.
         DatePicker("Time", selection: time, displayedComponents: .hourAndMinute)
           .environment(\.timeZone, .gmt)
@@ -336,7 +346,7 @@ private struct AutomationEditor: View {
     }
   }
 
-  /// One choice for a single run and the three periods; nil stands for the single run.
+  /// One choice for a single run and the periods; nil stands for the single run.
   private var repeats: Binding<Frequency?> {
     Binding(
       get: { form.draft.once ? nil : form.draft.every },

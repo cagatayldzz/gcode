@@ -102,3 +102,15 @@ fn a_run_notes_its_end() {
   assert!(automation.finish_run(25, "thread", None));
   assert_eq!((automation.runs[0].started, automation.runs[0].ended), (10, 25));
 }
+
+/// A schedule of minutes counts from when it was set, needs no time of day and skips the periods that were missed.
+#[test]
+fn minute_schedules_count_from_when_they_were_set() {
+  let mut automation = Automation { enabled: true, ..Default::default() };
+  let every_five = Schedule { every: Every::FiveMinutes, hour: -1, ..daily(9, "UTC") };
+  automation.set_schedule(1_000, &every_five).unwrap();
+  assert_eq!(automation.next_run(), 1_300);
+  assert!(!automation.claim(1_299));
+  assert!(automation.claim(1_300 + 700));
+  assert_eq!(automation.next_run(), 2_200);
+}

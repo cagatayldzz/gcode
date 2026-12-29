@@ -132,6 +132,11 @@ impl AgentAccount {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Every {
+  Minute,
+  FiveMinutes,
+  TenMinutes,
+  FifteenMinutes,
+  ThirtyMinutes,
   Hour,
   #[default]
   Day,
@@ -140,11 +145,17 @@ pub enum Every {
 
 impl Every {
   /// Every choice, in the order it is offered.
-  pub const ALL: [Self; 3] = [Self::Hour, Self::Day, Self::Week];
+  pub const ALL: [Self; 8] =
+    [Self::Minute, Self::FiveMinutes, Self::TenMinutes, Self::FifteenMinutes, Self::ThirtyMinutes, Self::Hour, Self::Day, Self::Week];
 
   /// The words shown for the choice.
   pub fn label(self) -> &'static str {
     match self {
+      Self::Minute => "Every minute",
+      Self::FiveMinutes => "Every 5 minutes",
+      Self::TenMinutes => "Every 10 minutes",
+      Self::FifteenMinutes => "Every 15 minutes",
+      Self::ThirtyMinutes => "Every 30 minutes",
       Self::Hour => "Every hour",
       Self::Day => "Every day",
       Self::Week => "Every week",
@@ -154,10 +165,20 @@ impl Every {
   /// The time between two runs, in seconds.
   pub fn seconds(self) -> u64 {
     match self {
+      Self::Minute => 60,
+      Self::FiveMinutes => 5 * 60,
+      Self::TenMinutes => 10 * 60,
+      Self::FifteenMinutes => 15 * 60,
+      Self::ThirtyMinutes => 30 * 60,
       Self::Hour => 60 * 60,
       Self::Day => 24 * 60 * 60,
       Self::Week => 7 * 24 * 60 * 60,
     }
+  }
+
+  /// Whether it repeats within a day: such a schedule counts real time from when it was set and has no time of day.
+  pub fn within_day(self) -> bool {
+    self.seconds() < Self::Day.seconds()
   }
 }
 
@@ -205,7 +226,7 @@ pub struct Schedule {
   /// A single run; `every` is not looked at then.
   pub once: bool,
   pub every: Every,
-  /// The time of day on the zone's clock; an hourly schedule counts from now instead.
+  /// The time of day on the zone's clock; a schedule that repeats within a day counts from now instead.
   pub hour: i8,
   pub minute: i8,
   /// The day of a weekly schedule, Monday being 0.
@@ -366,8 +387,8 @@ impl Automation {
 
   /// When it starts next, in seconds since the epoch.
   pub fn next_run(&self) -> u64 {
-    // Days are counted on the calendar, so that 09:00 stays 09:00 when the clocks change. Hours are real hours.
-    let calendar = (self.every != Every::Hour).then(|| self.periods_from(self.last_run, 1)).flatten();
+    // Days are counted on the calendar, so that 09:00 stays 09:00 when the clocks change. Shorter periods are real time.
+    let calendar = (!self.every.within_day()).then(|| self.periods_from(self.last_run, 1)).flatten();
     calendar.unwrap_or_else(|| self.last_run.saturating_add(self.every.seconds()))
   }
 
@@ -395,13 +416,13 @@ impl Automation {
   pub fn set_schedule(&mut self, now: u64, schedule: &Schedule) -> Result<(), ScheduleError> {
     let zone = named_zone(&schedule.zone).ok_or(ScheduleError::Zone)?;
     let every = if schedule.once { Every::Day } else { schedule.every };
-    let hourly = every == Every::Hour;
+    let within_day = every.within_day();
     let weekly = every == Every::Week;
-    if (!hourly && !((0..24).contains(&schedule.hour) && (0..60).contains(&schedule.minute))) || (weekly && !(0..7).contains(&schedule.weekday)) {
+    if (!within_day && !((0..24).contains(&schedule.hour) && (0..60).contains(&schedule.minute))) || (weekly && !(0..7).contains(&schedule.weekday)) {
       return Err(ScheduleError::Time);
     }
     let same_time =
-      |(hour, minute, day): (i8, i8, i8)| (hourly || (hour, minute) == (schedule.hour, schedule.minute)) && (!weekly || day == schedule.weekday);
+      |(hour, minute, day): (i8, i8, i8)| (within_day || (hour, minute) == (schedule.hour, schedule.minute)) && (!weekly || day == schedule.weekday);
     let unchanged = self.last_run != 0
       && !self.completed
       && self.once == schedule.once
@@ -413,7 +434,7 @@ impl Automation {
       return Ok(());
     }
     (self.once, self.every) = (schedule.once, every);
-    if hourly {
+    if within_day {
       (self.at, self.last_run) = (None, now);
     } else {
       self.at = u16::try_from(i16::from(schedule.hour) * 60 + i16::from(schedule.minute)).ok();
@@ -450,7 +471,7 @@ impl Automation {
 
   /// Moves the schedule past the times that have gone by without starting a run, keeping the time of day.
   pub fn skip_missed(&mut self, now: u64) {
-    if self.every == Every::Hour {
+    if self.every.within_day() {
       let period = self.every.seconds();
       self.last_run += now.saturating_sub(self.last_run) / period * period;
       return;
