@@ -3,9 +3,10 @@
 
 use crate::strings::{tr, trf};
 use gpui_kit::*;
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 use ws_hosting::{
   backup::{scheduled, Environment, Scheduled},
+  r2::Transfer,
   secrets_backup::{points_store, schedule_password, schedule_store, secrets_store},
 };
 use ws_storage::{data_changed_since, data_dir, due, health, reminder_due, BackupSettings, BackupState, Health, Trigger};
@@ -18,6 +19,22 @@ const QUIT_WAIT: Duration = Duration::from_secs(5);
 
 /// How long after start the first look happens, so opening the app is not slowed by it.
 const FIRST_LOOK: Duration = Duration::from_secs(20);
+
+/// How often the progress bar of an upload is redrawn; the bar glides between two of these.
+const PROGRESS_TICK: Duration = Duration::from_millis(100);
+
+/// How long a finished upload stays on the page, so its full bar is seen even when the file went up at once.
+const DONE_SHOWN: Duration = Duration::from_millis(1500);
+
+/// The upload the person asked for, as the Backup page shows it.
+#[derive(Clone, Copy)]
+pub(crate) struct UploadProgress {
+  pub(crate) sent: u64,
+  /// Zero while the backup is still being read.
+  pub(crate) total: u64,
+  /// R2 has confirmed the copy.
+  pub(crate) done: bool,
+}
 
 /// What the service tells the windows.
 #[derive(Clone, Debug)]
@@ -38,6 +55,10 @@ pub(crate) struct BackupService {
   running: bool,
   /// What the last look at the backups found.
   health: Health,
+  /// The upload being shown and whether it has ended well.
+  upload: Option<(Arc<Transfer>, bool)>,
+  /// Redraws the progress of the upload, then takes it off the page. Kept apart from `work`, which a look may replace.
+  upload_shown: Task<()>,
   /// The loop that wakes the service; owned here so it stops with the service.
   _timer: Task<()>,
   /// The backup in progress.
@@ -97,9 +118,9 @@ fn make_backup(env: &Environment) -> Scheduled {
 }
 
 /// Copies the newest backup to Cloudflare R2 when that is set up and due, or when `asked`. Runs on a background thread.
-fn copy_to_r2(env: &Environment, asked: bool) -> Option<Result<(), String>> {
+fn copy_to_r2(env: &Environment, asked: bool, transfer: &Transfer) -> Option<Result<(), String>> {
   let newest = BackupState::load(&env.data_dir).last_destination;
-  ws_hosting::r2::mirror(&env.data_dir, &schedule_store(), newest.as_deref(), env.now, asked)
+  ws_hosting::r2::mirror(&env.data_dir, &schedule_store(), newest.as_deref(), env.now, asked, transfer)
 }
 
 /// The outcome of one look: the health and whether a reminder was due (with its text).
@@ -122,7 +143,7 @@ fn look(trigger: Trigger) -> Look {
       make_backup(env);
     }
     // A backup made here or while quitting reaches R2 from this look.
-    let upload = copy_to_r2(env, false);
+    let upload = copy_to_r2(env, false, &Transfer::default());
     // The state after the backup decides what the status bar and the reminder say.
     let state = BackupState::load(&env.data_dir);
     let health = health(&settings, &state, env.now, has_secrets);
@@ -180,7 +201,15 @@ impl BackupService {
           }
         }
       });
-      Self { running: false, health: Health::Fine, _timer: timer, work: Task::ready(()), _on_quit: on_quit }
+      Self {
+        running: false,
+        health: Health::Fine,
+        upload: None,
+        upload_shown: Task::ready(()),
+        _timer: timer,
+        work: Task::ready(()),
+        _on_quit: on_quit,
+      }
     });
     cx.set_global(ServiceGlobal(service));
   }
@@ -243,21 +272,59 @@ impl BackupService {
     });
   }
 
+  /// Where the upload asked for stands, while there is one to show.
+  pub(crate) fn upload_progress(&self) -> Option<UploadProgress> {
+    self.upload.as_ref().map(|(transfer, done)| {
+      let (sent, total) = transfer.snapshot();
+      UploadProgress { sent, total, done: *done }
+    })
+  }
+
   /// Copies the newest backup to R2 now (the button). The result comes back as an event.
   pub(crate) fn upload_now(&mut self, cx: &mut Context<Self>) {
     if self.running {
       return;
     }
     self.running = true;
+    let transfer = Arc::new(Transfer::default());
+    self.upload = Some((transfer.clone(), false));
+    // The count changes on the sending thread, which cannot notify, so the page is woken on a short timer.
+    self.upload_shown = cx.spawn(async move |this, cx| loop {
+      cx.background_executor().timer(PROGRESS_TICK).await;
+      if this.update(cx, |_, cx| cx.notify()).is_err() {
+        break;
+      }
+    });
     cx.notify();
-    let job = cx.background_spawn(async move { environment(|env| copy_to_r2(env, true)) });
+    let job = cx.background_spawn(async move { environment(|env| copy_to_r2(env, true, &transfer)) });
     self.work = cx.spawn(async move |this, cx| {
       let upload = job.await;
       let _ = this.update(cx, |this, cx| {
         this.running = false;
+        this.finish_upload(matches!(upload, Some(Ok(()))), cx);
         if let Some(upload) = upload {
           cx.emit(BackupEvent::Uploaded(upload));
         }
+        cx.notify();
+      });
+    });
+  }
+
+  /// Ends the progress of an upload: a success is shown complete for a moment, anything else leaves at once.
+  fn finish_upload(&mut self, succeeded: bool, cx: &mut Context<Self>) {
+    if let Some((_, done)) = &mut self.upload {
+      *done = succeeded;
+    }
+    if !succeeded {
+      self.upload = None;
+      self.upload_shown = Task::ready(());
+      return;
+    }
+    // Replacing the task also stops the redrawing.
+    self.upload_shown = cx.spawn(async move |this, cx| {
+      cx.background_executor().timer(DONE_SHOWN).await;
+      let _ = this.update(cx, |this, cx| {
+        this.upload = None;
         cx.notify();
       });
     });

@@ -5,8 +5,9 @@
 use crate::settings_window::look::badge;
 use crate::strings::{tr, trf};
 use crate::{
-  backup_service::{BackupEvent, BackupService},
+  backup_service::{BackupEvent, BackupService, UploadProgress},
   components::soft_input,
+  labels::{size_label, time_ago},
   settings_window::{card, plain_row, row},
   theme::{colors, FONT_SIZE_SM},
 };
@@ -16,6 +17,7 @@ use gpui_kit::{
     h_flex,
     input::InputState,
     label::Label,
+    progress::Progress,
     spinner::Spinner,
     v_flex, ActiveTheme as _, Disableable as _, Icon, Sizable as _,
   },
@@ -68,24 +70,27 @@ pub(crate) struct R2Section {
   /// The credential store is slow, so it is written off the interface thread.
   job: Option<Task<()>>,
   _service_events: Option<Subscription>,
+  /// Redraws the page while the service reports the progress of an upload.
+  _service_changes: Option<Subscription>,
 }
 
 impl R2Section {
   /// Fills the form with the saved choice; the secret is never read back into it.
   pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
     let config = R2Config::load(&data_dir());
-    let mut field = |value: Option<&String>, placeholder: &'static str, masked: bool, cx: &mut Context<Self>| {
+    // Every key starts hidden, so that a shared screen shows none of them; the eye in each field reveals it.
+    let mut field = |value: Option<&String>, placeholder: &'static str, cx: &mut Context<Self>| {
       let value = value.cloned().unwrap_or_default();
       cx.new(|cx| {
-        let mut state = InputState::new(window, cx).masked(masked).placeholder(placeholder);
+        let mut state = InputState::new(window, cx).masked(true).placeholder(placeholder);
         state.set_value(value, window, cx);
         state
       })
     };
-    let account = field(config.as_ref().map(|config| &config.account_id), tr("backupR2AccountId"), false, cx);
-    let bucket = field(config.as_ref().map(|config| &config.bucket), tr("backupR2Bucket"), false, cx);
-    let key_id = field(config.as_ref().map(|config| &config.access_key_id), tr("backupR2AccessKeyId"), false, cx);
-    let secret = field(None, tr("backupR2SecretAccess"), true, cx);
+    let account = field(config.as_ref().map(|config| &config.account_id), tr("backupR2AccountId"), cx);
+    let bucket = field(config.as_ref().map(|config| &config.bucket), tr("backupR2Bucket"), cx);
+    let key_id = field(config.as_ref().map(|config| &config.access_key_id), tr("backupR2AccessKeyId"), cx);
+    let secret = field(None, tr("backupR2SecretAccess"), cx);
     // An upload changes what the status line says.
     let events = BackupService::global(cx).map(|service| {
       cx.subscribe(&service, |this, _, event: &BackupEvent, cx| {
@@ -95,7 +100,21 @@ impl R2Section {
         }
       })
     });
-    Self { config, account, bucket, key_id, secret, checks: None, pending: None, by_hand: false, note: None, job: None, _service_events: events }
+    let changes = BackupService::global(cx).map(|service| cx.observe(&service, |_, _, cx| cx.notify()));
+    Self {
+      config,
+      account,
+      bucket,
+      key_id,
+      secret,
+      checks: None,
+      pending: None,
+      by_hand: false,
+      note: None,
+      job: None,
+      _service_events: events,
+      _service_changes: changes,
+    }
   }
 
   /// Checks the typed values, keeps the secret in the credential store and writes the choice.
@@ -156,7 +175,11 @@ impl R2Section {
     match &self.config {
       None => tr("backupR2NotSetUp").into(),
       Some(R2Config { error: Some(error), .. }) => trf("backupR2FailedError", &[error]),
-      Some(R2Config { uploaded_at: Some(time), .. }) => ws_storage::file_stamp(*time).replace('-', " "),
+      // The person's own clock, then how long ago that was, so the age needs no arithmetic.
+      Some(R2Config { uploaded_at: Some(time), .. }) => {
+        let ago = time_ago(std::time::UNIX_EPOCH + std::time::Duration::from_secs(*time));
+        format!("{} · {ago}", crate::backup_page::local_stamp(*time))
+      }
       Some(_) => tr("commonNever").into(),
     }
   }
@@ -265,6 +288,37 @@ impl R2Section {
   }
 }
 
+/// The row of an upload: what is happening, how much has gone and the bar.
+fn upload_row(upload: UploadProgress, cx: &App) -> Div {
+  let UploadProgress { sent, total, done } = upload;
+  // The last twentieth belongs to R2's answer, so the bar is only full once the copy is confirmed.
+  let percent = if done { 100. } else { sent as f32 / total.max(1) as f32 * 95. };
+  let (status, color) = if done {
+    (tr("backupR2UploadDone"), cx.theme().success)
+  } else if total == 0 {
+    (tr("backupR2UploadPreparing"), cx.theme().muted_foreground)
+  } else if sent < total {
+    (tr("backupR2Uploading"), cx.theme().muted_foreground)
+  } else {
+    (tr("backupR2UploadConfirming"), cx.theme().muted_foreground)
+  };
+  let amount = (total > 0).then(|| format!("{} / {} · {percent:.0}%", size_label(sent.min(total)), size_label(total)));
+  let bar = Progress::new("r2-upload-progress").small().value(percent).loading(total == 0 && !done);
+  v_flex()
+    .gap_2()
+    .px_4()
+    .py_3()
+    .child(
+      h_flex()
+        .justify_between()
+        .gap_3()
+        .text_size(FONT_SIZE_SM)
+        .child(div().text_color(color).child(status))
+        .children(amount.map(|amount| div().text_color(cx.theme().muted_foreground).child(amount))),
+    )
+    .child(if done { bar.color(cx.theme().success) } else { bar })
+}
+
 /// Runs one check in the background and shows how it went; returns what it found when it passed.
 async fn check<T: Send + 'static>(
   this: &WeakEntity<R2Section>,
@@ -314,17 +368,30 @@ impl Render for R2Section {
     let set_up = self.config.is_some();
     let connecting = self.checks.as_ref().is_some_and(|checks| checks.iter().any(|check| matches!(check, Check::Running)));
     let mut rows = Vec::new();
+    let service = BackupService::global(cx);
+    let upload = service.as_ref().and_then(|service| service.read(cx).upload_progress());
+    // A backup or an upload that runs makes the button wait, since the service would ignore it.
+    let busy = service.as_ref().is_some_and(|service| service.read(cx).running());
     match &self.config {
       Some(config) => {
         let description = trf("backupR2CopyGoes", &[&config.bucket]);
         rows.push(row("icons/cloud.svg", tr("backupPageCloudflareR2"), description, badge(tr("connectorsConnected"), cx), cx));
         rows.push(plain_row("icons/cloud-upload.svg", tr("backupR2LastUpload"), Label::new(self.last_upload()).max_w_96(), cx));
+        rows.extend(upload.map(|upload| upload_row(upload, cx)));
         rows.push(
           h_flex()
             .gap_2()
             .px_4()
             .py_3()
-            .child(Button::new("r2-upload").small().primary().label(tr("backupR2UploadNow")).on_click(|_, _, cx| upload_now(cx)))
+            .child(
+              Button::new("r2-upload")
+                .small()
+                .primary()
+                .label(tr("backupR2UploadNow"))
+                .loading(upload.is_some_and(|upload| !upload.done))
+                .disabled(busy)
+                .on_click(|_, _, cx| upload_now(cx)),
+            )
             .child(
               Button::new("r2-restore")
                 .small()
@@ -389,7 +456,7 @@ impl Render for R2Section {
       ),
     );
     if self.by_hand {
-      let field = |input: &Entity<InputState>, cx: &App| div().w_80().child(soft_input(input, cx));
+      let field = |input: &Entity<InputState>, cx: &App| div().w_80().child(soft_input(input, cx).mask_toggle());
       rows.extend([
         row("icons/id-card.svg", tr("backupR2AccountId"), tr("backupR2ShownR2"), field(&self.account, cx), cx),
         row("icons/database.svg", tr("backupR2Bucket"), tr("backupR2PrivateBucket"), field(&self.bucket, cx), cx),
