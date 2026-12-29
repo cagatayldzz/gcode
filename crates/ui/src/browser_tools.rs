@@ -82,7 +82,7 @@ pub fn enable_app_tools(cx: &mut App) {
         let outcome = if ws_browser_tools::is_thread_tool(&call.tool) {
           cx.update(|cx| crate::workspace::run_thread_call(&call.conversation, &call.tool, &call.input, cx))
         } else {
-          crate::workspace::run_browser_call(&call.conversation, &call.tool, &call.input, cx).await
+          run_browser_tool(&call, cx).await
         };
         let _ = call.reply.send(outcome);
       })
@@ -90,6 +90,18 @@ pub fn enable_app_tools(cx: &mut App) {
     }
   })
   .detach();
+}
+
+/// Runs a browser tool with the web view of the window that has the conversation.
+#[cfg(target_os = "macos")]
+async fn run_browser_tool(call: &ws_browser_tools::Call, cx: &mut gpui_kit::AsyncApp) -> Result<String, String> {
+  crate::workspace::run_browser_call(&call.conversation, &call.tool, &call.input, cx).await
+}
+
+/// Only macOS has the web view these tools drive, so the assistant is told instead of being left to wait.
+#[cfg(all(unix, not(target_os = "macos")))]
+async fn run_browser_tool(_: &ws_browser_tools::Call, _: &mut gpui_kit::AsyncApp) -> Result<String, String> {
+  Err("The built-in browser is only available on macOS.".into())
 }
 
 /// There is no socket to listen on here.
