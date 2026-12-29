@@ -1,7 +1,7 @@
 //! Links, the sign-in, the page server and the messages of the player, without reaching Spotify.
 
 use ws_spotify_client::{
-  answer, authorize_url, code_from_request, entries, is_client_id, lacks_permission, spotify_link, web_address, Message, Pkce, Repeat,
+  answer, authorize_url, code_from_request, entries, history, is_client_id, lacks_permission, spotify_link, web_address, Message, Pkce, Repeat,
 };
 
 #[test]
@@ -72,4 +72,19 @@ fn the_lists_of_the_account_are_read() {
   assert_eq!((lists[0].detail.as_str(), lists[0].cover.as_str()), ("Me", ""));
   assert!(lacks_permission("Insufficient client scope (403)"));
   assert!(!lacks_permission("Not found (404)"));
+}
+
+#[test]
+fn the_history_gives_tracks_albums_and_contexts_once_each() {
+  let album = serde_json::json!({ "uri": "spotify:album:x", "name": "Record", "artists": [{ "name": "A" }], "images": [
+    { "url": "https://i/large", "width": 640 }, { "url": "https://i/middle", "width": 300 }, { "url": "https://i/small", "width": 64 }] });
+  let item =
+    |track: &str| serde_json::json!({ "track": { "uri": track, "name": "Song", "album": album }, "context": { "uri": "spotify:playlist:p" } });
+  let answer = serde_json::json!({ "items": [item("spotify:track:a"), item("spotify:track:b"), item("spotify:track:a")] });
+  let history = history(&answer);
+  assert_eq!((history.tracks.len(), history.albums.len()), (2, 1));
+  assert_eq!(history.contexts, ["spotify:playlist:p"]);
+  assert_eq!((history.albums[0].detail.as_str(), history.albums[0].cover.as_str()), ("A", "https://i/middle"));
+  let shows = entries(&serde_json::json!({ "items": [{ "show": { "uri": "spotify:show:s", "publisher": "Studio" } }] }), Some("show"));
+  assert_eq!(shows[0].detail, "Studio");
 }

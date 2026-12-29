@@ -103,9 +103,12 @@ sign-in, the Web API calls and the player page.
 - **Lifetime**: the view is made when the card is first shown and lasts with the window; hiding the card does not stop the music.
   Whether the card is shown is remembered in `preferences.json`. Switching the extension off drops the view. Each window has its own
   player, and Spotify plays on one device at a time.
-- **Full page**: the card's maximize button gives the main area to the library, a home (shortcuts, recently played, top artists and
-  tracks) and the player. It reads the first page of each list from the Web API, which needs the library and history permissions; an
-  older sign-in is asked to reconnect. Spotify's own lists (Daily Mix, Discover Weekly) are not offered to new apps by the API.
+- **Full page**: the card's maximize button gives the main area to the library (playlists, saved albums and podcasts, with search and
+  order), a home of cover rows (shortcuts, recently played, top artists and tracks, albums by those artists, saved albums, podcasts) and
+  the player across the bottom. It reads the first page of each list from the Web API, which needs the library and history permissions;
+  an older sign-in is asked to reconnect. The home is first shown with the lists it cannot do without, and the rest follows. Spotify's
+  own lists (Daily Mix, Discover Weekly, stations, recommendations) are not offered to new apps by the API, so the rows are built from
+  the account's own data.
 
 Planned next: seeking on the progress bar, search, paging of long lists, and Linux and Windows once their web views are tried.
 

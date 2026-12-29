@@ -10,7 +10,7 @@ mod page;
 
 pub use api::{picture, Api, Repeat};
 pub use auth::{authorize_url, code_from_request, is_client_id, wait_for_code, Credentials, Pkce, Session, REDIRECT_URI, SCOPES};
-pub use library::{entries, lacks_permission, Entry, Library};
+pub use library::{entries, history, lacks_permission, Entry, History, Library, Profile, Span};
 pub use link::{spotify_link, web_address};
 pub use message::{Message, Track};
 pub use page::{answer, serve};
