@@ -254,6 +254,7 @@ impl Workspace {
       compare_scroll: ScrollHandle::new(),
       changes_scroll: VirtualListScrollHandle::new(),
       navigator_scroll: ScrollHandle::new(),
+      dismissed_thread_card: None,
       change_sizes: RefCell::new(Rc::new(Vec::new())),
       index_task: Task::ready(()),
       window_active: true,

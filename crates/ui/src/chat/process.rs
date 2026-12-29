@@ -11,12 +11,6 @@ impl Chat {
   pub fn send(&mut self, message: String, cx: &mut Context<Self>) {
     // Any message takes this conversation off those to resume after its account's limit.
     self.limit_paused = false;
-    // A closed conversation takes nothing, whoever sends it. What was prepared for the message is dropped with it.
-    if self.conversation.closed {
-      self.resolving = None;
-      cx.emit(ChatEvent::Closed);
-      return;
-    }
     // Two running apps must not drive one conversation: the message waits in the box of this one.
     if self.process.is_none() && self.relay_folder(cx).is_some_and(|folder| busy_elsewhere(&folder)) {
       cx.emit(ChatEvent::Elsewhere(message));

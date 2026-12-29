@@ -9,12 +9,13 @@ use crate::mentions::readable_title;
 use crate::menu::MenuOnRightClick as _;
 use crate::strings::{tr, trf};
 use crate::{activity_state::SessionState, components::avatar_look};
-use gpui_kit::component::popover::Popover;
 use gpui_kit::component::{
   empty::{Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyMediaVariant, EmptyTitle},
   input::Input,
   menu::PopupMenuItem,
 };
+use gpui_kit::component::{hover_card::HoverCard, popover::Popover, ThemeStyled as _};
+use gpui_kit::Anchor;
 use ws_conversation::Status;
 
 impl Workspace {
@@ -331,8 +332,6 @@ impl Workspace {
     let palette = colors(cx);
     let muted = cx.theme().muted_foreground;
     let hover = crate::theme::raised(palette.hover, cx);
-    let project = self.projects.projects.iter().find(|project| project.path == session.root);
-    let look = project.map(|project| avatar_look(project, false, cx));
     // A conversation shows the branch of its own work, whatever the folder has checked out; a terminal works on the checked-out one.
     let branch: Option<SharedString> = match (&session.target, &self.git) {
       (Target::Chat(chat), _) => chat.read(cx).conversation.own_branch().map(|name| name.to_owned().into()),
@@ -384,20 +383,32 @@ impl Workspace {
     // Work that ended and was not looked at yet is marked with a blue dot.
     let unread = state == SessionState::Done;
     let unread_tint = cx.theme().blue;
-    // The word on the second line says only what asks for attention: that it was not started yet, that its work was discarded, that
-    // it waits for the user, or that its answer is unread.
-    let discarded = matches!(&target, Target::Chat(chat) if chat.read(cx).conversation.discarded);
+    // The word on the second line says what asks for attention: that it was not started yet, that it waits for the user, or that its
+    // answer is unread. A done card also says what became of its work, since one mark stands for merged, discarded and set aside.
+    let conversation = match &target {
+      Target::Chat(chat) => Some(&chat.read(cx).conversation),
+      _ => None,
+    };
+    let discarded = conversation.is_some_and(|conversation| conversation.discarded);
+    let done = status == Status::Done;
+    // Marking work as done hides it from those to review, so the card keeps saying that it never reached its base.
+    let unmerged = done && conversation.is_some_and(|conversation| conversation.unmerged());
+    let merged = done
+      && conversation
+        .is_some_and(|conversation| conversation.delivered.is_some() || conversation.branch.as_ref().is_some_and(|branch| branch.merged));
     let (corner, corner_tint): (Option<SharedString>, Hsla) = match status {
       _ if matches!(target, Target::Draft(_)) => (Some(Status::Draft.title().into()), muted),
       _ if discarded => (Some(tr("navDiscarded").into()), muted),
+      _ if unmerged => (Some(tr("navUnmerged").into()), cx.theme().warning),
       // The word takes the color of the status, which tells changed code, a pull request and finished work apart. A permission
       // question takes that of the warning at the start of the card, since the status's own is the color of plain text.
-      Status::Approval if awaits => (Some(tr("commonReview").into()), cx.theme().warning),
+      Status::Approval if awaits => (Some(tr("navWaiting").into()), cx.theme().warning),
       // A finished terminal waits to be looked at too, but has nothing to review.
       _ if awaits && !(unread && matches!(target, Target::Terminal { .. })) => {
         (Some(tr("commonReview").into()), crate::components::status_look(status, conflicted, cx).1)
       }
       _ if unread => (Some(tr("navUnread").into()), unread_tint),
+      _ if merged => (Some(tr("navMerged").into()), muted),
       _ => (None, muted),
     };
     let picked = matches!(&target, Target::Chat(chat) if self.picked.chats.contains(chat));
@@ -421,47 +432,19 @@ impl Workspace {
     // The name beside the letter keeps a line with nothing else to say from standing empty between its two ends. It is capped,
     // so that a long one leaves room for the branch.
     let project_label = div().min_w_0().max_w_32().truncate().child(project_name.clone());
-    // The card with the details, which comes up at the right of the session whichever part of it the pointer is on.
-    let detail = {
-      let (title, project_name, program, branch, look) = (title.clone(), project_name.clone(), program.clone(), branch.clone(), look);
-      let age = age.clone();
-      move |cx: &App| {
-        let muted = cx.theme().muted_foreground;
-        let line = |icon: AnyElement, text: SharedString| h_flex().gap_2().items_center().child(icon).child(div().min_w_0().child(text));
-        let badge = look.clone().map_or_else(
-          || Icon::empty().path("icons/folder.svg").size_4().text_color(muted).into_any_element(),
-          |look| {
-            div()
-              .size_4()
-              .flex()
-              .items_center()
-              .justify_center()
-              .rounded_md()
-              .text_xs()
-              .text_color(look.text)
-              .when_some(look.fill, |avatar, fill| avatar.bg(fill))
-              .child(look.letter)
-              .into_any_element()
-          },
-        );
-        v_flex()
-          .w_56()
-          .p_3()
-          .gap_1p5()
-          .rounded_md()
-          .border_1()
-          .border_color(colors(cx).border)
-          // Opaque, so that nothing shows through it.
-          .bg(colors(cx).background)
-          .shadow_md()
-          .child(div().font_weight(FontWeight::SEMIBOLD).child(title.clone()))
-          .child(line(badge, project_name.clone()))
-          .children(
-            branch.clone().map(|branch| line(Icon::empty().path("icons/git-branch.svg").size_4().text_color(muted).into_any_element(), branch)),
-          )
-          .child(line(Icon::empty().path("icons/sparkles.svg").size_4().text_color(muted).into_any_element(), program.clone()))
-          .child(line(Icon::empty().path("icons/clock.svg").size_4().text_color(muted).into_any_element(), age.clone()))
-      }
+    // The card with the details, which comes up at the right of the row.
+    let detail = ThreadDetail {
+      title: title.clone(),
+      about: [Some(project_name.clone()), branch.clone(), Some(program.clone()), Some(age.clone())]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" · ")
+        .into(),
+      chat: match &target {
+        Target::Chat(chat) => Some(chat.clone()),
+        Target::Terminal { .. } | Target::Draft(_) => None,
+      },
     };
     // A command left running in the project's terminals, such as a development server, is told on its threads. A terminal's own
     // card already says so with the mark of its status.
@@ -582,14 +565,12 @@ impl Workspace {
           )
       }
     };
-    let place: Rc<Cell<Bounds<Pixels>>> = Rc::default();
     let card = h_flex()
       .id(id.clone())
       .test_support()
       .keyboard_row(cx)
       .aria_label(title.clone())
       .relative()
-      .group("session-card")
       .w_full()
       .px_2()
       .py_2()
@@ -668,31 +649,81 @@ impl Workspace {
         }
         Target::Terminal { tab, pane } => this.open_listed_terminal(open_root.clone(), *tab, pane, window, cx),
       }))
-      // The details come up at the right of the card, level with its top and a little apart, whichever part of it the pointer is on.
-      // The card's place is measured while it is drawn and used at the next frame.
-      .child(
-        canvas(
-          {
-            let place = place.clone();
-            move |bounds, _, _| place.set(bounds)
-          },
-          |_, _, _, _| {},
-        )
-        .absolute()
-        .size_full(),
-      )
-      .child(
-        deferred(
-          anchored()
-            .position(point(place.get().right() + px(8.), place.get().top()))
-            .anchor(Anchor::TopLeft)
-            .child(div().invisible().group_hover("session-card", |shown| shown.visible()).child(detail(cx))),
-        )
-        .with_priority(2),
-      )
       .native_context_menu(menu, cx);
-    card
+    // A press or a scroll puts the details away, so that they cover neither the menu nor what the click opened.
+    let (pressed, scrolled) = (id.clone(), id.clone());
+    let card = div()
+      .w_full()
+      .on_any_mouse_down(cx.listener(move |this, _, _, cx| this.hide_thread_card(&pressed, cx)))
+      .on_scroll(cx.listener(move |this, _, _, cx| this.hide_thread_card(&scrolled, cx)))
+      .child(card);
+    self.with_thread_card(card, id, detail, cx)
   }
+
+  /// Takes the details of this thread away until the pointer leaves its row.
+  fn hide_thread_card(&mut self, row: &SharedString, cx: &mut Context<Self>) {
+    // Scrolling reports many events; only the one that changes something needs a new frame.
+    if self.dismissed_thread_card.as_ref() != Some(row) {
+      self.dismissed_thread_card = Some(row.clone());
+      cx.notify();
+    }
+  }
+
+  /// Gives a thread's row the card with its details, shown beside the row once the pointer has rested on it.
+  fn with_thread_card(&self, row: impl IntoElement + 'static, id: SharedString, detail: ThreadDetail, cx: &mut Context<Self>) -> AnyElement {
+    let dismissed = self.dismissed_thread_card.as_ref() == Some(&id);
+    // Leaving the row ends the dismissal, so that the next visit shows the card again.
+    let closed = cx.listener(|this, open: &bool, _, cx| {
+      if !*open && this.dismissed_thread_card.take().is_some() {
+        cx.notify();
+      }
+    });
+    // Named so that it does not read as a second row of the thread.
+    let key = SharedString::from(id.replacen("nav-session-", "thread-detail-", 1));
+    HoverCard::new(key.clone())
+      .anchor(Anchor::LeftCenter)
+      .open_delay(super::graph_section::COMMIT_CARD_DELAY)
+      .close_delay(Duration::ZERO)
+      .appearance(false)
+      .trigger_style(StyleRefinement::default().w_full())
+      .trigger(row)
+      .on_open_change(move |open, window, cx| closed(open, window, cx))
+      .content(move |_, _, cx| {
+        if dismissed {
+          return div().into_any_element();
+        }
+        let muted = cx.theme().muted_foreground;
+        // Read only while the card is open, since every row of the list is built on every frame.
+        let answer = detail.chat.as_ref().and_then(|chat| chat.read(cx).latest_answer());
+        v_flex()
+          .id("thread-card")
+          .test_support()
+          .popover_style(cx)
+          .w_72()
+          .ml_2()
+          .p_3()
+          .gap_1()
+          .text_size(FONT_SIZE_SM)
+          .child(div().line_clamp(2).text_ellipsis().font_weight(FontWeight::SEMIBOLD).child(detail.title.clone()))
+          .children(answer.map(|answer| div().line_clamp(3).text_ellipsis().text_color(muted).child(answer)))
+          .child(div().text_xs().text_color(muted).child(detail.about.clone()))
+          .with_animation(key.clone(), Animation::new(super::graph_section::COMMIT_CARD_FADE).with_easing(ease_in_out), |card, shown| {
+            card.opacity(shown)
+          })
+          .into_any_element()
+      })
+      .into_any_element()
+  }
+}
+
+/// What the card beside a thread's row says.
+struct ThreadDetail {
+  /// The thread's title, in full.
+  title: SharedString,
+  /// Its project, branch, assistant and last update, on one line.
+  about: SharedString,
+  /// The conversation, whose latest answer the card previews; a terminal or a draft has none.
+  chat: Option<Entity<crate::chat::Chat>>,
 }
 
 /// Whether the session's turn is still going: its assistant works, or waits for an answer before it can go on.

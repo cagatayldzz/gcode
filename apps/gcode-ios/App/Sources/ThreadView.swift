@@ -57,8 +57,7 @@ struct ThreadView: View {
       if detail == nil && session.problem == nil { ProgressView() }
     }
     .safeAreaInset(edge: .bottom) {
-      // A closed conversation is only read; it is reopened on the computer.
-      if detail?.summary.status != .closed { composer }
+      composer
     }
     .navigationTitle(detail?.summary.title ?? "")
     .navigationBarTitleDisplayMode(.inline)

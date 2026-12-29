@@ -186,7 +186,6 @@ impl Workspace {
         && conversation.project == automation.project
         && conversation.assistant == automation.agent
         && !conversation.archived
-        && !conversation.closed
     });
     let earlier = earlier.cloned();
     let provider = agents.provider(&assistant.id);

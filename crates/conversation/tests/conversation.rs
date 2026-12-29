@@ -295,17 +295,13 @@ fn work_that_waits_for_approval_can_be_marked_done() {
   assert_eq!(work.board_status(), Status::Changed);
 }
 
-/// A closed conversation is finished and offers no choice about done; reopened, it is done as it was before.
+/// What waits for the user is told apart: a question for permission, and work to be reviewed, with or without a pull request.
 #[test]
-fn a_closed_conversation_stays_closed_until_reopened() {
-  let mut talk = Conversation::new("/project".into(), "/project".into(), "helper");
-  turn(&mut talk, None);
-  talk.marked_done = true;
-  talk.closed = true;
-  assert_eq!(talk.board_status(), Status::Closed);
-  assert!(talk.board_status().finished() && !talk.closable() && !talk.awaits_user());
-  talk.closed = false;
-  assert_eq!(talk.board_status(), Status::Done);
+fn a_question_is_told_apart_from_work_to_review() {
+  assert_eq!(Status::Approval.shown(), Status::Approval);
+  assert_eq!(Status::Changed.shown(), Status::Changed);
+  assert_eq!(Status::PullRequest.shown(), Status::Changed);
+  assert!(Status::SHOWN.contains(&Status::Approval) && Status::SHOWN.contains(&Status::Changed));
 }
 
 /// Only a turn that wrote inside the working folder counts as changed code; talking and notes elsewhere do not.

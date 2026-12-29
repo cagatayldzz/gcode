@@ -24,11 +24,11 @@ and click it to go there.
 
 ## Approving changes
 
-**Activity** on the rail lists the threads of every project with their status: **Working**, **Needs approval**, **Open** (talk that changed
+**Activity** on the rail lists the threads of every project with their status: **Working**, **Waiting for you** (a permission is asked), **Review** (changed code or a pull request), **Open** (talk that changed
 no code) and **Done**, with unsent messages kept as drafts. The status follows from what happens; only for talk that changed no code do
 you choose between **Open** and **Done**.
 
-A thread works in the project's folder. It has no branch until you create one with **Git Action → Create Branch**, and its work
+A thread works in the project's folder. It has no branch until you create one with **Git → Create Branch**, and its work
 cannot be committed before that. With **Commit each turn to its branch** (**Settings → Commits**,
 off by default), its changes are committed there when a turn ends and wait for you:
 

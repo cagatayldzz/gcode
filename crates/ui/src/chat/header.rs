@@ -57,27 +57,17 @@ impl Chat {
       .children(self.header_actions.clone())
   }
 
-  /// The mark of the status. Where the user decides about done or closed, it is a button with a menu of what it can be.
+  /// The mark of the status. Where the user decides about done, it is a button with a menu of what it can be.
   fn status_control(&self, cx: &mut Context<Self>) -> AnyElement {
     let status = self.shown_status();
-    // Only a finished conversation with nothing left to send can be closed, and a closed one can be opened again.
-    let closing = status == Status::Closed || (status == Status::Done && self.later.is_empty());
     // Work that runs, waits or was merged says itself where it stands, so there is nothing to choose.
-    if status == Status::Working || !(self.conversation.closable() || closing) {
+    if status == Status::Working || !self.conversation.closable() {
       return status_mark(status, self.conflicted, cx).test_support().into_any_element();
     }
     let chat = cx.entity().downgrade();
-    // Without the mark, work that was not merged waits for approval and talk is open.
+    // Without the mark, work that was not merged waits for review and talk is open.
     let otherwise = if self.conversation.unmerged() { Status::Changed } else { Status::Chat };
-    let mut choices = Vec::new();
-    // A closed conversation goes back to done first; merged work is done by itself and cannot be opened by hand.
-    if status != Status::Closed && self.conversation.closable() {
-      choices.push(otherwise);
-    }
-    choices.push(Status::Done);
-    if closing {
-      choices.push(Status::Closed);
-    }
+    let choices = [otherwise, Status::Done];
     Button::new("chat-status")
       .ghost()
       .xsmall()
@@ -88,10 +78,10 @@ impl Chat {
       .accessibility_label(status.title())
       .native_dropdown_menu_with_anchor(Anchor::TopLeft, move |menu, _, _| {
         // The menu is built when it opens, so its tick is that of the moment.
-        choices.iter().copied().fold(menu.check_side(Side::Right), |menu, choice| {
+        choices.into_iter().fold(menu.check_side(Side::Right), |menu, choice| {
           let chat = chat.clone();
-          menu.item(PopupMenuItem::new(choice.title()).checked(choice.shown() == status.shown()).on_click(move |_, window, cx| {
-            let _ = chat.update(cx, |chat, cx| chat.choose_status(choice, window, cx));
+          menu.item(PopupMenuItem::new(choice.title()).checked(choice.shown() == status.shown()).on_click(move |_, _, cx| {
+            let _ = chat.update(cx, |chat, cx| chat.choose_status(choice, cx));
           }))
         })
       })

@@ -65,11 +65,6 @@ impl Chat {
 
   /// Adds a line to the message being written.
   pub(crate) fn add_to_message(&mut self, line: &str, window: &mut Window, cx: &mut Context<Self>) {
-    // There is no box to add to, so the user is told instead of the line getting lost unseen.
-    if self.conversation.closed {
-      cx.emit(ChatEvent::Closed);
-      return;
-    }
     self.input.update(cx, |input, cx| {
       let text = crate::components::with_line(&input.value(), line);
       crate::message_box::write(input, text, window, cx);

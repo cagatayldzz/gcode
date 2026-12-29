@@ -115,11 +115,14 @@ fn parse(document: Map<String, Value>) -> Result<Conversation, String> {
     return Err("A newer version of the app wrote it.".into());
   }
   let older = version_of(&document) == 0;
+  // Earlier builds could close a finished conversation. It opens as done; the field is dropped by the next save.
+  let was_closed = document.get("closed").and_then(Value::as_bool) == Some(true);
   let mut conversation: Conversation = serde_json::from_value(Value::Object(document)).map_err(|error| format!("It is damaged: {error}."))?;
   // Version 0 kept merged work marked as changed and told it by the status.
   if older && conversation.earlier_status.take().as_deref() == Some("merged") {
     conversation.settle();
   }
+  conversation.marked_done |= was_closed;
   Ok(conversation)
 }
 

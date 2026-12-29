@@ -700,6 +700,8 @@ pub struct Workspace {
   changes_scroll: VirtualListScrollHandle,
   /// The scroll position of the thread list beside the rail, shared with its scrollbar.
   navigator_scroll: ScrollHandle,
+  /// The thread row whose detail card a press or a scroll put away, until the pointer leaves it.
+  dismissed_thread_card: Option<SharedString>,
   /// Row sizes of the virtualized Changes list.
   change_sizes: RefCell<Rc<Vec<Size<Pixels>>>>,
   /// Makes the open project's index ready in the background; a newer project replaces (cancels) it.

@@ -18,10 +18,10 @@ const COMMIT_ROW_HEIGHT: Pixels = px(84.);
 const HISTORY_OVERDRAW: Pixels = px(200.);
 
 /// How long the pointer rests on a commit before its card appears, so that moving across the list does not flash one per row.
-const COMMIT_CARD_DELAY: Duration = Duration::from_millis(400);
+pub(super) const COMMIT_CARD_DELAY: Duration = Duration::from_millis(400);
 
 /// How long the card takes to fade in once the wait is over.
-const COMMIT_CARD_FADE: Duration = Duration::from_millis(150);
+pub(super) const COMMIT_CARD_FADE: Duration = Duration::from_millis(150);
 
 /// The History list as it is drawn: computed when the history or the search changes, never while drawing.
 pub(super) struct HistoryList {

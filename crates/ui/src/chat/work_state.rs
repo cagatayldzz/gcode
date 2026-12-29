@@ -210,25 +210,9 @@ impl Chat {
     self.changed(cx);
   }
 
-  /// Takes the status chosen in the title band: closed, or else done or not, which also reopens a closed conversation.
-  pub(crate) fn choose_status(&mut self, choice: ws_conversation::Status, window: &mut Window, cx: &mut Context<Self>) {
-    use ws_conversation::Status;
-    let status = self.shown_status();
-    if choice == Status::Closed {
-      // It may have started working since the menu was opened.
-      if status == Status::Done && self.later.is_empty() {
-        self.conversation.closed = true;
-        // Nothing that writes stays open.
-        (self.replying, self.editing, self.commenting, self.selected, self.completion) = Default::default();
-        self.focus(window, cx);
-        self.changed(cx);
-      }
-    } else if std::mem::take(&mut self.conversation.closed) {
-      self.focus(window, cx);
-      self.changed(cx);
-    } else {
-      self.set_marked_done(choice == Status::Done, cx);
-    }
+  /// Takes the status chosen in the title band: done, or not.
+  pub(crate) fn choose_status(&mut self, choice: ws_conversation::Status, cx: &mut Context<Self>) {
+    self.set_marked_done(choice == ws_conversation::Status::Done, cx);
   }
 
   /// Sets the conversation aside, or brings it back to the active list.

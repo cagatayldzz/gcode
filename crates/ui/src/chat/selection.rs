@@ -57,10 +57,6 @@ impl Chat {
 
   /// The bar beside a finished selection, or the comment card once *Cite* was chosen.
   pub(super) fn render_selection(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-    // A quote goes into a message, which a closed conversation does not take.
-    if self.conversation.closed {
-      return None;
-    }
     let palette = colors(cx);
     let surface = Hsla { a: 1., ..cx.theme().background };
     let card = || v_flex().occlude().mt_3().rounded_md().border_1().border_color(palette.border).bg(surface).shadow_lg();

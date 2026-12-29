@@ -11,11 +11,12 @@ public struct Project: Decodable, Hashable, Sendable, Identifiable {
 public enum ThreadStatus: String, Decodable, Sendable {
   case draft, working, approval, changed
   case pullRequest = "pull_request"
-  case done, closed, open
+  case done, open
 
   public init(from decoder: Decoder) throws {
     let name = try decoder.singleValueContainer().decode(String.self)
-    self = ThreadStatus(rawValue: name) ?? .open
+    // A computer with an earlier version still says "closed" of a finished conversation.
+    self = name == "closed" ? .done : ThreadStatus(rawValue: name) ?? .open
   }
 
   /// Whether something waits for the user.
