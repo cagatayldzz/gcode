@@ -28,6 +28,8 @@ pub struct AgentPreferences {
   pub selected: BTreeMap<String, String>,
   /// The prompts that start on a schedule.
   pub automations: Vec<Automation>,
+  /// The automations the user deleted. A copy of the app that still holds one would write it back without this record.
+  pub deleted_automations: Vec<DeletedAutomation>,
   /// The program versions the user chose not to be offered, by agent id; a newer version is offered again.
   pub skipped_updates: BTreeMap<String, String>,
 }
@@ -45,6 +47,7 @@ impl Default for AgentPreferences {
       accounts: Vec::new(),
       selected: BTreeMap::new(),
       automations: Vec::new(),
+      deleted_automations: Vec::new(),
       skipped_updates: BTreeMap::new(),
     }
   }
@@ -70,9 +73,31 @@ impl AgentPreferences {
   /// Takes over everything profiles have in common from `other`. The automations stay: they name projects of one profile, and a
   /// copy in every profile would start each of them once per open window.
   pub fn adopt_shared(&mut self, other: &AgentPreferences) {
+    // The record of what was deleted belongs to the same profile as the automations.
     let automations = std::mem::take(&mut self.automations);
+    let deleted = std::mem::take(&mut self.deleted_automations);
     *self = other.clone();
     self.automations = automations;
+    self.deleted_automations = deleted;
+  }
+
+  /// Removes the automation `id` and notes that it was deleted at `now`, in seconds since the epoch.
+  pub fn delete_automation(&mut self, id: &str, now: u64) {
+    let Some(at) = self.automations.iter().position(|automation| automation.id == id) else { return };
+    let automation = self.automations.remove(at);
+    self.merge_deleted(&[DeletedAutomation { id: automation.id, name: automation.name, deleted: now }]);
+  }
+
+  /// Adds the deletions another copy of the app noted and drops every automation that any of them names. The history is never
+  /// trimmed: an entry that was forgotten could let its automation come back.
+  pub fn merge_deleted(&mut self, deleted: &[DeletedAutomation]) {
+    for entry in deleted {
+      if !self.deleted_automations.iter().any(|known| known.id == entry.id) {
+        self.deleted_automations.push(entry.clone());
+      }
+    }
+    let deleted = &self.deleted_automations;
+    self.automations.retain(|automation| !deleted.iter().any(|entry| entry.id == automation.id));
   }
 
   /// Whether everything profiles have in common is already the same as in `other`.
@@ -92,6 +117,18 @@ impl AgentPreferences {
       }
     }
   }
+}
+
+/// What is kept of an automation the user deleted.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DeletedAutomation {
+  /// The id the automation had.
+  pub id: String,
+  /// The name it had when it was deleted.
+  pub name: String,
+  /// When it was deleted, in seconds since the epoch.
+  pub deleted: u64,
 }
 
 /// What was changed on one agent. An empty text keeps what the agent is offered with.

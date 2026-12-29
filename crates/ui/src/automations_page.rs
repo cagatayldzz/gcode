@@ -818,7 +818,7 @@ impl AutomationsPage {
           let _ = page.update(cx, |page, cx| {
             page.draft.take_if(|(form, _)| form.read(cx).original.as_ref().is_some_and(|saved| saved.id == id));
           });
-          update_agents(&store, cx, |agents| agents.automations.retain(|other| other.id != id));
+          update_agents(&store, cx, |agents| agents.delete_automation(&id, since_epoch().as_secs()));
           true
         },
       )

@@ -1,5 +1,6 @@
 //! Defines profile preferences and the defaults used when stored values are missing or invalid.
 
+use crate::DeletedAutomation;
 use serde_json::{json, Value};
 use std::{
   collections::BTreeMap,
@@ -390,7 +391,7 @@ impl Preferences {
     let Some(root) = crate::read_document(path, &crate::PREFERENCES) else {
       return Self::default();
     };
-    Self {
+    let mut preferences = Self {
       theme: root.get("theme").and_then(Value::as_str).map(ThemeChoice::from_name).unwrap_or_default(),
       palette: root.get("palette").and_then(Value::as_str).map(PaletteChoice::from_name).unwrap_or_default(),
       font: root.get("font").and_then(Value::as_str).map(FontChoice::from_name).unwrap_or_default(),
@@ -443,11 +444,24 @@ impl Preferences {
         .flatten()
         .filter_map(|(family, program)| Some((family.clone(), PathBuf::from(program.as_str()?))))
         .collect(),
-    }
+    };
+    // An older build writes a deleted automation back but keeps the record of its deletion, which is applied here.
+    preferences.agents.merge_deleted(&[]);
+    preferences
+  }
+
+  /// Takes over the deletions saved at `path`, so that settings held since before one was made do not bring the automation back.
+  pub fn adopt_deleted_automations(&mut self, path: &Path) {
+    let saved = crate::read_document(path, &crate::PREFERENCES)
+      .and_then(|root| serde_json::from_value::<Vec<DeletedAutomation>>(root.get("agents")?.get("deleted_automations")?.clone()).ok());
+    self.agents.merge_deleted(&saved.unwrap_or_default());
   }
 
   /// Persist the profile preferences through the atomic JSON writer.
   pub fn save(&self, path: &Path) -> io::Result<()> {
+    // Another copy of the app may have deleted an automation since these settings were read.
+    let mut current = self.clone();
+    current.adopt_deleted_automations(path);
     let value = json!({
       "theme": self.theme.name(),
       "palette": self.palette.name(),
@@ -484,7 +498,7 @@ impl Preferences {
       "theme_colors": self.theme_colors,
       "sidebar_hidden": self.sidebar_hidden,
       "terminal_dock": self.terminal_dock.name(),
-      "agents": self.agents,
+      "agents": current.agents,
       "enabled_language_servers": self.enabled_language_servers,
       "offered_language_servers": self.offered_language_servers,
       "language_server_programs": self

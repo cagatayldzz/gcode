@@ -101,6 +101,7 @@ const AUTOMATION_FIELDS: Shape = Shape::Fields(&[
   ("zone", Shape::Value),
   ("at", Shape::Value),
 ]);
+const DELETED_FIELDS: Shape = Shape::Fields(&[("id", Shape::Value), ("name", Shape::Value), ("deleted", Shape::Value)]);
 const AGENT_FIELDS: Shape = Shape::Fields(&[
   ("default_agent", Shape::Value),
   ("mode", Shape::Value),
@@ -111,6 +112,7 @@ const AGENT_FIELDS: Shape = Shape::Fields(&[
   ("accounts", Shape::Items(&["id"], &ACCOUNT_FIELDS)),
   ("selected", Shape::Value),
   ("automations", Shape::Items(&["id"], &AUTOMATION_FIELDS)),
+  ("deleted_automations", Shape::Items(&["id"], &DELETED_FIELDS)),
 ]);
 const PROFILE_FIELDS: Shape = Shape::Fields(&[("id", Shape::Value), ("name", Shape::Value)]);
 const RECENT_FIELDS: Shape = Shape::Fields(&[("profile", Shape::Value), ("path", Shape::Value)]);

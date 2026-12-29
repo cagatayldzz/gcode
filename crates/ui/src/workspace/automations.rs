@@ -55,9 +55,15 @@ impl Workspace {
     let now = now();
     let since = started_at();
     let mut due = Vec::new();
+    let path = self.settings.read(cx).profile.preferences_path();
     // The windows of a profile share one model and take turns on one thread, so a time claimed here is claimed for all of them.
     self.settings.update(cx, |model, cx| {
-      let mut changed = false;
+      // One that another running copy of the app deleted must not start here.
+      let held = model.preferences.agents.automations.len();
+      if held > 0 {
+        model.preferences.adopt_deleted_automations(&path);
+      }
+      let mut changed = model.preferences.agents.automations.len() != held;
       for automation in &mut model.preferences.agents.automations {
         changed |= automation.interrupt_runs(since);
         if automation.claim(now) {
@@ -122,11 +128,59 @@ impl Workspace {
     crate::extensions::is_active(EXTENSION, cx)
   }
 
+  /// Whether a saved automation started the conversation, which then belongs to the Automations page and not to the threads. With
+  /// the extension switched off or the automation deleted there is no such page to find it on, so it is a thread like any other.
+  pub(super) fn is_automation_run(&self, conversation: &Conversation, cx: &App) -> bool {
+    Self::automations_enabled(cx)
+      && self.settings.read(cx).preferences.agents.automations.iter().any(|automation| {
+        // The runs also tell conversations saved before they named their automation.
+        automation.id == conversation.automation || automation.runs.iter().any(|run| run.conversation == conversation.id)
+      })
+  }
+
+  /// The conversations the automation `id` started that are still there and not archived, as their ids and when they began, the
+  /// newest first.
+  pub(crate) fn automation_conversations(&self, id: &str, cx: &App) -> Vec<(String, u64)> {
+    let mut found: Vec<(String, u64)> = self
+      .chats
+      .iter()
+      .map(|chat| &chat.read(cx).conversation)
+      .filter(|conversation| !conversation.archived && conversation.automation == id)
+      .map(|conversation| (conversation.id.clone(), conversation.started()))
+      .collect();
+    found.sort_by_key(|(_, started)| std::cmp::Reverse(*started));
+    found
+  }
+
+  /// Whether the conversation with this id can still be opened.
+  pub(crate) fn has_conversation(&self, id: &str, cx: &App) -> bool {
+    self.chats.iter().any(|chat| chat.read(cx).conversation.id == id)
+  }
+
+  /// Shows the conversation of a run.
+  pub(crate) fn open_automation_conversation(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+    let Some(chat) = self.chats.iter().find(|chat| chat.read(cx).conversation.id == id).cloned() else { return };
+    self.show_chat(&chat, window, cx);
+  }
+
+  /// Whether the conversation on screen is a run, so that the rail marks Automations and not Activity.
+  pub(super) fn shows_automation_run(&self, cx: &App) -> bool {
+    self.shown_chat.as_ref().is_some_and(|chat| self.is_automation_run(&chat.read(cx).conversation, cx))
+  }
+
   /// The rail button of the Automations page.
   pub(super) fn render_automations_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let palette = colors(cx);
     let workspace = cx.entity();
-    let chosen = self.automations_open && self.composer.is_none() && self.shown_chat.is_none();
+    let chosen = self.composer.is_none() && (self.shown_chat.is_none() && self.automations_open || self.shows_automation_run(cx));
+    // Runs are not among the threads, so this button is what says that one waits for the user.
+    let waiting = self
+      .chats
+      .iter()
+      .map(|chat| chat.read(cx))
+      .filter(|chat| !chat.conversation.archived && chat.shown_status() != ws_conversation::Status::Working)
+      .filter(|chat| chat.conversation.awaits_user() && self.is_automation_run(&chat.conversation, cx))
+      .count();
     let button = activity_tab(
       "automations-toggle",
       Icon::empty().path("icons/calendar-clock.svg"),
@@ -135,7 +189,7 @@ impl Workspace {
       &palette,
       move |_, window, cx| workspace.update(cx, |this, cx| this.show_automations(window, cx)),
     );
-    div().relative().size_9().flex_none().child(button)
+    div().relative().size_9().flex_none().child(button).children((waiting > 0).then(|| activity_corner_count(waiting, cx)))
   }
 
   /// Gives the main area to the Automations page.
@@ -202,6 +256,7 @@ impl Workspace {
     let wanted = |own: &str, usual: &str| if own.is_empty() { usual.to_string() } else { own.to_string() };
     let mut conversation = Conversation::new(automation.project.clone(), automation.project.clone(), &assistant.id);
     conversation.title = automation.name.clone();
+    conversation.automation = automation.id.clone();
     conversation.model = name_of(&assistant.models, &wanted(&automation.model, &provider.model));
     conversation.effort = name_of(&assistant.efforts, &wanted(&automation.effort, &provider.effort));
     conversation.mode = default_mode(&assistant, &agents).map(|at| assistant.modes[at].name.clone());
