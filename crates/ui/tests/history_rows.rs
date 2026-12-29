@@ -2,7 +2,7 @@
 
 use std::time::Instant;
 use ws_git::CommitInfo;
-use ws_ui::history_rows::{history_rows, NOT_PUSHED};
+use ws_ui::history_rows::{history_rows, HistoryRow, NOT_PUSHED};
 
 /// The time the ages are measured from.
 const NOW: i64 = 1000 * 24 * 60 * 60;
@@ -22,19 +22,27 @@ fn commit(id: usize, summary: &str, age: i64, unpushed: bool) -> CommitInfo {
   }
 }
 
+/// The rows as seen at `NOW`, with the days told in UTC.
+fn rows(commits: &[CommitInfo], query: &str, only_unpushed: bool) -> Vec<HistoryRow> {
+  history_rows(commits, query, only_unpushed, jiff::Timestamp::from_second(NOW).unwrap(), &jiff::tz::TimeZone::UTC)
+}
+
 #[test]
 fn headings_start_each_stretch_of_the_list() {
-  let commits = [commit(1, "local", 10, true), commit(2, "today", 100, false), commit(3, "also today", 200, false), commit(4, "old", NOW, false)];
-  let headings: Vec<_> = history_rows(&commits, "", false, NOW).into_iter().map(|row| row.heading).collect();
-  assert_eq!(headings, [Some(NOT_PUSHED), Some("Last 24 hours"), None, Some("Older")]);
+  // One local commit, five that fill "Recent", then one of yesterday and one far older.
+  let mut commits = vec![commit(1, "local", 10, true)];
+  commits.extend((2..7).map(|id| commit(id, "recent", id as i64 * 100, false)));
+  commits.extend([commit(7, "yesterday", 24 * 60 * 60, false), commit(8, "old", NOW, false)]);
+  let headings: Vec<_> = rows(&commits, "", false).into_iter().map(|row| row.heading).collect();
+  assert_eq!(headings, [Some(NOT_PUSHED), Some("Recent"), None, None, None, None, Some("Yesterday"), Some("Older")]);
 }
 
 #[test]
 fn search_and_filter_keep_the_places_in_the_history() {
   let commits = [commit(1, "Fix the parser", 10, true), commit(2, "Add docs", 20, false), commit(3, "fix docs", 30, false)];
-  let found: Vec<_> = history_rows(&commits, " FIX ", false, NOW).into_iter().map(|row| row.index).collect();
+  let found: Vec<_> = rows(&commits, " FIX ", false).into_iter().map(|row| row.index).collect();
   assert_eq!(found, [0, 2]);
-  let local: Vec<_> = history_rows(&commits, "", true, NOW).into_iter().map(|row| row.index).collect();
+  let local: Vec<_> = rows(&commits, "", true).into_iter().map(|row| row.index).collect();
   assert_eq!(local, [0]);
 }
 
@@ -50,7 +58,7 @@ fn five_thousand_commits_benchmark() {
   println!("lay out {} commits: {:?}", placed.len(), start.elapsed());
   for query in ["", "something", "nothing matches this"] {
     let start = Instant::now();
-    let rows = history_rows(&commits, query, false, NOW);
-    println!("rows for {query:?}: {} in {:?}", rows.len(), start.elapsed());
+    let found = rows(&commits, query, false);
+    println!("rows for {query:?}: {} in {:?}", found.len(), start.elapsed());
   }
 }

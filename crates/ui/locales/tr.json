@@ -838,9 +838,6 @@
   "findBarReplaceAllCtrl": "Tümünü Değiştir (alanda Ctrl+Alt+Enter)",
   "findBarToggleReplace": "Değiştirmeyi Aç/Kapat",
   "historyRowsNotPushed": "Gönderilmedi",
-  "historyRowsLast24Hours": "Son 24 saat",
-  "historyRowsThisWeek": "Bu hafta",
-  "historyRowsThisMonth": "Bu ay",
   "commonOlder": "Daha eski",
   "commonLoadMore": "Daha fazla yükle",
   "jobReportCommandPlace": "{place} içindeki bir komut {} sonra bitti.",
@@ -1212,6 +1209,7 @@
   "commonIssues": "Sorunlar",
   "settingsReportProblem": "Bir sorun bildirin ya da bir öneride bulunun",
   "settingsRestoreDefaults": "Varsayılanları geri yükle",
+  "settingsSearch": "Ayarlarda ara…",
   "appearanceLight": "Açık",
   "appearanceDark": "Koyu",
   "appearanceCustomizeColors": "Renkleri özelleştir",
@@ -2286,6 +2284,8 @@
   "commonNoMatching": "Eşleşen dal yok",
   "commonRecentBranches": "Son Kullanılan Dallar",
   "commonOtherBranches": "Diğer Dallar",
+  "timePeriodsLastMonth": "Son 1 ay",
+  "timePeriodsLastThreeMonths": "Son 3 ay",
   "historyBehindBehind": "Geride ({behind})",
   "historyAheadAhead": "İleride ({ahead})",
   "renderHistoryComparing": "Karşılaştırılıyor…",
@@ -2829,7 +2829,6 @@
   "autoEarlierRun": "Önceki çalıştırma",
   "automationsPageOpenConversation": "Sohbeti aç",
   "autoNoRunsYet": "Henüz çalıştırma yok",
-  "autoScheduled": "Zamanlanmış",
   "autoSearchAutomations": "Otomasyonlarda ara...",
   "autoNoMatching": "Eşleşen otomasyon yok",
   "autoRuns": "Çalıştırmalar",
@@ -3177,5 +3176,7 @@
   "spotifyNotReady": "Oynatıcı henüz hazır değil.",
   "spotifyRepeat": "Tekrarla",
   "spotifyPlayHere": "Burada çal",
-  "spotifyDisconnect": "Hesap bağlantısını kes"
+  "spotifyDisconnect": "Hesap bağlantısını kes",
+  "spotifyMinimize": "Player'ı küçült",
+  "spotifyExpand": "Player'ı büyüt"
 }

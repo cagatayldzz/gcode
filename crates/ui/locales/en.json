@@ -838,9 +838,6 @@
   "findBarReplaceAllCtrl": "Replace All (Ctrl+Alt+Enter in the field)",
   "findBarToggleReplace": "Toggle Replace",
   "historyRowsNotPushed": "Not pushed",
-  "historyRowsLast24Hours": "Last 24 hours",
-  "historyRowsThisWeek": "This week",
-  "historyRowsThisMonth": "This month",
   "commonOlder": "Older",
   "commonLoadMore": "Load more",
   "jobReportCommandPlace": "A command in {place} finished after {}.",
@@ -1212,6 +1209,7 @@
   "commonIssues": "Issues",
   "settingsReportProblem": "Report a problem or suggest something",
   "settingsRestoreDefaults": "Restore defaults",
+  "settingsSearch": "Search settings…",
   "appearanceLight": "Light",
   "appearanceDark": "Dark",
   "appearanceCustomizeColors": "Customize colors",
@@ -2286,6 +2284,8 @@
   "commonNoMatching": "No matching branches",
   "commonRecentBranches": "Recent Branches",
   "commonOtherBranches": "Other Branches",
+  "timePeriodsLastMonth": "Last 1 month",
+  "timePeriodsLastThreeMonths": "Last 3 months",
   "historyBehindBehind": "Behind ({behind})",
   "historyAheadAhead": "Ahead ({ahead})",
   "renderHistoryComparing": "Comparing…",
@@ -2829,7 +2829,6 @@
   "autoEarlierRun": "Earlier run",
   "automationsPageOpenConversation": "Open the conversation",
   "autoNoRunsYet": "No runs yet",
-  "autoScheduled": "Scheduled",
   "autoSearchAutomations": "Search automations...",
   "autoNoMatching": "No matching automations",
   "autoRuns": "Runs",
@@ -3177,5 +3176,7 @@
   "spotifyNotReady": "The player is not ready yet.",
   "spotifyRepeat": "Repeat",
   "spotifyPlayHere": "Play here",
-  "spotifyDisconnect": "Disconnect account"
+  "spotifyDisconnect": "Disconnect account",
+  "spotifyMinimize": "Minimize player",
+  "spotifyExpand": "Expand player"
 }
