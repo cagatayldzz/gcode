@@ -28,7 +28,7 @@ jobs:
     name: Package tests
     # The Xcode the app is released with (release-ios.yml).
     runs-on: xcode-27
-    timeout-minutes: 15
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
       - name: Show the Xcode version

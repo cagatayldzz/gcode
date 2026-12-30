@@ -668,18 +668,8 @@ impl SideDiff {
       Load::Failed(message) => Label::new(message.clone()).p_3().text_color(muted).into_any_element(),
       Load::Ready(table) => div().size_full().child(table.clone()).into_any_element(),
     };
-    Some(
-      v_flex()
-        .size_full()
-        .overflow_hidden()
-        .border_l_1()
-        .border_color(palette.border)
-        .child(tab)
-        .child(path)
-        .child(bar)
-        .child(div().flex_1().min_h_0().child(body))
-        .into_any_element(),
-    )
+    // The surrounding split draws the divider at the file column's left edge.
+    Some(v_flex().size_full().overflow_hidden().child(tab).child(path).child(bar).child(div().flex_1().min_h_0().child(body)).into_any_element())
   }
 }
 

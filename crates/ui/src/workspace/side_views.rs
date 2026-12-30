@@ -143,8 +143,8 @@ impl Workspace {
     if !code.editor.read(cx).has_tabs() {
       return None;
     }
-    let palette = colors(cx);
-    Some(div().size_full().overflow_hidden().border_l_1().border_color(palette.border).child(code.editor.clone()).into_any_element())
+    // The surrounding split draws the divider at the file column's left edge.
+    Some(div().size_full().overflow_hidden().child(code.editor.clone()).into_any_element())
   }
 
   /// Writes a message for the commit box of the panel's changes, or commits and pushes what it asks for.
