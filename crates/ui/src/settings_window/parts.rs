@@ -54,7 +54,6 @@ impl Part {
       Self::Updates => "generalUpdates",
       Self::Language => "commonLanguage",
       Self::Notifications => "commonNotifications",
-      Self::Experimental => "feedExperimental",
       Self::Power => "generalPower",
       Self::Behavior => "advancedBehavior",
       Self::Tools => "advancedTools",
@@ -79,7 +78,7 @@ impl Part {
       Self::MobileTerminals => "mobileTerminals",
       Self::MobileFolders => "mobileFolders",
       Self::MobilePreviews => "mobilePreviews",
-      Self::Links | Self::ComputerState | Self::AppSnap | Self::MobileAccess | Self::Whole(_) => return None,
+      Self::Links | Self::Experimental | Self::ComputerState | Self::AppSnap | Self::MobileAccess | Self::Whole(_) => return None,
     };
     Some(tr(key))
   }
@@ -97,13 +96,14 @@ impl SettingsWindow {
         crate::keep_awake::SUPPORTED.then_some(Part::Power),
         Some(Part::Behavior),
         Some(Part::Tools),
-        Some(Part::Experimental),
         // A build that has no repository has nowhere to link to.
         ws_updater::repository_slug().map(|_| Part::Links),
       ]
       .into_iter()
       .flatten()
       .collect(),
+      // Features still being tried out have a page of their own, apart from the settled ones.
+      Page::Experimental => vec![Part::Experimental],
       Page::Appearance => vec![Part::ColorScheme, Part::Themes, Part::WindowLook, Part::Typography],
       Page::Layout => vec![Part::Panels, Part::PanelParts],
       Page::Conversations => vec![Part::Reading],

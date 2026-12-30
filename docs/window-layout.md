@@ -33,7 +33,7 @@ at the bottom the update badges (the assistant programs', then the app's own), t
 warning badge while an account needs attention. All six views have the same width (`sidebar_width` in `preferences.json`, saved when a drag
 ends), so widening the column in one widens it in the others.
 
-**Notification center** (experimental, `workspace/feed.rs`; off until switched on under Settings → General → Experimental). A button
+**Notification center** (experimental, `workspace/feed.rs`; off until switched on under Settings → Experimental). A button
 beside the project switcher in the title band with the count of new entries. Its list logs issues and pull requests that are new or
 changed (taken from each refresh of the Inbox, so it covers the same repositories and only open items; what a repository holds the
 first time counts as known) and conversations whose turn ended or was interrupted. An item opens in the browser, a conversation in

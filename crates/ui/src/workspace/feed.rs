@@ -154,9 +154,12 @@ impl Workspace {
     let unread = self.feed.unread;
     let trigger = Button::new("notification-center")
       .ghost()
-      .small()
+      // A square as high as the project switcher beside it, with the same corners and the same fill while its list is open.
+      .size_7()
+      .rounded_md()
       .cursor_pointer()
-      .icon(Icon::empty().path("icons/inbox.svg"))
+      .when(self.feed_open, |button| button.bg(palette.explorer_selected))
+      .child(Icon::empty().path("icons/inbox.svg").size_4().text_color(cx.theme().muted_foreground).flex_none())
       .tooltip(tr("feedTitle"))
       .accessibility_label(tr("feedTitle"));
     let workspace = cx.entity();
@@ -175,7 +178,8 @@ impl Workspace {
       .trigger(trigger)
       .content(move |_, _, cx| workspace.update(cx, |this, cx| this.render_feed(cx)));
     let badge = (unread > 0).then(|| activity_corner_count(unread, cx));
-    Some(div().relative().flex_none().rounded_md().when(self.feed_open, |area| area.bg(palette.explorer_selected)).child(popover).children(badge))
+    // At rest it is filled like the switcher, so that the two read as controls of one kind.
+    Some(div().relative().flex_none().rounded_md().bg(crate::theme::raised(palette.surface_alt, cx)).child(popover).children(badge))
   }
 
   /// The list: a heading with *Clear*, then the entries, newest first.

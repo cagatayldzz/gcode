@@ -74,6 +74,7 @@ pub(crate) enum Page {
   Archive,
   Privacy,
   Shortcuts,
+  Experimental,
   Editor,
   Terminal,
   LanguageServers,
@@ -93,7 +94,7 @@ pub(crate) enum Page {
 /// another page.
 const SECTIONS: [(&str, &[Page]); 7] = [
   ("Accounts", &[Page::Profile, Page::AgentAccounts, Page::Accounts, Page::Profiles]),
-  ("Application", &[Page::General, Page::Appearance, Page::Layout, Page::Conversations, Page::Shortcuts]),
+  ("Application", &[Page::General, Page::Appearance, Page::Layout, Page::Conversations, Page::Shortcuts, Page::Experimental]),
   ("Code", &[Page::Editor, Page::Terminal, Page::LanguageServers, Page::Commits]),
   ("Agents", &[Page::Agents, Page::Models, Page::Skills, Page::Usage]),
   ("Connections", &[Page::Connectors, Page::ComputerUse, Page::AppSnap, Page::Mobile]),
@@ -144,6 +145,7 @@ impl Page {
       Self::Terminal => "Terminal",
       Self::Commits => "Commits",
       Self::Shortcuts => "Keyboard shortcuts",
+      Self::Experimental => "Experimental",
       Self::LanguageServers => "Language servers",
       Self::ProjectsFolder => "Projects folder",
       Self::Profiles => "Profiles",
@@ -166,6 +168,7 @@ impl Page {
       Self::Layout => "icons/panel-left.svg",
       Self::Conversations => "icons/message-square.svg",
       Self::Shortcuts => "icons/keyboard.svg",
+      Self::Experimental => "icons/flask-conical.svg",
       Self::Editor => "icons/code.svg",
       Self::Terminal => "icons/square-terminal.svg",
       Self::LanguageServers => "icons/server.svg",
@@ -208,6 +211,7 @@ impl Page {
       Self::Privacy => tr("settingsPrivacyPage").into(),
       Self::General => tr("settingsLanguageNotifications").into(),
       Self::Shortcuts => tr("settingsEveryCommand").into(),
+      Self::Experimental => tr("settingsExperimentalPage").into(),
       Self::Appearance => tr("settingsThemeColors").into(),
       Self::Editor => tr("settingsHowFilesSaved").into(),
       Self::Terminal => tr("settingsNewTerminals").into(),
@@ -241,9 +245,10 @@ impl Page {
       Self::Archive => "archive archived conversations restore",
       Self::Privacy => "privacy analytics telemetry environment variables updates",
       Self::General => {
-        "language notification command finished notice keep awake sleep power caffeinate version update about release download restart launch check repository github link issues feedback advanced quit data folder welcome experimental inbox center"
+        "language notification command finished notice keep awake sleep power caffeinate version update about release download restart launch check repository github link issues feedback advanced quit data folder welcome"
       }
       Self::Shortcuts => "keyboard shortcuts keys keymap bindings commands",
+      Self::Experimental => "experimental labs beta notification inbox center",
       Self::Appearance => "appearance theme opacity transparency glass carbon github vercel azure devops gitlab light dark system color mode font size text code explorer preview",
       Self::Editor => "auto save files",
       Self::Terminal => "terminal shell integration history scrollback zsh bash command",
@@ -846,9 +851,12 @@ impl SettingsWindow {
         let defaults = Preferences::default();
         preferences.locale = defaults.locale;
         preferences.command_finished_notice = defaults.command_finished_notice;
-        preferences.notification_center = defaults.notification_center;
         preferences.keep_awake = defaults.keep_awake;
         preferences.confirm_quit = defaults.confirm_quit;
+      },
+      Page::Experimental => |preferences| {
+        let defaults = Preferences::default();
+        preferences.notification_center = defaults.notification_center;
       },
       Page::Layout => |preferences| {
         let defaults = Preferences::default();
