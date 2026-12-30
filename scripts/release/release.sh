@@ -37,7 +37,10 @@ sections=("New Features" "Bug Fixes" "Documentation" "Chores")
 
 # Report invalid inputs or release preconditions to the caller.
 fail() {
-  echo "$1" >&2
+  # GitHub Actions shows an ::error:: line as the run's annotation; without it the run page only says "exit code 1".
+  local prefix=""
+  [[ "${GITHUB_ACTIONS:-}" != "true" ]] || prefix="::error::"
+  echo "$prefix$1" >&2
   exit 1
 }
 
@@ -423,7 +426,9 @@ next_release_tag() {
     range="$base..HEAD"
   fi
   while IFS= read -r path; do paths+=("$path"); done < <(product_paths)
-  [[ "$(git rev-list --count "$range" -- "${paths[@]}")" -gt 0 ]] || fail "There are no changes since the previous release."
+  # Name the release compared against and the paths looked at: other products' commits may have landed since.
+  [[ "$(git rev-list --count "$range" -- "${paths[@]}")" -gt 0 ]] ||
+    fail "Nothing to release for $release_product: there are no changes since $base in: ${paths[*]}"
   if [[ -z "$previous" ]]; then
     version="$first_version"
   else
