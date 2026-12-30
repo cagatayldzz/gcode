@@ -163,6 +163,8 @@ fn a_model_picked_during_a_turn_starts_with_the_next_message(cx: &mut TestAppCon
   // The first Escape closes the card and the second stops the turn.
   cx.simulate_keystrokes(handle, "escape");
   draw(cx);
+  assert!(!shows(cx, handle, "pick-section-model"), "the first Escape closes the card");
+  assert!(shows(cx, handle, "chat-stop"), "and leaves the turn running");
   cx.simulate_keystrokes(handle, "escape");
   wait_for_the_turn_to_end(cx, handle);
   say(cx, handle, "second");

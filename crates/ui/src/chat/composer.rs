@@ -439,8 +439,9 @@ impl Chat {
         if this.completion.take().is_some() {
           cx.notify();
           cx.stop_propagation();
-        } else if this.conversation.working {
-          // As in the terminal, Escape stops what the assistant is doing.
+        } else if this.conversation.working && !this.options_open {
+          // As in the terminal, Escape stops what the assistant is doing. While the card of the model is open, the key is left to
+          // the card, so that it only closes it.
           this.stop(cx);
           cx.stop_propagation();
         }

@@ -47,14 +47,16 @@ own, never those of the drawer or second group; `browser/agent.js` reads the pag
 another origin are out of reach. Screenshots need the tab on screen in the window in front. The assistant's own permission mode
 decides whether each call is asked about.
 
-**The user's own Chrome.** The extension in `apps/gcode-chrome` lets assistants read the tabs the user shares, through a second tool
+**The user's own Chrome.** The extension in `apps/gcode-chrome` lets assistants work in the tabs of their own tab group, through a second tool
 server (`app_chrome`, `--chrome-tools`) and a native messaging host, both the app's executable (`ws-browser-tools`). The sockets are
-in `<data dir>/chrome` (mode 0700), which `scripts/dev/chrome-host.sh` creates; the server is offered only when it is there.
+in `<data dir>/chrome` (mode 0700). An installed release registers the host at every start (`scripts/dev/chrome-host.sh` does it for
+other builds); the server is offered once an extension has connected, which the `connected` file in that folder remembers.
 
 **Panel tabs.** The right panel has one row of tabs: one for each of its shells and pages, one for the devices, and one each for
 **Diff** and **Code** (`workspace/side_views.rs`). Those two are the panel's own, one per conversation and project: the working tree's changes, and
 the project's folder tree with search, refresh and collapse. A file chosen in either opens in a column at the right of the panel: its diff,
-or a read-only editor with its tabs, which goes away with the last tab. The main area is not changed by them. **+** opens
+or a read-only editor with its tabs, which goes away with the last tab. A changed picture has no lines, so its column shows the file
+on disk small, and a click opens the large picture dialog of the window. The main area is not changed by them. **+** opens
 another terminal, page, device or view beside them and closes nothing. Its shells belong to the project in view and are not those of the
 drawer; a page is a tab of the panel, the drawer or the second editor group,
 never of two.
