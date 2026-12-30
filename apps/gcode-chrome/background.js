@@ -76,6 +76,11 @@ chrome.runtime.onMessage.addListener((message, _sender, respond) => {
   return true;
 });
 
+// A connection that ended, as when the app was updated, is made again without the user; the alarm also wakes a stopped worker.
+const RECONNECT = "reconnect";
+chrome.alarms.get(RECONNECT).then((alarm) => alarm || chrome.alarms.create(RECONNECT, { periodInMinutes: 0.5 }));
+chrome.alarms.onAlarm.addListener(connect);
+
 // Registering a startup listener makes Chrome start this worker with the browser.
 chrome.runtime.onStartup.addListener(connect);
 chrome.runtime.onInstalled.addListener(connect);

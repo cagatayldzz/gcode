@@ -18,7 +18,8 @@ folder to a `chrome-v*` GitHub release. Nothing is sent to the Chrome Web Store.
 
 ## Use
 
-Ask the assistant to open a page. Its tabs are in a tab group of their own, and it can list and use the tabs of that group only. To
+Ask the assistant to open a page; if Chrome is not running, it is opened. While the host is registered, assistants are given
+these tools instead of the app's built-in browser. Its tabs are in a tab group of their own, and it can list and use the tabs of that group only. To
 hand it a tab of yours, click the extension's button and choose **Give the assistant this tab**, or drag the tab into the group.
 
 While it works with a tab, Chrome shows a bar saying that the extension is debugging the browser. To take a tab back, drag it out of

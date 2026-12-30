@@ -394,11 +394,12 @@ impl Workspace {
         }
         // There is a web view to drive only on macOS.
         if cfg!(target_os = "macos") {
-          added.entry(ws_browser_tools::SERVER_NAME).or_insert_with(|| app.server(&conversation.id));
-          // The user's own Chrome, only once its extension was set up.
-          if let Some(chrome) = app.chrome_server() {
-            added.entry(ws_browser_tools::CHROME_SERVER_NAME).or_insert(chrome);
-          }
+          // A user who set up the extension has assistants work in their own Chrome, so the built-in browser is not offered
+          // beside it: with both, an assistant may pick the one that lacks the user's sign-ins.
+          match app.chrome_server() {
+            Some(chrome) => added.entry(ws_browser_tools::CHROME_SERVER_NAME).or_insert(chrome),
+            None => added.entry(ws_browser_tools::SERVER_NAME).or_insert_with(|| app.server(&conversation.id)),
+          };
         }
       }
       arguments.extend(provider.tool_server_arguments(&tools.blocked, &added));

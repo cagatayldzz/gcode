@@ -21,6 +21,15 @@ pub const CHROME_ARGUMENT: &str = "--chrome-tools";
 /// What Chrome passes a native host first: the origin of the extension, whose id the key in its manifest fixes.
 pub const EXTENSION_ORIGIN: &str = "chrome-extension://pikinenefgjflblbcomdkhlekknjaaoc/";
 
+/// Starts Chrome without bringing it to the front; a running one is left as it is. A failure shows as a profile that never
+/// connects, which the tool reports.
+#[cfg(unix)]
+fn open_chrome() {
+  // Only macOS is offered these tools.
+  #[cfg(target_os = "macos")]
+  let _ = std::process::Command::new("/usr/bin/open").args(["-g", "-b", "com.google.Chrome"]).status();
+}
+
 /// Runs as the Chrome tool server or as the extension's host when the arguments ask for one; returns whether they did. `folder`
 /// is where a host puts its socket; the tool server is told it in its arguments.
 pub fn run_chrome(mut arguments: impl Iterator<Item = std::ffi::OsString>, folder: &std::path::Path) -> bool {
@@ -29,7 +38,7 @@ pub fn run_chrome(mut arguments: impl Iterator<Item = std::ffi::OsString>, folde
     #[cfg(unix)]
     if let Some(folder) = arguments.next() {
       // A broken pipe only means that the assistant is gone.
-      let _ = tool_server(std::path::Path::new(&folder), std::io::stdin().lock(), std::io::stdout().lock());
+      let _ = tool_server(std::path::Path::new(&folder), std::io::stdin().lock(), std::io::stdout().lock(), open_chrome);
     }
     return true;
   }

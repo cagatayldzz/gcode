@@ -71,10 +71,32 @@ fn a_screenshot_is_a_picture() {
   });
   let message = "{\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"screenshot\"}}\n";
   let mut output = Vec::new();
-  ws_browser_tools::tool_server(folder.path(), message.as_bytes(), &mut output).expect("served");
+  ws_browser_tools::tool_server(folder.path(), message.as_bytes(), &mut output, || {}).expect("served");
   let reply: Value = serde_json::from_slice(&output).expect("JSON");
   assert_eq!(reply["result"]["content"][0], json!({ "type": "image", "data": "aGVsbG8=", "mimeType": "image/jpeg" }));
   answering.join().expect("answered");
+}
+
+/// A call with no profile connected opens Chrome and waits for its extension.
+#[test]
+fn a_call_opens_chrome() {
+  let folder = tempfile::tempdir().expect("a folder");
+  let socket = folder.path().join("1.sock");
+  let opened = std::cell::RefCell::new(None);
+  let open_chrome = || {
+    let mut chrome = extension(&socket, "home");
+    *opened.borrow_mut() = Some(std::thread::spawn(move || {
+      let request = receive(&mut chrome);
+      send(&mut chrome, json!({ "type": "result", "id": request["id"], "ok": "opened" }));
+      chrome
+    }));
+  };
+  let message = "{\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"open\"}}\n";
+  let mut output = Vec::new();
+  ws_browser_tools::tool_server(folder.path(), message.as_bytes(), &mut output, open_chrome).expect("served");
+  let reply: Value = serde_json::from_slice(&output).expect("JSON");
+  assert_eq!(reply["result"]["content"][0]["text"], "opened");
+  opened.into_inner().expect("Chrome was opened").join().expect("answered");
 }
 
 /// With several profiles and none named there is no guessing; with none connected the reason is told.
@@ -94,7 +116,7 @@ fn the_server_offers_tab_tools() {
   let folder = tempfile::tempdir().expect("a folder");
   let messages = "{\"id\":1,\"method\":\"initialize\"}\n{\"id\":2,\"method\":\"tools/list\"}\n";
   let mut output = Vec::new();
-  ws_browser_tools::tool_server(folder.path(), messages.as_bytes(), &mut output).expect("served");
+  ws_browser_tools::tool_server(folder.path(), messages.as_bytes(), &mut output, || {}).expect("served");
   let replies: Vec<Value> = String::from_utf8(output).expect("text").lines().map(|line| serde_json::from_str(line).expect("JSON")).collect();
   assert_eq!(replies[0]["result"]["serverInfo"]["name"], ws_browser_tools::CHROME_SERVER_NAME);
   let names: Vec<_> = replies[1]["result"]["tools"].as_array().expect("tools").iter().filter_map(|tool| tool["name"].as_str()).collect();
