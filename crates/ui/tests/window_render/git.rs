@@ -961,7 +961,8 @@ fn a_turn_puts_only_its_own_lines_on_its_branch(cx: &mut TestAppContext) {
   assert_eq!(saved()[0].board_status(), ws_conversation::Status::PullRequest);
 
   use gpui_kit::test::{TestEventExt as _, TestQueryExt as _};
-  // What the thread's push reported stays with the thread: the window of a new one is not covered by it, and it is back with the thread.
+  // What the thread's push reported stays with the thread: the window of a new one is not covered by it. It closes by itself, so
+  // it was seen and does not start over when the thread is opened again.
   let count = |cx: &mut TestAppContext| {
     cx.executor().advance_clock(std::time::Duration::from_millis(500));
     draw_every_window(cx);
@@ -982,7 +983,7 @@ fn a_turn_puts_only_its_own_lines_on_its_branch(cx: &mut TestAppContext) {
   })
   .unwrap();
   draw_every_window(cx);
-  assert_eq!(count(cx), with_thread);
+  assert_eq!(count(cx), elsewhere);
 }
 
 /// With the message box left empty the main button commits nothing.

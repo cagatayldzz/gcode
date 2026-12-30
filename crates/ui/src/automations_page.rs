@@ -1033,13 +1033,10 @@ impl AutomationsPage {
       div().py_6().px_3().text_center().text_color(palette.text_secondary).child(said)
     });
     let list = v_flex().id("automation-list").size_full().overflow_y_scroll().track_scroll(&self.scroll).pb_2().children(rows).children(none);
+    // The split that holds the column gives it its width and draws the line at its right edge.
     v_flex()
-      .w_72()
-      .flex_none()
-      .h_full()
+      .size_full()
       .gap_2()
-      .border_r_1()
-      .border_color(palette.border)
       // The column beside the rail has the rail's fill, like the lists of the other pages.
       .bg(crate::theme::surface(palette.rail, cx))
       .child(header)
@@ -1207,16 +1204,26 @@ impl Render for AutomationsPage {
       }
       (None, None) => self.render_introduction(cx),
     };
-    h_flex()
+    // The list's edge is dragged like the sidebar's, and both have the one width.
+    let settings = self.store.0.clone();
+    let split = h_resizable("automations-split")
+      .on_resize(move |state, _, cx| crate::settings::remember_sidebar_width(&settings, state, cx))
+      .child(
+        resizable_panel()
+          .size(crate::settings::sidebar_width(&self.store.0, cx))
+          .size_range(crate::settings::SIDEBAR_MIN_WIDTH..crate::settings::SIDEBAR_MAX_WIDTH)
+          .fixed()
+          .child(list),
+      )
+      .child(resizable_panel().child(div().size_full().min_w_0().child(main)));
+    div()
       .id("automations-view")
       .test_support()
       .track_focus(&self.focus)
       .size_full()
-      .items_start()
       .overflow_hidden()
       .text_size(FONT_SIZE)
       .bg(crate::theme::surface(cx.theme().background, cx))
-      .child(list)
-      .child(div().flex_1().min_w_0().h_full().child(main))
+      .child(split)
   }
 }
