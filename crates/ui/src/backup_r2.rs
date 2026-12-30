@@ -395,6 +395,8 @@ impl Render for R2Section {
         rows.push(row("icons/cloud.svg", tr("backupPageCloudflareR2"), description, badge(tr("connectorsConnected"), cx), cx));
         rows.push(plain_row("icons/cloud-upload.svg", tr("backupR2LastUpload"), Label::new(self.last_upload()).max_w_96(), cx));
         rows.extend(upload.map(|upload| upload_row(upload, cx)));
+        // Built from the saved choice, so it follows whichever account and bucket are connected.
+        let page = config.dashboard_url();
         rows.push(
           h_flex()
             .gap_2()
@@ -415,6 +417,14 @@ impl Render for R2Section {
                 .outline()
                 .label(tr("backupR2RestoreFromR2"))
                 .on_click(|_, window, cx| window.dispatch_action(Box::new(crate::RestoreFromR2), cx)),
+            )
+            .child(
+              Button::new("r2-open-bucket")
+                .small()
+                .outline()
+                .icon(Icon::empty().path("icons/external-link.svg"))
+                .label(tr("backupR2OpenBucket"))
+                .on_click(move |_, _, cx| cx.open_url(&page)),
             )
             .child(Button::new("r2-remove").small().ghost().label(tr("connectionsDisconnect")).on_click(cx.listener(|this, _, window, cx| {
               this.checks = None;

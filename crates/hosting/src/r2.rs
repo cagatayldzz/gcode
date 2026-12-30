@@ -140,6 +140,13 @@ impl R2Config {
     format!("https://{}.r2.cloudflarestorage.com", self.account_id)
   }
 
+  /// The bucket's page in the Cloudflare dashboard.
+  pub fn dashboard_url(&self) -> String {
+    // A bucket kept in one jurisdiction has it behind the account ID, and the dashboard puts it in the path instead.
+    let (account, jurisdiction) = self.account_id.split_once('.').unwrap_or((&self.account_id, "default"));
+    format!("https://dash.cloudflare.com/{account}/r2/{jurisdiction}/buckets/{}", self.bucket)
+  }
+
   /// The path of the object `key`, which starts with the bucket.
   fn object_path(&self, key: &str) -> String {
     format!("/{}/{key}", self.bucket)
