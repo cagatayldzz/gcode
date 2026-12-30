@@ -8,7 +8,7 @@ const FILE: &str = "retired_sessions.json";
 
 /// The ids kept so far; none when the file is missing or unreadable.
 pub fn retired_sessions(data: &Path) -> Vec<String> {
-  fs::read(data.join(FILE)).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default()
+  fs::read(crate::data_file(data, FILE)).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default()
 }
 
 /// Adds the ids of a conversation that is going away.
@@ -23,5 +23,5 @@ pub fn retire_sessions<'a>(data: &Path, sessions: impl IntoIterator<Item = &'a S
   if kept.len() == before {
     return Ok(());
   }
-  crate::write_atomic(&data.join(FILE), &serde_json::to_vec(&kept)?)
+  crate::write_atomic(&crate::data_file(data, FILE), &serde_json::to_vec(&kept)?)
 }

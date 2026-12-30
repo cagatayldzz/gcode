@@ -197,7 +197,7 @@ enum Outcome {
 pub fn enable_remote_access(cx: &mut App) {
   // A development build is paired apart, so that it does not take the port of a release that shares the data folder.
   let (name, port) = if cfg!(debug_assertions) { ("remote-dev.json", DEFAULT_PORT + 1) } else { ("remote.json", DEFAULT_PORT) };
-  let path = ws_storage::data_dir().join(name);
+  let path = ws_storage::data_file(&ws_storage::data_dir(), name);
   // Nothing is made before the user switches it on.
   let identity = if path.exists() { Identity::load_or_create(&path, port).ok() } else { None };
   let (calls, mut received) = unbounded::<Call>();

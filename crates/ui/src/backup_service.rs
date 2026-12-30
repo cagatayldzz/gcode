@@ -136,7 +136,7 @@ fn look(trigger: Trigger) -> Look {
   environment(|env| {
     let mut settings = BackupSettings::load(&env.data_dir);
     let state = BackupState::load(&env.data_dir);
-    let has_secrets = std::fs::metadata(env.data_dir.join("secrets.json")).is_ok();
+    let has_secrets = std::fs::metadata(ws_storage::data_file(&env.data_dir, "secrets.json")).is_ok();
     let changed = state.last_backup.is_none_or(|last| data_changed_since(&env.data_dir, last));
     // A scheduled backup waits while the system saves power, if the settings say so; the button and the command do not wait.
     if due(&settings, &state, env.now, trigger, changed) && !(settings.skip_on_battery_saver && saving_power()) {

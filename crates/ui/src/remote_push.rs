@@ -24,14 +24,14 @@ impl Global for RemotePush {}
 /// The registrations, read on first use.
 fn hub(cx: &mut App) -> &mut Hub {
   if !cx.has_global::<RemotePush>() {
-    cx.set_global(RemotePush(Hub::load(&ws_storage::data_dir().join(PUSH_DEVICES_FILE))));
+    cx.set_global(RemotePush(Hub::load(&ws_storage::data_file(&ws_storage::data_dir(), PUSH_DEVICES_FILE))));
   }
   &mut cx.global_mut::<RemotePush>().0
 }
 
 /// The sender the user named, if any.
 fn config() -> Option<Config> {
-  Config::load(&ws_storage::data_dir().join(PUSH_CONFIG_FILE))
+  Config::load(&ws_storage::data_file(&ws_storage::data_dir(), PUSH_CONFIG_FILE))
 }
 
 /// The time in seconds since 1970.

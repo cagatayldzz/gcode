@@ -88,7 +88,7 @@ fn assemble(env: &Environment, args: &CreateArgs, password: Option<&str>) -> Res
   let (mut secrets, mut unreadable, mut recovery_key, mut password_hint) = (None, Vec::new(), None, None);
   if args.include_secrets {
     let password = password.ok_or("Secrets are sealed under a password; give one.")?;
-    let list = Secrets::load(&env.data_dir.join("secrets.json"));
+    let list = Secrets::load(&ws_storage::data_file(&env.data_dir, "secrets.json"));
     let sealed = seal_into(&mut archive, &list, env.store, password, args.recovery_key)?;
     secrets = (sealed.included > 0).then_some(sealed.included);
     unreadable = sealed.unreadable;
@@ -304,7 +304,7 @@ pub fn restore(env: &Environment, path: &Path, args: &RestoreArgs, password: Opt
   // The password is tried before anything is written: a wrong one must not leave a half restore behind.
   let wants_secrets =
     archive.section(SECRETS_SECTION).is_some() && (args.sections.is_empty() || args.sections.iter().any(|name| name == SECRETS_SECTION));
-  let mut list = Secrets::load(&env.data_dir.join("secrets.json"));
+  let mut list = Secrets::load(&ws_storage::data_file(&env.data_dir, "secrets.json"));
   let secrets_preview = match (wants_secrets, password) {
     (true, Some(password)) => Some(preview_from(&archive, &list, password)?),
     _ => None,
@@ -418,7 +418,7 @@ pub fn undo(env: &Environment) -> Result<Undone, String> {
   let point = undo_restore(&env.data_dir)?;
   let mut secrets = None;
   if point.secrets {
-    let mut list = Secrets::load(&env.data_dir.join("secrets.json"));
+    let mut list = Secrets::load(&ws_storage::data_file(&env.data_dir, "secrets.json"));
     secrets = Some(undo_from(&restore_point_dir(&env.data_dir, &point.id), &point.id, &mut list, env.store, env.points)?);
     forget_snapshot_key(&point.id, env.points);
   }

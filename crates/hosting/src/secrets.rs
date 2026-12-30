@@ -626,8 +626,18 @@ fn write_copy(directory: &Path, file_name: &str, bytes: &[u8]) -> io::Result<Str
   Ok(path.to_string_lossy().into_owned())
 }
 
-/// Where the private copies of stored files are made, next to the list.
+/// Where private copies of stored files are made; keep the materialized paths stable during a layout upgrade.
 pub fn files_directory(list: &Path) -> PathBuf {
+  let data = ws_storage::data_dir();
+  if list == ws_storage::data_file(&data, "secrets.json") {
+    return data.join("secret-files");
+  }
+  // Backup commands can target another organized data directory.
+  if let Some(root) = list.parent().and_then(Path::parent) {
+    if list == ws_storage::data_file(root, "secrets.json") && list.parent() == Some(root.join("config").as_path()) {
+      return root.join("secret-files");
+    }
+  }
   list.with_file_name("secret-files")
 }
 

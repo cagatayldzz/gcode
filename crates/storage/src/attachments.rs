@@ -12,7 +12,7 @@ use memchr::memmem::Finder;
 pub const UNUSED_ATTACHMENT_AGE: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 
 /// The folders of the data directory whose files may name an attachment, next to the files directly in it.
-const REFERRING: [&str; 5] = ["conversations", "drafts", "relays", "restore-points", "profiles"];
+const REFERRING: [&str; 7] = ["conversations", "drafts", "relays", "restore-points", "profiles", "config", "state"];
 
 /// What a file is called where something names it: as written plainly and inside a JSON string. The searches are prepared once
 /// for each file, since every piece of text is searched for every file.

@@ -35,7 +35,7 @@ pub struct KeyOverrides {
 impl KeyOverrides {
   /// Locate the file shared by every profile.
   pub fn default_path() -> PathBuf {
-    crate::data_dir().join("keybindings.json")
+    crate::data_file(&crate::data_dir(), "keybindings.json")
   }
 
   /// Reads the changes; a missing or damaged file gives none, and an entry with keys that cannot be used is skipped.

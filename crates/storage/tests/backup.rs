@@ -354,3 +354,81 @@ fn json_sections_are_written_as_json_and_old_string_sections_are_still_read() {
   let old = Archive::parse(old).unwrap();
   assert!(old.verify().is_ok() && Archive::parse(&old.to_text()).unwrap().verify().is_ok());
 }
+
+/// Moving a data folder preserves the archive format and routes a restore into the organized folders.
+#[test]
+fn organized_data_keeps_backup_sections_and_restores_into_the_new_layout() {
+  let (data, home, before) = sample();
+  ws_storage::organize_data_dir(data.path()).unwrap();
+  let after = create_backup(data.path(), home.path(), &[], "1.2.3", 1_700_000_000).unwrap().archive;
+  assert_eq!(before.section_names(), after.section_names());
+  for name in before.section_names() {
+    assert_eq!(before.section(&name), after.section(&name), "{name}");
+  }
+
+  let target = tempfile::tempdir().unwrap();
+  ws_storage::organize_data_dir(target.path()).unwrap();
+  restore_backup(&before, target.path(), home.path(), &RestoreOptions::default()).unwrap();
+  assert!(target.path().join("config/profiles.json").is_file());
+  assert!(target.path().join("profiles/default/projects.json").is_file());
+  assert!(target.path().join("profiles/work/projects.json").is_file());
+  assert!(target.path().join("state/ui/window.json").is_file());
+  assert!(!target.path().join("projects.json").exists());
+  assert!(uncovered(target.path()).is_empty());
+}
+
+/// Root recovery copies move with their documents, and corrupt reads still fall back to the last good save.
+#[test]
+fn organized_data_recovers_json_without_root_sidecars() {
+  let data = tempfile::tempdir().unwrap();
+  let root = data.path();
+  put(&root.join("window.json.bak"), json!({ "width": 800 }));
+  fs::write(root.join("window.json"), b"corrupt").unwrap();
+  put(&root.join("profiles/work/preferences.json.v0.bak"), json!({ "theme": "dark" }));
+  fs::create_dir(root.join("editor-recovery")).unwrap();
+
+  ws_storage::organize_data_dir(root).unwrap();
+  ws_storage::organize_data_dir(root).unwrap();
+  let window = ws_storage::data_file(root, "window.json");
+  assert_eq!(window, root.join("state/ui/window.json"));
+  assert_eq!(ws_storage::read_json(&window), Some(json!({ "width": 800 })));
+  assert!(root.join("state/recovery/state/ui/window.json.corrupt").is_file());
+  assert!(root.join("profiles/default/editor-recovery").is_dir());
+  assert!(root.join("state/recovery/profiles/work/preferences.json.v0.bak").is_file());
+  assert!(!root.join("window.json.bak").exists());
+
+  ws_storage::write_json(&window, &json!({ "width": 900 })).unwrap();
+  ws_storage::write_json(&window, &json!({ "width": 1000 })).unwrap();
+  assert_eq!(get(&root.join("state/recovery/state/ui/window.json.bak")), json!({ "width": 900 }));
+  assert!(!root.join("state/ui/window.json.bak").exists());
+}
+
+/// If both layouts contain a document, migration keeps both and does not move other data first.
+#[test]
+fn layout_conflicts_leave_both_versions_intact() {
+  let data = tempfile::tempdir().unwrap();
+  let root = data.path();
+  put(&root.join("profiles.json"), json!({ "last": "legacy" }));
+  put(&root.join("config/profiles.json"), json!({ "last": "existing" }));
+  put(&root.join("projects.json"), json!({ "projects": [] }));
+
+  assert_eq!(ws_storage::organize_data_dir(root).unwrap_err().kind(), std::io::ErrorKind::AlreadyExists);
+  assert_eq!(get(&root.join("profiles.json"))["last"], "legacy");
+  assert_eq!(get(&root.join("config/profiles.json"))["last"], "existing");
+  assert!(root.join("projects.json").is_file());
+}
+
+/// Restore points made before the folder move still undo changes at their current paths.
+#[test]
+fn a_restore_point_from_the_flat_layout_can_still_be_undone() {
+  let data = tempfile::tempdir().unwrap();
+  let root = data.path();
+  put(&root.join("preferences.json"), json!({ "theme": "dark" }));
+  let point = ws_storage::begin_restore_point(root, &["preferences.json".into()], 1_700_000_000).unwrap();
+  put(&root.join("preferences.json"), json!({ "theme": "light" }));
+  ws_storage::finish_restore_point(root, &point.id).unwrap();
+  ws_storage::organize_data_dir(root).unwrap();
+  ws_storage::undo_restore(root).unwrap();
+  assert_eq!(get(&root.join("profiles/default/preferences.json"))["theme"], "dark");
+  assert!(!root.join("preferences.json").exists());
+}

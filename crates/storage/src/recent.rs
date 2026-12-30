@@ -35,7 +35,7 @@ fn touch(entries: &mut Vec<RecentEntry>, profile: &str, path: &Path) {
 impl RecentList {
   /// Locate the shared recent-item database used by the application menus.
   pub fn default_path() -> PathBuf {
-    data_dir().join("recent.json")
+    crate::data_file(&data_dir(), "recent.json")
   }
 
   /// Reads the list; a missing or damaged file gives an empty list.

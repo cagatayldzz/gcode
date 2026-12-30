@@ -109,7 +109,7 @@ impl Default for Config {
 
 /// `commit.json` in the data directory.
 pub fn config_path() -> PathBuf {
-  ws_storage::data_dir().join("commit.json")
+  ws_storage::data_file(&ws_storage::data_dir(), "commit.json")
 }
 
 /// Read an optional string from the JSON settings object.

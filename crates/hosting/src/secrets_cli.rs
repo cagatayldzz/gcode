@@ -23,7 +23,7 @@ const USAGE: &str = "Usage:
 
 /// Where the list of secrets is kept.
 fn list_path() -> PathBuf {
-  ws_storage::data_dir().join("secrets.json")
+  ws_storage::data_file(&ws_storage::data_dir(), "secrets.json")
 }
 
 /// Takes `--category NAME` out of `args` and returns the name.

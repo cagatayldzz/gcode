@@ -639,7 +639,7 @@ fn matches_filter(item: &ws_hosting::Secret, query: &str) -> bool {
 
 /// Where the list is kept: the data directory, shared by every profile.
 pub(crate) fn secrets_path() -> PathBuf {
-  ws_storage::data_dir().join("secrets.json")
+  ws_storage::data_file(&ws_storage::data_dir(), "secrets.json")
 }
 
 impl Render for SecretsList {

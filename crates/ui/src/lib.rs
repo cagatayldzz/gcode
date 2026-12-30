@@ -521,6 +521,14 @@ pub fn enable_native_menus(cx: &mut App) {
   menu::use_system_menus(cx);
 }
 
+/// Initializes the desktop interface and shows any storage layout conflict in its first window.
+pub fn init_desktop(cx: &mut App, layout_error: Option<&std::io::Error>) {
+  init(cx);
+  if let Some(error) = layout_error {
+    failures::report(format!("Could not organize the data folder: {error}"), cx);
+  }
+}
+
 /// Moves data saved under the previous name, loads the bundled fonts and registers editor highlighting.
 pub fn init(cx: &mut App) {
   // The Spotify extension draws with the app's texts and theme, which it cannot reach by itself.

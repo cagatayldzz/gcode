@@ -52,7 +52,7 @@ impl Global for ProjectTasks {}
 
 /// The file with the folders in which phones may add projects.
 fn folders_path() -> PathBuf {
-  ws_storage::data_dir().join("remote-folders.json")
+  ws_storage::data_file(&ws_storage::data_dir(), "remote-folders.json")
 }
 
 /// The folders the user approved for projects added by a phone.

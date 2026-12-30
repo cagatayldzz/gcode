@@ -96,10 +96,16 @@ pub fn run() {
   ws_ui::forget_inherited_accounts();
   // A crash is written to the logs folder of the data directory before the process ends.
   ws_storage::install_panic_hook();
+  // Move an earlier product directory before creating anything at the current path.
+  if let Err(error) = ws_storage::migrate_legacy_data_dir() {
+    ws_activity::error("storage", || format!("the previous data directory could not be moved: {error}"));
+  }
   // Closed to other users on every start, so that directories made by earlier versions are closed too.
   if let Err(error) = ws_storage::make_private(&ws_storage::data_dir()) {
     ws_activity::error("storage", || format!("the data directory could not be made private: {error}"));
   }
+  // Resolve the on-disk layout before the app opens any document. Report migration errors once the window can show them.
+  let layout_error = ws_storage::organize_data_dir(&ws_storage::data_dir()).err();
   // A launch that never finishes makes the next one start in safe mode; see `ws_storage::begin_launch`.
   ws_storage::begin_launch();
   let app = gpui_kit::application().with_assets(Assets);
@@ -175,7 +181,7 @@ pub fn run() {
     cx.bind_keys([KeyBinding::new("ctrl-shift-g", ws_ui::ShowChangesPane, None)]);
     // The extensions are known before the first window opens, and the ones that need a restart are decided here, for the whole run.
     ws_ui::use_extensions(extensions(), cx);
-    ws_ui::init(cx);
+    ws_ui::init_desktop(cx, layout_error.as_ref());
     // The model picker lists what the installed assistants report.
     ws_ui::enable_model_discovery(cx);
     ws_ui::enable_tool_updates(cx);

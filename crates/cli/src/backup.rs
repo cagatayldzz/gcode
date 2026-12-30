@@ -385,7 +385,7 @@ fn command(args: Vec<String>) -> Result<i32, String> {
     "status" => {
       let settings = ws_storage::BackupSettings::load(&env.data_dir);
       let state = ws_storage::BackupState::load(&env.data_dir);
-      let health = ws_storage::health(&settings, &state, now, std::fs::metadata(env.data_dir.join("secrets.json")).is_ok());
+      let health = ws_storage::health(&settings, &state, now, std::fs::metadata(ws_storage::data_file(&env.data_dir, "secrets.json")).is_ok());
       let (kind, detail) = match &health {
         ws_storage::Health::Fine => ("fine", String::new()),
         ws_storage::Health::Missing => ("missing", "There are secrets and no backup yet.".to_owned()),

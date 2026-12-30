@@ -30,7 +30,7 @@ pub struct BackupState {
 impl BackupState {
   /// Reads the state; a missing or damaged file gives an empty one.
   pub fn load(data_dir: &Path) -> Self {
-    let Some(Value::Object(root)) = crate::read_json(&data_dir.join(FILE)) else { return Self::default() };
+    let Some(Value::Object(root)) = crate::read_json(&crate::data_file(data_dir, FILE)) else { return Self::default() };
     Self {
       last_backup: root.get("last_backup").and_then(Value::as_u64),
       secrets_password_set: root.get("secrets_password_set").and_then(Value::as_bool).unwrap_or(false),
@@ -53,6 +53,6 @@ impl BackupState {
       "last_destination": self.last_destination,
       "last_error": self.last_error,
     });
-    crate::write_json(&data_dir.join(FILE), &value)
+    crate::write_json(&crate::data_file(data_dir, FILE), &value)
   }
 }

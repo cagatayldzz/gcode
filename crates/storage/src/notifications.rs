@@ -29,7 +29,7 @@ pub struct NotificationHistory {
 impl NotificationHistory {
   /// Locate the file shared by every profile.
   pub fn default_path() -> PathBuf {
-    crate::data_dir().join("notifications.json")
+    crate::data_file(&crate::data_dir(), "notifications.json")
   }
 
   /// Reads the history; a missing or damaged file gives an empty one.

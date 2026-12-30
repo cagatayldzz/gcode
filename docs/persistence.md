@@ -1,48 +1,30 @@
 # Persistence
 
-Everything gCode owns lives in one data directory:
+The desktop app keeps data under `~/Library/Application Support/gCode/`, or the path named in `GCODE_DATA_DIR`.
 
 ```text
-~/Library/Application Support/gCode/          (override with GCODE_DATA_DIR)
-├── profiles.json            list of profiles, the one used last
-├── commit.json              commit message generation settings (mode 0600; the API key is in the Keychain, the file holds a reference)
-├── activity.log             only when `ws_activity::start` is called; the bug button's panel reads the log from memory instead
-├── logs/crash-<date>-<time>-<pid>.log   one report per crash (a panic), the newest 20 stay; see Crash reports
-├── launching                a launch in progress (the number of launches in a row that did not finish); see Safe start
-├── update-failed            the version an update installed that did not start (the previous app was put back); see updates.md
-├── secrets.json             names, categories, descriptions and file names of the secrets (contents are in the Keychain); shared by all profiles
-├── secret-files/<NAME>/<file>   private copies (mode 0600) of stored files, made when a terminal or the command line tool needs them
-├── environments.json        named sets of plain variables per project (see Environment profiles), shared by all profiles
-├── templates.json           saved project templates (folders to copy), shared by all profiles
-├── ssh_profiles.json        saved SSH connections (host, user, port, key file path; never a secret), shared by all profiles
-├── keybindings.json         the keys the user changed, shared by all profiles (see Keyboard shortcuts)
-├── notifications.json       the last 100 failures shown as notifications, shared by all profiles (see Notification history)
-├── feed.json                the experimental notification center's log, per profile (see window-layout.md)
-├── window.json              window placement, shared by all profiles
-├── recent.json              files edited and projects opened last (with their profile), shared by all profiles; feeds the Dock menu
-├── index/<hash>.idx         per-project file index (binary; a cache)
-├── models.json                the models the installed assistants last reported, shown at once at the next start
-├── drafts/<id>.json         messages for new conversations that were not sent yet (mode 0600), each until it is sent, emptied or deleted
-├── relays/<id>/             the running assistant of a conversation (see Conversations); mode 0700
-├── browser.sock             the socket assistants' browser tools reach the app through (`browser-dev.sock` for a development build)
-├── tool_servers.json        the profile's tool servers, as an `mcpServers` object, edited by the user
-├── edits/                   which conversation has which file, and who waits for it (see Conversations)
-├── attachments/<time>-<name>   copies of the pictures and videos attached in a message box, so that a sent message still shows them after the original is gone; removed with the only conversation that names them, or 30 days after being made when nothing names them
-├── phone-uploads/<id>/      files a paired phone is sending for a message, moved to attachments/ with it (see mobile.md); `phone-uploads-dev/` for a development build
-├── thumbnails/<hash>/<name>.png   still pictures of attached videos, made once by Quick Look (macOS)
-├── restore-points/<id>/     what a restore replaced, so it can be undone (see Backup archive)
-├── backup_state.json        when the last backup was made, its size and place, whether it has a password (never the password)
-├── backup_settings.json     the schedule, retention and options of automatic backups (see backup.md)
-├── backups/                 the automatic backups (see backup.md)
-├── extensions.json          the extensions switched on (see Extensions); shared by all profiles
-├── projects.json            ┐
-├── accounts.json            ├─ the "default" profile keeps these directly here
-├── preferences.json         │
-├── trust.json               ┘  trusted projects and credential grants (mode 0600)
-├── editor-recovery/         private unsaved editor snapshots for the default profile
-├── local-history/           versions that saving replaced, default profile (see Local history)
-└── profiles/<id>/           another profile: its own projects.json, accounts.json, preferences.json, editor-recovery/
+config/
+├── profiles.json                  profile names and last-used profile
+├── remote/                        mobile identities, approved folders and push settings
+└── *.json                         shared settings, secrets catalog and backup configuration
+profiles/<id>/                     includes profiles/default/
+├── preferences.json, projects.json, accounts.json, trust.json
+├── feed.json, inbox.json, tool_servers.json
+└── editor-recovery/, local-history/, extension-data/
+state/
+├── ui/                            window placement, recent items and terminal layouts
+├── activity/                      notifications, usage figures and retired session references
+├── recovery/                      JSON backups and corrupt copies, grouped by document path
+└── *.json                         model catalog, backup status and registered push devices
+conversations/, attachments/, drafts/, agent-accounts/, worktrees/
+relays/, runtime/, edits/, browser.sock, browser-dev.sock
+secret-files/, index/, thumbnails/, logs/, backups/, restore-points/
 ```
+
+The desktop app moves known files from the flat layout on launch. Quit older desktop builds that share the data folder before opening the updated build.
+The move is retryable and never overwrites a destination. A conflict leaves both files in place. Existing backup archives retain their section and document
+names. Scratch folders and standalone backup targets without an initialized layout still accept the flat paths. Conversation databases, attachment paths,
+working copies and live process paths stay where they are.
 
 ## Privacy of the files
 

@@ -343,7 +343,8 @@ pub fn restore(archive: &Archive, data_dir: &Path, home: &Path, options: &Restor
       return Err(format!("The section {name} names a profile that is not valid."));
     }
     let folder = profile.map_or_else(|| data_dir.to_path_buf(), |id| profile_dir(data_dir, id));
-    let prefix = profile.filter(|id| *id != DEFAULT_PROFILE).map_or(String::new(), |id| format!("profiles/{id}/"));
+    // Archive names stay stable while restore points record the actual destination.
+    let prefix = folder.strip_prefix(data_dir).expect("profile folders are inside the data directory");
     let merging = options.merge.iter().any(|selector| selects(selector, name));
     let mut preview =
       SectionPreview { name: name.clone(), mode: if merging { "merge" } else { "replace" }, documents: 0, items: 0, replaces: Vec::new() };
@@ -353,7 +354,7 @@ pub fn restore(archive: &Archive, data_dir: &Path, home: &Path, options: &Restor
       let Some(profile) = profile else { return Err(format!("The section {name} names no profile.")) };
       let text = archive.section(name).ok_or_else(|| format!("The backup has no section {name}."))?;
       for (relative, bytes) in bundle_of(text, name)? {
-        let target = format!("{prefix}{folder_name}/{relative}");
+        let target = prefix.join(folder_name).join(relative).to_string_lossy().into_owned();
         preview.documents += 1;
         if data_dir.join(&target).is_file() {
           preview.replaces.push(target.clone());
@@ -429,8 +430,8 @@ pub fn restore(archive: &Archive, data_dir: &Path, home: &Path, options: &Restor
         }
         _ => {}
       }
-      let target = folder.join(file);
-      let relative = format!("{prefix}{file}");
+      let target = if profile.is_some() { folder.join(file) } else { crate::data_file(data_dir, file) };
+      let relative = target.strip_prefix(data_dir).expect("documents are inside the data directory").to_string_lossy().into_owned();
       if merging {
         let ours = read_object(&target, schema).unwrap_or_default();
         contents = merge_document(file, ours, &contents, options.on_conflict == Conflicts::Replace, name, &mut report.conflicts);
@@ -453,7 +454,7 @@ pub fn restore(archive: &Archive, data_dir: &Path, home: &Path, options: &Restor
   // The profiles the restored data belongs to must be in the list, or their folders would never be opened. The profiles of the archive
   // that the list lacks are added when the list itself is restored; the local ones are never removed or renamed.
   let wanted_all = report.restored.iter().any(|name| name == "profiles");
-  let list_path = data_dir.join(PROFILES_FILE);
+  let list_path = crate::data_file(data_dir, PROFILES_FILE);
   let mut list = ProfileList::load(&list_path);
   for entry in &archive.manifest.profiles {
     let needed = wanted_all || needed_profiles.contains(&entry.id);
@@ -465,7 +466,8 @@ pub fn restore(archive: &Archive, data_dir: &Path, home: &Path, options: &Restor
   if !report.profiles_added.is_empty() {
     let items: Vec<Value> = list.profiles.iter().map(|profile| json!({ "id": profile.id, "name": profile.name })).collect();
     let value = crate::stamped(&list_path, &crate::PROFILES, json!({ "profiles": items, "last": list.last }));
-    plan.push(Planned { relative: PROFILES_FILE.to_owned(), value, raw: None, private: false });
+    let relative = list_path.strip_prefix(data_dir).expect("the registry is inside the data directory").to_string_lossy().into_owned();
+    plan.push(Planned { relative, value, raw: None, private: false });
   }
   if options.dry_run || plan.is_empty() {
     return Ok(report);

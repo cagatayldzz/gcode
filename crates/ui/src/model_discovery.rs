@@ -28,7 +28,7 @@ impl Global for Discovery {}
 
 /// The file the last answer is kept in.
 fn cache() -> std::path::PathBuf {
-  ws_storage::data_dir().join("models.json")
+  ws_storage::data_file(&ws_storage::data_dir(), "models.json")
 }
 
 /// Turns discovery on and shows what was read the last time.

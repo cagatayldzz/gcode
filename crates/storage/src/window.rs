@@ -50,7 +50,7 @@ pub struct WindowPlacement {
 impl WindowPlacement {
   /// The file the placement is kept in.
   pub fn default_path() -> PathBuf {
-    data_dir().join("window.json")
+    crate::data_file(&data_dir(), "window.json")
   }
 
   /// Reads the placement; a missing, damaged or unusable file (a size that is not a real size) gives `None`.

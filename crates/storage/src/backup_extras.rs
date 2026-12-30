@@ -92,12 +92,12 @@ fn profiles_of(archive: &Archive, data_dir: &Path) -> Vec<Profile> {
   if !archive.manifest.profiles.is_empty() {
     return archive.manifest.profiles.iter().map(|entry| Profile { id: entry.id.clone(), name: entry.name.clone() }).collect();
   }
-  ProfileList::load(&data_dir.join(PROFILES_FILE)).profiles
+  ProfileList::load(&crate::data_file(data_dir, PROFILES_FILE)).profiles
 }
 
 /// How many bytes each chosen optional section would add, as `(section, bytes)`. A backup shows this before it is made.
 pub fn estimate_extras(data_dir: &Path, only: &[String], extras: Extras) -> Vec<(String, u64)> {
-  let list = ProfileList::load(&data_dir.join(PROFILES_FILE));
+  let list = ProfileList::load(&crate::data_file(data_dir, PROFILES_FILE));
   let mut sizes = Vec::new();
   for profile in list.profiles.iter().filter(|profile| only.is_empty() || only.contains(&profile.id)) {
     for (chosen, kind) in [(extras.history, "history"), (extras.recovery, "recovery")] {
@@ -109,7 +109,7 @@ pub fn estimate_extras(data_dir: &Path, only: &[String], extras: Extras) -> Vec<
     }
   }
   if extras.terminals {
-    let size = fs::metadata(data_dir.join("terminal_layouts.json")).map_or(0, |metadata| metadata.len());
+    let size = fs::metadata(crate::data_file(data_dir, "terminal_layouts.json")).map_or(0, |metadata| metadata.len());
     sizes.push(("terminals".to_owned(), size));
   }
   sizes
@@ -147,7 +147,7 @@ pub fn add_extras(archive: &mut Archive, data_dir: &Path, home: &Path, extras: E
     }
   }
   if extras.terminals {
-    if let Some(mut contents) = read_object(&data_dir.join("terminal_layouts.json"), Some(&crate::TERMINAL_LAYOUTS)) {
+    if let Some(mut contents) = read_object(&crate::data_file(data_dir, "terminal_layouts.json"), Some(&crate::TERMINAL_LAYOUTS)) {
       rewrite_paths("terminal_layouts.json", &mut contents, &|text| portable(Path::new(text), home));
       let documents = Map::from_iter([("terminal_layouts.json".to_owned(), Value::Object(contents))]);
       archive.add_section("terminals", serde_json::to_string_pretty(&json!({ "documents": documents })).unwrap_or_default());

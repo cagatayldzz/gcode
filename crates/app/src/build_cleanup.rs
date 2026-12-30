@@ -7,10 +7,10 @@ use std::{
   time::{Duration, SystemTime},
 };
 
-/// How long a cleanup is good for: the output of a day's builds is small.
-const INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
+/// How long to wait before checking the build cache again on development launches.
+const INTERVAL: Duration = Duration::from_secs(60 * 60);
 
-/// Starts the cleanup of the source tree at `root` at low priority, unless one started within the last day or the tree has no
+/// Starts the cleanup of the source tree at `root` at low priority, unless one started within the last hour or the tree has no
 /// script or build output.
 pub fn prune_when_due(root: &Path) -> Option<Child> {
   let (script, target) = (root.join("scripts/build/prune-target.sh"), root.join("target"));

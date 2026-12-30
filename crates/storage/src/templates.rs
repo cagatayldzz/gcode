@@ -32,7 +32,7 @@ pub struct Templates {
 impl Templates {
   /// The file in the data directory.
   pub fn default_path() -> PathBuf {
-    crate::data_dir().join("templates.json")
+    crate::data_file(&crate::data_dir(), "templates.json")
   }
 
   /// Reads the templates; a missing or damaged file gives none.

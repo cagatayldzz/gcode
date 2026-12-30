@@ -52,7 +52,7 @@ fn valid_profile(name: &str) -> bool {
 impl Environments {
   /// Locate the file shared by every profile of the app.
   pub fn default_path() -> PathBuf {
-    crate::data_dir().join("environments.json")
+    crate::data_file(&crate::data_dir(), "environments.json")
   }
 
   /// Reads the environments; a missing or damaged file gives none, and a variable or profile that is not valid is skipped.

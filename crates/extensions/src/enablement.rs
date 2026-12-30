@@ -36,7 +36,7 @@ impl Enablement {
   /// The choice kept in `dir`. Extensions that were installed there by earlier versions, and not switched off, are switched on, and their
   /// folders are removed: nothing is installed any more.
   pub fn load_from(dir: &Path) -> Self {
-    let file = dir.join(FILE);
+    let file = ws_storage::data_file(dir, FILE);
     let chosen = match ws_storage::read_document(&file, &ws_storage::EXTENSIONS) {
       Some(value) => value.get("enabled").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect(),
       None => Self::migrate(dir, &file),

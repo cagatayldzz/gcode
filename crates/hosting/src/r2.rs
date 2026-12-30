@@ -89,7 +89,7 @@ pub struct R2Config {
 impl R2Config {
   /// The saved choice; `None` when R2 is not set up.
   pub fn load(data_dir: &Path) -> Option<Self> {
-    let root: Value = serde_json::from_str(&fs::read_to_string(data_dir.join(FILE)).ok()?).ok()?;
+    let root: Value = serde_json::from_str(&fs::read_to_string(ws_storage::data_file(data_dir, FILE)).ok()?).ok()?;
     let text = |key: &str| root[key].as_str().map(str::to_owned);
     let config = Self {
       account_id: text("account_id")?,
@@ -109,12 +109,12 @@ impl R2Config {
       "account_id": self.account_id, "bucket": self.bucket, "access_key_id": self.access_key_id, "uploaded": self.uploaded,
       "uploaded_at": self.uploaded_at, "attempted_at": self.attempted_at, "error": self.error,
     });
-    ws_storage::write_atomic(&data_dir.join(FILE), format!("{root:#}\n").as_bytes())
+    ws_storage::write_atomic(&ws_storage::data_file(data_dir, FILE), format!("{root:#}\n").as_bytes())
   }
 
   /// Forgets the choice. The object in the bucket stays.
   pub fn remove(data_dir: &Path) -> io::Result<()> {
-    match fs::remove_file(data_dir.join(FILE)) {
+    match fs::remove_file(ws_storage::data_file(data_dir, FILE)) {
       Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
       _ => Ok(()),
     }

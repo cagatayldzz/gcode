@@ -200,7 +200,8 @@ pub fn data_changed_since(data_dir: &Path, since: u64) -> bool {
         && newer(&entry.path())
     })
   };
-  if documents(data_dir) {
+  // Shared backup documents live at the root in earlier installations.
+  if [data_dir.to_path_buf(), data_dir.join("config"), data_dir.join("state/ui")].iter().any(|dir| documents(dir)) {
     return true;
   }
   fs::read_dir(data_dir.join("profiles")).into_iter().flatten().flatten().any(|entry| documents(&entry.path()))

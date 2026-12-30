@@ -189,14 +189,14 @@ fn put_back(data_dir: &Path, point: &RestorePoint) -> io::Result<usize> {
   let dir = point_dir(data_dir, &point.id);
   let mut touched = 0;
   for (path, existed) in &point.files {
-    let target = data_dir.join(path);
+    let target = crate::layout::restore_target(data_dir, path);
     if *existed {
       let bytes = fs::read(dir.join(FILES).join(path))?;
       if let Some(parent) = target.parent() {
         fs::create_dir_all(parent)?;
       }
       // Trust and the commit settings are private; the others keep the mode the restore found.
-      if matches!(path.as_str(), "trust.json" | "commit.json") || path.ends_with("/trust.json") {
+      if matches!(target.file_name().and_then(|name| name.to_str()), Some("trust.json" | "commit.json")) {
         crate::write_private(&target, &bytes)?;
       } else {
         crate::write_atomic(&target, &bytes)?;

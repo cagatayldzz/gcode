@@ -85,7 +85,7 @@ impl Default for BackupSettings {
 impl BackupSettings {
   /// Reads the settings; a missing or damaged file gives the defaults, and a value out of range is brought into it.
   pub fn load(data_dir: &Path) -> Self {
-    let Some(Value::Object(root)) = crate::read_json(&data_dir.join(FILE)) else { return Self::default() };
+    let Some(Value::Object(root)) = crate::read_json(&crate::data_file(data_dir, FILE)) else { return Self::default() };
     let default = Self::default();
     let flag = |key: &str, fallback: bool| root.get(key).and_then(Value::as_bool).unwrap_or(fallback);
     let count = |key: &str, fallback: usize, max: u64| root.get(key).and_then(Value::as_u64).map_or(fallback, |count| count.min(max) as usize);
@@ -130,6 +130,6 @@ impl BackupSettings {
       "stale_days": self.stale_days,
       "last_reminder": self.last_reminder,
     });
-    crate::write_json(&data_dir.join(FILE), &value)
+    crate::write_json(&crate::data_file(data_dir, FILE), &value)
   }
 }

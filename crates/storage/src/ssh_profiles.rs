@@ -93,7 +93,7 @@ impl SshProfile {
 impl SshProfiles {
   /// Locate the file shared by every profile of the app.
   pub fn default_path() -> PathBuf {
-    crate::data_dir().join("ssh_profiles.json")
+    crate::data_file(&crate::data_dir(), "ssh_profiles.json")
   }
 
   /// Reads the connections; a missing or damaged file gives none, and one that does not pass [`SshProfile::check`] is skipped.

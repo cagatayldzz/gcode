@@ -153,7 +153,7 @@ pub struct TerminalLayouts {
 impl TerminalLayouts {
   /// Locate the file shared by every profile of the app.
   pub fn default_path() -> PathBuf {
-    crate::data_dir().join("terminal_layouts.json")
+    crate::data_file(&crate::data_dir(), "terminal_layouts.json")
   }
 
   /// Reads the layouts; a missing or damaged file gives none, and a project with nothing usable is left out.
