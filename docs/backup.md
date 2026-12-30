@@ -86,6 +86,7 @@ and you can enter the secrets again.
 | `launching-dev` | no | state of a launch in progress |
 | `update-failed` | no | state of this machine's last update |
 | `notifications.json` | no | a history of this machine |
+| `feed.json` | no | a history of this machine |
 | `activity.log` | no | a log of this machine |
 | `secret-files/` | no | private copies that are made again from the credential store |
 | `restore-points/` | no | copies made by a restore of this machine |
