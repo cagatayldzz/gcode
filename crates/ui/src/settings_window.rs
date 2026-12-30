@@ -241,7 +241,7 @@ impl Page {
       Self::Archive => "archive archived conversations restore",
       Self::Privacy => "privacy analytics telemetry environment variables updates",
       Self::General => {
-        "language notification command finished notice keep awake sleep power caffeinate version update about release download restart launch check repository github link issues feedback advanced quit data folder welcome"
+        "language notification command finished notice keep awake sleep power caffeinate version update about release download restart launch check repository github link issues feedback advanced quit data folder welcome experimental inbox center"
       }
       Self::Shortcuts => "keyboard shortcuts keys keymap bindings commands",
       Self::Appearance => "appearance theme opacity transparency glass carbon github vercel azure devops gitlab light dark system color mode font size text code explorer preview",
@@ -846,6 +846,7 @@ impl SettingsWindow {
         let defaults = Preferences::default();
         preferences.locale = defaults.locale;
         preferences.command_finished_notice = defaults.command_finished_notice;
+        preferences.notification_center = defaults.notification_center;
         preferences.keep_awake = defaults.keep_awake;
         preferences.confirm_quit = defaults.confirm_quit;
       },

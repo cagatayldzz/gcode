@@ -3,7 +3,7 @@
 set -euo pipefail
 
 # The core runners lack the native GUI dependencies, so these packages have their own selection.
-interface=(ws-app ws-desktop ws-simulations ws-ui)
+interface=(ws-app ws-desktop ws-simulations ws-spotify ws-ui)
 excluded=()
 case "$1" in
   core) excluded=("${interface[@]}") ;;

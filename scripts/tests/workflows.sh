@@ -32,6 +32,12 @@ assert_not_contains "rust-cache" "$(cat .github/workflows/quality.yml)" \
 assert_contains "cancel-in-progress: \${{ github.event_name == 'pull_request' }}" "$ci" "CI cancels superseded runs of pull requests only, never a push to main"
 assert_contains "bash scripts/ci/test-workspace.sh core test \${{ matrix.shard }}" "$ci" "CI tests the core crates in shards"
 assert_contains "core lint" "$ci" "CI invokes the shared lint rules"
+# The core runners have no GUI libraries: a package that reaches the window toolkit and is missing from the interface selection
+# fails their build. Linux is asked for on every system, because that is where those runners are.
+selected="$(sed -nE 's/^interface=\((.*)\)$/\1/p' scripts/ci/test-workspace.sh | tr ' ' '\n' | LC_ALL=C sort)"
+graphical="$(cargo tree --locked --workspace --target x86_64-unknown-linux-gnu --invert gpui-kit --edges normal,build,dev \
+  --prefix none | awk '/^ws-/ { print $1 }' | LC_ALL=C sort -u)"
+assert_eq "$graphical" "$selected" "every package built on the window toolkit is in the interface selection"
 
 assert_not_contains "inputs.release-tag" "$release" "the release asks for no version; it continues from the latest tag"
 assert_contains "github.ref_name == github.event.repository.default_branch" "$release" "release runs from the default branch only"
