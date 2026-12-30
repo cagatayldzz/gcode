@@ -37,6 +37,12 @@ struct Entry {
   chat: Entity<Chat>,
 }
 
+/// A button at the end of a row, faded until the pointer is over it, so that it is plain which one a click would press. The fade is on
+/// a box around it because the button already has a hover style of its own, which leaves no room for another.
+fn row_action(button: Button) -> Div {
+  div().opacity(0.6).hover(|style| style.opacity(1.)).child(button.cursor_pointer())
+}
+
 /// The content of the Archive page.
 pub(super) struct ArchivePage {
   workspace: Entity<Workspace>,
@@ -193,22 +199,22 @@ impl ArchivePage {
           .child(Label::new(time_ago(UNIX_EPOCH + Duration::from_secs(updated))).text_size(FONT_SIZE_SM).text_color(palette.text_secondary))
           .on_click(move |_, window, cx| workspace.update(cx, |workspace, cx| workspace.open_archived_chat(&opened, window, cx))),
       )
-      .child(
+      .child(row_action(
         Button::new(SharedString::from(format!("archive-restore-{id}")))
           .small()
           .ghost()
           .icon(Icon::empty().path("icons/archive-restore.svg"))
           .tooltip(tr("navUnarchiveConversation"))
           .on_click(cx.listener(move |this, _, _, cx| this.restore(std::slice::from_ref(&restored), cx))),
-      )
-      .child(
+      ))
+      .child(row_action(
         Button::new(SharedString::from(format!("archive-delete-{id}")))
           .small()
           .ghost()
           .icon(Icon::empty().path("icons/trash.svg"))
           .tooltip(tr("commonDelete"))
           .on_click(cx.listener(move |this, _, window, cx| this.delete(vec![deleted.clone()], window, cx))),
-      )
+      ))
   }
 }
 
