@@ -42,18 +42,16 @@ impl Workspace {
     }
   }
 
-  /// Opens the Settings, or closes them when they are open.
+  /// Opens the Settings. When they are open already they stay as they are: only their close button and Escape close them.
   pub fn open_settings(&mut self, _: &OpenSettings, window: &mut Window, cx: &mut Context<Self>) {
     // Settings opened from the welcome screen must be visible, not toggled closed behind it.
-    if std::mem::take(&mut self.welcome_open) && self.app_settings.is_some() {
+    if std::mem::take(&mut self.welcome_open) {
       cx.notify();
-      return;
     }
-    if self.app_settings.is_some() {
-      self.close_settings(window, cx);
-      return;
+    // Keep the page that is shown rather than going back to General.
+    if self.app_settings.is_none() {
+      self.open_settings_page("General", window, cx);
     }
-    self.open_settings_page("General", window, cx);
   }
 
   /// Closes the settings and gives the keyboard back to the window.
@@ -66,7 +64,7 @@ impl Workspace {
     cx.notify();
   }
 
-  /// Escape, the close button and a click beside the modal all close Settings.
+  /// Escape and the close button close Settings.
   pub(super) fn dismiss_settings(&mut self, _: &crate::CloseSettings, window: &mut Window, cx: &mut Context<Self>) {
     self.close_settings(window, cx);
   }
@@ -87,7 +85,7 @@ impl Workspace {
       .bg(crate::theme::modal_fill().unwrap_or(palette.background))
       .shadow_lg()
       .overflow_hidden()
-      // A press inside must not reach the backdrop, which closes.
+      // A press inside must not reach the backdrop, which keeps presses from moving the keyboard.
       .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
       .child(settings)
       .focus_trap("settings-focus", &focus);
@@ -103,7 +101,12 @@ impl Workspace {
         .items_center()
         .justify_center()
         .bg(cx.theme().overlay)
-        .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| this.close_settings(window, cx)))
+        // A press beside the modal does nothing: it neither closes Settings nor takes the keyboard out of them, so Escape
+        // keeps working.
+        .on_mouse_down(MouseButton::Left, |_, window, cx| {
+          window.prevent_default();
+          cx.stop_propagation();
+        })
         .child(panel)
         .into_any_element(),
     )

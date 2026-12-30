@@ -408,9 +408,9 @@ impl Workspace {
     cards
   }
 
-  /// One session on three lines, laid out like an item of the inbox: the mark of its status and its project's name with the last
-  /// update, then its title, then its project's letter with its branch and changed lines and, at the right edge, the chips of its
-  /// pull request and of the word that asks for attention.
+  /// One session on three lines, or on one when the user chose so for its conversation. The three are laid out like an item of
+  /// the inbox: the mark of its status and its project's name with the last update, then its title, then its project's letter with
+  /// its branch and changed lines and, at the right edge, the chips of its pull request and of the word that asks for attention.
   fn render_session_card(&self, session: Session, cx: &mut Context<Self>) -> AnyElement {
     let palette = colors(cx);
     let muted = cx.theme().muted_foreground;
@@ -444,7 +444,7 @@ impl Workspace {
       Target::Terminal { .. } => false,
       Target::Draft(id) => self.composer.as_ref().is_some_and(|composer| composer.draft.as_ref() == Some(id)),
     };
-    let Session { root, target, project: project_name, title, state, status, conflicted, awaits, age, archived, pinned, .. } = session;
+    let Session { root, target, project: project_name, title, state, status, conflicted, awaits, age, archived, pinned, compact, .. } = session;
     let project_name: SharedString = if project_name.is_empty() { tr("commonNoProject").into() } else { project_name };
     let title: SharedString = readable_title(&title).into();
     // The mark at the start of the card is the conversation's status, with the icons and colors of the status filter, giving way to a
@@ -570,6 +570,14 @@ impl Workspace {
               .on_click(move |_, _, cx| pinning.update(cx, |chat, cx| chat.set_pinned(!pinned, cx))),
           )
         };
+        // Ticked while the row shows one line; choosing it again brings the other lines back.
+        let detailing = chat.clone();
+        let menu = menu.item(
+          PopupMenuItem::new(tr("navThreadDetail"))
+            .icon(Icon::empty().path("icons/list.svg"))
+            .checked(compact)
+            .on_click(move |_, _, cx| detailing.update(cx, |chat, cx| chat.set_compact(!compact, cx))),
+        );
         let menu = match copied.clone() {
           Some((id, path)) => {
             let branch = copied_branch.clone();
@@ -638,6 +646,79 @@ impl Workspace {
           )
       }
     };
+    // Both layouts start with the status mark and tell of a pin and the last update in the same way.
+    let mark = div().size_4().flex().flex_none().items_center().justify_center().child(mark);
+    let pin = pinned.then(|| div().id("session-pinned").test_support().flex_none().child(small_icon("icons/pin.svg", muted)));
+    let updated = div().id("session-updated").test_support().flex_none().child(age);
+    // On one line there is only the status, the title and, at the right edge, the pin and the last update.
+    let content = if compact {
+      h_flex()
+        .flex_1()
+        .min_w_0()
+        .gap_1p5()
+        .items_center()
+        .child(mark)
+        .child(div().flex_1().min_w_0().truncate().font_weight(FontWeight::SEMIBOLD).child(title.clone()))
+        .child(h_flex().flex_none().gap_1p5().items_center().text_xs().text_color(muted).children(pin).child(updated))
+        .into_any_element()
+    } else {
+      v_flex()
+        .flex_1()
+        .min_w_0()
+        .gap_1()
+        // Where the thread is and what state it is in; the pin, the last update and the unread dot at the right edge.
+        .child(
+          h_flex()
+            .gap_1p5()
+            .items_center()
+            .text_xs()
+            .text_color(muted)
+            .child(mark)
+            .child(project_label)
+            // Beside the project, since its terminals are shared by all of its threads.
+            .when(terminal_runs, |line| line.child(crate::components::running_terminal_mark(terminal_tint)))
+            .children(pin)
+            // The times of all cards end near one edge, so that they can be compared down the list.
+            .child(updated)
+            // The dot closes the line, so that an unread card to review is told apart as well.
+            .when(unread, |line| line.child(div().id("session-unread").test_support().flex_none().size_2().rounded_full().bg(unread_tint))),
+        )
+        // What the thread is about, on a line of its own.
+        .child(div().w_full().truncate().font_weight(FontWeight::SEMIBOLD).child(title.clone()))
+        // The project's letter and the work of the thread, with its chips at the right edge. The line keeps the height of a
+        // chip, so that all cards are equally tall.
+        .child(
+          h_flex()
+            .h_5()
+            .gap_1p5()
+            .items_center()
+            .text_xs()
+            .text_color(muted)
+            .child(div().size_4().flex().flex_none().items_center().justify_center().child(project_mark))
+            // It takes the room that is left, so that the branch is what gets cut in a narrow column.
+            .child(h_flex().flex_1().min_w_0().gap_1().items_center().children(branch.map(|branch| {
+              h_flex()
+                .min_w_0()
+                .gap_1()
+                .items_center()
+                .child(small_icon("icons/git-branch.svg", muted))
+                .child(div().min_w_0().truncate().child(branch))
+            })))
+            // In the colors of the diff, as on the header's button.
+            .children(changed_lines.map(|(added, removed)| {
+              h_flex()
+                .id("session-changed-lines")
+                .test_support()
+                .flex_none()
+                .gap_1()
+                .child(div().text_color(palette.new).child(format!("+{added}")))
+                .child(div().text_color(palette.deleted).child(format!("-{removed}")))
+            }))
+            .children(pull_request)
+            .children(corner.map(|corner| crate::components::chip(corner, Some(crate::components::chip_dot(corner_tint)), cx))),
+        )
+        .into_any_element()
+    };
     let card = h_flex()
       .id(id.clone())
       .test_support()
@@ -655,63 +736,7 @@ impl Workspace {
       .hover(|card| card.bg(hover))
       // A picked card is filled and framed, in the theme's quiet border: its accent is near white or black in some themes.
       .when(picked, |card| card.bg(hover).border_1().border_color(colors(cx).control_border))
-      .child(
-        v_flex()
-          .flex_1()
-          .min_w_0()
-          .gap_1()
-          // Where the thread is and what state it is in; the pin, the last update and the unread dot at the right edge.
-          .child(
-            h_flex()
-              .gap_1p5()
-              .items_center()
-              .text_xs()
-              .text_color(muted)
-              .child(div().size_4().flex().flex_none().items_center().justify_center().child(mark))
-              .child(project_label)
-              // Beside the project, since its terminals are shared by all of its threads.
-              .when(terminal_runs, |line| line.child(crate::components::running_terminal_mark(terminal_tint)))
-              .when(pinned, |line| line.child(div().id("session-pinned").test_support().flex_none().child(small_icon("icons/pin.svg", muted))))
-              // The times of all cards end near one edge, so that they can be compared down the list.
-              .child(div().id("session-updated").test_support().flex_none().child(age))
-              // The dot closes the line, so that an unread card to review is told apart as well.
-              .when(unread, |line| line.child(div().id("session-unread").test_support().flex_none().size_2().rounded_full().bg(unread_tint))),
-          )
-          // What the thread is about, on a line of its own.
-          .child(div().w_full().truncate().font_weight(FontWeight::SEMIBOLD).child(title))
-          // The project's letter and the work of the thread, with its chips at the right edge. The line keeps the height of a
-          // chip, so that all cards are equally tall.
-          .child(
-            h_flex()
-              .h_5()
-              .gap_1p5()
-              .items_center()
-              .text_xs()
-              .text_color(muted)
-              .child(div().size_4().flex().flex_none().items_center().justify_center().child(project_mark))
-              // It takes the room that is left, so that the branch is what gets cut in a narrow column.
-              .child(h_flex().flex_1().min_w_0().gap_1().items_center().children(branch.map(|branch| {
-                h_flex()
-                  .min_w_0()
-                  .gap_1()
-                  .items_center()
-                  .child(small_icon("icons/git-branch.svg", muted))
-                  .child(div().min_w_0().truncate().child(branch))
-              })))
-              // In the colors of the diff, as on the header's button.
-              .children(changed_lines.map(|(added, removed)| {
-                h_flex()
-                  .id("session-changed-lines")
-                  .test_support()
-                  .flex_none()
-                  .gap_1()
-                  .child(div().text_color(palette.new).child(format!("+{added}")))
-                  .child(div().text_color(palette.deleted).child(format!("-{removed}")))
-              }))
-              .children(pull_request)
-              .children(corner.map(|corner| crate::components::chip(corner, Some(crate::components::chip_dot(corner_tint)), cx))),
-          ),
-      )
+      .child(content)
       .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| match &open_target {
         Target::Chat(chat) => {
           if !this.pick_thread(chat, event.modifiers(), window, cx) {

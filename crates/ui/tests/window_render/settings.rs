@@ -1,5 +1,7 @@
 //! Settings pages, themes, trust and extensions.
 
+use gpui_kit::{point, px, MouseButton, MouseDownEvent, PlatformInput};
+
 use super::*;
 
 /// Opens the page of this name through the search, since its line may be out of sight in the list.
@@ -217,7 +219,7 @@ fn the_language_servers_page_lists_every_family_and_saves_a_switched_off_one(cx:
 }
 
 #[gpui_kit::test]
-fn settings_open_in_a_modal_that_the_command_and_escape_close(cx: &mut TestAppContext) {
+fn settings_open_in_a_modal_that_only_escape_and_the_close_button_close(cx: &mut TestAppContext) {
   let (_data, handle) = open_window_with_project(cx);
   cx.dispatch_action(handle, ws_ui::OpenSettings);
   draw_every_window(cx);
@@ -243,19 +245,28 @@ fn settings_open_in_a_modal_that_the_command_and_escape_close(cx: &mut TestAppCo
     }
   })
   .unwrap();
-  // The command that opened them leaves them again.
+  // Neither the command that opened them nor a press beside the modal leaves them.
   cx.dispatch_action(handle, ws_ui::OpenSettings);
   draw_every_window(cx);
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
-    assert!(window.try_find("custom-colors").is_none(), "Settings are left");
+    assert!(window.try_find("custom-colors").is_some(), "the shown page stays");
+    window.dispatch_event(
+      PlatformInput::MouseDown(MouseDownEvent { position: point(px(4.), px(4.)), button: MouseButton::Left, ..Default::default() }),
+      cx,
+    );
   })
   .unwrap();
-  // So does Escape, with the keyboard anywhere inside the modal.
-  cx.update(|cx| cx.bind_keys([gpui_kit::KeyBinding::new("escape", ws_ui::CloseSettings, Some("SettingsModal"))]));
-  cx.dispatch_action(handle, ws_ui::OpenSettings);
   draw_every_window(cx);
-  cx.simulate_keystrokes(handle, "escape");
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("settings-view").is_some(), "a press beside the modal keeps it");
+  })
+  .unwrap();
+  // Escape does, also after that press.
+  cx.update(|cx| cx.bind_keys([gpui_kit::KeyBinding::new("escape", ws_ui::CloseSettings, Some("SettingsModal"))]));
+  // The first Escape empties the search that led to the page, the second closes.
+  cx.simulate_keystrokes(handle, "escape escape");
   draw_every_window(cx);
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
