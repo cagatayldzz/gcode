@@ -17,7 +17,7 @@ const notices = new Map();
 export function send(tabId, method, params) {
   let timer;
   const late = new Promise((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`The page did not answer ${method}. Is its window minimized?`)), COMMAND_LIMIT);
+    timer = setTimeout(() => reject(new Error(`The page did not answer ${method}. Its window may be minimized or completely covered.`)), COMMAND_LIMIT);
   });
   return Promise.race([chrome.debugger.sendCommand({ tabId }, method, params), late]).finally(() => clearTimeout(timer));
 }

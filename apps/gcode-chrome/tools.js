@@ -2,7 +2,7 @@
 
 import { act, attach, detach, evaluate, send, takeNotices } from "./debug.js";
 import { keyEvents } from "./keys.js";
-import { controlledTabs, createTab } from "./tabs.js";
+import { controlledTabs, createTab, edit, reveal } from "./tabs.js";
 
 // The longest a page is waited for after something was done to it, the pause before looking whether something started to load, and
 // the pause between two looks.
@@ -41,9 +41,11 @@ async function loaded(tabId) {
   }
 }
 
-// Shows the tab in its window, without focusing the window: Chrome does not deliver input to or draw a tab that is hidden.
+// For what needs a visible tab: shows it where the user's view is not switched by that, and otherwise says why nothing was done.
 async function show(tabId) {
-  await chrome.tabs.update(tabId, { active: true });
+  if (await reveal(tabId)) return;
+  throw new Error("That tab is behind another one, and switching to it would change what the user sees. Ask the user to show it, " +
+    "or open its address in a tab of your own (`open` with `new_tab`).");
 }
 
 // Only addresses of the web are opened; a `javascript:` or `file:` address would reach past the page.
@@ -74,8 +76,8 @@ async function press(tabId, key) {
 // Clicks, types or presses a key, then says whether that opened another tab.
 async function interact(tool, tabId, input) {
   const before = new Set((await controlledTabs()).map((tab) => tab.id));
-  await attach(tabId);
   await show(tabId);
+  await attach(tabId);
   let done;
   if (tool === "click") {
     const { x, y, name, covered } = await act(tabId, { action: "point", ref: input.ref });
@@ -120,8 +122,8 @@ async function wait(tabId, input) {
 
 // A picture of what the tab shows, as base64 JPEG, one pixel per CSS pixel to keep it small.
 async function screenshot(tabId) {
-  await attach(tabId);
   await show(tabId);
+  await attach(tabId);
   const { cssVisualViewport: view } = await send(tabId, "Page.getLayoutMetrics");
   const ratio = await evaluate(tabId, "devicePixelRatio");
   const clip = { x: view.pageX, y: view.pageY, width: view.clientWidth, height: view.clientHeight, scale: 1 / Number(ratio) };
@@ -136,7 +138,7 @@ async function open(input) {
     if (input.tab !== undefined) throw error;
     return null;
   });
-  const tab = existing ? await chrome.tabs.update(existing.id, { url }) : await createTab(url);
+  const tab = existing ? await edit(() => chrome.tabs.update(existing.id, { url })) : await createTab(url);
   await makeCurrent(tab.id);
   await loaded(tab.id);
   return `tab ${tab.id}\n${await act(tab.id, { action: "snapshot" })}`;
@@ -150,10 +152,11 @@ async function tabs(input) {
     const { id } = await currentTab(input.tab);
     if (action === "select") {
       await makeCurrent(id);
-      await show(id);
+      // A tab that has to stay hidden can still be read, so selecting it is no failure.
+      await reveal(id);
     } else if (action === "close") {
       await detach(id);
-      await chrome.tabs.remove(id);
+      await edit(() => chrome.tabs.remove(id));
     } else {
       throw new Error(`Unknown action: ${action}`);
     }

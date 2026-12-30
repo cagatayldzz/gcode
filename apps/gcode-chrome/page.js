@@ -36,8 +36,9 @@ export function pageAct(request) {
       let line = `[${found.length}] ${element.getAttribute("role") || element.tagName.toLowerCase()}`;
       if (element.type && element.tagName === "INPUT") line += `:${element.type}`;
       line += ` "${nameOf(element)}"`;
-      // A password is never read back.
-      if ("value" in element && element.value && element.type !== "password" && element.tagName !== "BUTTON") {
+      // A password is never read back. The value of a checkbox or radio is what a form would send, "on" even when unchecked, which
+      // reads as its state; `checked` below says that.
+      if ("value" in element && element.value && !["password", "checkbox", "radio"].includes(element.type) && element.tagName !== "BUTTON") {
         line += ` value="${clean(element.value)}"`;
       }
       if (element.checked) line += " checked";

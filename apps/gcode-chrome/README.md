@@ -23,8 +23,13 @@ folder to a `chrome-v*` GitHub release. Nothing is sent to the Chrome Web Store.
 ## Use
 
 Ask the assistant to open a page; if Chrome is not running, it is opened. Once the extension has connected, assistants are given
-these tools instead of the app's built-in browser. Its tabs are in a tab group of their own, and it can list and use the tabs of that group only. To
-hand it a tab of yours, drag the tab into the group.
+these tools instead of the app's built-in browser. It opens its tabs in a window of its own, which it does not focus, in a tab
+group of their own, and it can list and use the tabs of its groups only. To hand it a tab of yours, drag the tab into the group.
+
+It switches tabs in its own window only, and not away from a tab you put there. A tab you handed over that stays in your window
+is never brought to the front: the assistant can read it, navigate it and run scripts in it, but it can click, type and take a
+screenshot there only while you are showing it. Chrome may also stop drawing a window that is minimized or completely covered;
+if a command then goes unanswered, the assistant is told so.
 
 While it works with a tab, Chrome shows a bar saying that the extension is debugging the browser. The app hides it when it is the
 one that starts Chrome, with `--silent-debugger-extension-api`; this hides the bar for every extension that uses the debugger. A

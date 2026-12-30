@@ -24,7 +24,7 @@ pub(crate) fn run_thread_call(conversation: &str, tool: &str, input: &Value, cx:
   window
     .update(cx, |_, window, cx| {
       workspace.update(cx, |this, cx| match tool {
-        ws_browser_tools::START_THREAD => this.agent_start_thread(conversation, text("prompt").unwrap_or_default(), window, cx),
+        ws_browser_tools::START_THREAD => this.agent_start_thread(conversation, text("prompt").unwrap_or_default(), text("project"), window, cx),
         ws_browser_tools::LIST_THREADS => Ok(this.agent_list_threads(conversation, cx)),
         ws_browser_tools::READ_THREAD => this.agent_read_thread(conversation, text("id").ok_or("`id` is missing.")?, cx),
         _ => Err(format!("Unknown tool: {tool}")),
@@ -45,8 +45,16 @@ fn state_of(conversation: &ws_conversation::Conversation) -> &'static str {
 }
 
 impl Workspace {
-  /// Opens a conversation for the assistant of `parent` and sends it `prompt`. The screen stays where the user has it.
-  fn agent_start_thread(&mut self, parent: &str, prompt: &str, window: &mut Window, cx: &mut Context<Self>) -> Result<String, String> {
+  /// Opens a conversation for the assistant of `parent`, in `project` when one is named, and sends it `prompt`. The screen stays
+  /// where the user has it.
+  fn agent_start_thread(
+    &mut self,
+    parent: &str,
+    prompt: &str,
+    project: Option<&str>,
+    window: &mut Window,
+    cx: &mut Context<Self>,
+  ) -> Result<String, String> {
     let prompt = prompt.trim();
     if prompt.is_empty() {
       return Err("`prompt` is empty.".into());
@@ -65,6 +73,14 @@ impl Workspace {
       return Err(format!("{WORKING_LIMIT} of your conversations are still at work; wait for one to finish."));
     }
     let mut conversation = from.offshoot();
+    // Another project is worked on in its own folder, never in the asking conversation's worktree.
+    if let Some(wanted) = project.map(str::trim).filter(|wanted| !wanted.is_empty()) {
+      let projects: Vec<_> = self.navigator_projects().into_iter().map(|project| (project.path.clone(), project.name())).collect();
+      let path = ws_browser_tools::find_project(&projects, wanted)?;
+      if path != conversation.project {
+        (conversation.project, conversation.folder) = (path.to_path_buf(), path.to_path_buf());
+      }
+    }
     // A worktree that is gone leaves the project's own folder.
     if !conversation.folder.is_dir() {
       conversation.folder = conversation.project.clone();

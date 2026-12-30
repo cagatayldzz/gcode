@@ -14,7 +14,7 @@ pub use chrome::{is_connected, register_host, run_chrome, CHROME_ARGUMENT, CHROM
 pub use protocol::{answer, definitions};
 #[cfg(unix)]
 pub use socket::{call, serve, Call};
-pub use threads::{is_thread_tool, thread_definitions, LIST_THREADS, READ_THREAD, START_THREAD, THREADS_ARGUMENT, THREADS_SERVER_NAME};
+pub use threads::{find_project, is_thread_tool, thread_definitions, LIST_THREADS, READ_THREAD, START_THREAD, THREADS_ARGUMENT, THREADS_SERVER_NAME};
 
 /// The name the tool server is given to the assistant under.
 pub const SERVER_NAME: &str = "app_browser";

@@ -1,10 +1,29 @@
-// Which tabs the assistant may work with: those in its tab groups, one group per window. It puts the tabs it opens there; the user
-// adds or removes one by dragging it. A tab outside the groups is neither listed nor touched.
+// Which tabs the assistant may work with: those in its tab groups, one group per window. It opens its tabs in a window of its own,
+// so that showing one takes nothing from the user; the user adds or removes a tab by dragging it. A tab outside the groups is
+// neither listed nor touched.
 
 // The groups' title, taken from the manifest so that the product's name is written there only.
 const TITLE = chrome.runtime.getManifest().short_name;
 
-// Changes to the groups run one after the other; two at once would each create a group.
+// What Chrome answers a change of tabs or groups with while the user drags one, how often the change is tried and the pause
+// between two tries.
+const DRAGGING = /Tabs cannot be edited right now/;
+const TRIES = 10;
+const RETRY_PAUSE = 300;
+
+// Makes a change of tabs or groups, again while a drag is in the way; a refused change did nothing, so repeating it is safe.
+export async function edit(change) {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await change();
+    } catch (error) {
+      if (attempt >= TRIES || !DRAGGING.test(String(error.message))) throw error;
+      await new Promise((resolve) => setTimeout(resolve, RETRY_PAUSE));
+    }
+  }
+}
+
+// Changes to the groups run one after the other; two at once would each create a group, or a window.
 let queue = Promise.resolve();
 function inTurn(work) {
   const result = queue.then(work);
@@ -30,34 +49,54 @@ export async function isControlled(tabId) {
   return (await controlledTabs()).some((tab) => tab.id === tabId);
 }
 
-// Puts a tab into the assistant's group of its window, creating the group first when the window has none.
-export function control(tab) {
-  return inTurn(async () => {
-    const found = await groups();
-    const group = found.find((one) => one.windowId === tab.windowId);
-    if (group) {
-      await chrome.tabs.group({ tabIds: tab.id, groupId: group.id });
-      return;
-    }
-    const groupId = await chrome.tabs.group({ tabIds: tab.id, createProperties: { windowId: tab.windowId } });
-    await chrome.tabGroups.update(groupId, { title: TITLE, color: "orange" });
-    await chrome.storage.session.set({ groups: [...found.map((one) => one.id), groupId] });
-  });
+// Puts a tab into the assistant's group of its window, creating the group first when the window has none. Only called in turn.
+async function control(tab) {
+  const found = await groups();
+  const group = found.find((one) => one.windowId === tab.windowId);
+  if (group) {
+    await edit(() => chrome.tabs.group({ tabIds: tab.id, groupId: group.id }));
+    return;
+  }
+  const groupId = await edit(() => chrome.tabs.group({ tabIds: tab.id, createProperties: { windowId: tab.windowId } }));
+  // Remembered before it is named, so that a failure there leaves no group the assistant does not know of.
+  await chrome.storage.session.set({ groups: [...found.map((one) => one.id), groupId] });
+  await edit(() => chrome.tabGroups.update(groupId, { title: TITLE, color: "orange" }));
 }
 
 // Takes a tab back from the assistant.
 export function release(tabId) {
   return inTurn(async () => {
-    if (await isControlled(tabId)) await chrome.tabs.ungroup(tabId);
+    if (await isControlled(tabId)) await edit(() => chrome.tabs.ungroup(tabId));
   });
 }
 
-// Opens a new tab for the assistant in the window the user used last, without bringing it to the front.
-export async function createTab(url) {
-  const window = await chrome.windows.getLastFocused({ windowTypes: ["normal"] }).catch(() => null);
-  const tab = window
-    ? await chrome.tabs.create({ windowId: window.id, url, active: false })
-    : (await chrome.windows.create({ url, focused: false })).tabs[0];
-  await control(tab);
-  return tab;
+// The assistant's own window, if it still holds one of its tabs; without one it was closed or is the user's by now.
+async function ownWindow() {
+  const { home } = await chrome.storage.session.get("home");
+  return (await controlledTabs()).some((tab) => tab.windowId === home) ? home : null;
+}
+
+// Opens a new tab for the assistant in its own window, making that window first when there is none. The window is not focused.
+export function createTab(url) {
+  return inTurn(async () => {
+    const home = await ownWindow();
+    const tab = home === null
+      ? (await edit(() => chrome.windows.create({ url, focused: false }))).tabs[0]
+      : await edit(() => chrome.tabs.create({ windowId: home, url, active: false }));
+    await control(tab);
+    if (home === null) await chrome.storage.session.set({ home: tab.windowId });
+    return tab;
+  });
+}
+
+// Makes a tab the visible one of its window, as Chrome does not deliver input to or draw a hidden tab, and returns whether it is.
+// Only the assistant's own window is switched, and never away from a tab of the user's; anywhere else the user's view stays.
+export async function reveal(tabId) {
+  const tab = await chrome.tabs.get(tabId);
+  if (tab.active) return true;
+  if (tab.windowId !== (await ownWindow())) return false;
+  const [front] = await chrome.tabs.query({ windowId: tab.windowId, active: true });
+  if (front && !(await isControlled(front.id))) return false;
+  await edit(() => chrome.tabs.update(tabId, { active: true }));
+  return true;
 }

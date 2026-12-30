@@ -509,7 +509,7 @@ impl Conversation {
     Self { id: new_id(), project, folder, assistant: assistant.to_string(), updated: now(), ..Self::default() }
   }
 
-  /// A new conversation that this one's assistant opens. It works where this one does, with the same assistant, account and
+  /// A new conversation that this one's assistant opens. It works where this one does unless another project is named, with the same assistant, account and
   /// choices, so that it can never do more than the one that asked. Tools allowed here are not carried over.
   pub fn offshoot(&self) -> Self {
     let mut new = Self::new(self.project.clone(), self.folder.clone(), &self.assistant);
