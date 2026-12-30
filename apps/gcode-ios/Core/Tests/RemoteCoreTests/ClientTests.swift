@@ -29,8 +29,10 @@ private final class FakeHost: @unchecked Sendable {
   var sent: [Sent] { lock.withLock { requests } }
   var connections: Int { lock.withLock { wires.count } }
 
-  func client(patience: Duration = .seconds(30)) -> Client {
-    Client(pairing: Pairing(hosts: ["a"], port: 1, token: "s", pin: ""), answerPatience: patience) { _ in try self.accept() }
+  func client(patience: Duration = .seconds(30), operations: URL? = nil) -> Client {
+    Client(pairing: Pairing(hosts: ["a"], port: 1, token: "s", pin: ""), answerPatience: patience, operations: operations) { _ in
+      try self.accept()
+    }
   }
 
   private func accept() throws -> any Wire {
@@ -297,4 +299,68 @@ func aLostReplyIsAskedForAgainUnderTheSameOperation(method: String) async throws
   host.answer(stopped)
   try await next.value
   #expect(host.connections == 1)
+}
+
+@Test(.timeLimit(.minutes(1)), arguments: ["start", "send"])
+func anEndedAppAsksAboutItsUnansweredChange(method: String) async throws {
+  let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+  defer { try? FileManager.default.removeItem(at: folder) }
+  let file = folder.appending(path: "operations.json")
+  let host = FakeHost(capabilities: capable)
+  let change = { @Sendable (client: Client) in
+    if method == "start" {
+      _ = try await client.call(.start(project: "/a", text: "secret words"), as: Started.self, known: nil)
+    } else {
+      try await send(client, "secret words")
+    }
+  }
+  // The first app is ended while it waits: its request is written and never answered to it.
+  let ended = host.client(operations: file)
+  let lost = Task { try await change(ended) }
+  let first = await host.request(0)
+  let kept = try String(contentsOf: file, encoding: .utf8)
+  #expect(kept.contains(try #require(first.operation)) && !kept.contains("secret words"))
+
+  let opened = host.client(operations: file)
+  let retry = Task { try await change(opened) }
+  let again = await host.request(1)
+  #expect(again.operation == first.operation)
+  host.answer(again, started)
+  try await retry.value
+  // Settled, so nothing is left to ask about.
+  #expect(!(try String(contentsOf: file, encoding: .utf8)).contains(try #require(first.operation)))
+  host.answer(first, started)
+  try await lost.value
+}
+
+@Test(.timeLimit(.minutes(1))) func theSameMessageAskedTwiceAtOnceIsSentOnce() async throws {
+  let host = FakeHost(capabilities: capable)
+  let client = host.client()
+  let first = Task { try await send(client) }
+  let message = await host.request(0)
+  let second = Task { try await send(client) }
+  try await Task.sleep(for: .milliseconds(50))
+  host.answer(message)
+  try await first.value
+  try await second.value
+  #expect(host.sent.count == 1)
+}
+
+@Test(.timeLimit(.minutes(1))) func theSameMessageAfterAnotherOneIsMeantAgain() async throws {
+  let host = FakeHost(capabilities: capable)
+  let client = host.client()
+  var work: [Task<Void, Error>] = []
+  for text in ["a", "b", "a"] {
+    work.append(Task { try await send(client, text) })
+    // Each is in its place before the next is asked.
+    try await Task.sleep(for: .milliseconds(30))
+  }
+  var operations: [String?] = []
+  for number in 0..<3 {
+    let message = await host.request(number)
+    operations.append(message.operation)
+    host.answer(message)
+  }
+  for task in work { try await task.value }
+  #expect(Set(operations).count == 3)
 }

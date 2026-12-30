@@ -9,6 +9,7 @@ use crate::remote_automations;
 use crate::remote_extensions;
 use crate::remote_projects;
 use crate::remote_terminals;
+use crate::remote_uploads;
 use crate::remote_views;
 use crate::strings::{tr, trf};
 use futures::{
@@ -24,9 +25,6 @@ use std::{
 };
 use ws_conversation::Status;
 use ws_remote::{local_hosts, pairing_link, Call, Identity, Method, Server, Signal, DEFAULT_PORT};
-
-/// The most conversations listed on the phone, newest first.
-const THREADS: usize = 200;
 
 /// The pixels of one square of the QR code's picture.
 const MODULE: u32 = 6;
@@ -181,9 +179,15 @@ pub fn enable_remote_access(cx: &mut App) {
           crate::remote_previews::attach(thread, text, image, call.reply.clone(), cx);
           return None;
         }
+        // Attached files are moved off the interface thread too, and the call is answered once the message is delivered.
+        if let Method::Submit { place, text, uploads, references, choice } = call.method {
+          remote_uploads::submit(remote_uploads::Message { place, text, choice }, uploads, references, call.reply.clone(), cx);
+          return None;
+        }
         writes_notes = remote_extensions::writes_notes(&call.method);
         // Reading the disk can take long, so it is only prepared here and done off the interface thread.
-        Some(match crate::remote_language::job(&call.method, &call.cancel, cx).or_else(|| remote_views::job(&call.method, cx)) {
+        let language = crate::remote_language::job(&call.method, &call.cancel, cx);
+        Some(match language.or_else(|| remote_views::job(&call.method, cx)).or_else(|| remote_uploads::job(&call.method)) {
           Some(job) => Outcome::Later(job),
           None => Outcome::Now(run(call.method, cx)),
         })
@@ -218,7 +222,11 @@ pub fn answer_remote(method: Method, cx: &mut App) -> Result<Value, String> {
   // Work that a connection would take off the interface thread is done at once, so that the caller has its answer.
   let writes_notes = remote_extensions::writes_notes(&method);
   let language = crate::remote_language::job(&method, &ws_remote::Cancel::default(), cx);
-  let Some(job) = language.or_else(|| remote_views::job(&method, cx)) else { return run(method, cx) };
+  if let Method::Submit { place, text, uploads, references, choice } = method {
+    return remote_uploads::submit_now(remote_uploads::Message { place, text, choice }, uploads, references, cx);
+  }
+  let job = language.or_else(|| remote_views::job(&method, cx)).or_else(|| remote_uploads::job(&method));
+  let Some(job) = job else { return run(method, cx) };
   let answer = job.and_then(|job| job());
   if writes_notes {
     remote_extensions::notes_changed(cx);
@@ -273,6 +281,8 @@ fn restart(cx: &mut App) {
   remote.pairing = None;
   remote.error = None;
   remote.watches.clear();
+  // Uploads that wait belong to connections that are now closed.
+  ws_remote::clear_uploads(&remote_uploads::folder());
   // Clones a phone started stop with the service that started them.
   remote_projects::cancel_all(cx);
   // So do the language servers of phones.
@@ -355,8 +365,8 @@ fn told_status(chat: &Chat, summary: &mut Value) {
   }
 }
 
-/// The listed projects and conversations.
-fn overview(cx: &App) -> Value {
+/// A line for every conversation there is to follow, in no particular order.
+fn listed(cx: &App) -> Vec<Value> {
   let mut threads: BTreeMap<String, (u64, bool, Value)> = BTreeMap::new();
   for (chat, project) in host::conversations(cx) {
     let shown = chat.read(cx);
@@ -373,11 +383,17 @@ fn overview(cx: &App) -> Value {
       threads.insert(conversation.id.clone(), (rank.0, rank.1, summary));
     }
   }
-  let mut threads: Vec<(u64, bool, Value)> = threads.into_values().collect();
-  threads.sort_by_key(|(updated, ..)| std::cmp::Reverse(*updated));
-  threads.truncate(THREADS);
-  let threads: Vec<Value> = threads.into_iter().map(|(.., summary)| summary).collect();
+  threads.into_values().map(|(.., summary)| summary).collect()
+}
+
+/// The listed projects and the newest conversations.
+fn overview(cx: &App) -> Value {
+  let (threads, older) = ws_remote::first_page(listed(cx));
   let mut overview = ws_remote::overview(host::projects(cx), threads);
+  // Named only when conversations are left out, which the phone then asks for a page at a time.
+  if let Some(older) = older {
+    overview["older"] = json!(older);
+  }
   // The phone offers what the running extensions add.
   overview["extensions"] = json!(crate::extensions::active_ids(cx));
   overview
@@ -388,13 +404,28 @@ fn run(method: Method, cx: &mut App) -> Result<Value, String> {
   let done = json!({});
   match method {
     Method::Overview => Ok(overview(cx)),
+    Method::Threads { before } => ws_remote::older_threads(listed(cx), &before).ok_or_else(|| tr("remoteGone").to_string()),
+    // Older entries are looked at, not read anew: the conversation stays unseen or seen as it was.
+    Method::Entries { thread, at, mark, before, limit } => {
+      let chat = host::find(&thread, cx)?.0;
+      Ok(ws_remote::entries(&chat.read(cx).conversation, at, &mark, before, limit))
+    }
+    Method::ToolOutput { thread, position, mark, offset } => {
+      let chat = host::find(&thread, cx)?.0;
+      ws_remote::tool_output(&chat.read(cx).conversation, position, &mark, offset).ok_or_else(|| tr("remoteGone").to_string())
+    }
     Method::Thread { thread } | Method::Watch { thread } => {
       let (chat, project) = host::find(&thread, cx)?;
       chat.update(cx, |chat, cx| chat.remote_seen(cx));
       let chat = chat.read(cx);
       let title = readable_title(&chat.conversation.title);
-      let mut detail = ws_remote::detail(&chat.conversation, &title, &chat.later, &project);
+      let mut detail = ws_remote::detail(&chat.conversation, &title, &chat.later.texts(), &project);
       told_status(chat, &mut detail["summary"]);
+      // Named, so that the phone can change one of them; an earlier phone reads the plain texts beside this.
+      detail["queue"] = json!(chat.later.entries());
+      if chat.conversation.archived {
+        detail["summary"]["archived"] = true.into();
+      }
       Ok(detail)
     }
     Method::Send { thread, text } => {
@@ -408,6 +439,14 @@ fn run(method: Method, cx: &mut App) -> Result<Value, String> {
     Method::Reply { thread, request, answers } => {
       host::find(&thread, cx)?.0.update(cx, |chat, cx| chat.remote_reply(&request, &answers, cx)).map(|()| done)
     }
+    method @ (Method::Organize { .. }
+    | Method::EditQueued { .. }
+    | Method::CancelQueued { .. }
+    | Method::Regenerate { .. }
+    | Method::Branch { .. }
+    | Method::Lineage { .. }) => crate::remote_threads::run(method, cx),
+    // Taken by `remote_views::job`, since it reads every transcript.
+    Method::FindThreads { .. } => Err(tr("remoteGone").to_string()),
     Method::Stop { thread } => host::find(&thread, cx)?.0.update(cx, |chat, cx| chat.remote_stop(cx)).map(|()| done),
     Method::Favorite { project, favorite } => remote_projects::favorite(&project, favorite, cx).map(|()| done),
     Method::OpenProject { project } => remote_projects::open(&project, cx).map(|()| done),
@@ -468,9 +507,15 @@ fn run(method: Method, cx: &mut App) -> Result<Value, String> {
     Method::Devices | Method::Device { .. } | Method::Frame { .. } | Method::Touch { .. } => Err(tr("remoteNoDevices").to_string()),
     // The server answers the first two itself and a picture is taken before this is reached.
     Method::Previews | Method::Tunnel { .. } | Method::Attach { .. } => Err(tr("remoteNoFile").to_string()),
-    Method::Start { project, text } => {
+    // Taken by `remote_uploads` before this is reached.
+    Method::UploadBegin { .. } | Method::UploadChunk { .. } | Method::UploadCancel { .. } | Method::Submit { .. } => {
+      Err(tr("remoteNoFile").to_string())
+    }
+    // What the phone offers to pick from is read from the window that would start the conversation.
+    Method::StartOptions { project } => host::start_options(&project, cx).map(|options| json!(options)),
+    Method::Start { project, text, choice } => {
       let text = written(text)?;
-      let id = host::start(project, text, cx)?;
+      let id = host::start_chosen(project, text, choice, cx)?;
       Ok(json!({ "thread": id }))
     }
   }

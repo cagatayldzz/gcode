@@ -94,9 +94,17 @@ func appliesTheChangeTheComputerSends(newer: Bool) throws {
   var draft = AutomationDraft()
   (draft.name, draft.prompt, draft.project, draft.agent) = ("Nightly", "Check the build", "/sample", "assistant")
   draft.zone = "Europe/London"
+  let mark = "0123456789abcdef01234567"
   let requests: [Request] = [
+    .paged(.threads(before: "1700000000:thread-1")),
+    .paged(.entries(thread: "thread-1", at: 150, mark: mark, before: 150, limit: 150)),
+    .paged(.output(thread: "thread-1", position: 3, mark: mark, offset: 0)),
     .overview, .thread("thread-1"), .watch("thread-1"), .send(thread: "thread-1", text: "Go on"),
-    .start(project: "/sample", text: "Look around"), .input(thread: "thread-1", request: "permission-1"),
+    .start(project: "/sample", text: "Look around"), .startOptions(project: "/sample"),
+    .start(
+      project: "/sample", text: "Look around",
+      choice: StartChoice(assistant: "assistant", account: "second", model: "Small", mode: "Ask")),
+    .input(thread: "thread-1", request: "permission-1"),
     .answer(thread: "thread-1", request: "permission-1", decision: .allow, revision: "abc"),
     .reply(thread: "thread-1", request: "question-1", answers: [(question: "Which?", answer: "A")]), .stop(thread: "thread-1"),
     .folder(.project("/sample"), path: ""), .file(.thread("thread-1"), path: "README.md"), .git(.project("/sample")),
@@ -128,6 +136,15 @@ func appliesTheChangeTheComputerSends(newer: Bool) throws {
     .terminal(.close(TerminalRef(project: "/sample", id: "1"))),
     .terminal(.type(TerminalRef(project: "/sample", id: "1"), Typed(text: "ls", key: "enter"))),
     .terminal(.console(TerminalRef(project: "/sample", id: "1"), history: 200, size: ConsoleSize(columns: 48, lines: 30))),
+    .organizing(.organize(thread: "thread-1", pinned: true, archived: false)),
+    .organizing(.find(query: "build", archived: true)), .organizing(.lineage(thread: "thread-1")),
+    .organizing(.editQueued(thread: "thread-1", id: "q1", text: "Then test")),
+    .organizing(.cancelQueued(thread: "thread-1", id: "q1")),
+    .organizing(.regenerate(thread: "thread-1", position: 0, at: 1_700_000_000)),
+    .organizing(.branch(thread: "thread-1", text: "Try another way")),
+    .upload(.begin(upload: "u1", name: "shot.png", size: 3)), .upload(.chunk(upload: "u1", offset: 0, data: Data([0x89, 0x50, 0x4E]))),
+    .upload(.cancel(upload: "u1")),
+    .upload(.submit(.thread("thread-1"), text: "Look", uploads: ["u1"], references: ["src/a.rs"], choice: nil)),
   ]
   let expected = try #require(try fixtures()["requests"] as? [[String: Any]])
   #expect(requests.count == expected.count)

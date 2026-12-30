@@ -9,8 +9,9 @@ struct ThreadView: View {
   @Environment(Session.self) private var session
   @Environment(\.scenePhase) private var phase
   @State private var feed = ThreadFeed()
-  @State private var text = ""
   @State private var sending = false
+  /// The sheet that is open over the conversation.
+  @State private var sheet: ThreadSheet?
   /// Set when the notification that led here asked about something that has been answered since.
   @State private var answeredAlready = false
   /// Whether the end of the transcript is on screen, which is when new text is followed.
@@ -19,6 +20,8 @@ struct ThreadView: View {
   private static let end = "end"
 
   private var detail: ThreadDetail? { feed.detail }
+
+  private var draft: ComposerDraft { model.composers.draft(of: thread, pin: session.pairing.pin) }
 
   var body: some View {
     ScrollViewReader { proxy in
@@ -39,7 +42,7 @@ struct ThreadView: View {
               .accessibilityLabel("Branch \(branch)")
           }
           if let detail {
-            content(detail)
+            content(detail, proxy)
           }
           Color.clear.frame(height: 1).id(Self.end)
             .onAppear { atEnd = true }
@@ -61,12 +64,20 @@ struct ThreadView: View {
     }
     .navigationTitle(detail?.summary.title ?? "")
     .navigationBarTitleDisplayMode(.inline)
-    // The draft stays with the conversation. It is handed over when the screen is left, so that typing redraws nothing else.
-    .onAppear {
-      if text.isEmpty { text = model.navigation.draft(of: thread) }
+    .toolbar {
+      if let detail {
+        ThreadMenu(detail: detail, sheet: $sheet) { await look() }
+      }
     }
-    .onDisappear { keepDraft() }
-    .onChange(of: phase) { keepDraft() }
+    .sheet(item: $sheet) { ThreadSheetView(sheet: $0, thread: thread) { await look() } }
+    // The draft stays with the conversation. It is written shortly after typing pauses, and when the screen is left.
+    .onAppear { adoptEarlierDraft() }
+    .task(id: draft.text) {
+      try? await Task.sleep(for: .milliseconds(300))
+      if !Task.isCancelled { draft.keep() }
+    }
+    .onDisappear { draft.keep() }
+    .onChange(of: phase) { draft.keep() }
     // Follows the reply as it is written, only while this conversation is on screen and the app is in front.
     .task(id: phase) {
       if phase == .active { await session.follow(thread, into: feed) }
@@ -74,8 +85,15 @@ struct ThreadView: View {
     .task(id: model.route) { await arrive() }
   }
 
-  private func keepDraft() {
-    model.navigation.setDraft(text, of: thread)
+  /// Takes over a draft that an earlier version of the app kept with the navigation.
+  private func adoptEarlierDraft() {
+    let earlier = model.navigation.draft(of: thread)
+    guard !earlier.isEmpty else { return }
+    if draft.text.isEmpty {
+      draft.text = earlier
+      draft.keep()
+    }
+    model.navigation.setDraft("", of: thread)
     model.keepNavigation()
   }
 
@@ -97,11 +115,28 @@ struct ThreadView: View {
   }
 
   @ViewBuilder
-  private func content(_ detail: ThreadDetail) -> some View {
-    if detail.earlier > 0 {
-      Text("\(detail.earlier) earlier entries are on your computer.").font(.caption).foregroundStyle(.secondary)
+  private func content(_ detail: ThreadDetail, _ proxy: ScrollViewProxy) -> some View {
+    let history = feed.history
+    if !session.supports(.entries) {
+      if detail.earlier > 0 {
+        Text("\(detail.earlier) earlier entries are on your computer.").font(.caption).foregroundStyle(.secondary)
+      }
+    } else if let request = history.older(thread: thread, detail) {
+      LoadButton("Load earlier entries") {
+        let first = history.items.first?.position ?? detail.items.first?.position
+        await session.load(request, into: feed)
+        // What was at the top stays there, with the new entries above it.
+        if let first { proxy.scrollTo(first, anchor: .top) }
+      }
     }
-    ForEach(detail.items) { ItemView(item: $0) }
+    // One list for both, so that an entry which moves into the history stays the same view. Positions tell entries apart.
+    ForEach(history.items + detail.items) { item in
+      if item.position == detail.earlier, session.supports(.entries), let request = history.newer(thread: thread, detail) {
+        LoadButton("Load the entries in between") { await session.load(request, into: feed) }
+      }
+      ItemView(item: item, thread: thread)
+        .modifier(TranscriptActions(item: item, thread: thread, working: detail.working, draft: draft, sheet: $sheet) { await look() })
+    }
     if !detail.writing.isEmpty {
       MarkdownText(detail.writing)
     } else if detail.working && detail.requests.isEmpty {
@@ -116,9 +151,7 @@ struct ThreadView: View {
     ForEach(detail.requests) { request in
       RequestCard(thread: thread, request: request) { await look() }
     }
-    ForEach(Array(detail.queued.enumerated()), id: \.offset) { _, message in
-      Label(message, systemImage: "clock").font(.footnote).foregroundStyle(.secondary)
-    }
+    QueuedMessages(thread: thread, detail: detail, sheet: $sheet) { await look() }
   }
 
   private var composer: some View {
@@ -129,6 +162,7 @@ struct ThreadView: View {
       if detail?.working == true && !session.supports(.stop) {
         UnsupportedNote("stop a turn")
       }
+      AttachmentList(place: .thread(thread))
       input
     }
     .padding(.horizontal)
@@ -137,8 +171,13 @@ struct ThreadView: View {
   }
 
   private var input: some View {
-    HStack(alignment: .bottom, spacing: 8) {
-      TextField(detail?.working == true ? "Message for after this turn" : "Message", text: $text, axis: .vertical)
+    @Bindable var draft = draft
+    return HStack(alignment: .bottom, spacing: 8) {
+      if session.supports(.send) && session.supports(.submit) {
+        AttachButton(place: .thread(thread))
+          .font(.title2)
+      }
+      TextField(detail?.working == true ? "Message for after this turn" : "Message", text: $draft.text, axis: .vertical)
         .lineLimit(1...6)
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
@@ -158,21 +197,35 @@ struct ThreadView: View {
           .font(.title)
           .labelStyle(.iconOnly)
           .keyboardShortcut(.return, modifiers: .command)
-          .disabled(sending || detail == nil || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+          // Files go once all of them have arrived; with them the words may be left out.
+          .disabled(sending || detail == nil || !tray.ready || (tray.isEmpty && draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
       }
     }
   }
 
+  private var tray: AttachmentTray { session.tray(for: .thread(thread)) }
+
+  /// Sends the words alone, or with the files that were added to them.
+  private func deliver(_ message: String) async -> Bool {
+    guard !tray.isEmpty else { return await session.perform(.send(thread: thread, text: message)) }
+    do {
+      _ = try await tray.submit(to: .thread(thread), text: message, session: session)
+      return true
+    } catch {
+      session.failure = error.localizedDescription
+      return false
+    }
+  }
+
   private func send() {
-    let message = text
+    // Held on to, so that an answer arriving after the screen was left still updates this conversation's draft.
+    let draft = draft
+    let message = draft.text
     sending = true
     Task {
-      // The text stays in the field when it could not be sent.
-      if await session.perform(.send(thread: thread, text: message)) {
-        if text == message {
-          text = ""
-          keepDraft()
-        }
+      // The text and the files stay when they could not be sent; what was typed meanwhile stays either way.
+      if await deliver(message) {
+        draft.sent(message)
         atEnd = true
       }
       sending = false

@@ -8,7 +8,10 @@ use crate::remote::RemoteAccess;
 use crate::strings::tr;
 use crate::workspace::Workspace;
 use gpui_kit::*;
-use std::{collections::BTreeMap, path::PathBuf};
+use std::{
+  collections::BTreeMap,
+  path::{Path, PathBuf},
+};
 
 /// The windows of the application with their workspaces. A window that is being updated cannot be read and is left out.
 pub(crate) fn windows(cx: &App) -> Vec<(AnyWindowHandle, Entity<Workspace>)> {
@@ -51,13 +54,29 @@ pub(crate) fn find(id: &str, cx: &App) -> Result<(Entity<Chat>, String), String>
     .ok_or_else(|| tr("remoteGone").to_string())
 }
 
-/// Starts a conversation in a listed project and returns its id. A phone never names a folder of its own.
+/// The first window that lists the project, with its workspace. A phone never names a folder of its own.
+fn listing(project: &str, cx: &App) -> Result<(AnyWindowHandle, Entity<Workspace>), String> {
+  let listed = |workspace: &Entity<Workspace>| workspace.read(cx).remote_projects().iter().any(|(path, _)| path == project);
+  windows(cx).into_iter().find(|(_, workspace)| listed(workspace)).ok_or_else(|| tr("remoteNoProject").to_string())
+}
+
+/// What a conversation in a listed project can be started with.
+pub(crate) fn start_options(project: &str, cx: &mut App) -> Result<ws_remote::StartOptions, String> {
+  let (_, workspace) = listing(project, cx)?;
+  Ok(workspace.update(cx, |this, cx| this.remote_start_options(Path::new(project), cx)))
+}
+
+/// Starts a conversation in a listed project with what the settings say and returns its id.
 pub(crate) fn start(project: String, message: String, cx: &mut App) -> Result<String, String> {
-  let gone = || tr("remoteNoProject").to_string();
-  let listed = |workspace: &Entity<Workspace>| workspace.read(cx).remote_projects().iter().any(|(path, _)| *path == project);
-  let (window, workspace) = windows(cx).into_iter().find(|(_, workspace)| listed(workspace)).ok_or_else(gone)?;
-  let started = window.update(cx, |_, window, cx| workspace.update(cx, |this, cx| this.remote_start(PathBuf::from(project), message, window, cx)));
-  started.map_err(|_| gone())?
+  start_chosen(project, message, None, cx)
+}
+
+/// The same with what the phone picked; without a choice the settings are used.
+pub(crate) fn start_chosen(project: String, message: String, choice: Option<ws_remote::StartChoice>, cx: &mut App) -> Result<String, String> {
+  let (window, workspace) = listing(&project, cx)?;
+  let started =
+    window.update(cx, |_, window, cx| workspace.update(cx, |this, cx| this.remote_start(PathBuf::from(project), message, choice, window, cx)));
+  started.map_err(|_| tr("remoteNoProject").to_string())?
 }
 
 /// Closes a window on the user's request. While phones are served, the last one is hidden and keeps what it owns; switching

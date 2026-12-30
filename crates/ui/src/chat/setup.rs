@@ -122,7 +122,7 @@ impl Chat {
       _frame: None,
       project: None,
       commands: Vec::new(),
-      later: Vec::new(),
+      later: Default::default(),
       stop: Stop::No,
       picks: HashSet::new(),
       program_version: 0,

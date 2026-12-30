@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 use ws_conversation::{Conversation, Item, Request, Status, PLAN_TOOL, QUESTION_TOOL};
 use ws_storage::{Automation, RunOutcome};
 
-/// The most entries of a transcript sent to the phone; earlier ones stay on the computer.
+/// The most entries of a transcript sent with every look; earlier ones are asked for a page at a time.
 const ITEMS: usize = 150;
 
 /// The most characters of a tool step's summary or output sent to the phone, so that a long one does not slow every look.
@@ -88,16 +88,23 @@ fn request_value(request: &Request) -> Value {
 }
 
 /// An entry of the transcript, shortened where it can be long.
-fn item_value(position: usize, item: &Item) -> Value {
+pub(crate) fn item_value(position: usize, item: &Item) -> Value {
   let mut item = item.clone();
+  // Told to the phone, which then offers to load the whole of it.
+  let mut cut = false;
   if let Item::Tool { summary, output, .. } = &mut item {
-    *summary = shortened(summary, DETAIL);
-    if let Some(output) = output {
-      *output = shortened(output, DETAIL);
+    for text in std::iter::once(summary).chain(output) {
+      if text.chars().nth(DETAIL).is_some() {
+        cut = true;
+        *text = shortened(text, DETAIL);
+      }
     }
   }
   let mut value = serde_json::to_value(item).unwrap_or_default();
   value["position"] = position.into();
+  if cut {
+    value["cut"] = true.into();
+  }
   value
 }
 

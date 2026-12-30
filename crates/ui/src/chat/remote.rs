@@ -31,6 +31,31 @@ impl Chat {
       self.send_answers(&id, Some(&message), cx);
       return Ok(());
     }
+    self.remote_may_send(cx)?;
+    self.stick_to_end();
+    self.deliver(message, cx);
+    Ok(())
+  }
+
+  /// Asks the message at `position` again, as *Try again* does. `at` is the time the phone saw it with, so that a transcript that
+  /// moved on does not send another one.
+  pub(crate) fn remote_regenerate(&mut self, position: usize, at: u64, cx: &mut Context<Self>) -> Result<(), String> {
+    let text = match self.conversation.items.get(position) {
+      Some(Item::User { text, at: said }) if *said == at => text.clone(),
+      _ => return Err(tr("remoteMessageGone").to_string()),
+    };
+    if self.conversation.working {
+      return Err(tr("remoteBusy").to_string());
+    }
+    self.remote_may_send(cx)?;
+    self.stick_to_end();
+    self.take_up_choices(cx);
+    self.send(text, cx);
+    Ok(())
+  }
+
+  /// Why nothing can be sent from the phone now, if something stands in the way.
+  fn remote_may_send(&self, cx: &App) -> Result<(), String> {
     // `send` would put the message into the box of this window, where the phone's user cannot see it.
     let elsewhere = self.works_elsewhere() || (self.process.is_none() && self.relay_folder(cx).is_some_and(|folder| busy_elsewhere(&folder)));
     if elsewhere {
@@ -40,14 +65,18 @@ impl Chat {
     if self.process.is_none() && self.permission_needed(cx).is_some() {
       return Err(tr("remoteNeedsPermission").to_string());
     }
-    self.stick_to_end();
-    self.deliver(message, cx);
     Ok(())
   }
 
   /// Sends a picture from the phone with the words about it, in the same way as a typed message.
   pub(crate) fn remote_attach(&mut self, text: &str, picture: PathBuf, cx: &mut Context<Self>) -> Result<(), String> {
     let message = with_attachments(text.trim().to_string(), &[picture], &self.conversation.folder);
+    self.remote_send(message, cx)
+  }
+
+  /// Sends a message with the files the phone attached to it, in the same way as a typed message.
+  pub(crate) fn remote_files(&mut self, text: &str, files: &[PathBuf], cx: &mut Context<Self>) -> Result<(), String> {
+    let message = with_attachments(text.trim().to_string(), files, &self.conversation.folder);
     self.remote_send(message, cx)
   }
 

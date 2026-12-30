@@ -27,6 +27,8 @@ mod language;
 mod manage;
 // What phones asked to be changed, so that nothing is done twice.
 mod operations;
+// Older lines of the list, older entries of a transcript and whole tool output.
+mod pages;
 mod pairing;
 // A picture the phone sends with a message.
 mod picture;
@@ -38,6 +40,10 @@ mod protocol;
 mod review;
 mod server;
 mod signal;
+// What a new conversation can be started with, and the check of what was picked.
+mod start;
+// Files a phone attaches to a message, sent in pieces.
+mod upload;
 mod wire;
 
 pub use browse::{file, folder, git_state, BrowseError, FILE_LIMIT, FOLDER_LIMIT};
@@ -53,6 +59,7 @@ pub use hosting::hosted;
 pub use identity::{Identity, DEFAULT_PORT};
 pub use language::{LanguageContext, LanguageError, Languages, PlanInfo};
 pub use manage::{apply_change, plan_change, slot, ChangeError, FileChange};
+pub use pages::{entries, first_page, mark, older_threads, tool_output, ENTRY_PAGE, OUTPUT_PIECE, OVERVIEW_THREADS, THREAD_PAGE};
 pub use pairing::{local_hosts, pairing_link};
 pub use picture::{save_picture, PICTURE_LIMIT};
 pub use preview::{Previews, TUNNELS};
@@ -64,4 +71,8 @@ pub use protocol::{
 pub use review::{Refusal, Review, PREVIEW_LIMIT, REVIEW_LIMIT};
 pub use server::Server;
 pub use signal::{Cancel, Signal};
+pub use start::{StartAccount, StartAssistant, StartChoice, StartMode, StartModel, StartOptions, StartPart, StartRefusal};
+pub use upload::{
+  append_upload, begin_upload, cancel_upload, claim_uploads, clear_uploads, referenced_files, Claimed, ATTACHMENT_LIMIT, UPLOAD_CHUNK, UPLOAD_LIMIT,
+};
 pub use wire::{automation, automations, detail, overview, review_of, status_name, summary};

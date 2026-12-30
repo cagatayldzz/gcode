@@ -108,11 +108,15 @@ mod remote_files;
 mod remote_language;
 mod remote_projects;
 mod remote_summary;
+// Organizing conversations from a paired phone.
+mod remote_threads;
 // The terminals a paired phone views, opens and types into.
 mod remote_terminals;
 mod remote_views;
 // Development servers offered to the paired phone and the pictures it sends.
 mod remote_previews;
+// The files a phone attaches to a message.
+mod remote_uploads;
 pub use remote::{answer_remote, enable_remote_access};
 mod shortcut_editor;
 pub mod strings;

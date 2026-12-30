@@ -285,6 +285,9 @@
     ]
   },
   "requests": [
+    { "id": 1, "method": "threads", "before": "1700000000:thread-1" },
+    { "id": 1, "method": "entries", "thread": "thread-1", "at": 150, "mark": "0123456789abcdef01234567", "before": 150, "limit": 150 },
+    { "id": 1, "method": "tool_output", "thread": "thread-1", "position": 3, "mark": "0123456789abcdef01234567", "offset": 0 },
     {
       "id": 1,
       "method": "overview"
@@ -311,6 +314,8 @@
       "project": "/sample",
       "text": "Look around"
     },
+    { "id": 1, "method": "start_options", "project": "/sample" },
+    { "id": 1, "method": "start", "project": "/sample", "text": "Look around", "choice": { "assistant": "assistant", "account": "second", "model": "Small", "mode": "Ask" } },
     {
       "id": 1,
       "method": "input",
@@ -459,7 +464,18 @@
     {"id": 1, "method": "open_shell", "project": "/sample", "request": "r1", "kind": "task", "task": "make:test"},
     {"id": 1, "method": "close_shell", "project": "/sample", "terminal": "1"},
     {"id": 1, "method": "shell_input", "project": "/sample", "terminal": "1", "text": "ls", "key": "enter"},
-    {"id": 1, "method": "console", "project": "/sample", "terminal": "1", "history": 200, "columns": 48, "lines": 30}
+    {"id": 1, "method": "console", "project": "/sample", "terminal": "1", "history": 200, "columns": 48, "lines": 30},
+    {"id": 1, "method": "organize", "thread": "thread-1", "pinned": true, "archived": false},
+    {"id": 1, "method": "find_threads", "query": "build", "archived": true},
+    {"id": 1, "method": "lineage", "thread": "thread-1"},
+    {"id": 1, "method": "edit_queued", "thread": "thread-1", "message": "q1", "text": "Then test"},
+    {"id": 1, "method": "cancel_queued", "thread": "thread-1", "message": "q1"},
+    {"id": 1, "method": "regenerate", "thread": "thread-1", "position": 0, "at": 1700000000},
+    {"id": 1, "method": "branch", "thread": "thread-1", "text": "Try another way"},
+    {"id": 1, "method": "upload_begin", "upload": "u1", "name": "shot.png", "size": 3},
+    {"id": 1, "method": "upload_chunk", "upload": "u1", "offset": 0, "data": "iVBO"},
+    {"id": 1, "method": "upload_cancel", "upload": "u1"},
+    {"id": 1, "method": "submit", "thread": "thread-1", "text": "Look", "uploads": ["u1"], "references": ["src/a.rs"]}
   ],
   "usage": {
     "profile": {

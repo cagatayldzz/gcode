@@ -8,6 +8,9 @@ struct ThreadListView: View {
   @State private var query = ""
   @State private var settings = false
   @State private var projects = false
+  @State private var archive = false
+  /// What the computer found for the search beyond the listed conversations.
+  @State private var found: FoundThreads?
 
   var body: some View {
     @Bindable var model = model
@@ -23,23 +26,47 @@ struct ThreadListView: View {
           Section(group.title) {
             ForEach(group.threads) { thread in
               NavigationLink(value: thread.id) { ThreadRow(thread: thread) }
+                .modifier(OrganizeRow(thread: thread))
             }
           }
+        }
+        FoundSection(found: found, listed: groups.flatMap(\.threads))
+        if session.supports(.threads) && session.older.next(after: session.overview) != nil {
+          LoadButton("Load older conversations") { await session.loadOlderThreads() }
+        } else if session.older.isFull {
+          Text("Still older conversations are on your computer.").font(.footnote).foregroundStyle(.secondary)
         }
       }
       .overlay {
         if session.overview == nil && session.problem == nil {
           ProgressView("Connecting…")
-        } else if session.overview != nil && groups.isEmpty {
+        } else if session.overview != nil && groups.isEmpty && found?.threads.isEmpty != false {
           ContentUnavailableView(query.isEmpty ? "No conversations" : "Nothing found", systemImage: "bubble.left.and.bubble.right")
         }
       }
       .navigationTitle(appName)
       .searchable(text: $query)
-      .refreshable { await session.refresh() }
+      // Asked once typing pauses; the list itself already filters what it holds.
+      .task(id: query) {
+        found = nil
+        guard !query.isEmpty, session.supports(.findThreads) else { return }
+        try? await Task.sleep(for: .milliseconds(400))
+        guard !Task.isCancelled else { return }
+        found = try? await session.read(.organizing(.find(query: query, archived: true)), as: FoundThreads.self)?.value
+      }
+      .refreshable {
+        // Older pages are not asked for again by themselves, so pulling starts them over.
+        session.forgetOlderThreads()
+        await session.refresh()
+      }
       .toolbar {
         ToolbarItem(placement: .topBarLeading) {
           Button("Settings", systemImage: "gearshape") { settings = true }
+        }
+        if session.supports(.findThreads) {
+          ToolbarItem(placement: .topBarLeading) {
+            Button("Archived", systemImage: "archivebox") { archive = true }
+          }
         }
         if session.supports(.projects) {
           ToolbarItem(placement: .topBarTrailing) {
@@ -55,15 +82,16 @@ struct ThreadListView: View {
       }
       .sheet(isPresented: $settings) { SettingsView() }
       .sheet(isPresented: $projects) { ProjectsView() }
+      .sheet(isPresented: $archive) { ArchiveView() }
     } detail: { thread in
       ThreadView(thread: thread)
     }
     // A notification leads to its conversation, past the settings.
-    .onChange(of: model.route) { (settings, projects) = (false, false) }
+    .onChange(of: model.route) { (settings, projects, archive) = (false, false, false) }
   }
 
   private var groups: [(title: String, threads: [ThreadSummary])] {
-    let all = (session.overview?.threads ?? []).filter {
+    let all = session.threads.filter {
       query.isEmpty || $0.title.localizedCaseInsensitiveContains(query) || $0.project.localizedCaseInsensitiveContains(query)
     }
     let pinned = all.filter { $0.pinned && !$0.status.needsUser }

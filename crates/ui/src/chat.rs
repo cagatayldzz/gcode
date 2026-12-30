@@ -15,6 +15,7 @@ mod header;
 mod inline_edit;
 mod outline;
 mod process;
+mod queue;
 mod remote;
 pub(crate) use remote::TextStreamed;
 mod requests;
@@ -241,7 +242,7 @@ pub(crate) struct Chat {
   commands: Vec<Command>,
   /// Messages written while the assistant was at work, sent one at a time after each turn that completes. After a turn that was
   /// stopped or failed they are held until the user sends or discards them.
-  pub(crate) later: Vec<String>,
+  pub(crate) later: queue::Queue,
   /// Whether the user asked the running turn to stop, which decides if the queue goes on after it.
   stop: Stop,
   /// The options picked for the questions of a request, by request and question.
@@ -402,7 +403,7 @@ impl Chat {
 
   /// The bytes of messages and assistant events that wait, for the resource census.
   pub(crate) fn queued_bytes(&self) -> usize {
-    let messages: usize = self.queued.iter().chain(&self.later).map(String::len).sum();
+    let messages: usize = self.queued.iter().chain(self.later.iter()).map(String::len).sum();
     messages + self.process.as_ref().map_or(0, Process::queued_bytes)
   }
 
@@ -547,6 +548,8 @@ impl Chat {
   fn pick_model(&mut self, agent: String, name: Option<String>, cx: &mut Context<Self>) {
     let switches = agent != self.next_agent(cx);
     if switches {
+      // Picking another assistant also ends keeping the one it was started with.
+      self.conversation.kept_from = None;
       // Reasoning and modes belong to one assistant, so what was picked for the other one goes.
       self.picked = Picked::default();
       cx.emit(ChatEvent::UseAssistant(agent.clone()));

@@ -95,6 +95,7 @@ pub(crate) fn job(method: &Method, cx: &mut App) -> Option<Result<Job, String>> 
     Method::Settings { profile } => crate::remote_summary::settings(profile.as_deref(), cx),
     Method::Devices | Method::Device { .. } | Method::Frame { .. } | Method::Touch { .. } => devices(method.clone(), cx),
     Method::Projects => crate::remote_projects::overview(cx),
+    Method::FindThreads { query, archived } => crate::remote_threads::find(query, *archived, cx),
     Method::Shells { .. } | Method::OpenShell { .. } | Method::CloseShell { .. } | Method::ShellInput { .. } | Method::Console { .. } => {
       crate::remote_terminals::job(method, cx)
     }

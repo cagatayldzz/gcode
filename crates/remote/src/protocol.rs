@@ -7,7 +7,7 @@
 //! After `watch` the connection only carries the computer's lines: the conversation, then each `change` to it, and a `ping` while
 //! there is none.
 
-use crate::{Cancel, Edit, FileChange, Reviewed, SearchQuery, Signal};
+use crate::{Cancel, Edit, FileChange, Reviewed, SearchQuery, Signal, StartChoice};
 use serde::Deserialize;
 use serde_json::Value;
 use std::sync::mpsc::Sender;
@@ -27,6 +27,7 @@ pub const CAPABILITIES: &[&str] = &[
   "watch",
   "send",
   "start",
+  "start_options",
   "input",
   "answer",
   "reply",
@@ -93,6 +94,20 @@ pub const CAPABILITIES: &[&str] = &[
   "replace",
   "plan_change",
   "change_file",
+  "threads",
+  "entries",
+  "tool_output",
+  "organize",
+  "find_threads",
+  "lineage",
+  "edit_queued",
+  "cancel_queued",
+  "regenerate",
+  "branch",
+  "upload_begin",
+  "upload_chunk",
+  "upload_cancel",
+  "submit",
 ];
 
 /// What this computer does beyond answering methods, listed to the phone with them.
@@ -304,12 +319,28 @@ pub enum Method {
   Overview,
   /// One conversation with what waits for the user.
   Thread { thread: String },
+  /// The conversations listed after the cursor `before`, which the overview or an earlier page named.
+  Threads { before: String },
+  /// Up to `limit` entries of a conversation that end before the position `before`. `at` and `mark` name an entry the phone
+  /// holds, so that a transcript which was rewritten meanwhile is not mixed with what it has.
+  Entries { thread: String, at: usize, mark: String, before: usize, limit: usize },
+  /// The whole summary and output of the tool step at `position`, a piece from the character `offset` on.
+  #[serde(rename = "tool_output")]
+  ToolOutput { thread: String, position: usize, mark: String, offset: usize },
   /// The same, followed by what changes in it until the phone closes the connection.
   Watch { thread: String },
   /// A message for a conversation.
   Send { thread: String, text: String },
-  /// A new conversation in one of the listed projects.
-  Start { project: String, text: String },
+  /// A new conversation in one of the listed projects. Without a choice it starts with what the computer's settings say.
+  Start {
+    project: String,
+    text: String,
+    #[serde(default)]
+    choice: Option<StartChoice>,
+  },
+  /// What a new conversation in a listed project can be started with.
+  #[serde(rename = "start_options")]
+  StartOptions { project: String },
   /// The whole input of a waiting request, for one that was sent cut off.
   Input { thread: String, request: String },
   /// The decision about a permission request or a plan. Agreeing names the revision of the request that was reviewed.
@@ -324,6 +355,34 @@ pub enum Method {
   Reply { thread: String, request: String, answers: Vec<(String, String)> },
   /// Ends the running turn.
   Stop { thread: String },
+  /// Pins or unpins and archives or restores a conversation; what is absent stays.
+  Organize {
+    thread: String,
+    #[serde(default)]
+    pinned: Option<bool>,
+    #[serde(default)]
+    archived: Option<bool>,
+  },
+  /// Searches all conversations, archived ones when asked; without words it lists the archived ones.
+  #[serde(rename = "find_threads")]
+  FindThreads {
+    #[serde(default)]
+    query: String,
+    #[serde(default)]
+    archived: bool,
+  },
+  /// Where a conversation came from and what was branched off it.
+  Lineage { thread: String },
+  /// New words for a message that still waits in the queue.
+  #[serde(rename = "edit_queued")]
+  EditQueued { thread: String, message: String, text: String },
+  /// Takes a waiting message out of the queue.
+  #[serde(rename = "cancel_queued")]
+  CancelQueued { thread: String, message: String },
+  /// Sends the message at `position` again, while it is still the one said at `at`.
+  Regenerate { thread: String, position: usize, at: u64 },
+  /// Starts a new conversation that refers to this one.
+  Branch { thread: String, text: String },
   /// The entries of a folder; `path` is relative to the place, empty for the place itself.
   Folder {
     #[serde(flatten)]
@@ -396,6 +455,29 @@ pub enum Method {
   Tunnel { port: u16 },
   /// A message with a picture, such as an annotated screenshot; `image` is a JPEG or PNG in base64.
   Attach { thread: String, text: String, image: String },
+  /// Starts sending a file to attach, or asks how far an earlier try got. The phone names the upload.
+  #[serde(rename = "upload_begin")]
+  UploadBegin { upload: String, name: String, size: u64 },
+  /// The bytes of an upload from `offset` on, in base64.
+  #[serde(rename = "upload_chunk")]
+  UploadChunk { upload: String, offset: u64, data: String },
+  /// Removes an upload that will not be sent.
+  #[serde(rename = "upload_cancel")]
+  UploadCancel { upload: String },
+  /// A message with finished uploads and files of the place: for the conversation `thread`, or a new one in `project`, which
+  /// may name what it is started with.
+  Submit {
+    #[serde(flatten)]
+    place: Place,
+    text: String,
+    #[serde(default)]
+    uploads: Vec<String>,
+    /// Paths relative to the place.
+    #[serde(default)]
+    references: Vec<String>,
+    #[serde(default)]
+    choice: Option<StartChoice>,
+  },
   /// What the accounts of a profile have used: their limits now, and the tokens and cost of the last `days` days. Without a
   /// profile, the one the computer used last.
   Usage {

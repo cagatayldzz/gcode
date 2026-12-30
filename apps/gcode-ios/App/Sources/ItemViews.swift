@@ -4,6 +4,10 @@ import SwiftUI
 /// One entry of a transcript.
 struct ItemView: View {
   let item: Item
+  /// The conversation, whose computer is asked for what was sent cut off.
+  let thread: String
+
+  @Environment(Session.self) private var session
 
   var body: some View {
     switch item.kind {
@@ -23,6 +27,9 @@ struct ItemView: View {
     case .tool:
       DisclosureGroup {
         CodeBlock([item.summary, item.output].compactMap { $0 }.joined(separator: "\n\n"))
+        if item.cut == true && session.supports(.toolOutput) {
+          FullOutputButton(thread: thread, item: item)
+        }
       } label: {
         HStack(spacing: 6) {
           Image(systemName: item.failed == true ? "xmark.circle" : item.output == nil ? "circle.dotted" : "checkmark.circle")
