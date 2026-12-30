@@ -168,6 +168,7 @@ impl Workspace {
       ChatEvent::LimitReached => this.tell_limit_reached(chat, window, cx),
       ChatEvent::Approve => this.approve(chat.clone(), window, cx),
       ChatEvent::CloseSolved => this.close_solved_issues(chat.clone(), window, cx),
+      ChatEvent::OpenIssue(number) => this.open_solved_issue(chat, *number, window, cx),
       ChatEvent::Git(GitAction::Commit) => this.commit_conversation(chat.clone(), window, cx),
       ChatEvent::Git(GitAction::CommitPush) => this.commit_and_push(chat.clone(), window, cx),
       ChatEvent::Git(GitAction::PushTo) => this.ask_push_target(chat.clone(), window, cx),

@@ -96,6 +96,25 @@ impl Workspace {
     }
   }
 
+  /// Shows an issue's page in a tab of the browser.
+  pub(super) fn open_solved_issue(&mut self, chat: &Entity<Chat>, number: u64, window: &mut Window, cx: &mut Context<Self>) {
+    let folder = folder_of(&chat.read(cx).conversation);
+    let accounts = self.settings.read(cx).accounts.items.clone();
+    // The remote is read from the repository, off the interface thread.
+    let work = cx.background_executor().spawn(async move {
+      let repository = ws_hosting::web_repository(&ws_git::remote_url(&folder)?, &accounts)?;
+      Some(ws_hosting::issue_page(&repository, number))
+    });
+    cx.spawn_in(window, async move |this, cx| {
+      let page = work.await;
+      let _ = this.update_in(cx, |this, window, cx| match page {
+        Some(page) => this.open_browser(page, window, cx),
+        None => window.push_notification(crate::failure(tr("commonProjectNoRemote")), cx),
+      });
+    })
+    .detach();
+  }
+
   /// The user asked to close them. It still takes the work to be on the default branch of `origin`.
   pub(super) fn close_solved_issues(&mut self, chat: Entity<Chat>, window: &mut Window, cx: &mut Context<Self>) {
     let conversation = &chat.read(cx).conversation;

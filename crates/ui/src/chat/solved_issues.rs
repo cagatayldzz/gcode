@@ -2,7 +2,8 @@
 //! that names them, which shows where each stands.
 
 use super::*;
-use crate::strings::tr;
+use crate::strings::{tr, trf};
+use gpui_kit::component::{spinner::Spinner, StyledExt as _};
 use std::{collections::BTreeSet, rc::Rc};
 use ws_conversation::IssueReport;
 
@@ -116,55 +117,122 @@ impl Chat {
       return None;
     }
     let theme = cx.theme();
-    let (mut waiting, mut failed, mut error) = (false, false, None);
+    let (mut waiting, mut closing, mut closed) = (false, false, 0_usize);
+    // The refused issues by the reason given for each, so that every reason is told once and names its issues.
+    let mut failed: std::collections::BTreeMap<&str, Vec<String>> = Default::default();
     let marks: Vec<_> = all
       .iter()
       .map(|number| {
-        let (label, icon, color) = match reports.get(number) {
+        let name = SharedString::from(format!("#{number}"));
+        // The word for the state is in the tooltip; the chip itself stays short enough for a long list.
+        let (state, icon, color) = match reports.get(number) {
           None => {
             waiting = true;
             ("solvedIssuesWaiting", "icons/circle-dot.svg", theme.muted_foreground)
           }
-          Some(IssueReport::Due { .. }) => ("solvedIssuesClosing", "icons/circle-dot.svg", theme.warning),
-          Some(IssueReport::Closed { .. }) => ("viewClosed", "icons/circle-check.svg", theme.success),
-          Some(IssueReport::Failed { error: why, .. }) => {
-            failed = true;
-            error = Some(why.clone());
+          Some(IssueReport::Due { .. }) => {
+            closing = true;
+            ("solvedIssuesClosing", "", theme.warning)
+          }
+          Some(IssueReport::Closed { .. }) => {
+            closed += 1;
+            ("viewClosed", "icons/circle-check.svg", theme.success)
+          }
+          Some(IssueReport::Failed { error, .. }) => {
+            failed.entry(error).or_default().push(name.to_string());
             ("problemsError", "icons/circle-x.svg", theme.danger)
           }
         };
+        // Only a refused issue is tinted, so that it is found at once among the others.
+        let fill = if matches!(reports.get(number), Some(IssueReport::Failed { .. })) { theme.danger } else { theme.foreground };
+        let number = *number;
         h_flex()
-          .gap_1p5()
+          .id(name.clone())
+          .gap_1()
           .items_center()
           .px_2()
           .py_0p5()
           .rounded_md()
-          .bg(theme.foreground.opacity(0.06))
-          .child(Icon::empty().path(icon).size_3p5().text_color(color))
-          .child(Label::new(SharedString::from(format!("#{number}"))).text_sm())
-          .child(Label::new(tr(label)).text_xs().text_color(theme.muted_foreground))
+          .bg(fill.opacity(0.08))
+          // A chip leads to the issue it names.
+          .cursor_pointer()
+          .hover(|chip| chip.bg(fill.opacity(0.16)))
+          .on_click(cx.listener(move |_, _, _, cx| cx.emit(ChatEvent::OpenIssue(number))))
+          .map(|chip| match icon {
+            "" => chip.child(Spinner::new().xsmall().color(color)),
+            path => chip.child(Icon::empty().path(path).size_3p5().text_color(color)),
+          })
+          .child(Label::new(name).text_sm())
+          .tooltip(move |window, cx| Tooltip::new(tr(state)).build(window, cx))
       })
       .collect();
-    let danger = theme.danger;
-    let border = theme.border;
-    let action = if failed { Some("commonTryAgain") } else { waiting.then_some("solvedIssuesClose") };
+    // The header sums up the chips: all closed, some refused, or how far it has got.
+    let total = all.len();
+    let (icon, color) = if !failed.is_empty() {
+      ("icons/triangle-alert.svg", theme.danger)
+    } else if closed == total {
+      ("icons/circle-check.svg", theme.success)
+    } else if closing {
+      ("icons/circle-dot.svg", theme.warning)
+    } else {
+      ("icons/circle-dot.svg", theme.muted_foreground)
+    };
+    let summary = if closed == total { tr("solvedIssuesAllClosed").to_string() } else { trf("solvedIssuesProgress", &[&closed, &total]) };
+    let action =
+      if !failed.is_empty() { Some(("commonTryAgain", "icons/rotate-cw.svg")) } else { waiting.then_some(("solvedIssuesClose", "icons/check.svg")) };
     // Nothing can be closed while the assistant is still at work on them.
     let action = action.filter(|_| !self.conversation.working);
-    let button = action.map(|label| {
-      Button::new("solved-issues-close").label(tr(label)).small().outline().on_click(cx.listener(|_, _, _, cx| cx.emit(ChatEvent::CloseSolved)))
+    let button = action.map(|(label, icon)| {
+      Button::new("solved-issues-close")
+        .icon(Icon::empty().path(icon))
+        .label(tr(label))
+        .small()
+        .outline()
+        .on_click(cx.listener(|_, _, _, cx| cx.emit(ChatEvent::CloseSolved)))
     });
-    let row = h_flex().w_full().gap_2().items_center().child(h_flex().flex_1().min_w_0().flex_wrap().gap_1p5().children(marks)).children(button);
+    // A minimum height keeps the header from jumping when the button leaves.
+    let header = h_flex()
+      .w_full()
+      .min_h_6()
+      .gap_2()
+      .items_center()
+      .child(Icon::empty().path(icon).size_4().text_color(color))
+      .child(
+        h_flex()
+          .flex_1()
+          .min_w_0()
+          .flex_wrap()
+          .gap_x_2()
+          .items_center()
+          .child(Label::new(tr("solvedIssuesTitle")).text_sm().font_medium())
+          .child(Label::new(SharedString::from(summary)).text_xs().text_color(theme.muted_foreground)),
+      )
+      .children(button);
+    // What went wrong stands apart from the chips, with the issues it happened to.
+    let errors: Vec<_> = failed
+      .into_iter()
+      .map(|(error, numbers)| {
+        v_flex()
+          .w_full()
+          .px_2()
+          .py_1p5()
+          .rounded_md()
+          .bg(theme.danger.opacity(0.08))
+          .child(Label::new(SharedString::from(trf("solvedIssuesFailed", &[&numbers.join(", ")]))).text_sm().text_color(theme.danger))
+          .child(Label::new(SharedString::from(error.to_string())).text_xs().text_color(theme.muted_foreground))
+      })
+      .collect();
     let card = v_flex()
       .id("solved-issues")
       .w_full()
-      .gap_1p5()
-      .px_2()
-      .py_2()
-      .rounded_md()
+      .gap_2()
+      .p_3()
+      .rounded_lg()
       .border_1()
-      .border_color(border)
-      .child(row)
-      .when_some(error, |card, error| card.child(Label::new(SharedString::from(error)).text_sm().text_color(danger)));
+      .border_color(theme.border)
+      .child(header)
+      .child(h_flex().w_full().flex_wrap().gap_1p5().children(marks))
+      .children(errors);
     Some(card.into_any_element())
   }
 }

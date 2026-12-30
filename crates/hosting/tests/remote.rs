@@ -134,3 +134,14 @@ fn a_permalink_names_the_commit_and_the_lines_the_way_each_service_does() {
   assert_eq!(link("GitHub", 3), "https://example.test/o/r/blob/abc/src/a%20b.rs#L3");
   assert!(link("Azure DevOps", 5).ends_with("?path=/src/a%20b.rs&version=GCabc&line=3&lineEnd=6&lineStartColumn=1&lineEndColumn=1"));
 }
+
+// Each service addresses its issues in its own way.
+#[test]
+fn issue_pages_follow_the_service() {
+  use ws_hosting::{issue_page, web_repository};
+
+  let page = |remote| issue_page(&web_repository(remote, &[]).unwrap(), 7);
+  assert_eq!(page("git@github.com:octo/app.git"), "https://github.com/octo/app/issues/7");
+  assert_eq!(page("https://gitlab.com/group/sub/app"), "https://gitlab.com/group/sub/app/-/issues/7");
+  assert_eq!(page("https://dev.azure.com/org/project/_git/app"), "https://dev.azure.com/org/project/_workitems/edit/7");
+}

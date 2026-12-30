@@ -147,6 +147,17 @@ pub fn web_repository(url: &str, accounts: &[Account]) -> Option<WebRepository> 
   }
 }
 
+/// The address of one issue, or work item, of the repository's page. A host the app does not know is addressed like GitHub.
+pub fn issue_page(repository: &WebRepository, number: u64) -> String {
+  let base = &repository.url;
+  match repository.service.as_str() {
+    "GitLab" => format!("{base}/-/issues/{number}"),
+    // Work items belong to the project, so the repository's part of the address is left off.
+    "Azure DevOps" => format!("{}/_workitems/edit/{number}", base.rsplit_once("/_git/").map_or(base.as_str(), |(project, _)| project)),
+    _ => format!("{base}/issues/{number}"),
+  }
+}
+
 /// The address of lines of a file at one commit on the repository's page. Lines start at 1. A host the app does not know is
 /// addressed like GitHub, whose shape most services share.
 pub fn permalink(repository: &WebRepository, commit: &str, file: &str, first: u32, last: u32) -> String {

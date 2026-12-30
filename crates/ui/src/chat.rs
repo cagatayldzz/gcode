@@ -91,6 +91,8 @@ pub(crate) enum ChatEvent {
   Branch,
   /// The user asked to close the issues the replies name as solved, or to try again after a failure.
   CloseSolved,
+  /// The user asked to read one of the issues of that card.
+  OpenIssue(u64),
   /// The user asked to change the name of the conversation's branch.
   RenameBranch,
   /// The user asked to see the changes of the folder the conversation works in.
