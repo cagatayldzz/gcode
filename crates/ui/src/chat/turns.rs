@@ -145,24 +145,26 @@ impl Chat {
       }))
   }
 
-  /// Text of the assistant. Pictures are not fetched: a reply must not make the app contact an address. A finished selection is
-  /// offered for quoting, and a right click has the menu of selected text.
+  /// Text of the assistant. Only pictures that are files of this computer are shown, relative ones from the conversation's
+  /// `folder`: a reply must not make the app contact an address. A finished selection is offered for quoting, and a right click
+  /// has the menu of selected text.
   ///
   /// `text` is borrowed, as a reply grows long and is drawn many times: only what was added to it since the last frame is copied.
-  pub(super) fn markdown(id: String, text: &str, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+  pub(super) fn markdown(id: String, text: &str, folder: &Path, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     // The parsed text is kept for as long as the message is drawn in consecutive frames, so messages out of sight hold nothing.
     let state = window.use_keyed_state(SharedString::from(format!("{id}/text")), cx, |_, cx| TextViewState::markdown(text, cx));
     // Text that goes on from what the state holds is appended, which parses only the last block again and keeps the selection;
     // the same text changes nothing.
     state.update(cx, |state, cx| state.set_text(text, cx));
     let chat = cx.entity().downgrade();
+    let folder = folder.to_path_buf();
     // The Kit's base view: the component one does not report what is selected.
     let view = gpui_kit::base::TextView::new(&state)
       .selectable(true)
       // Code is there to be taken along, so every block can be copied whole.
       .style(crate::components::transcript_text_style(cx))
       .code_block_actions(crate::components::code_block_actions)
-      .image_source(|_| ImageSource::Resource(Resource::Path(PathBuf::new().into())))
+      .image_source(move |uri| crate::markdown_safety::reply_image_source(folder.clone(), uri.to_string()))
       .on_selection_change(move |selection, _, cx| {
         let selected = selection.filter(|found| !found.text.is_empty()).and_then(|found| Some((found.text.clone(), found.position?)));
         let _ = chat.update(cx, |chat, cx| {
@@ -219,10 +221,12 @@ impl Chat {
         self.render_steps(&steps, running, cx)
       }
       Part::Said(at) => match self.conversation.items.get(at)? {
-        Item::Reply { text, .. } => Some(Self::markdown(format!("chat-reply-{at}"), text, window, cx).into_any_element()),
+        Item::Reply { text, .. } => Some(Self::markdown(format!("chat-reply-{at}"), text, &self.conversation.folder, window, cx).into_any_element()),
         _ => None,
       },
-      Part::Writing => Some(Self::markdown(format!("chat-writing-{start}"), &self.conversation.writing, window, cx).into_any_element()),
+      Part::Writing => {
+        Some(Self::markdown(format!("chat-writing-{start}"), &self.conversation.writing, &self.conversation.folder, window, cx).into_any_element())
+      }
       Part::Thinking => Some(self.render_thinking(cx)),
       Part::Answer => Some(self.render_answer(start, items, last, window, cx)),
       // Built by the list itself, as it is no block of a turn.
@@ -249,7 +253,7 @@ impl Chat {
           replied = *when;
           answered = Some(at);
           if answer_at == Some(offset) {
-            answer.push(Self::markdown(format!("chat-reply-{at}"), text, window, cx).into_any_element());
+            answer.push(Self::markdown(format!("chat-reply-{at}"), text, &self.conversation.folder, window, cx).into_any_element());
           }
         }
         // Stopping is something that was done on purpose, so it is not shown as a failure.

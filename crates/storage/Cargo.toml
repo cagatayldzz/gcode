@@ -16,6 +16,7 @@ workspace = true
 doctest = false
 
 [dependencies]
+aho-corasick = "1"
 jiff.workspace = true
 memchr = "2"
 ws-activity.workspace = true

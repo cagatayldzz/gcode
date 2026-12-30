@@ -6,7 +6,7 @@ use std::{
   time::{Duration, SystemTime},
 };
 
-use memchr::memmem::Finder;
+use aho_corasick::AhoCorasick;
 
 /// How old a copy nothing names has to be before it goes: a message still in its box is not written down anywhere.
 pub const UNUSED_ATTACHMENT_AGE: Duration = Duration::from_secs(30 * 24 * 60 * 60);
@@ -14,29 +14,52 @@ pub const UNUSED_ATTACHMENT_AGE: Duration = Duration::from_secs(30 * 24 * 60 * 6
 /// The folders of the data directory whose files may name an attachment, next to the files directly in it.
 const REFERRING: [&str; 7] = ["conversations", "drafts", "relays", "restore-points", "profiles", "config", "state"];
 
-/// What a file is called where something names it: as written plainly and inside a JSON string. The searches are prepared once
-/// for each file, since every piece of text is searched for every file.
-struct Needles([Finder<'static>; 2]);
+/// What the files are called where something names them: as written plainly and inside a JSON string. All names are searched
+/// for at once, so that a text is read once however many files there are.
+struct Needles {
+  /// The automaton over every spelling of every name.
+  search: AhoCorasick,
+  /// For each pattern of `search`, the position of its file in the list the needles were made of.
+  owners: Vec<usize>,
+}
 
-// Matching is all the cleanup spends its time on once there is much text, so it is not done byte by byte.
+// Matching is all the cleanup spends its time on once there is much text, so it is not done name by name.
 impl Needles {
-  /// `None` for a name that is not text, which nothing can be said to name or not to name.
-  fn of(file: &Path) -> Option<Self> {
-    let name = file.file_name()?.to_str()?;
-    let quoted = serde_json::to_string(name).unwrap_or_default();
-    let escaped = quoted.get(1..quoted.len().saturating_sub(1)).unwrap_or(name);
-    Some(Self([name, escaped].map(|needle| Finder::new(needle).into_owned())))
+  /// The needles of `files`. A name that is not text has none, so nothing can be said to name it or not to name it.
+  fn of(files: &[PathBuf]) -> io::Result<Self> {
+    let (mut patterns, mut owners) = (Vec::new(), Vec::new());
+    for (owner, name) in files.iter().enumerate().filter_map(|(owner, file)| Some((owner, file.file_name()?.to_str()?))) {
+      let quoted = serde_json::to_string(name).unwrap_or_default();
+      let escaped = quoted.get(1..quoted.len().saturating_sub(1)).unwrap_or(name);
+      // Most names are written the same in both places and need one pattern.
+      if escaped != name {
+        patterns.push(escaped.to_string());
+        owners.push(owner);
+      }
+      patterns.push(name.to_string());
+      owners.push(owner);
+    }
+    let search = AhoCorasick::new(&patterns).map_err(io::Error::other)?;
+    Ok(Self { search, owners })
   }
 
-  /// Whether `contents` names the file.
-  fn found_in(&self, contents: &[u8]) -> bool {
-    self.0.iter().any(|needle| needle.find(contents).is_some())
+  /// Marks in `named` the files that `contents` names.
+  fn mark(&self, contents: &[u8], named: &mut [bool]) {
+    // Overlapping, so that a name inside another one is found too.
+    for found in self.search.find_overlapping_iter(contents) {
+      named[self.owners[found.pattern().as_usize()]] = true;
+    }
   }
 }
 
-/// The attachments of `data` that `text` names, such as those of a conversation that is about to be deleted.
+/// The attachments of `data` that `text` names, such as those of a conversation that is about to be deleted. A file whose name is
+/// not text counts as named, as do all of them when the names cannot be searched for.
 pub fn attachments_named_in(data: &Path, text: &str) -> Vec<PathBuf> {
-  attachments(data).into_iter().filter(|file| Needles::of(file).is_none_or(|needles| needles.found_in(text.as_bytes()))).collect()
+  let files = attachments(data);
+  let Ok(needles) = Needles::of(&files) else { return files };
+  let mut named: Vec<bool> = files.iter().map(|file| file.file_name().and_then(|name| name.to_str()).is_none()).collect();
+  needles.mark(text.as_bytes(), &mut named);
+  files.into_iter().zip(named).filter_map(|(file, named)| named.then_some(file)).collect()
 }
 
 /// The database of the conversations and the files beside it start with this. Their bytes say nothing reliable: a long text is split
@@ -61,9 +84,10 @@ fn unnamed_among(data: &Path, candidates: Vec<PathBuf>, saved: impl FnOnce(&mut 
   if candidates.is_empty() {
     return Ok(candidates);
   }
-  let mut unnamed: Vec<(PathBuf, Needles)> = candidates.into_iter().filter_map(|file| Needles::of(&file).map(|needles| (file, needles))).collect();
-  // What was struck off before a failure does not matter: the failure leaves every copy where it is.
-  saved(&mut |text| unnamed.retain(|(_, needles)| !needles.found_in(text.as_bytes())))?;
+  let needles = Needles::of(&candidates)?;
+  let mut named = vec![false; candidates.len()];
+  // What was marked before a failure does not matter: the failure leaves every copy where it is.
+  saved(&mut |text| needles.mark(text.as_bytes(), &mut named))?;
   let mut files = Vec::new();
   collect(data, false, &mut files)?;
   for folder in REFERRING {
@@ -77,9 +101,11 @@ fn unnamed_among(data: &Path, candidates: Vec<PathBuf>, saved: impl FnOnce(&mut 
       Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
       Err(error) => return Err(error),
     };
-    unnamed.retain(|(_, needles)| !needles.found_in(&contents));
+    needles.mark(&contents, &mut named);
   }
-  Ok(unnamed.into_iter().map(|(file, _)| file).collect())
+  // A name that is not text was never searched for, so its file stays.
+  let unnamed = candidates.into_iter().zip(named).filter(|(file, named)| !named && file.file_name().and_then(|name| name.to_str()).is_some());
+  Ok(unnamed.map(|(file, _)| file).collect())
 }
 
 /// Deletes the attachments nothing names that were made longer than `age` ago.

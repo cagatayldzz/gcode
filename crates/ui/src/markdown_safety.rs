@@ -28,6 +28,69 @@ pub fn local_image(folder: &Path, uri: &str) -> Option<PathBuf> {
   file.starts_with(folder.canonicalize().ok()?).then_some(file)
 }
 
+/// The largest picture a reply shows: it is read and decoded whole.
+const REPLY_IMAGE_LIMIT: u64 = 20 * 1024 * 1024;
+
+/// The file endings a reply may show as a picture. SVG is left out, since drawing one can read further files.
+const REPLY_IMAGE_EXTENSIONS: [&str; 6] = ["png", "jpg", "jpeg", "gif", "webp", "bmp"];
+
+/// The picture an assistant's reply names: a file of this computer, anywhere, since assistants save screenshots outside the
+/// conversation's `folder`. Showing one sends nothing anywhere, while an address with a scheme (a server, `file:`, `data:`) or
+/// a network path gives `None`, as does anything that is not a picture file of a size worth decoding.
+pub fn reply_image(folder: &Path, uri: &str) -> Option<PathBuf> {
+  // A Markdown address writes spaces and other characters as `%XX`.
+  let decoded = percent_decoded(uri)?;
+  if decoded.contains(':') || decoded.starts_with("//") || decoded.starts_with('\\') {
+    return None;
+  }
+  // An absolute path replaces the folder. Links are followed, so that the ending and size checked are the real file's.
+  let file = folder.join(decoded).canonicalize().ok()?;
+  let extension = file.extension()?.to_str()?.to_ascii_lowercase();
+  let details = file.metadata().ok()?;
+  (REPLY_IMAGE_EXTENSIONS.contains(&extension.as_str()) && details.is_file() && details.len() <= REPLY_IMAGE_LIMIT).then_some(file)
+}
+
+/// `uri` with its `%XX` escapes read; a `%` that starts none is kept. `None` when the bytes are not text.
+fn percent_decoded(uri: &str) -> Option<String> {
+  let mut bytes = Vec::with_capacity(uri.len());
+  let mut rest = uri.as_bytes();
+  while let Some((&byte, tail)) = rest.split_first() {
+    let escaped = (byte == b'%')
+      .then(|| tail.get(..2))
+      .flatten()
+      .filter(|digits| digits.iter().all(u8::is_ascii_hexdigit))
+      .and_then(|digits| u8::from_str_radix(std::str::from_utf8(digits).ok()?, 16).ok());
+    bytes.push(escaped.unwrap_or(byte));
+    rest = if escaped.is_some() { &tail[2..] } else { tail };
+  }
+  String::from_utf8(bytes).ok()
+}
+
+/// Resolves a picture of a reply off the interface thread, since looking at the file reads the disk.
+struct ReplyImage;
+
+impl Asset for ReplyImage {
+  /// The conversation's folder and the address the reply names.
+  type Source = (PathBuf, String);
+  type Output = Option<PathBuf>;
+
+  /// Runs [`reply_image`] as a background load.
+  fn load(source: Self::Source, _: &mut App) -> impl std::future::Future<Output = Self::Output> + Send + 'static {
+    let (folder, uri) = source;
+    async move { reply_image(&folder, &uri) }
+  }
+}
+
+/// The picture of a reply that `uri` names: nothing is drawn until it is known to be a picture file of this computer.
+pub(crate) fn reply_image_source(folder: PathBuf, uri: String) -> ImageSource {
+  let request = (folder, uri);
+  ImageSource::Custom(Arc::new(move |window, cx| {
+    // An address that is not allowed gives the empty path, which fails to load like a missing image.
+    let file = window.use_asset::<ReplyImage>(&request, cx)?.unwrap_or_default();
+    window.use_asset::<ImgResourceLoader>(&Resource::Path(file.into()), cx)
+  }))
+}
+
 /// Resolves an image of a document off the interface thread, since following its links reads the disk.
 struct LocalImage;
 

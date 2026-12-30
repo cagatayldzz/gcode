@@ -37,3 +37,17 @@ fn unused_attachments_go_after_a_while() {
   assert_eq!(remove_old_attachments(data.path(), Duration::from_secs(3600), |_| Ok(())).unwrap(), 1);
   assert!(!old.exists() && drafted.exists() && fresh.exists());
 }
+
+/// All names are searched for at once, so one that is part of another still counts, as does one written escaped.
+#[test]
+fn overlapping_and_escaped_names_are_all_found() {
+  let data = tempfile::tempdir().unwrap();
+  let folder = data.path().join("attachments");
+  fs::create_dir_all(&folder).unwrap();
+  let (long, short, quoted) = (folder.join("11-shot.png"), folder.join("1-shot.png"), folder.join("2-a \"b\".png"));
+  for file in [&long, &short, &quoted] {
+    fs::write(file, "a").unwrap();
+  }
+  let text = serde_json::json!({ "text": "11-shot.png 2-a \"b\".png" }).to_string();
+  assert_eq!(attachments_named_in(data.path(), &text).len(), 3);
+}

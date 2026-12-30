@@ -130,8 +130,6 @@ struct Sizes {
   total: u64,
   /// Each of [`PARTS`].
   parts: [u64; PARTS.len()],
-  /// Each of [`Item::ALL`].
-  items: [u64; Item::ALL.len()],
   /// The session logs older than each of [`LOG_AGES`].
   logs: [u64; LOG_AGES.len()],
 }
@@ -143,11 +141,25 @@ impl Sizes {
     Self {
       total: size_of(&data),
       parts: PARTS.map(|(folder, ..)| size_of(&data.join(folder))),
-      items: Item::ALL.map(|item| item.size(&data)),
       logs: LOG_AGES.map(|(days, ..)| Item::SessionLogs(days).size(&data)),
     }
   }
 }
+
+/// What removing each of [`Item::ALL`] would free.
+type ItemSizes = [u64; Item::ALL.len()];
+
+/// The last measurement, kept while the app runs, so that the page opens with figures and only brings them up to date.
+#[derive(Clone, Copy, Default)]
+struct LastSizes {
+  /// The sizes of the folders.
+  sizes: Option<Sizes>,
+  /// What could be removed.
+  items: Option<ItemSizes>,
+}
+
+// Held by the app, since the page itself is dropped with the settings window.
+impl Global for LastSizes {}
 
 /// The bytes of a file or of everything in a folder; links are not followed.
 pub(super) fn size_of(path: &Path) -> u64 {
@@ -162,6 +174,8 @@ pub(super) fn size_of(path: &Path) -> u64 {
 pub(super) struct StoragePage {
   /// `None` while the folder is first measured.
   sizes: Option<Sizes>,
+  /// `None` while what can be removed is counted, which takes longer than measuring the folders.
+  items: Option<ItemSizes>,
   /// Whether a cleaning runs, which disables the buttons.
   cleaning: bool,
   /// Which of [`LOG_AGES`] is chosen.
@@ -171,35 +185,57 @@ pub(super) struct StoragePage {
 }
 
 impl StoragePage {
-  /// Measures the data folder off the interface thread.
+  /// Shows the last measurement and measures the data folder again off the interface thread.
   pub(super) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-    let mut page = Self { sizes: None, cleaning: false, log_age: 1, job: None };
+    let LastSizes { sizes, items } = cx.try_global::<LastSizes>().copied().unwrap_or_default();
+    let mut page = Self { sizes, items, cleaning: false, log_age: 1, job: None };
     page.run(Vec::new(), window, cx);
     page
   }
 
   /// Removes `items` in the background, measures again and, when something was to be removed, says what was freed.
   fn run(&mut self, items: Vec<Item>, window: &mut Window, cx: &mut Context<Self>) {
-    let before = self.sizes.map_or(0, |sizes| sizes.total);
-    self.cleaning = !items.is_empty();
+    let cleaned = !items.is_empty();
+    self.cleaning = cleaned;
+    // What could be removed before a cleaning is no longer true after it.
+    if cleaned {
+      self.items = None;
+    }
     cx.notify();
-    let cleaned = self.cleaning;
     let work = cx.background_spawn(async move {
       let data = ws_storage::data_dir();
+      // Measured here and not taken from the page, whose figures may be from an earlier visit.
+      let before = if cleaned { size_of(&data) } else { 0 };
       let failed: Vec<String> = items.into_iter().filter_map(|item| item.remove(&data).err().map(|error| error.to_string())).collect();
-      (Sizes::measure(), failed)
+      (before, Sizes::measure(), failed)
     });
     self.job = Some(cx.spawn_in(window, async move |this, cx| {
-      let (sizes, failed) = work.await;
-      let _ = this.update_in(cx, |this: &mut Self, window, cx| {
+      let (before, sizes, failed) = work.await;
+      let shown = this.update_in(cx, |this: &mut Self, window, cx| {
         this.sizes = Some(sizes);
-        this.cleaning = false;
+        cx.default_global::<LastSizes>().sizes = Some(sizes);
         if cleaned {
           window.push_notification(Notification::info(trf("storageFreed", &[&size_label(before.saturating_sub(sizes.total))])), cx);
         }
         if !failed.is_empty() {
           window.push_notification(crate::failure(trf("storageCleanFailed", &[&(failed.join("; "))])), cx);
         }
+        cx.notify();
+      });
+      // The page was closed meanwhile.
+      if shown.is_err() {
+        return;
+      }
+      // Counted after the folders are on screen, since it reads every saved conversation.
+      let counted = cx.background_spawn(async move {
+        let data = ws_storage::data_dir();
+        Item::ALL.map(|item| item.size(&data))
+      });
+      let items = counted.await;
+      let _ = this.update(cx, |this, cx| {
+        this.items = Some(items);
+        this.cleaning = false;
+        cx.default_global::<LastSizes>().items = Some(items);
         cx.notify();
       });
     }));
@@ -304,14 +340,17 @@ impl StoragePage {
   }
 
   /// What can be removed, each with its size and button, under a heading that holds the button that removes all of it.
-  fn cleanup(&self, sizes: Sizes, cx: &mut Context<Self>) -> Div {
+  fn cleanup(&self, cx: &mut Context<Self>) -> Div {
     let palette = colors(cx);
-    let found: Vec<(Item, u64)> = Item::ALL.into_iter().zip(sizes.items).filter(|(_, size)| *size > 0).collect();
+    let sizes = self.items.unwrap_or_default();
+    let found: Vec<(Item, u64)> = Item::ALL.into_iter().zip(sizes).filter(|(_, size)| *size > 0).collect();
     let bytes: u64 = found.iter().map(|(_, size)| size).sum();
-    let rows = Item::ALL.into_iter().zip(sizes.items).map(|(item, size)| {
+    let rows = Item::ALL.into_iter().zip(sizes).map(|(item, size)| {
       let (id, title, hint, mark) = item.look();
       // An item with nothing to remove says so instead of offering a button that cannot be pressed.
-      let control = if size == 0 {
+      let control = if self.items.is_none() {
+        Spinner::new().into_any_element()
+      } else if size == 0 {
         div().text_color(palette.text_secondary).child(tr("storageNothingToClean")).into_any_element()
       } else {
         Button::new(id)
@@ -382,7 +421,7 @@ impl Render for StoragePage {
   fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let Some(sizes) = self.sizes else { return v_flex().w_full().items_center().child(Spinner::new()) };
     let overview = self.overview(sizes, cx);
-    let cleanup = self.cleanup(sizes, cx);
+    let cleanup = self.cleanup(cx);
     let logs = self.session_logs(sizes, cx);
     v_flex().w_full().gap_8().child(overview).child(cleanup).child(logs)
   }
