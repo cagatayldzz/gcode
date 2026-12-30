@@ -47,6 +47,7 @@ extension Request {
     case .changes(let request): request.effect
     case .upload(let request): request.effect
     case .tasks(let request): request.effect
+    case .work(let request): request.effect
     case .find(let request):
       switch request {
       case .search, .preview, .plan: .read

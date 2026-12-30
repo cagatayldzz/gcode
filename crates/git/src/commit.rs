@@ -19,17 +19,25 @@ pub struct CommitOutcome {
 
 /// Commits the selected working-tree files and preserves unrelated staged changes.
 pub fn commit(path: &Path, files: &[PathBuf], summary: &str, description: &str) -> Result<CommitOutcome, String> {
-  build_commit(path, files, summary, description, false, false)
+  build_commit(path, files, summary, description, false, false, &mut |_| Ok(()))
 }
 
 /// Amends an unpublished, non-merge commit with the selected files or only a new message.
 pub fn amend_commit(path: &Path, files: &[PathBuf], summary: &str, description: &str) -> Result<CommitOutcome, String> {
-  build_commit(path, files, summary, description, true, false)
+  build_commit(path, files, summary, description, true, false, &mut |_| Ok(()))
 }
 
 /// Commits the current index, including any changes staged from the terminal.
 pub fn commit_staged(path: &Path, summary: &str, description: &str) -> Result<CommitOutcome, String> {
-  build_commit(path, &[], summary, description, false, true)
+  build_commit(path, &[], summary, description, false, true, &mut |_| Ok(()))
+}
+
+/// A look at the repository that can still refuse a commit once Git's index is locked.
+pub(crate) type Check<'a> = dyn FnMut(&Repository) -> Result<(), String> + 'a;
+
+/// [`commit_staged`] that asks `check` first, while nothing else can stage.
+pub(crate) fn commit_checked(path: &Path, summary: &str, description: &str, check: &mut Check) -> Result<CommitOutcome, String> {
+  build_commit(path, &[], summary, description, false, true, check)
 }
 
 /// Captures the commit and reference identity used to guard an index transaction.
@@ -134,7 +142,15 @@ pub(crate) fn confined(workdir: &Path, file: &Path) -> Result<PathBuf, String> {
 }
 
 /// Prepare the requested commit in a temporary index and reconcile the real index afterward.
-fn build_commit(path: &Path, files: &[PathBuf], summary: &str, description: &str, amend: bool, staged: bool) -> Result<CommitOutcome, String> {
+fn build_commit(
+  path: &Path,
+  files: &[PathBuf],
+  summary: &str,
+  description: &str,
+  amend: bool,
+  staged: bool,
+  check: &mut Check,
+) -> Result<CommitOutcome, String> {
   let summary = summary.trim();
   if summary.is_empty() {
     return Err("Write a summary for the commit.".into());
@@ -147,6 +163,8 @@ fn build_commit(path: &Path, files: &[PathBuf], summary: &str, description: &str
   let workdir = repository.workdir().ok_or("The repository has no working folder.")?;
   let index = IndexTransaction::open(&repository, workdir)?;
   super::operation::require_idle(&repository)?;
+  // What the caller reviewed is compared under the lock.
+  check(&repository)?;
   let before = Head::read(&repository)?;
   if amend {
     let last = repository.find_commit(before.tip.ok_or("There is no commit to amend.")?).map_err(message)?;

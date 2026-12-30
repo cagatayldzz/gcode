@@ -5,6 +5,8 @@ mod draft;
 mod edits;
 mod history;
 mod issue_check;
+// The first message of a conversation about an issue or a pull request.
+mod item_task;
 mod items;
 mod log_file;
 mod observer;
@@ -33,6 +35,7 @@ pub use history::{
   Line, Reading, Report, Sum, Tokens,
 };
 pub use issue_check::IssueCheck;
+pub use item_task::item_task;
 pub use items::Items;
 pub use observer::{Changes, Observer};
 pub use process::{Handoff, Process, Relayed, Start};

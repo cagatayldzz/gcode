@@ -4,7 +4,7 @@ use super::*;
 use serde_json::Value;
 
 /// How many conversations opened by one may be at work at once, so that a mistaken loop cannot use up the account's limit.
-const WORKING_LIMIT: usize = 5;
+pub(crate) const WORKING_LIMIT: usize = 5;
 
 // It lives here and not beside the browser tools because this module is built wherever the tools' socket is, and those only on macOS.
 /// The window that has the conversation, and its workspace.

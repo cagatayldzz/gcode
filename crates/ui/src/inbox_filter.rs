@@ -123,11 +123,7 @@ impl Filter {
   }
 }
 
-/// The text a conversation starts with for an item. The line `Issue #N: <address>` is what links the conversation to the issue.
+/// The text a conversation starts with for an item; the mobile app starts the same one.
 pub fn task_text(issue: &Issue) -> String {
-  /// The most of the item's text that goes into the message, in characters.
-  const LIMIT: usize = 4_000;
-  let (ask, noun) = if issue.pull.is_some() { (ws_conversation::PULL_REQUEST_ASK, "Pull request") } else { (ws_conversation::ISSUE_ASK, "Issue") };
-  let body: String = issue.body.chars().take(LIMIT).collect();
-  format!("{ask}\n\n{noun} #{}: {}\n{}\n\n{}", issue.number, issue.url, issue.title, body.trim()).trim_end().to_string()
+  ws_conversation::item_task(issue.pull.is_some(), issue.number, &issue.url, &issue.title, &issue.body)
 }

@@ -87,6 +87,8 @@ public enum Capability: String, CaseIterable, Sendable {
   case tasks, worktrees
   case taskReview = "task_review"
   case taskMerge = "task_merge"
+  /// Approving, restoring and discarding one conversation's work.
+  case work
 
   /// Telling this phone about events through the computer's push sender.
   case pushRegister = "push_register"
@@ -251,6 +253,9 @@ public enum Request: Sendable {
   /// Something about the conversations as parallel work.
   case tasks(TaskRequest)
 
+  /// Reviewing one conversation's work and approving, restoring or discarding it.
+  case work(WorkRequest)
+
   /// Staging, committing and publishing in a repository.
   case changes(ChangesRequest)
 
@@ -268,6 +273,7 @@ public enum Request: Sendable {
     case .push(let request): request.capability
     case .tracker(let request): request.capability
     case .tasks(let request): request.capability
+    case .work: .work
     case .repository: .repository
     case .changes(let request): request.capability
     case .overview: .overview
@@ -341,6 +347,9 @@ public enum Request: Sendable {
     case .tasks(let request):
       object.merge(request.fields) { current, _ in current }
       object["method"] = request.capability.rawValue
+    case .work(let request):
+      object.merge(request.fields) { current, _ in current }
+      object["method"] = "work"
     case .push(let request):
       object.merge(request.fields) { current, _ in current }
       object["method"] = request.capability.rawValue

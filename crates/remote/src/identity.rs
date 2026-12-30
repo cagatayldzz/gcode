@@ -21,6 +21,9 @@ pub struct Identity {
   /// Whether paired phones may type into terminals and open them. Off until the user says so.
   #[serde(default)]
   pub terminals: bool,
+  /// Whether paired phones may have reviewed work merged. Off until the user says so.
+  #[serde(default)]
+  pub merge: bool,
   pub port: u16,
   /// The pairing secret, as hex.
   pub token: String,
@@ -36,6 +39,7 @@ impl Identity {
     Ok(Self {
       enabled: false,
       terminals: false,
+      merge: false,
       port,
       token: new_token()?,
       certificate: hex(made.cert.der()),

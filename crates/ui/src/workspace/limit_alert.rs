@@ -217,19 +217,15 @@ fn limit_choices(workspace: &Entity<Workspace>, targets: Vec<Target>, stay: &str
   let mut rows = Vec::new();
   for target in targets {
     let slug = account_slug(&target.key);
+    let id = SharedString::from(format!("limit-switch-{}-{}", target.key.0, target.key.1.as_deref().unwrap_or("builtin")));
     // A bar says at a glance how much room is left; without a figure the name stands alone.
     let body = match target.used {
       Some(used) => usage_meter(format!("limit-usage-{slug}").into(), target.title.clone(), used, None, cx),
       None => div().truncate().text_size(FONT_SIZE_SM).child(target.title.clone()),
     };
     // The row is as tall as its two lines, not as a one-line button.
-    let button = Button::new(SharedString::from(format!("limit-switch-{slug}")))
-      .outline()
-      .w_full()
-      .h_auto()
-      .py_2()
-      .accessibility_label(trf("limitAlertSwitch", &[&target.title]))
-      .child(body.w_full());
+    let button =
+      Button::new(id).outline().w_full().h_auto().py_2().accessibility_label(trf("limitAlertSwitch", &[&target.title])).child(body.w_full());
     rows.push(choose(button, Some(target.key), cx));
   }
   let stay = Button::new("limit-continue").small().ghost().label(tr(stay));

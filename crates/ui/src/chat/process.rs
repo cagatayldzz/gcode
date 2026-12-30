@@ -467,6 +467,11 @@ impl Chat {
     self.conversation.working && self.process.is_none() && self.queued.is_empty()
   }
 
+  /// The same, for what decides outside the conversation whether its work may be touched.
+  pub(crate) fn open_elsewhere(&self) -> bool {
+    self.works_elsewhere()
+  }
+
   /// Takes in the saved conversation after another running app changed it. A turn that runs here is left alone.
   /// `false` when the copy could not be taken yet and has to be offered again.
   pub(crate) fn refresh(&mut self, mut saved: Conversation, cx: &mut Context<Self>) -> bool {
