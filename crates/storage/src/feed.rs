@@ -115,8 +115,19 @@ impl Feed {
     write_json(path, &json!({ "entries": entries, "unread": self.unread, "logged": logged }))
   }
 
-  /// Adds an entry at the front as unread and drops what no longer fits.
+  /// Adds an entry at the front as unread and drops what no longer fits. An earlier entry about the same conversation or item
+  /// is replaced, so that one with many turns does not push everything else out of view.
   pub fn push(&mut self, entry: FeedEntry) {
+    // At most one is there, but a log saved by an earlier version can hold several. An unread one leaves the count with it,
+    // and going backwards keeps the places still to be looked at where they were.
+    for at in (0..self.entries.len()).rev() {
+      if self.entries[at].target == entry.target {
+        self.entries.remove(at);
+        if at < self.unread {
+          self.unread -= 1;
+        }
+      }
+    }
     self.entries.insert(0, entry);
     self.entries.truncate(KEPT_FEED);
     self.unread = (self.unread + 1).min(self.entries.len());

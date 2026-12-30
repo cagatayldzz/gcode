@@ -34,3 +34,19 @@ fn clearing_keeps_what_was_logged() {
   assert!(feed.entries.is_empty());
   assert!(!feed.logged.unread("key", "2026-01-01"));
 }
+
+#[test]
+fn a_later_entry_about_the_same_conversation_replaces_the_earlier_one() {
+  let mut feed = Feed::default();
+  feed.push(entry("a"));
+  feed.push(entry("b"));
+  feed.mark_read();
+  feed.push(entry("c"));
+  // A read entry comes back as new.
+  feed.push(FeedEntry { time: 2, kind: FeedKind::ChatStopped, ..entry("a") });
+  assert_eq!(feed.entries.iter().map(|entry| entry.target.as_str()).collect::<Vec<_>>(), ["a", "c", "b"]);
+  assert_eq!((feed.entries[0].time, feed.unread), (2, 2));
+  // An unread one is not counted twice.
+  feed.push(entry("c"));
+  assert_eq!((feed.entries.len(), feed.unread), (3, 2));
+}

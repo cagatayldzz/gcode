@@ -36,8 +36,8 @@ ends), so widening the column in one widens it in the others.
 **Notification center** (experimental, `workspace/feed.rs`; off until switched on under Settings → Experimental). A button
 beside the project switcher in the title band with the count of new entries. Its list logs issues and pull requests that are new or
 changed (taken from each refresh of Issues & PRs, so it covers the same repositories and only open items; what a repository holds the
-first time counts as known) and conversations whose turn ended or was interrupted. An item opens in the browser, a conversation in
-the window.
+first time counts as known) and conversations whose turn ended or was interrupted. Each has one entry, moved to the top when
+something new happens to it. An item opens in the browser, a conversation in the window.
 
 **Issues & PRs** (`inbox.rs`, `inbox/`, `workspace/inbox.rs`). A rail page over the whole main area, under Git on the rail: the issues and pull requests
 of every project whose remote a connected account serves, in a list as wide as the other left columns, and the chosen one beside it
