@@ -3152,5 +3152,13 @@
   "remoteTerminalFailed": "The terminal could not be started. See the computer.",
   "remoteNoTask": "The project no longer lists this task.",
   "remoteNoConnection": "This saved connection no longer exists.",
-  "commonRepeat": "Repeat"
+  "commonRepeat": "Repeat",
+  "feedTitle": "Notification center",
+  "feedExperimental": "Experimental",
+  "feedEmpty": "Nothing yet. Changes in your repositories and finished conversations show up here.",
+  "feedChatFinished": "Conversation finished",
+  "feedChatStopped": "Conversation interrupted",
+  "feedConversationGone": "That conversation is not in this window any more.",
+  "feedNotSaved": "Could not save the notification center: {error}",
+  "feedSettingHint": "A button beside the project switcher with a short log of changed issues and pull requests, and of finished conversations."
 }

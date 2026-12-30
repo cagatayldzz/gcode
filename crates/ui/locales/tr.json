@@ -3152,5 +3152,13 @@
   "remoteTerminalFailed": "Terminal başlatılamadı. Bilgisayara bakın.",
   "remoteNoTask": "Proje bu görevi artık listelemiyor.",
   "remoteNoConnection": "Bu kayıtlı bağlantı artık yok.",
-  "commonRepeat": "Tekrarla"
+  "commonRepeat": "Tekrarla",
+  "feedTitle": "Bildirim merkezi",
+  "feedExperimental": "Deneysel",
+  "feedEmpty": "Henüz bir şey yok. Depolarınızdaki değişiklikler ve biten sohbetler burada görünür.",
+  "feedChatFinished": "Sohbet bitti",
+  "feedChatStopped": "Sohbet yarıda kaldı",
+  "feedConversationGone": "Bu sohbet artık bu pencerede yok.",
+  "feedNotSaved": "Bildirim merkezi kaydedilemedi: {error}",
+  "feedSettingHint": "Proje seçicinin yanında, değişen issue ve pull request'lerin ve biten sohbetlerin kısa kaydını gösteren bir düğme."
 }

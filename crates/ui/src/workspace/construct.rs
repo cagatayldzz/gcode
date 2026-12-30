@@ -194,6 +194,9 @@ impl Workspace {
       inbox_page: None,
       _inbox: Vec::new(),
       _inbox_watch: None,
+      feed: Default::default(),
+      feed_open: false,
+      feed_fresh: 0,
       navigator_search: navigator_search.clone(),
       thread_search: Default::default(),
       projects_menu_open: false,
@@ -593,6 +596,8 @@ impl Workspace {
     this.load_thread_drafts(cx);
     this._automations = Some(Self::watch_automations(window, cx));
     this._inbox_watch = Some(Self::watch_inbox(window, cx));
+    // Read after the window has its profile; the badge shows what came while the app was closed.
+    this.feed = ws_storage::Feed::load(&this.profile.dir().join("feed.json"));
     this.refresh_after_change(cx);
     this.warm_index(cx);
     // A shell launch failure is shown in the notification layer, which the Kit attaches after construction.

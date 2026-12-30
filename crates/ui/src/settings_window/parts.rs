@@ -13,6 +13,7 @@ pub(super) enum Part {
   Updates,
   Language,
   Notifications,
+  Experimental,
   Power,
   Behavior,
   Tools,
@@ -53,6 +54,7 @@ impl Part {
       Self::Updates => "generalUpdates",
       Self::Language => "commonLanguage",
       Self::Notifications => "commonNotifications",
+      Self::Experimental => "feedExperimental",
       Self::Power => "generalPower",
       Self::Behavior => "advancedBehavior",
       Self::Tools => "advancedTools",
@@ -95,6 +97,7 @@ impl SettingsWindow {
         crate::keep_awake::SUPPORTED.then_some(Part::Power),
         Some(Part::Behavior),
         Some(Part::Tools),
+        Some(Part::Experimental),
         // A build that has no repository has nowhere to link to.
         ws_updater::repository_slug().map(|_| Part::Links),
       ]
@@ -134,6 +137,7 @@ impl SettingsWindow {
       Part::Updates => self.updates_card(cx).into_any_element(),
       Part::Language => self.language_card(cx).into_any_element(),
       Part::Notifications => self.notifications_card(cx).into_any_element(),
+      Part::Experimental => self.experimental_card(cx).into_any_element(),
       Part::Power => self.power_card(cx).into_any_element(),
       Part::Behavior => self.behavior_card(cx).into_any_element(),
       Part::Tools => self.tools_card(cx).into_any_element(),

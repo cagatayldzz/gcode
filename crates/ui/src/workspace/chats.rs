@@ -161,6 +161,7 @@ impl Workspace {
         this.name_automation_run(chat, cx);
         this.end_automation_run(chat, window, cx);
         this.turn_ended(chat, window, cx);
+        this.log_turn_end(chat, cx);
       }
       ChatEvent::Stalled(step) => this.tell_stalled(chat, step, window, cx),
       ChatEvent::LimitsReported => this.check_account_limit(window, cx),

@@ -6,7 +6,13 @@ mod detail;
 mod filter_panel;
 mod list;
 
-use crate::{chat::Chat, inbox_filter::Filter, settings::SettingsModel, strings::tr, workspace::Workspace};
+use crate::{
+  chat::Chat,
+  inbox_filter::Filter,
+  settings::SettingsModel,
+  strings::tr,
+  workspace::{ListedItem, ListedRepository, Workspace},
+};
 use data::{Entry, Listing};
 use gpui_kit::{
   component::{
@@ -46,6 +52,8 @@ pub(crate) enum InboxEvent {
   Accounts,
   /// List the projects again, which only the window knows.
   Refresh,
+  /// The repositories were listed again; the notification center logs what changed.
+  Listed(Vec<ListedRepository>),
   /// Start a conversation of its own for each of these items, in its project, and send it right away.
   StartEach(Vec<(PathBuf, TaskContext)>),
 }
@@ -83,6 +91,24 @@ pub(crate) struct InboxPage {
 }
 
 impl EventEmitter<InboxEvent> for InboxPage {}
+
+/// The open items of the repository `id` among `entries`, in the form the notification center logs them.
+fn listed_repository(id: &str, entries: &[Arc<Entry>]) -> ListedRepository {
+  let items = entries
+    .iter()
+    .filter(|entry| entry.issue.open && entry.source.id() == id)
+    .map(|entry| ListedItem {
+      key: entry.key.clone(),
+      updated: entry.issue.updated.clone(),
+      pull: entry.issue.pull.is_some(),
+      title: entry.issue.title.clone(),
+      source: format!("{} #{}", entry.source.name, entry.issue.number),
+      provider: entry.source.provider(),
+      url: entry.issue.url.clone(),
+    })
+    .collect();
+  ListedRepository { id: id.to_string(), items }
+}
 
 // Reading the list, and what counts as listed and as unread.
 impl InboxPage {
@@ -174,6 +200,9 @@ impl InboxPage {
     for entry in listing.entries.iter().filter(|entry| !entry.issue.open) {
       changed |= self.read.mark(&entry.key, &entry.issue.updated);
     }
+    // Said on every refresh; the window keeps what it already logged.
+    let repositories = listing.repositories.iter().map(|id| listed_repository(id, &listing.entries)).collect();
+    cx.emit(InboxEvent::Listed(repositories));
     self.entries = listing.entries;
     self.failures = listing.failures;
     // The chosen item is shown as the service has it now; one that left the list stays until another is chosen.

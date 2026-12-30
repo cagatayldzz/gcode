@@ -67,6 +67,24 @@ impl SettingsWindow {
     )
   }
 
+  /// The features that are still being tried out.
+  pub(super) fn experimental_card(&self, cx: &App) -> Div {
+    let palette = colors(cx);
+    let preferences = self.store.preferences(cx);
+    card(
+      &palette,
+      vec![self.switch_row(
+        "icons/inbox.svg",
+        "notification-center",
+        tr("feedTitle"),
+        tr("feedSettingHint"),
+        preferences.notification_center,
+        |preferences, value| preferences.notification_center = value,
+        cx,
+      )],
+    )
+  }
+
   /// When the computer is kept awake, and whether it is right now.
   pub(super) fn power_card(&self, cx: &App) -> Div {
     let palette = colors(cx);

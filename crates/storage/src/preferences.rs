@@ -289,6 +289,8 @@ pub struct Preferences {
   pub shell_integration: bool,
   /// Announce a long terminal command that finished while the user was elsewhere.
   pub command_finished_notice: bool,
+  /// The experimental log of repository changes and finished conversations, with its button in the title bar.
+  pub notification_center: bool,
   /// Leave the steps of a finished turn unfolded instead of closing them under one line.
   pub expand_tool_steps: bool,
   /// Ask the assistant for a title of each new conversation. It is a model request of its own on the user's account, so it is off
@@ -346,6 +348,7 @@ impl Default for Preferences {
       language_server_programs: BTreeMap::new(),
       shell_integration: true,
       command_finished_notice: true,
+      notification_center: false,
       expand_tool_steps: false,
       assistant_titles: false,
       confirm_quit: true,
@@ -430,6 +433,7 @@ impl Preferences {
       agent_environment: strings(root.get("agent_environment")),
       shell_integration: root.get("shell_integration").and_then(Value::as_bool).unwrap_or(true),
       command_finished_notice: root.get("command_finished_notice").and_then(Value::as_bool).unwrap_or(true),
+      notification_center: root.get("notification_center").and_then(Value::as_bool).unwrap_or(false),
       expand_tool_steps: root.get("expand_tool_steps").and_then(Value::as_bool).unwrap_or(false),
       assistant_titles: root.get("assistant_titles").and_then(Value::as_bool).unwrap_or(false),
       confirm_quit: root.get("confirm_quit").and_then(Value::as_bool).unwrap_or(true),
@@ -495,6 +499,7 @@ impl Preferences {
       "agent_environment": self.agent_environment,
       "shell_integration": self.shell_integration,
       "command_finished_notice": self.command_finished_notice,
+      "notification_center": self.notification_center,
       "expand_tool_steps": self.expand_tool_steps,
       "assistant_titles": self.assistant_titles,
       "confirm_quit": self.confirm_quit,

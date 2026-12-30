@@ -72,6 +72,7 @@ impl Workspace {
         InboxEvent::Open(chat) => this.show_chat(chat, window, cx),
         InboxEvent::Accounts => this.open_settings_page("Git accounts", window, cx),
         InboxEvent::Refresh => this.refresh_inbox(window, cx),
+        InboxEvent::Listed(repositories) => this.log_repositories(repositories, cx),
         InboxEvent::StartEach(items) => this.start_each_about(items.clone(), window, cx),
       }),
     ];
@@ -101,7 +102,7 @@ impl Workspace {
     let chosen = self.inbox_open && self.composer.is_none() && self.shown_chat.is_none();
     // The command starts at the window's own focus handle, so it arrives wherever the keyboard is.
     let focus = self.focus_handle.clone();
-    let button = activity_tab("inbox-view", Icon::empty().path("icons/inbox.svg"), tr("inboxTitle"), chosen, &palette, move |_, window, cx| {
+    let button = activity_tab("inbox-view", Icon::empty().path("icons/circle-dot.svg"), tr("inboxTitle"), chosen, &palette, move |_, window, cx| {
       focus.dispatch_action(&crate::ShowInbox, window, cx)
     });
     let unread = self.inbox_page.as_ref().is_some_and(|page| page.read(cx).unread());

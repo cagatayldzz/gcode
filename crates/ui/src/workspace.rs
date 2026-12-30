@@ -83,6 +83,7 @@ mod branches;
 mod browser_agent;
 #[cfg(target_os = "macos")]
 pub(crate) use browser_agent::run_browser_call;
+pub(crate) use feed::{ListedItem, ListedRepository};
 pub(crate) use system_alert::init as init_system_alerts;
 // The calls arrive over a socket that only Unix has, so elsewhere nothing would call into the conversation tools.
 #[cfg(unix)]
@@ -114,6 +115,7 @@ mod editor_save;
 mod editor_split;
 mod entries;
 mod extension_views;
+mod feed;
 mod file_actions;
 mod folder_claims;
 // The folders shown in a window beside the project's own.
@@ -598,6 +600,12 @@ pub struct Workspace {
   _inbox: Vec<Subscription>,
   /// Looks for new items now and then.
   _inbox_watch: Option<Task<()>>,
+  /// The log of the notification center as it was last read.
+  feed: ws_storage::Feed,
+  /// Whether that log's list is open under its button.
+  feed_open: bool,
+  /// How many of the first entries were new when the list was opened.
+  feed_fresh: usize,
   /// The search field over the column of projects and threads.
   navigator_search: Entity<InputState>,
   /// The lowercased transcripts that field looks through, kept while it holds a word.

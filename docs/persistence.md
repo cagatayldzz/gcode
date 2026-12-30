@@ -17,6 +17,7 @@ Everything gCode owns lives in one data directory:
 ├── ssh_profiles.json        saved SSH connections (host, user, port, key file path; never a secret), shared by all profiles
 ├── keybindings.json         the keys the user changed, shared by all profiles (see Keyboard shortcuts)
 ├── notifications.json       the last 100 failures shown as notifications, shared by all profiles (see Notification history)
+├── feed.json                the experimental notification center's log, per profile (see window-layout.md)
 ├── window.json              window placement, shared by all profiles
 ├── recent.json              files edited and projects opened last (with their profile), shared by all profiles; feeds the Dock menu
 ├── index/<hash>.idx         per-project file index (binary; a cache)
@@ -128,6 +129,7 @@ profiles do not.
 | `profiles.json` | `ProfileList` (id and name of each profile, the one used last) | when a profile is added, renamed or deleted, and when a window of another profile comes to the front |
 | `recent.json` | `RecentList` (the 20 files saved last and the 20 projects opened last, each with the id of its profile) | when a file is saved or a project is opened, only if the order changed; entries of a removed project or deleted profile are dropped |
 | `commit.json` | `ws_commitgen::Config` (source, agent and its model, API key reference, API URL, model, language, style, push after commit) | when the commit message settings are saved |
+| `feed.json` | `Feed` (the newest 100 entries, how many are unread, and the items as they were last logged) | when a conversation's turn ends, at a refresh of the Inbox that brings something new, when the list is opened or cleared; only while the notification center is on |
 | `inbox.json` | `InboxRead` (the repositories the Inbox listed once, and when each item was last changed as the user saw it) | when an item is opened or all are marked as read, and at a refresh that brings something new |
 | `remote.json` (`remote-dev.json` for a development build) | `ws_remote::Identity`: whether mobile access is on, the port, the pairing secret and the TLS certificate and key; mode 0600 | when mobile access is first switched on or off, and when all phones are unpaired |
 | `remote-folders.json` | the folders in which paired phones may add projects (`ws_remote::approved_folders`) | when a folder is added or removed under Settings → Mobile |

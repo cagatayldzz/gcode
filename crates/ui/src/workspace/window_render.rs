@@ -585,6 +585,8 @@ impl Render for Workspace {
                   .relative()
                   .items_center()
                   .child(keep(div().h_full().flex_none()).child(self.render_project_switcher(cx)))
+                  // The experimental notification center sits beside the switcher.
+                  .children(self.render_feed_button(cx).map(|button| keep(div()).h_full().flex().items_center().pl_2().child(button)))
                   .children(layout.map(|layout| keep(div()).absolute().top_0().bottom_0().right_2().flex().items_center().child(layout)))
               }),
           )
