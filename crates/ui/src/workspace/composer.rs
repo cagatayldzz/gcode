@@ -15,7 +15,7 @@ use crate::{
   assistants::{command_line, default_mode, enabled, named, quoted, Assistant, Choice},
   project_setup::SetupMode,
 };
-use gpui_kit::component::input::{Copy, Cut, InlineTokenHoverEvent};
+use gpui_kit::component::input::{Copy, Cut, Enter, Escape, InlineTokenHoverEvent, MoveDown, MoveUp};
 use gpui_kit::component::{
   menu::PopupMenuItem,
   resizable::{h_resizable, resizable_panel},
@@ -27,6 +27,8 @@ use ws_storage::{AgentAccount, AgentPreferences};
 /// The choices of the conversation being written.
 pub(super) struct Composer {
   pub project: PathBuf,
+  /// The project suggestions for the hash-prefixed word currently being typed.
+  project_menu: Option<ProjectMenu>,
   /// The draft the message is kept in; `None` until something is written.
   pub draft: Option<String>,
   /// The id of the chosen assistant.
@@ -42,6 +44,27 @@ pub(super) struct Composer {
   /// The sign-in picked for this conversation, by the id of an added account (`Some(None)` is the agent's own); `None` follows
   /// the one marked in Settings.
   pub account: Option<Option<String>>,
+}
+
+/// The matches for a project query and the row selected by the keyboard.
+struct ProjectMenu {
+  token: Range<usize>,
+  query: String,
+  projects: Vec<(PathBuf, String)>,
+  active: usize,
+  scroll: ScrollHandle,
+}
+
+/// Finds a single hash-prefixed word ending at the cursor. A space after the hash starts ordinary text, as in Markdown headings.
+fn project_query(text: &str, cursor: usize) -> Option<(Range<usize>, &str)> {
+  let before = text.get(..cursor)?;
+  // Only offer to replace a complete word, so a suffix after the cursor cannot be left behind.
+  if text[cursor..].chars().next().is_some_and(|next| !next.is_whitespace()) {
+    return None;
+  }
+  let word = before.split(char::is_whitespace).next_back()?;
+  let query = word.strip_prefix('#')?;
+  (!query.contains('#')).then_some((cursor - word.len()..cursor, query))
 }
 
 impl Workspace {
@@ -77,8 +100,18 @@ impl Workspace {
       .map_or((None, None), |assistant| (named(&assistant.models, &agents.provider(&assistant.id).model), default_mode(assistant, &agents)));
     let assistant = assistant.map(|assistant| assistant.id).unwrap_or_default();
     self.leave_settings();
-    self.composer =
-      Some(Composer { project, draft, assistant, model, mode, effort: None, options_open: false, card: CardView::default(), account: None });
+    self.composer = Some(Composer {
+      project,
+      project_menu: None,
+      draft,
+      assistant,
+      model,
+      mode,
+      effort: None,
+      options_open: false,
+      card: CardView::default(),
+      account: None,
+    });
     self.read_composer_branch(cx);
     if let Some(project) = self.composer.as_ref().map(|composer| composer.project.clone()) {
       self.read_shared_actions(project, cx);
@@ -96,6 +129,112 @@ impl Workspace {
     let input = self.composer_input.clone();
     window.defer(cx, move |window, cx| input.read(cx).focus_handle(cx).focus(window, cx));
     cx.notify();
+  }
+
+  /// Refreshes project suggestions from the same list as the new-conversation project button.
+  pub(super) fn refresh_composer_projects(&mut self, cx: &mut Context<Self>) {
+    let input = self.composer_input.read(cx);
+    let text = input.value();
+    let menu = project_query(&text, input.cursor()).and_then(|(token, query)| {
+      let projects: Vec<_> = self.navigator_projects().into_iter().map(|project| (project.path.clone(), project.name())).collect();
+      let matches = ws_index::fuzzy::rank(query, projects.iter().map(|(_, name)| name.as_str()), projects.len());
+      let projects = matches.into_iter().map(|index| projects[index].clone()).collect::<Vec<_>>();
+      (!projects.is_empty()).then(|| ProjectMenu { token, query: query.to_string(), projects, active: 0, scroll: ScrollHandle::new() })
+    });
+    // Other pages share the workspace, so only the new-conversation box can own a project menu.
+    if let Some(composer) = &mut self.composer {
+      if menu.is_some() || composer.project_menu.is_some() {
+        composer.project_menu = menu;
+        cx.notify();
+      }
+    }
+  }
+
+  /// Moves the selection and keeps the active project visible in the list.
+  fn move_composer_project(&mut self, step: isize, cx: &mut Context<Self>) {
+    if let Some(menu) = self.composer.as_mut().and_then(|composer| composer.project_menu.as_mut()) {
+      menu.active = menu.active.saturating_add_signed(step).min(menu.projects.len() - 1);
+      menu.scroll.scroll_to_item(menu.active);
+      cx.notify();
+      cx.stop_propagation();
+    }
+  }
+
+  /// Removes the query and moves the current draft to the selected project's folder.
+  fn choose_composer_project(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+    let Some(composer) = &mut self.composer else { return };
+    let Some(menu) = composer.project_menu.take() else { return };
+    cx.notify();
+    let Some((project, _)) = menu.projects.get(index) else { return };
+    let input = self.composer_input.read(cx);
+    let mut text = input.value().to_string();
+    // A cursor move or an edit after the menu opened must not replace unrelated text.
+    if project_query(&text, input.cursor()) != Some((menu.token.clone(), menu.query.as_str())) {
+      return;
+    }
+    let cursor = menu.token.start;
+    text.replace_range(menu.token, "");
+    self.composer_input.update(cx, |input, cx| {
+      input.set_value(text, window, cx);
+      input.set_selected_range(cursor..cursor, cx);
+    });
+    // Choosing the current project should keep its assistant choices as they are.
+    if &composer.project != project {
+      self.open_composer(project.clone(), window, cx);
+    } else {
+      self.keep_draft(cx);
+    }
+  }
+
+  /// Draws the matching projects above the new-conversation box.
+  fn render_composer_projects(&self, composer: &Composer, cx: &mut Context<Self>) -> Option<AnyElement> {
+    let menu = composer.project_menu.as_ref()?;
+    let palette = colors(cx);
+    let muted = cx.theme().muted_foreground;
+    let rows = menu.projects.iter().enumerate().map(|(index, (path, name))| {
+      h_flex()
+        .id(SharedString::from(format!("composer-project-match-{}", path.display())))
+        .flex_none()
+        .h_8()
+        .px_2()
+        .gap_2()
+        .items_center()
+        .rounded_md()
+        .cursor_pointer()
+        .when(index == menu.active, |row| row.bg(palette.hover))
+        .hover(|row| row.bg(palette.hover))
+        .child(Icon::empty().path("icons/folder.svg").size_4())
+        .child(Label::new(name.clone()).text_sm().font_weight(FontWeight::MEDIUM))
+        .child(div().flex_1().min_w_0().truncate().text_xs().text_color(muted).child(display_path(path)))
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .on_click(cx.listener(move |this, _, window, cx| this.choose_composer_project(index, window, cx)))
+    });
+    Some(
+      div()
+        .absolute()
+        .bottom(relative(1.))
+        .left_3()
+        .right_3()
+        .rounded_t_xl()
+        .border_1()
+        .border_b_0()
+        .border_color(palette.border)
+        // Keep the title and message behind the menu from showing through.
+        .bg(Hsla { a: 1., ..cx.theme().background })
+        .child(
+          v_flex().id("composer-project-matches").test_support().max_h(rems(18.)).overflow_y_scroll().track_scroll(&menu.scroll).p_1().children(rows),
+        )
+        .child(
+          div().absolute().inset_0().child(
+            Scrollbar::new(&menu.scroll)
+              .id("composer-project-scrollbar")
+              .axis(ScrollbarAxis::Vertical)
+              .mode(ScrollbarMode::Scrolling)
+              .viewport_from_layout(),
+          ),
+        )
+        .into_any_element(),
+    )
   }
 
   /// Starts the conversation that was written.
@@ -668,6 +807,7 @@ impl Workspace {
       box_strip(icon, title, &format!("#{} {}", context.number, context.title), None, cancel, true, cx)
     });
     let message = v_flex()
+      .relative()
       .w_full()
       .max_w(rems(46.))
       .capture_action(cx.listener(|this, _: &Copy, _, cx| {
@@ -678,6 +818,22 @@ impl Workspace {
           this.composer_input.update(cx, |input, cx| input.replace("", window, cx));
         }
       }))
+      // The textarea keeps focus while its project suggestions handle navigation and dismissal.
+      .capture_action(cx.listener(|this, _: &MoveUp, _, cx| this.move_composer_project(-1, cx)))
+      .capture_action(cx.listener(|this, _: &MoveDown, _, cx| this.move_composer_project(1, cx)))
+      .capture_action(cx.listener(|this, _: &Enter, window, cx| {
+        if let Some(active) = this.composer.as_ref().and_then(|composer| composer.project_menu.as_ref()).map(|menu| menu.active) {
+          this.choose_composer_project(active, window, cx);
+          cx.stop_propagation();
+        }
+      }))
+      .capture_action(cx.listener(|this, _: &Escape, _, cx| {
+        if this.composer.as_mut().and_then(|composer| composer.project_menu.take()).is_some() {
+          cx.notify();
+          cx.stop_propagation();
+        }
+      }))
+      .children(self.render_composer_projects(composer, cx))
       .children(context)
       .child(message_card_with(attached, &self.composer_input, left, send, on_paste, on_mark_hover, window, cx));
     // Said before the first message, which would start the work from old files.

@@ -238,9 +238,9 @@ impl Chat {
       div()
         .absolute()
         .bottom(relative(1.))
-        // As wide as the box, on its top edge, with no line where they meet.
-        .left_0()
-        .right_0()
+        // Inset both sides so the list sits inside the box's top corners.
+        .left_3()
+        .right_3()
         .rounded_t_xl()
         .border_1()
         .border_b_0()
