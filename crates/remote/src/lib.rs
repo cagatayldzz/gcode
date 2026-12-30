@@ -21,6 +21,8 @@ mod host_summary;
 // Pull requests and workflow runs of a project.
 mod hosting;
 mod identity;
+// Repositories and issues of the listed projects.
+mod issues;
 // What a phone asks a language server, and the edits it previews and applies.
 mod language;
 // Making, moving and deleting the entries of a folder.
@@ -37,11 +39,17 @@ mod preview;
 // What a phone may do to the list of projects.
 mod projects;
 mod protocol;
+// The history and branches of a project's repository, and finishing what stopped on conflicts.
+mod repository;
 mod review;
 mod server;
 mod signal;
+// Staging, committing and publishing from a phone.
+mod staging;
 // What a new conversation can be started with, and the check of what was picked.
 mod start;
+// Parallel conversations, worktrees and the review of a branch.
+mod tasks;
 // Files a phone attaches to a message, sent in pieces.
 mod upload;
 mod wire;
@@ -57,6 +65,7 @@ pub use host_summary::{
 };
 pub use hosting::hosted;
 pub use identity::{Identity, DEFAULT_PORT};
+pub use issues::repositories;
 pub use language::{LanguageContext, LanguageError, Languages, PlanInfo};
 pub use manage::{apply_change, plan_change, slot, ChangeError, FileChange};
 pub use pages::{entries, first_page, mark, older_threads, tool_output, ENTRY_PAGE, OUTPUT_PIECE, OVERVIEW_THREADS, THREAD_PAGE};
@@ -68,10 +77,13 @@ pub use protocol::{
   AutomationDraft, Call, Decision, DeviceAction, LanguageAction, LineNote, Method, Place, ShellKind, TouchStroke, Typed, Verdict, CAPABILITIES,
   FEATURES, OLDEST_PHONE_VERSION, PROTOCOL_VERSION,
 };
+pub use repository::{repository, Carry, RepositoryAction, Resolve, Step, CONFLICT_LIMIT};
 pub use review::{Refusal, Review, PREVIEW_LIMIT, REVIEW_LIMIT};
 pub use server::Server;
 pub use signal::{Cancel, Signal};
+pub use staging::{git_action, git_diff, git_message, git_stage, git_status, GitAction, GitSide, GitTasks, DIFF_LIMIT, STAGE_LIST};
 pub use start::{StartAccount, StartAssistant, StartChoice, StartMode, StartModel, StartOptions, StartPart, StartRefusal};
+pub use tasks::{branch_review, task_line, workspace, worktrees, PATCH_LIMIT, REVIEW_FILES, WORKTREES};
 pub use upload::{
   append_upload, begin_upload, cancel_upload, claim_uploads, clear_uploads, referenced_files, Claimed, ATTACHMENT_LIMIT, UPLOAD_CHUNK, UPLOAD_LIMIT,
 };

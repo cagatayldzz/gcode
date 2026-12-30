@@ -1,0 +1,38 @@
+{
+  "status": {
+    "branch": "main",
+    "head": "1111111111111111111111111111111111111111",
+    "staged": [{ "path": "src/staged.rs", "kind": "M" }],
+    "unstaged": [{ "path": "src/new.rs", "kind": "A" }],
+    "conflicted": [],
+    "index": "2222222222222222222222222222222222222222",
+    "operation": "",
+    "remotes": ["origin", "backup"],
+    "push": {
+      "remote": "origin",
+      "branch": "main",
+      "url": "https://example.com/team/app.git",
+      "new_branch": false,
+      "ahead": 1,
+      "behind": 0,
+      "outgoing": [{ "id": "1111111", "summary": "Change the start" }],
+      "incoming": []
+    },
+    "pull": null,
+    "fetch": "origin",
+    "outside": 0,
+    "truncated": false
+  },
+  "diff": {
+    "revision": "3333333333333333333333333333333333333333",
+    "partial": true,
+    "note": "",
+    "truncated": false,
+    "hunks": [{ "header": "@@ -1,3 +1,3 @@", "text": " line 1\n-line 2\n+changed 2\n line 3\n" }]
+  },
+  "running": { "state": "running" },
+  "unknown": { "state": "unknown" },
+  "refused": { "state": "done", "ok": false, "code": "stale", "message": "This diff changed since you reviewed it. Look at it again." },
+  "message": { "state": "done", "ok": true, "message": "", "summary": "Change the start", "description": "", "truncated": false },
+  "review": { "state": "review", "findings": [{ "kind": "API token", "file": "src/staged.rs", "line": 3 }] }
+}

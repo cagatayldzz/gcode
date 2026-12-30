@@ -7,7 +7,7 @@ turn and starts a conversation in a listed project. The assistants, the files an
 ## Moving around
 
 The app has the desktop's areas as tabs: **Activity** (the conversations), **Code**, **Git** and **Terminal**. Files are edited in Code and Git
-([Editing files](#editing-files)); nothing is staged from the phone. What can be done on the hosting
+([Editing files](#editing-files)) and staged, committed and published from Git ([Staging and publishing](#staging-and-publishing)). What can be done on the hosting
 service is under [Pull requests and workflow runs](#pull-requests-and-workflow-runs). An area is left out when the computer does
 not list the methods it needs. Each tab is a split view, so a wide window shows the list beside what is picked. A changed file of a
 conversation opens in Code, read from the folder the conversation works in; going back to Activity leads to the same conversation,
@@ -34,6 +34,50 @@ its own. Paths are relative and may not leave that folder, by `..` or through a 
 three run off the interface thread. `terminals` and `screen`, which an older phone uses, show the open terminals of a listed project or of the home folder (an
 empty name): the last 500 lines, with what looks like a secret replaced, which cannot promise to find every one. Files are sent as
 they are, so a paired phone can read every file of a listed project.
+
+## History, branches and conflicts
+
+The button beside the pull requests on the **Git** tab opens the repository of the selected project. **History** is the commit
+graph of every branch, 200 commits a page, with search by message or by changed text, a commit's message and files, and the
+desktop's bookmarks (read and set). **Branches** creates and switches branches, leaving or bringing uncommitted changes, and
+compares a branch with the current one: the commits of each side and the files a merge would conflict in, before merging or
+rebasing. A merge, rebase, cherry-pick or revert that stopped is shown with its conflicted files; each shows base, both sides and
+the working copy, which is edited and marked resolved, or resolved by taking a side. It is then continued, skipped or aborted.
+
+All of it is one method, `repository`, with an `action` (`ws-remote`, `repository.rs`), for listed projects only. What changes the
+repository names what was on screen: the current branch, the compared commits, the operation's `token` and the file's `revision`;
+anything that moved meanwhile is refused. A resolution with conflict markers is refused, as is one for a file with unsaved text in
+a desktop editor. Only a path with a conflict can be written, and not through a link that leads out of the repository. Text over
+200,000 bytes and binary files are resolved by taking a side. Deleting and renaming branches and resetting are not
+offered.
+
+## Staging and publishing
+
+**Commit and publish** on the **Git** tab works without an AI turn: the staged and unstaged files apart, their diffs, staging and
+unstaging a whole file or single hunks, the commit message, and fetch, pull and push. The Git work and its checks are
+`ws_git`'s reviewed operations (`reviewed.rs`), which know nothing about who asks; `ws-remote` (`staging.rs`) encodes them.
+
+| Request | Answers |
+| --- | --- |
+| `git_status` | branch, staged, unstaged and conflicted files, a name of what is staged (`index`), and the push and pull previews: remote, branch, address without its login, and the commits, as of the last fetch. `remote` previews a push elsewhere |
+| `git_diff` with `path`, `side` | the hunks of one side and the `revision` of what was read |
+| `git_stage` with that `revision` and `hunks` | stages or unstages; refused as `stale` when the diff is no longer that one |
+| `git_run` with a `task` id and a `kind` | `commit`, `fetch`, `pull`, `push` or `message`; sending it again starts nothing more |
+| `git_task` | how that task stands: `running`, `done`, `review` or `unknown` |
+
+- Paths stay inside the place's folder. A commit is refused while changes outside it are staged.
+- `commit` names the branch, HEAD and `index`, compared while Git's index is locked. `pull` and `push` name the branch, HEAD and
+  remote branch. What moved meanwhile is refused and has to be looked at and confirmed again.
+- `push` sends exactly the previewed commit and never by force; a remote that moved on answers `fetch_first`. A branch without an
+  upstream is pushed under its own name and then follows it. `fetch` asks one remote and removes no local branch; `pull` is the
+  desktop's, so a conflict leaves the merge for [History, branches and conflicts](#history-branches-and-conflicts). Codes are
+  `stale`, `fetch_first`, `local_changes`, `conflicts`, `login`, `busy` and `failed`.
+- Tasks go on without the phone, one for each repository, and are remembered while the app runs. A task the computer no longer
+  knows is said so, for the user to look before trying again.
+- A message is written by whoever writes them on the computer (its API or agent), from the staged changes only. What looks like a
+  credential there is shown by kind and place, and sent only when the user agrees. It never replaces words typed meanwhile.
+- The computer's trust and accounts apply as to its own Git panel: an untrusted project's hooks do not run and it is given no
+  stored login.
 
 ## Terminals
 
@@ -166,7 +210,7 @@ zone moves the next run to the written time there.
 ## Pull requests and workflow runs
 
 The pull request button on the **Git** tab shows what the hosting service has for the selected project: its open pull requests, and on
-GitHub its workflow runs. A pull request can be opened for a branch that is already on the service; the phone cannot push it. On
+GitHub its workflow runs. A pull request can be opened for a branch that is already on the service ([push it first](#staging-and-publishing)). On
 GitHub a pull request shows its merge check, reviews, checks, changes and comments, and takes a review with comments on lines. A run
 shows its jobs and each ended job's log, loaded from the end, and a finished run or a failed job can be started again. Merging is not
 offered. GitLab and Azure DevOps pull requests are listed and opened here and read in the browser.
@@ -315,8 +359,8 @@ line; a subscription (below) has a connection of its own:
 ← {"id":2,"unchanged":true}            or {"id":2,"ok":{…},"revision":"…"}   or {"id":2,"error":"…"}
 ```
 
-Methods: `automations`, `save_automation`, `switch_automation`, `run_automation`, `overview`, `thread`, `watch`, `send`, `start`, `start_options`, `input`, `answer`, `reply`, `stop`, `folder`, `file`, `git`, `terminals`, `screen`, `previews`, `tunnel`, `attach`, `devices`, `device`, `frame`, `touch`, `language`, `apply_edit`, `search`, `replace_preview`, `replace`, `plan_change`, `change_file`, `threads`, `entries`, `tool_output`, `organize`, `find_threads`, `lineage`, `edit_queued`, `cancel_queued`, `regenerate`, `branch`, `shells`, `open_shell`, `close_shell`, `shell_input`, `console`, `upload_begin`, `upload_chunk`, `upload_cancel`, `submit`, `usage`,
-`settings` (`crates/remote/src/protocol.rs`, and `apps/gcode-ios/Core` for the other end). The list of conversations is asked for
+Methods: `automations`, `save_automation`, `switch_automation`, `run_automation`, `overview`, `thread`, `watch`, `send`, `start`, `start_options`, `input`, `answer`, `reply`, `stop`, `folder`, `file`, `git`, `terminals`, `screen`, `previews`, `tunnel`, `attach`, `devices`, `device`, `frame`, `touch`, `language`, `apply_edit`, `search`, `replace_preview`, `replace`, `plan_change`, `change_file`, `threads`, `entries`, `tool_output`, `organize`, `find_threads`, `lineage`, `edit_queued`, `cancel_queued`, `regenerate`, `branch`, `repository`, `git_status`, `git_diff`, `git_stage`, `git_run`, `git_task`, `shells`, `open_shell`, `close_shell`, `shell_input`, `console`, `upload_begin`, `upload_chunk`, `upload_cancel`, `submit`, `push_register`, `push_revoke`, `push_event`, `usage`,
+`tasks`, `worktrees`, `task_review`, `task_merge`, `settings` (`crates/remote/src/protocol.rs`, and `apps/gcode-ios/Core` for the other end). The list of conversations is asked for
 again every three seconds while the app is in front; an
 unchanged answer costs a few bytes. Connections, line length, waiting times and requests in flight are limited (`server.rs`).
 
@@ -449,6 +493,33 @@ The message being written for a conversation is kept on the phone, apart per pai
 `MessageDrafts.swift`), shortly after typing pauses. A send takes out only what the computer accepted; what was typed meanwhile
 stays. Unpairing removes the drafts.
 
+## Parallel work
+
+**Parallel work** (the two figures above the list of conversations) shows the conversations that are at work, wait, are held for a
+limit or have work that is not merged, each under the one whose assistant opened it. A line says which assistant and model it runs
+on, what the assistants reported it cost, where it works (the project's folder, a linked worktree, another folder or one that is
+gone), how many others are at work in the same folder, and its branch and pull request. The computer keeps no task graph of its
+own: the lines are its conversations.
+
+| Request | Answers |
+| --- | --- |
+| `tasks` with `before` | the newest 200 lines (and every one that waits), then 100 a page; the workers one assistant may have at once and whether this phone may merge |
+| `worktrees` with `project` | up to 50 linked worktrees with branch, number of changed files, locked and missing. Only one that is a listed project is named by path |
+| `task_review` with `thread`, `file` | the branch's commit (`revision`), up to 200 files, conflicts with the fetched base, the patch of `file` up to 60,000 characters, why it cannot be merged and why the latest work on it failed |
+| `task_merge` with `thread`, `revision` | has the pull request merged while the branch is at `revision`; it answers when the merge is under way |
+
+- The phone asks for the list every three seconds while the sheet is open and for a review every ten (three while merging) while
+  it is shown, only while the app is in front. An unchanged answer costs a few bytes, and none of these asks an assistant anything.
+- Starting, stopping and trying again are the requests of a conversation (`start`, `stop`, `regenerate`), with their operation
+  ids. **Stop all** sends one `stop` for each, and says how many failed.
+- Merging is off until **Let paired phones merge reviewed work** (Settings → Mobile, `merge` in the identity file) is switched on.
+  It goes the way of the second approval on the computer (`ws_ui`, `workspace/remote_tasks.rs`): only an open pull request, of a
+  trusted project, with nothing left uncommitted and no job under way, at the reviewed commit. Failed checks and conflicts are
+  told on the phone; a merge asked for from a phone never has an assistant fix them by itself.
+- Not there: the app makes and removes no worktrees, so there is no launch into a new one (a linked worktree made elsewhere and
+  opened as a project takes `start`); assistants' conversations cannot be paused; there is no token or cost budget; committing and
+  opening the pull request stay on the computer.
+
 ## Approvals
 
 A request's input is sent with the conversation up to 1,500 characters and marked `complete: false` when it is longer; `input`
@@ -461,7 +532,7 @@ can only deny.
 
 Off until the user switches them on in the app's settings, which then asks iOS for permission. They are **local notifications**:
 the phone makes them from what it reads from the paired computer itself. No server, vendor relay or push token is involved, and
-everything else works the same with them off.
+everything else works the same with them off. [Push notifications](#push-notifications) are a separate choice.
 
 iOS starts the app now and then (`BGAppRefreshTask`, asked for at most every 15 minutes). It asks for `overview` over the usual
 pinned connection and reports what is new (`Notifier` and `AlertLedger` in `apps/gcode-ios/Core`):
@@ -490,18 +561,75 @@ Trade-offs:
 - **Secret while locked.** A look usually happens with the phone locked, so with notifications on the pairing is readable from the
   first unlock after a restart. Switching them off restores the stricter setting.
 
-### Push, not built
+## Push notifications
 
-Timely delivery needs Apple's push service, which only takes messages from a sender holding the app team's key. That key cannot be
-shipped in the desktop app, so it would take a relay run by the project. Before that is built, it has to hold to:
+A second switch, **Push notifications**, apart from the local ones and off until used. Without it, and without a sender named on
+the computer, nothing differs: no token is asked for and nothing leaves the local connection.
 
-- its own opt-in, apart from local notifications, with direct-only use unchanged;
-- payloads of an opaque event id only, so that the phone reads everything else from the computer (no title, project, input or text);
-- the device token given over the paired connection, and dropped there and at the relay when unpairing or switching off;
-- the trade-off said to the user: the relay and Apple learn the device, the computer's address and when something happened.
+Apple's push service only takes messages from a sender holding the app team's key, which is never part of an app. So there are
+three parties (`crates/push`):
 
-**Live Activities** were considered for ongoing work and left out: they are updated only while the app runs or by push, so without
-a relay one would mostly show a state that is no longer true. They belong to the push step above.
+| Party | Does |
+| --- | --- |
+| phone | asks iOS for a delivery token and registers it over the paired connection (`push_register`, `push_revoke`) |
+| computer | keeps the registrations (`push-devices.json`), looks at the conversations every two seconds while one exists and tells the sender what is new |
+| sender (`push-sender`) | holds the `.p8` key, keeps leases in memory and passes messages to Apple over HTTP/2 |
+
+The sender is not a relay for the protocol: it takes three requests (put a lease, delete it, send under it) and can ask nothing
+of a computer. Nobody runs one for you.
+
+### What is sent
+
+An alert is one of two fixed sentences (*Waiting for your answer*, *Work finished*, both with *Open the app to see the
+conversation.*), an opaque event id and a tag of the pairing. The event id is a hash of that tag, the conversation's id and the
+request's id or the time the work ended. A Live Activity update is two numbers: how many conversations work and how many requests
+wait. No title, project, path, text, input or credential.
+
+**What others learn.** Apple learns the delivery token, the app and when something happened, with the fixed sentence or the
+counts. The sender's operator learns the same, the computer's network address, and which of the two kinds of alert it is.
+
+**Cost.** Apple charges nothing for the push service; it needs the paid developer membership that TestFlight needs already. The
+sender is one small process on a host with a TLS proxy. Its access key is shared by all computers that use it, so it is meant for
+one person or team, not for the public.
+
+### Delivery
+
+- A tap asks the computer what the event is about (`push_event`), then reads the conversation as any notification does and says
+  when the request was already answered. Nothing in a notification can approve. A tag of an earlier pairing is ignored.
+- One event is sent once: the sender remembers ids per lease, `apns-collapse-id` replaces a repeat on the phone, and a local
+  notification is not made for an event whose push is on screen. Alerts older than an hour are dropped by computer, sender and
+  Apple. Activity updates carry their time, so a late one changes nothing.
+- While the sender is away the computer keeps what waits, and tries again every 30 seconds until it is stale.
+- What happens while the computer's app is not running, or during its first look after a start, is not told.
+
+### Leases and revocation
+
+A lease lasts a day and is renewed every six hours while the app runs; a phone not heard of for 14 days is dropped. A new token
+replaces the old lease, and a token put under a new lease ends the earlier one, so a computer that was away when the phone paired
+anew cannot keep sending. A deleted lease cannot be put again. Switching push off or unpairing on the phone gives the token back
+to iOS (which works with the computer away) and revokes it on the computer. **Unpair all phones** and switching mobile access off
+drop every registration. Revocations are sent to the sender as soon as it can be reached; if the computer's app quits first, at
+its next start.
+
+### Live Activity
+
+A third switch, offered once push is on. The app starts the activity while it is in front and work is going on, and updates it
+from the list it reads; while it is not in front only the sender's updates change it. The computer repeats the counts every four
+minutes while work goes on; ten minutes without an update mark the activity **May be out of date**, which is what a sleeping,
+offline or quit computer looks like. It ends when nothing works or waits.
+
+### Setting it up
+
+1. Create an APNs key in the Apple developer account and enable Push Notifications for the app's identifier.
+2. Run the sender where only its TLS proxy reaches it. The variables are named with the product's prefix (`product.toml`):
+   `<prefix>_PUSH_KEY_FILE`, `_PUSH_KEY_ID`, `_PUSH_TEAM_ID`, `_PUSH_ACCESS_KEY` (32 characters or more), and optionally
+   `_PUSH_LISTEN` (default `127.0.0.1:8787`) and `_PUSH_TOPIC` (default: the app's identifier). `cargo run -p ws-push --bin push-sender`.
+3. Name it on the computer in `push.json` of the data directory: `{"sender": "https://…", "key": "<access key>"}`. There is no
+   settings field for this yet.
+4. Build the phone app with `PUSH=1 apps/gcode-ios/generate.sh`, which adds the push entitlement. A debug build uses Apple's
+   sandbox, a release build production. The TestFlight workflow does not set this yet.
+
+Delivery latency and energy use have not been measured on a device.
 
 ## Versions and capabilities
 
@@ -542,10 +670,11 @@ The phone tells an unreachable computer (asleep, offline, app quit or access off
 
 - The desktop app has to run and the computer has to be awake. With **Keep the computer awake** (General) on *Agent* or *On*,
   the app holds macOS awake while it listens for phones; on *Off*, or with the lid of a laptop closed, it sleeps as usual.
-- There are no push notifications: away from the app, the phone learns of a waiting request only when iOS lets it look
-  ([Notifications](#notifications)).
+- Without a [push sender](#push-notifications), the phone learns of a waiting request while away from the app only when iOS
+  lets it look ([Notifications](#notifications)).
 - Away from the local network a private network such as Tailscale is needed; nothing goes through a server of ours.
-- Committing, pushing and merging stay on the computer.
+- Amending, undoing and force-pushing stay on the computer. Merging a pull request does too, unless the user allows it
+  ([Parallel work](#parallel-work)); merging branches on the computer is in [History, branches and conflicts](#history-branches-and-conflicts).
 - When the macOS firewall is on, it asks once whether the app may accept connections.
 
 ## Building the app
@@ -564,6 +693,7 @@ swift test --package-path apps/gcode-ios/Core
 | the computer's encoder and reader, and the phone's, against the same answers and requests | `crates/remote/tests/fixtures/wire.json`, read by `tests/wire.rs`, `tests/server.rs` and `WireTests.swift`: supported values, fields nobody knows, malformed lines |
 | the tunnel: unshared ports, revocation, both directions; pictures that are kept | `tests/preview.rs` |
 | a stop answered while a read waits, operations done once across connections, cancelling, a new record after a restart | `tests/server.rs`; the phone's routing, order, lost answers and earlier computers in `ClientTests.swift` |
+| staging one of two hunks, committing and pushing to a test remote, stale selections and tasks | `ws-git`, `tests/reviewed.rs`; `tests/staging.rs`, `ChangesTests.swift`, `fixtures/git.json` |
 | handshakes of old and new peers | `fixtures/handshake.json`, read by both sides |
 | language requests, a Unicode symbol resolved as on the computer, late problems, edits that are applied or refused | `tests/language.rs`, `LanguageTests.swift`, `fixtures/language.json`; trust in `ws-ui`, `tests/remote_language.rs` |
 

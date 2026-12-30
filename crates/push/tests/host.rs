@@ -93,6 +93,15 @@ fn rotates_and_revokes_tokens() {
   assert!(hub.is_idle());
 }
 
+/// A computer that never had a phone registered writes nothing.
+#[test]
+fn leaves_no_file_without_a_phone() {
+  let folder = tempfile::tempdir().unwrap();
+  let path = folder.path().join("devices.json");
+  Hub::load(&path).revoke_all().unwrap();
+  assert!(!path.exists());
+}
+
 /// While the sender is away alerts wait and then expire; a lease it lost is put again; a dead token is dropped.
 #[test]
 fn retries_until_stale() {

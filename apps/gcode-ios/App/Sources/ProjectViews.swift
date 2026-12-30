@@ -254,6 +254,9 @@ struct GitView: View {
       }
       .modifier(ProjectMenu())
       .modifier(HostingButton(project: model.navigation.project))
+      .modifier(ChangesButton(project: model.navigation.project))
+      .modifier(RepositoryButton(project: model.navigation.project))
+      .modifier(IssuesButton(project: model.navigation.project))
     } detail: { file in
       FileView(file: file)
     }

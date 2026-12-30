@@ -26,3 +26,22 @@ fn a_linked_worktree_names_its_repository_and_a_copied_link_does_not() {
   fs::copy(linked.join(".git"), impostor.join(".git")).unwrap();
   assert_eq!(ws_git::main_checkout(&impostor), None);
 }
+
+#[test]
+fn linked_checkouts_are_listed_with_their_branch_and_whether_they_are_there() {
+  let folder = tempfile::tempdir().unwrap();
+  let main = folder.path().join("main");
+  fs::create_dir(&main).unwrap();
+  git(&main, &["init"]);
+  git(&main, &["commit", "--allow-empty", "-m", "First"]);
+  assert!(ws_git::linked_checkouts(&main).unwrap().is_empty());
+  let linked = folder.path().join("linked");
+  git(&main, &["worktree", "add", "-b", "side", linked.to_str().unwrap()]);
+  git(&main, &["worktree", "lock", linked.to_str().unwrap()]);
+  let found = ws_git::linked_checkouts(&main).unwrap();
+  assert_eq!(found.len(), 1);
+  assert_eq!((found[0].branch.as_deref(), found[0].locked, found[0].missing), (Some("side"), true, false));
+  fs::remove_dir_all(&linked).unwrap();
+  let found = ws_git::linked_checkouts(&main).unwrap();
+  assert_eq!((found[0].branch.as_deref(), found[0].missing), (None, true));
+}

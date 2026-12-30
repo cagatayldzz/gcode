@@ -17,6 +17,7 @@ repository/
 │   │   ├── tests/                    headless tests (window render, highlighting, layouts…)
 │   │   ├── src/frame_profile.rs      native frame profile, feature `frame-profile` (see frame-delivery.md)
 │   │   └── benches/performance.rs    benchmark suite
+│   ├── push/              ws-push: what the computer keeps of phones registered for push, and the sender that holds Apple's key (see mobile.md)
 │   ├── remote/            ws-remote: TLS server, pairing and protocol of mobile access, and the devices a phone controls (see mobile.md)
 │   ├── product/           ws-product: the name, as constants generated from product.toml
 │   ├── debugger/          ws-debugger: debugging through the Debug Adapter Protocol (finding lldb-dap or debugpy, building the test, the session and the breakpoints)
