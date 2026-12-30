@@ -1064,8 +1064,17 @@ impl AutomationsPage {
       .into_any_element()
   }
 
-  /// The chosen automation: what it is, what can be done with it, what it is told to do and its latest runs, the newest first.
-  fn render_detail(&self, automation: Automation, projects: &[(PathBuf, String)], cx: &mut Context<Self>) -> AnyElement {
+  /// The chosen automation: what it is told to do and its latest runs, the newest first, with what it is and what can be done
+  /// with it in a panel at the right. While a run is followed `beside` it, that panel's place is taken, so those move to the
+  /// top of the one column.
+  fn render_detail(
+    &self,
+    automation: Automation,
+    projects: &[(PathBuf, String)],
+    beside: bool,
+    window: &Window,
+    cx: &mut Context<Self>,
+  ) -> AnyElement {
     let palette = colors(cx);
     let muted = cx.theme().muted_foreground;
     let project = projects.iter().find(|(path, _)| *path == automation.project).map_or(tr("autoProjectNotListed"), |(_, name)| name.as_str());
@@ -1076,9 +1085,9 @@ impl AutomationsPage {
     }
     let fact = |mark: AnyElement, said: String| h_flex().gap_1p5().items_center().min_w_0().child(mark).child(div().truncate().child(said));
     let small_icon = |path: &'static str| Icon::empty().path(path).size_3p5().text_color(muted).into_any_element();
-    let facts = h_flex()
-      .flex_wrap()
-      .gap_4()
+    // In a row above the instructions, or one under the other in the narrow panel.
+    let facts = if beside { h_flex().flex_wrap().gap_4() } else { v_flex().items_start().gap_3() };
+    let facts = facts
       .text_xs()
       .text_color(muted)
       .child(fact(self.project_mark(&automation.project, cx), project.to_string()))
@@ -1129,17 +1138,9 @@ impl AutomationsPage {
             });
           }),
       );
-    // As tall as the search row beside it, so that the lines under the two meet.
-    let header = h_flex()
-      .flex_none()
-      .h_10()
-      .gap_3()
-      .px_4()
-      .items_center()
-      .border_b_1()
-      .border_color(palette.border)
-      .child(div().flex_1().min_w_0().truncate().font_weight(FontWeight::SEMIBOLD).child(automation.name.clone()))
-      .child(actions);
+    // As tall as the search row beside it, so that the lines under the two meet. The panel at the right has one of its own.
+    let bar = || h_flex().flex_none().h_10().gap_3().px_4().items_center().border_b_1().border_color(palette.border);
+    let header = bar().child(div().flex_1().min_w_0().truncate().font_weight(FontWeight::SEMIBOLD).child(automation.name.clone()));
     let mut runs: Vec<AnyElement> = Vec::new();
     for (at, run) in automation.runs.iter().rev().enumerate() {
       let said = match &run.outcome {
@@ -1171,9 +1172,28 @@ impl AutomationsPage {
         .child(v_flex().rounded_lg().border_1().border_color(palette.border).children(runs))
     };
     let instructions = section(tr("autoInstructions"), &palette, Label::new(automation.prompt.clone()));
-    // A column of readable width in the middle of the page, spaced as the editor's is.
-    let body = v_flex().w_full().max_w(rems(48.)).mx_auto().p_6().gap_6().child(facts).child(instructions).child(history);
-    v_flex().size_full().child(header).child(div().id("automation-runs").flex_1().min_h_0().overflow_y_scroll().child(body)).into_any_element()
+    // A column of readable width in the middle of its side, spaced as the editor's is.
+    let body = v_flex().w_full().max_w(rems(48.)).mx_auto().p_6().gap_6();
+    let scrolled = |body: Div| div().id("automation-runs").flex_1().min_h_0().overflow_y_scroll().child(body);
+    if beside {
+      let body = body.child(facts).child(instructions).child(history);
+      return v_flex().size_full().child(header.child(actions)).child(scrolled(body)).into_any_element();
+    }
+    let main = v_flex().size_full().min_w_0().child(header).child(scrolled(body.child(instructions).child(history)));
+    // What can be done with the automation heads the panel, and what it is stands under that.
+    let info = v_flex()
+      .id("automation-info-panel")
+      .test_support()
+      .size_full()
+      .border_l_1()
+      .border_color(palette.border)
+      .child(bar().justify_end().child(actions))
+      .child(div().id("automation-facts").flex_1().min_h_0().overflow_y_scroll().p_4().child(facts));
+    let rem = window.rem_size();
+    h_resizable("automation-info-split")
+      .child(resizable_panel().size_range(rem * 20.0..Pixels::MAX).child(main))
+      .child(resizable_panel().size(rem * 20.).size_range(rem * 18.0..rem * 28.0).child(info))
+      .into_any_element()
   }
 }
 
@@ -1190,7 +1210,7 @@ impl Render for AutomationsPage {
       (None, Some(automation)) => {
         // A run that was chosen is followed beside the automation, without leaving the page.
         let run = self.render_run(&automation, cx);
-        let detail = self.render_detail(automation, &projects, cx);
+        let detail = self.render_detail(automation, &projects, run.is_some(), window, cx);
         match run {
           Some(run) => {
             let rem = window.rem_size();

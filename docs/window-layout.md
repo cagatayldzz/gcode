@@ -28,18 +28,18 @@ This page covers the sidebar, the title band, the sessions list and the project 
 
 **Left sidebar.** One column from the top of the window to the bottom (`TITLE_BAR_INSET`, `sidebar_edge`): the window buttons and the
 project filter at its top, the rail's buttons down its left edge (`render_project_rail`) and the view of the selected button beside them.
-The buttons are Activity, Code (the Explorer and the editor), Git, Inbox, Terminal, then Extensions with the enabled extension shortcuts (Automations, Notes);
+The buttons are Activity, Code (the Explorer and the editor), Git, Issues & PRs, Terminal, then Extensions with the enabled extension shortcuts (Automations, Notes);
 at the bottom the update badges (the assistant programs', then the app's own), the profile's mark (a menu of profiles, *Manage Profiles…*, Settings and, outside the default profile, *Log out*), with a
 warning badge while an account needs attention. All six views have the same width (`sidebar_width` in `preferences.json`, saved when a drag
 ends), so widening the column in one widens it in the others.
 
 **Notification center** (experimental, `workspace/feed.rs`; off until switched on under Settings → Experimental). A button
 beside the project switcher in the title band with the count of new entries. Its list logs issues and pull requests that are new or
-changed (taken from each refresh of the Inbox, so it covers the same repositories and only open items; what a repository holds the
+changed (taken from each refresh of Issues & PRs, so it covers the same repositories and only open items; what a repository holds the
 first time counts as known) and conversations whose turn ended or was interrupted. An item opens in the browser, a conversation in
 the window.
 
-**Inbox** (`inbox.rs`, `inbox/`, `workspace/inbox.rs`). A rail page over the whole main area, under Git on the rail: the issues and pull requests
+**Issues & PRs** (`inbox.rs`, `inbox/`, `workspace/inbox.rs`). A rail page over the whole main area, under Git on the rail: the issues and pull requests
 of every project whose remote a connected account serves, in a list as wide as the other left columns, and the chosen one beside it
 (comments, a comment field, and for a GitHub pull request its changes and checks). The list shows 25 cards and a button that adds the next 25; a new search or filter starts over, and *Mark all as read* still covers every listed item. The list, the History list, the Automations list (below *Running*, by the latest run) and the compare list of branches share their time headings (`time_periods.rs`): the five newest under *Recent*, the rest under *Today*, *Yesterday*, *Last 7 days*, *Last 1 month*, *Last 3 months* and *Older*. `inbox_filter.rs` holds what the filter menu does. The column's head is the search field with the
 filter button, and under them a switch between the connected services, *Mark all as read*, *Refresh* and *Add connection*. The
@@ -73,7 +73,8 @@ conversation (`solved`). A repeat writes no second comment that names the same c
 
 A run is claimed once per due time, never overlaps the run before it, is tried up to three times when its turn fails, and is kept in a short history. The page lists the profile's
 saved ones at the left, in a column laid out like the thread list (a search by name, then rows grouped as running, scheduled,
-paused and completed, each with its project and next run), and shows the chosen one's runs beside it; an editor there writes and changes them, with
+paused and completed, each with its project and next run), and shows the chosen one's instructions and runs beside it, with a panel at the right of them
+for what can be done with it (run, edit, delete, switch) and its project, schedule, next run and usage meter; while a run is followed, its panel takes that place and those move above the instructions. An editor there writes and changes them, with
 the task at the left and, in a fixed column at the right, who runs it and when, with a preview of the next run. A new one can be filled from the ready-made tasks of
 `assets/automations.json`, shown as cards in the editor and, while no automation is chosen, in the page's introduction, where a card opens the editor filled from it. The conversations of runs are listed among the threads (the Activity list) like any other, also once they are over, but
 are never in that button's count. Their lines

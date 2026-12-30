@@ -10,7 +10,6 @@ use crate::{
   backup_page::BackupPage,
   components::{choice_menu, display_path},
   connections::AccountsList,
-  disk_usage::DiskUsage,
   language_servers::LanguageServers,
   profiles::ProfileManager,
   secrets_list::SecretsList,
@@ -32,7 +31,7 @@ use gpui_kit::{
     scroll::ScrollableElement as _,
     slider::{Slider, SliderEvent, SliderState},
     switch::Switch,
-    v_flex, ActiveTheme as _, Disableable as _, Icon, Sizable as _,
+    v_flex, ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _,
   },
   *,
 };
@@ -241,7 +240,7 @@ impl Page {
       Self::ComputerUse => "computer use desktop accessibility screen recording",
       Self::AppSnap => "appsnap screenshot window capture",
       Self::Mobile => "mobile phone iphone ios remote pair qr code",
-      Self::Storage => "storage disk size data folder conversations attachments space clean cleanup cache logs target node_modules build free",
+      Self::Storage => "storage disk size data folder conversations attachments space clean cleanup cache logs free",
       Self::Archive => "archive archived conversations restore",
       Self::Privacy => "privacy analytics telemetry environment variables updates",
       Self::General => {
@@ -286,7 +285,6 @@ pub(crate) struct SettingsWindow {
   secrets: Entity<SecretsList>,
   trust: Entity<TrustList>,
   backup: Entity<BackupPage>,
-  disk: Entity<DiskUsage>,
   updates: Entity<UpdatePanel>,
   language_servers: Entity<LanguageServers>,
   /// The agent pages are made when first shown: making them runs the agents' programs.
@@ -330,7 +328,6 @@ impl SettingsWindow {
     let secrets = cx.new(|cx| SecretsList::new(model.clone(), window, cx));
     let trust = cx.new(|cx| TrustList::new(model.clone(), workspace.clone(), cx));
     let backup = cx.new(|cx| BackupPage::new(window, cx));
-    let disk = cx.new(|_| DiskUsage::new(model.clone(), fallback_dir.clone()));
     let language_servers = cx.new(|cx| LanguageServers::new(model.clone(), workspace.clone(), cx));
     let search = cx.new(|cx| InputState::new(window, cx).placeholder(tr("settingsSearch")));
     let percent = model.read(cx).preferences.window_opacity;
@@ -372,7 +369,6 @@ impl SettingsWindow {
       secrets,
       trust,
       backup,
-      disk,
       updates,
       language_servers,
       agents: None,
@@ -470,7 +466,8 @@ impl SettingsWindow {
     }
   }
 
-  /// The shown page: its name, what it is for and its restore button, over its blocks.
+  /// The shown page: a one-line heading with its name, its restore button and the close button, over what it is
+  /// for and its blocks.
   fn page_view(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let palette = colors(cx);
     let page = self.page;
@@ -480,24 +477,38 @@ impl SettingsWindow {
     let blocks: Vec<AnyElement> = parts.into_iter().map(|part| self.block(part, window, cx)).collect();
     // The heading stands in the same centered column as the blocks under it.
     let column = || div().w_full().max_w(PAGE_WIDTH).mx_auto();
-    let header = found.then(|| {
+    let title = found.then(|| {
       column().child(
-        v_flex()
-          .gap_1()
-          .child(
-            h_flex()
-              .id(SharedString::from(format!("settings-title-{}", page.english())))
-              .test_support()
-              .min_h_8()
-              .gap_3()
-              .items_center()
-              .child(div().text_lg().font_weight(FontWeight::SEMIBOLD).child(page.label()))
-              .children(self.restore_defaults(page, cx)),
-          )
-          .child(div().text_size(FONT_SIZE_SM).text_color(palette.text_secondary).child(page.description())),
+        h_flex()
+          .id(SharedString::from(format!("settings-title-{}", page.english())))
+          .test_support()
+          .gap_3()
+          .items_center()
+          .child(div().text_lg().font_weight(FontWeight::SEMIBOLD).child(page.label()))
+          .children(self.restore_defaults(page, cx)),
       )
     });
-    v_flex().flex_1().min_w_0().h_full().child(div().flex_none().px_4().py_3().border_b_1().border_color(palette.border).children(header)).child(
+    // What the page is for scrolls with its blocks, so the heading above stays one line tall.
+    let description = found.then(|| column().flex_none().text_size(FONT_SIZE_SM).text_color(palette.text_secondary).child(page.description()));
+    // Closing sits at the far right of the window, and is there also when a search finds no page.
+    let close = Button::new("settings-close")
+      .ghost()
+      .small()
+      .icon(Icon::new(IconName::Close))
+      .tooltip(tr("commonCloseEsc"))
+      .on_click(|_, window, cx| window.dispatch_action(Box::new(crate::CloseSettings), cx));
+    // The padding is the same on both sides, so the name stays centered with the blocks and clear of the button.
+    let header = h_flex()
+      .relative()
+      .flex_none()
+      .h_12()
+      .px_12()
+      .items_center()
+      .border_b_1()
+      .border_color(palette.border)
+      .children(title)
+      .child(h_flex().absolute().top_0().bottom_0().right_3().items_center().child(close));
+    v_flex().flex_1().min_w_0().h_full().child(header).child(
       div()
         .flex_1()
         .min_h_0()
@@ -510,6 +521,7 @@ impl SettingsWindow {
             .track_scroll(&self.page_scroll)
             .p_4()
             .gap_6()
+            .children(description)
             .children(blocks.into_iter().map(|block| column().flex_none().child(block))),
         )
         .vertical_scrollbar(&self.page_scroll),
@@ -917,10 +929,7 @@ impl SettingsWindow {
       Page::Models => cx.new(|cx| models::ModelsPage::new(model, workspace, window, cx)).into(),
       Page::Skills => cx.new(|cx| library::SkillsPage::new(workspace, cx)).into(),
       Page::Connectors => cx.new(|cx| library::ConnectorsPage::new(model, workspace, window, cx)).into(),
-      Page::Storage => {
-        let disk = self.disk.clone();
-        cx.new(|cx| storage::StoragePage::new(disk, window, cx)).into()
-      }
+      Page::Storage => cx.new(|cx| storage::StoragePage::new(window, cx)).into(),
       Page::Archive => cx.new(|cx| archive::ArchivePage::new(workspace, window, cx)).into(),
       _ => cx.new(|cx| profile::ProfilePage::new(model, cx)).into(),
     };

@@ -32,7 +32,7 @@ is in the main area. [How the window is composed](docs/window-layout.md)
 
 | View | What it is for |
 | --- | --- |
-| **Inbox** | Issues and pull requests of every project whose repository a connected account serves. |
+| **Issues & PRs** | Issues and pull requests of every project whose repository a connected account serves. |
 | **Activity** | A new thread, beside every conversation with an assistant. |
 | **Code** | The folder tree, project search and replace, and the editor with its terminals. |
 | **Git** | Uncommitted changes, branch comparison and history. |

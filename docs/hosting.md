@@ -224,10 +224,10 @@ and the request goes through the same cache, rate-limit handling and activity lo
 
 ## Issues for GitHub, GitLab and Azure Boards (`ws-tracker`)
 
-The Inbox and the command line both use the tracker.
+Issues & PRs and the command line both use the tracker.
 
 `ws-tracker` also lists and reads pull requests (GitHub and GitLab; comments and state changes through `on_pulls()`). It does with issues what `gh issue` does, for the three services, and knows nothing of the interface or the Keychain. A `Tracker` is made from a
-`Service`, the repository's API path and a `Requester` (one method: a request below that path, signed in by the caller). The Inbox and the command line tool implement the
+`Service`, the repository's API path and a `Requester` (one method: a request below that path, signed in by the caller). Issues & PRs and the command line tool implement the
 `Requester` with `repository_request`, so both reach only the repository they were given.
 
 | Operation | GitHub | GitLab | Azure Boards |

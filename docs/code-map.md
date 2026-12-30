@@ -27,11 +27,10 @@ repository/
 │   ├── runtime/           ws-runtime: terminals held by a process of their own, with its protocol, client and the ws-session-host executable shipped in the macOS app bundle (see session-host.md)
 │   ├── git/               libgit2 reads, git-program network & merge operations
 │   ├── storage/           files gCode owns
-│   ├── disk/              disk usage of project folders and removal of generated folders (`target`, `node_modules`, `dist`…), only those Git ignores
 │   ├── index/             project file index, fuzzy matching, line highlighters
 │   ├── cli/               command line tool (binary ws-cli): `secrets list|set|category|remove|env|run` (logic in `ws_hosting::secrets_cli`) and `issues list|view|create|edit|close|reopen|comment|lock|delete|label|milestone` (logic in `ws_cli::issues`, work done by `ws-tracker`) and `backup create|verify|restore|restore-points|undo|run|status|schedule-password` (arguments and printing in `ws_cli::backup`; the engine shared with the app is `ws_hosting::backup`; the archive, restore points, schedule rules and settings are `ws_storage` (`backup*.rs`, `restore_points.rs`); the secrets are sealed by `ws_hosting::secrets_backup`; the app side is `ui/src/backup_service.rs` (the one owner of automatic backups), `backup_page.rs` (Settings → Backup) and `workspace/backup_restore.rs`, `backup_actions.rs`; see [backup](./backup.md) and persistence.md)
 │   ├── hosting/           hosting-service accounts and APIs
-│   ├── tracker/           issues of GitHub, GitLab and Azure Boards behind one interface (list, create, edit, close, comment, lock, labels, milestones); used by the Inbox and `ws-cli`
+│   ├── tracker/           issues of GitHub, GitLab and Azure Boards behind one interface (list, create, edit, close, comment, lock, labels, milestones); used by Issues & PRs and `ws-cli`
 │   ├── activity/         activity log (debug button opens its bottom panel)
 │   ├── language/          language server adapters and client (errors, warnings) and formatter programs
 │   ├── simulations/      debug workflow fixtures and shared update control
@@ -175,7 +174,6 @@ compiles every package of the workspace with its tests and benchmarks on each pl
 | `project_setup.rs` | the Add project dialog (New, Clone, Import) |
 | `secrets_list/rows.rs` | the form, rows, groups and import/export panels of the Secrets page |
 | `secrets_list.rs` | the Secrets page of Settings: filter, add, import and export (`ws_hosting::secrets_transfer`: `.env` file or JSON bundle in plain text, or a bundle sealed under a password by `ws_hosting::secrets_vault`; every export is written with mode `0600`), rename, replace, bulk move and delete |
-| `disk_usage.rs` | the Disk usage section of the Storage page: measures each project in the background (`ws_disk::scan`) and removes generated folders after a confirmation (`ws_disk::clean`) |
 | `workspace/project_config.rs` | applies the project's config folder (`ws_storage::ProjectConfig`): editor overrides, recommended extensions, problems; tasks and agent instructions are read where scripts are listed and agents start |
 | `settings.rs` | `SettingsModel`, shared by windows of a profile, and the helpers its pages use |
 | `settings_window.rs` | the Settings modal: pages grouped in a searchable list, each page cards of rows (name, description, control) |

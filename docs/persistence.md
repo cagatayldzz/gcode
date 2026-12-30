@@ -129,8 +129,8 @@ profiles do not.
 | `profiles.json` | `ProfileList` (id and name of each profile, the one used last) | when a profile is added, renamed or deleted, and when a window of another profile comes to the front |
 | `recent.json` | `RecentList` (the 20 files saved last and the 20 projects opened last, each with the id of its profile) | when a file is saved or a project is opened, only if the order changed; entries of a removed project or deleted profile are dropped |
 | `commit.json` | `ws_commitgen::Config` (source, agent and its model, API key reference, API URL, model, language, style, push after commit) | when the commit message settings are saved |
-| `feed.json` | `Feed` (the newest 100 entries, how many are unread, and the items as they were last logged) | when a conversation's turn ends, at a refresh of the Inbox that brings something new, when the list is opened or cleared; only while the notification center is on |
-| `inbox.json` | `InboxRead` (the repositories the Inbox listed once, and when each item was last changed as the user saw it) | when an item is opened or all are marked as read, and at a refresh that brings something new |
+| `feed.json` | `Feed` (the newest 100 entries, how many are unread, and the items as they were last logged) | when a conversation's turn ends, at a refresh of Issues & PRs that brings something new, when the list is opened or cleared; only while the notification center is on |
+| `inbox.json` | `InboxRead` (the repositories Issues & PRs listed once, and when each item was last changed as the user saw it) | when an item is opened or all are marked as read, and at a refresh that brings something new |
 | `remote.json` (`remote-dev.json` for a development build) | `ws_remote::Identity`: whether mobile access is on, the port, the pairing secret and the TLS certificate and key; mode 0600 | when mobile access is first switched on or off, and when all phones are unpaired |
 | `remote-folders.json` | the folders in which paired phones may add projects (`ws_remote::approved_folders`) | when a folder is added or removed under Settings → Mobile |
 | `trust.json` | `ws_storage::Trust`: `projects` (canonical folders the user trusts) and `grants` (`{secret, project?, process?}`); a missing or damaged file trusts nothing | when a project is trusted or revoked, or a grant is switched on or off in Settings → Secrets |
@@ -456,7 +456,7 @@ What stands in the message box of a conversation and was not sent is part of the
 long pastes, the reply and the quotes). It is saved 400 ms after typing pauses and when the app quits, so that a restart or another
 build shows it again.
 
-A conversation started from an issue (*Open in new session* in the Inbox) names it in its first message, and the pull request
+A conversation started from an issue (*Open in new session* in Issues & PRs) names it in its first message, and the pull request
 opened from it ends with `Closes #N`. On GitHub the issue follows the work (`workspace/issue_stages.rs`): *In progress* when the
 first turn starts and again when new code waits, *In review* once the pull request is open, *Done* once a commit brought the work to
 the base, through a merged pull request or a direct push (`delivered` keeps that commit). The issue is then closed, on GitHub and
