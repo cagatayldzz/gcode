@@ -4,11 +4,13 @@
 
 #[cfg(unix)]
 mod host;
+mod register;
 #[cfg(unix)]
 mod tools;
 
 #[cfg(unix)]
 pub use host::host;
+pub use register::{is_connected, register_host};
 #[cfg(unix)]
 pub use tools::{run_tool, tool_server};
 

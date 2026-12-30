@@ -1,5 +1,5 @@
 // Which tabs the assistant may work with: those in its tab groups, one group per window. It puts the tabs it opens there; the user
-// adds or removes one from the popup or by dragging it. A tab outside the groups is neither listed nor touched.
+// adds or removes one by dragging it. A tab outside the groups is neither listed nor touched.
 
 // The groups' title, taken from the manifest so that the product's name is written there only.
 const TITLE = chrome.runtime.getManifest().short_name;

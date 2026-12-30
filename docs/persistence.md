@@ -18,6 +18,7 @@ state/
 └── *.json                         model catalog, backup status and registered push devices
 conversations/, attachments/, drafts/, agent-accounts/, worktrees/
 relays/, runtime/, edits/, browser.sock, browser-dev.sock
+chrome/                             sockets of the Chrome extension's hosts and the `connected` marker
 secret-files/, index/, thumbnails/, logs/, backups/, restore-points/
 ```
 

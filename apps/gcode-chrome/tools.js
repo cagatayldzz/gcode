@@ -2,7 +2,7 @@
 
 import { act, attach, detach, evaluate, send, takeNotices } from "./debug.js";
 import { keyEvents } from "./keys.js";
-import { control, controlledTabs, createTab } from "./tabs.js";
+import { controlledTabs, createTab } from "./tabs.js";
 
 // The longest a page is waited for after something was done to it, the pause before looking whether something started to load, and
 // the pause between two looks.
@@ -189,10 +189,4 @@ export async function run(tool, input) {
   const notices = takeNotices(tab.id);
   // A picture is data, so nothing is added to it.
   return notices && tool !== "screenshot" ? `${result}\n\n${notices}` : result;
-}
-
-// Hands a tab of the user's to the assistant, from the popup.
-export async function handOver(tabId) {
-  await control(await chrome.tabs.get(tabId));
-  await makeCurrent(tabId);
 }

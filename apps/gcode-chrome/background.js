@@ -1,11 +1,10 @@
 // Holds the connection to the desktop app, answers its requests and the popup's. The assistant works through Chrome's debugger on
 // the tabs of its own tab group; see tabs.js.
 
-import { detach } from "./debug.js";
-import { controlledTabs, isControlled, release } from "./tabs.js";
-import { handOver, run } from "./tools.js";
+import { controlledTabs } from "./tabs.js";
+import { run } from "./tools.js";
 
-// The native messaging host that scripts/dev/chrome-host.sh registers.
+// The native messaging host that the app registers when it starts (scripts/dev/chrome-host.sh does so for other builds).
 const HOST = "dev.browser_bridge";
 
 // The open connection to the host, and why the last one ended.
@@ -43,32 +42,16 @@ async function handle({ id, tool, input }) {
   }
 }
 
-// The popup's requests: the state to show, handing a tab over, taking tabs back and renaming.
-async function answer({ action, tabId, name }) {
-  if (action === "share") {
-    await handOver(tabId);
-  } else if (action === "unshare") {
-    await detach(tabId);
-    await release(tabId);
-  } else if (action === "stop") {
-    for (const tab of await controlledTabs()) {
-      await detach(tab.id);
-      await release(tab.id);
-    }
-  } else if (action === "rename") {
+// The popup's requests: the state to show and renaming.
+async function answer({ action, name }) {
+  if (action === "rename") {
     await chrome.storage.local.set({ name: name.trim() });
     port?.postMessage({ type: "hello", name: await profileName() });
   }
   await connect();
   // A missing host ends the connection at once; give it a moment before reporting.
   await new Promise((resolve) => setTimeout(resolve, 200));
-  return {
-    name: await profileName(),
-    shared: await isControlled(tabId),
-    count: (await controlledTabs()).length,
-    connected: port !== null,
-    failure,
-  };
+  return { name: await profileName(), count: (await controlledTabs()).length, connected: port !== null, failure };
 }
 
 chrome.runtime.onMessage.addListener((message, _sender, respond) => {

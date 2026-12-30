@@ -130,3 +130,35 @@ fn the_script_names_the_same_extension() {
   let id = ws_browser_tools::EXTENSION_ORIGIN.trim_start_matches("chrome-extension://").trim_end_matches('/');
   assert!(script.contains(&format!("extension=\"{id}\"")));
 }
+
+/// Registering writes the host where Chrome looks, and only when Chrome is installed; it does not count as a connection.
+#[test]
+fn registering_names_the_executable() {
+  let home = tempfile::tempdir().expect("a folder");
+  let (chrome, folder) = (home.path().join("Chrome"), home.path().join("sockets"));
+  let register = || ws_browser_tools::register_host(&chrome, &folder, Path::new("/opt/app"), "control").expect("registered");
+  register();
+  assert!(!chrome.exists() && !folder.exists());
+  std::fs::create_dir(&chrome).expect("Chrome");
+  register();
+  let written = std::fs::read_to_string(chrome.join("NativeMessagingHosts/dev.browser_bridge.json")).expect("a manifest");
+  let manifest: Value = serde_json::from_str(&written).expect("JSON");
+  assert_eq!(manifest["path"], "/opt/app");
+  assert_eq!(manifest["allowed_origins"], json!([ws_browser_tools::EXTENSION_ORIGIN]));
+  assert!(!ws_browser_tools::is_connected(&folder));
+}
+
+/// An extension that connected once is remembered after Chrome is closed.
+#[test]
+fn a_connection_is_remembered() {
+  let folder = tempfile::tempdir().expect("a folder");
+  drop(extension(&folder.path().join("1.sock"), "home"));
+  // The file is written right after the host starts listening.
+  for _ in 0..500 {
+    if ws_browser_tools::is_connected(folder.path()) {
+      return;
+    }
+    std::thread::sleep(Duration::from_millis(10));
+  }
+  panic!("the connection was not remembered");
+}

@@ -1,6 +1,7 @@
 //! The native messaging host: it passes the calls that arrive on its socket to the extension and the extension's answers back.
 //! A message to or from Chrome is its length, four bytes in the machine's order, followed by JSON.
 
+use super::register::CONNECTED_FILE;
 use crate::{serve, Call};
 use serde_json::{json, Value};
 use std::{
@@ -88,6 +89,11 @@ pub fn host<W: Write + Send + 'static>(mut input: impl Read, output: W, socket: 
           let calls = shared.clone();
           serve(socket, move |call| forward(&calls, call))?;
           listening = true;
+          // From now on assistants are given these tools, also while Chrome is closed. Without the file they keep the built-in
+          // browser, so failing to write it breaks nothing.
+          if let Some(folder) = socket.parent() {
+            let _ = std::fs::write(folder.join(CONNECTED_FILE), []);
+          }
         }
       }
       // The answer to a call that was sent.

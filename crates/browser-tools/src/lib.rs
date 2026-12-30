@@ -10,7 +10,7 @@ mod threads;
 
 #[cfg(unix)]
 pub use chrome::{host, run_tool, tool_server};
-pub use chrome::{run_chrome, CHROME_ARGUMENT, CHROME_SERVER_NAME, EXTENSION_ORIGIN};
+pub use chrome::{is_connected, register_host, run_chrome, CHROME_ARGUMENT, CHROME_SERVER_NAME, EXTENSION_ORIGIN};
 pub use protocol::{answer, definitions};
 #[cfg(unix)]
 pub use socket::{call, serve, Call};

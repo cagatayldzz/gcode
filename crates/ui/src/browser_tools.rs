@@ -10,9 +10,26 @@ pub fn run_browser_tools(arguments: impl Iterator<Item = std::ffi::OsString>) ->
   ws_browser_tools::run(arguments.iter().cloned()) || ws_browser_tools::run_chrome(arguments.into_iter(), &chrome_folder())
 }
 
-/// Where the hosts of the Chrome extension put their sockets. The script that registers the host creates it.
+/// Where the hosts of the Chrome extension put their sockets. Registering the host creates it.
 fn chrome_folder() -> std::path::PathBuf {
   ws_storage::data_dir().join("chrome")
+}
+
+/// Registers the application as the host of the Chrome extension, so that installing the extension is all the user does.
+#[cfg(target_os = "macos")]
+fn register_chrome_host(executable: &std::path::Path) {
+  // Only an installed release registers itself: a development build, a bare executable or a run on a scratch data directory
+  // would take the extension away from the installed app.
+  let bundled = executable.to_string_lossy().contains(".app/Contents/MacOS/");
+  if cfg!(debug_assertions) || !bundled || ws_product::env_var("DATA_DIR").is_some() {
+    return;
+  }
+  let Some(home) = std::env::var_os("HOME") else { return };
+  let chrome = std::path::Path::new(&home).join("Library/Application Support/Google/Chrome");
+  let description = format!("{} assistant browser control", ws_product::NAME);
+  if let Err(error) = ws_browser_tools::register_host(&chrome, &chrome_folder(), executable, &description) {
+    ws_activity::error("browser", || format!("the Chrome extension cannot connect: {error}"));
+  }
 }
 
 /// What an assistant needs to start its tool server. Set only while the application listens.
@@ -24,10 +41,10 @@ pub(crate) struct AppTools {
 impl Global for AppTools {}
 
 impl AppTools {
-  /// The definition of the Chrome tool server, when the user registered the extension's host.
+  /// The definition of the Chrome tool server, once the user's extension has connected.
   pub(crate) fn chrome_server(&self) -> Option<serde_json::Value> {
     let folder = chrome_folder();
-    folder.is_dir().then(|| {
+    ws_browser_tools::is_connected(&folder).then(|| {
       serde_json::json!({
         "command": self.executable.to_string_lossy(),
         "args": [ws_browser_tools::CHROME_ARGUMENT, folder.to_string_lossy()],
@@ -68,7 +85,12 @@ pub fn enable_app_tools(cx: &mut App) {
     Ok(executable)
   });
   match started {
-    Ok(executable) => cx.set_global(AppTools { executable, socket }),
+    Ok(executable) => {
+      // Done at every start, so that a moved or updated app is found again.
+      #[cfg(target_os = "macos")]
+      register_chrome_host(&executable);
+      cx.set_global(AppTools { executable, socket });
+    }
     Err(error) => {
       ws_activity::error("browser", || format!("assistants cannot use the app's tools: {error}"));
       return;
