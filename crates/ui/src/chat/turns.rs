@@ -11,7 +11,10 @@ use crate::menu::{MenuButton as _, MenuOnRightClick as _};
 use crate::strings::{tr, trf, trn};
 use crate::tool_steps::{self, ToolKind};
 use gpui_kit::base::TextViewState;
+use gpui_kit::component::alert::Alert;
 use gpui_kit::component::attachment::{Attachment, AttachmentMedia};
+use gpui_kit::component::separator::Separator;
+use ws_conversation::NoticeEvent;
 
 /// Added to the position of a call, for the fold of its row in a list: a group is folded under the position of its first call, which
 /// must not open with that call's row.
@@ -34,6 +37,38 @@ pub(super) struct OpenMessage {
   words: SharedString,
   pieces: Rc<[Range<usize>]>,
   list: ListState,
+}
+
+/// Something that happened to the conversation, such as a move to another project: a quiet line across the transcript with what
+/// happened in its middle, so that it reads as a mark in the history and not as something that went wrong.
+fn event_line(at: usize, event: NoticeEvent, text: &str, cx: &App) -> AnyElement {
+  let icon = match event {
+    NoticeEvent::Moved => "icons/folder-input.svg",
+    NoticeEvent::Joined => "icons/git-merge.svg",
+    NoticeEvent::Continued => "icons/refresh-cw.svg",
+    NoticeEvent::Discarded => "icons/rotate-ccw.svg",
+    NoticeEvent::Restarted => "icons/info.svg",
+  };
+  h_flex()
+    .id(SharedString::from(format!("chat-event-{at}")))
+    .test_support()
+    .w_full()
+    .gap_3()
+    .items_center()
+    .text_xs()
+    .text_color(cx.theme().muted_foreground)
+    // The lines keep a stretch of their own at both sides, however long the words are.
+    .child(Separator::horizontal().flex_1().min_w_8())
+    .child(
+      h_flex()
+        .min_w_0()
+        .gap_1p5()
+        .items_center()
+        .child(Icon::empty().path(icon).size_3p5().flex_none())
+        .child(div().min_w_0().child(SharedString::from(text))),
+    )
+    .child(Separator::horizontal().flex_1().min_w_8())
+    .into_any_element()
 }
 
 /// When something was said, as a person would say it: "today at 9:47 PM", "yesterday at 9:47 PM", or the date and the time.
@@ -198,6 +233,8 @@ impl Chat {
     let end = start + items.len();
     let (mut answered, mut replied) = (None, 0);
     let mut asked: Option<usize> = None;
+    // What happened to the conversation stands below the answer and its actions, as it is no part of what was answered.
+    let mut events: Vec<AnyElement> = Vec::new();
     for (offset, item) in items.iter().enumerate() {
       let at = start + offset;
       match item {
@@ -210,10 +247,13 @@ impl Chat {
           }
         }
         // Stopping is something that was done on purpose, so it is not shown as a failure.
-        Item::Notice { text } if text == ws_conversation::INTERRUPTED => {
+        Item::Notice { text, .. } if text == ws_conversation::INTERRUPTED => {
           answer.push(div().text_color(muted).child(tr("resumeStopped")).into_any_element())
         }
-        Item::Notice { text } => answer.push(div().text_color(cx.theme().danger).child(text.clone()).into_any_element()),
+        Item::Notice { text, event: Some(event) } => events.push(event_line(at, *event, text, cx)),
+        Item::Notice { text, event: None } => {
+          answer.push(Alert::error(SharedString::from(format!("chat-failure-{at}")), SharedString::from(text)).small().into_any_element())
+        }
         _ => {}
       }
     }
@@ -237,7 +277,7 @@ impl Chat {
           .into_any_element(),
       );
     }
-    v_flex().id(SharedString::from(format!("chat-answer-{start}"))).gap_3().children(answer).into_any_element()
+    v_flex().id(SharedString::from(format!("chat-answer-{start}"))).gap_3().children(answer).children(events).into_any_element()
   }
 
   /// Every reply among the entries from `start` to `end`, as one text.

@@ -340,7 +340,7 @@ fn a_turn_ends_when_the_assistant_cannot_be_started(cx: &mut TestAppContext) {
   fs::write(data.project(), "").unwrap();
   say(cx, handle, "first");
   let saved = || ws_conversation::load_all(&data.dir.path().join("conversations"));
-  let told = |item: &ws_conversation::Item| matches!(item, ws_conversation::Item::Notice { text } if text.starts_with("Could not start"));
+  let told = |item: &ws_conversation::Item| matches!(item, ws_conversation::Item::Notice { text, .. } if text.starts_with("Could not start"));
   wait(cx, "the reason", |_| saved().iter().any(|conversation| conversation.items.iter().any(told)));
   assert!(!shows(cx, handle, "chat-stop"));
 }

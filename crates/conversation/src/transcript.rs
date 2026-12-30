@@ -277,12 +277,62 @@ fn item_title<'a>(mut lines: impl Iterator<Item = &'a str>) -> Option<String> {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum Item {
-  User { text: String, at: u64 },
-  Reply { text: String, at: u64 },
-  Thought { text: String },
-  Tool { id: String, name: String, summary: String, output: Option<String>, failed: bool },
-  Worked { milliseconds: u64 },
-  Notice { text: String },
+  User {
+    text: String,
+    at: u64,
+  },
+  Reply {
+    text: String,
+    at: u64,
+  },
+  Thought {
+    text: String,
+  },
+  Tool {
+    id: String,
+    name: String,
+    summary: String,
+    output: Option<String>,
+    failed: bool,
+  },
+  Worked {
+    milliseconds: u64,
+  },
+  Notice {
+    text: String,
+    // What the notice tells of; `None` is something that went wrong. Saved files from before it was kept read as that, and the
+    // field is left out then, so that other versions of the app read the file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    event: Option<NoticeEvent>,
+  },
+}
+
+impl Item {
+  /// A notice of something that went wrong.
+  pub fn failure(text: impl Into<String>) -> Self {
+    Self::Notice { text: text.into(), event: None }
+  }
+
+  /// A notice of something that happened to the conversation on purpose or in the ordinary run of things.
+  pub fn event(event: NoticeEvent, text: impl Into<String>) -> Self {
+    Self::Notice { text: text.into(), event: Some(event) }
+  }
+}
+
+/// What a notice that is no failure tells of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum NoticeEvent {
+  /// The conversation was moved to another project.
+  Moved,
+  /// It was joined with another conversation.
+  Joined,
+  /// It goes on with another assistant or account.
+  Continued,
+  /// Its work was taken back.
+  Discarded,
+  /// Its session is gone, so the next message starts a new one.
+  Restarted,
 }
 
 /// What an assistant says of a turn that was stopped before it finished, when it gives no words of its own.
@@ -334,6 +384,10 @@ pub struct Conversation {
   pub effort: Option<String>,
   #[serde(default)]
   pub account: Option<String>,
+  /// The assistant and account chosen for the app when this one was started on others, as from a phone. While the app's choice
+  /// stays that, the conversation keeps its own instead of moving to it.
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub kept_from: Option<(String, Option<String>)>,
   /// The model the assistant said it uses.
   pub reported_model: String,
   pub context_used: u64,
@@ -577,7 +631,7 @@ impl Conversation {
     self.changed = false;
     self.touched.clear();
     self.loose = Some(Vec::new());
-    self.items.push(Item::Notice { text: notice });
+    self.items.push(Item::event(NoticeEvent::Discarded, notice));
     (self.discarded, self.updated) = (true, now());
   }
 
@@ -600,7 +654,7 @@ impl Conversation {
     for (turn, changes) in &other.turn_changes {
       self.turn_changes.entry(*turn).or_insert_with(|| changes.clone());
     }
-    self.items.push(Item::Notice { text: format!("Joined with the thread \u{201c}{title}\u{201d}.") });
+    self.items.push(Item::event(NoticeEvent::Joined, format!("Joined with the thread \u{201c}{title}\u{201d}.")));
     for (id, text) in &other.about {
       self.about.entry(id.clone()).or_insert_with(|| text.clone());
     }
@@ -616,7 +670,8 @@ impl Conversation {
     self.pinned |= other.pinned;
     self.updated = now();
 
-    other.items.push(Item::Notice { text: format!("Joined into the thread \u{201c}{}\u{201d}, where its work continues.", self.title) });
+    let joined = format!("Joined into the thread \u{201c}{}\u{201d}, where its work continues.", self.title);
+    other.items.push(Item::event(NoticeEvent::Joined, joined));
     (other.archived, other.pinned, other.changed) = (true, false, false);
     other.loose = Some(Vec::new());
     (other.branch, other.branch_name, other.branch_named, other.adopted_at) = (None, None, false, None);
@@ -659,7 +714,7 @@ impl Conversation {
     (self.context_used, self.context_window) = (0, 0);
     (self.limits, self.limits_at) = (Limits::default(), 0);
     self.carried = true;
-    self.items.push(Item::Notice { text: notice });
+    self.items.push(Item::event(NoticeEvent::Continued, notice));
     self.updated = now();
   }
 
@@ -670,6 +725,10 @@ impl Conversation {
     // Staying with the same assistant and account, this only starts over the session and carries the history along.
     let (assistant, account) = (self.assistant.clone(), self.account.clone());
     self.hand_to(&assistant, account, None, notice);
+    // The notice the handover left is told as the move it is.
+    if let Some(Item::Notice { event, .. }) = self.items.len().checked_sub(1).and_then(|last| self.items.modify(last)) {
+      *event = Some(NoticeEvent::Moved);
+    }
     (self.folder, self.project) = (project.clone(), project);
     (self.branch, self.branch_name, self.adopted_at) = (None, None, None);
     (self.branch_named, self.branch_renamed, self.changed) = (false, false, false);
@@ -1013,9 +1072,8 @@ impl Conversation {
   pub fn forget_session(&mut self) {
     self.drop_session();
     self.earlier_cost += self.session_cost.take().unwrap_or_default();
-    self.items.push(Item::Notice {
-      text: "The assistant no longer has this session. The next message starts a new one, which does not know what was said before.".into(),
-    });
+    let gone = "The assistant no longer has this session. The next message starts a new one, which does not know what was said before.";
+    self.items.push(Item::event(NoticeEvent::Restarted, gone));
   }
 
   /// The files to put back to how they were before the message at `at`: what its tools wrote since then, and what its
@@ -1028,7 +1086,7 @@ impl Conversation {
 
   /// Whether the last turn was cut off with its work unfinished: held for a limit, or interrupted.
   pub fn stopped_short(&self) -> bool {
-    let interrupted = matches!(self.items.last(), Some(Item::Notice { text }) if text == INTERRUPTED);
+    let interrupted = matches!(self.items.last(), Some(Item::Notice { text, .. }) if text == INTERRUPTED);
     !self.working && (self.held || interrupted)
   }
 
@@ -1099,7 +1157,7 @@ impl Conversation {
         self.context_window = window.unwrap_or(self.context_window);
         self.items.push(Item::Worked { milliseconds });
         if let Some(text) = error {
-          self.items.push(Item::Notice { text });
+          self.items.push(Item::failure(text));
         }
         self.unseen = true;
       }
@@ -1107,7 +1165,7 @@ impl Conversation {
         // A process that ends between turns was closed on purpose or has nothing left to say.
         if self.working {
           let text = if said.is_empty() { "The assistant stopped before it answered.".to_string() } else { said };
-          self.items.push(Item::Notice { text });
+          self.items.push(Item::failure(text));
           self.unseen = true;
         }
         self.stopped();

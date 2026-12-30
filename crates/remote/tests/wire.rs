@@ -34,7 +34,7 @@ fn conversation() -> Conversation {
     Item::Tool { id: "tool-1".into(), name: "Bash".into(), summary: "ls".into(), output: Some("README.md".into()), failed: false },
     Item::Tool { id: "tool-2".into(), name: "Read".into(), summary: "README.md".into(), output: None, failed: false },
     Item::Worked { milliseconds: 1_200 },
-    Item::Notice { text: "A notice".into() },
+    Item::failure("A notice"),
   ] {
     conversation.items.push(item);
   }

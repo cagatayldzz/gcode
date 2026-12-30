@@ -15,7 +15,10 @@ impl Workspace {
   pub(super) fn open_group_conversations(&mut self, run: &Entity<Chat>, window: &mut Window, cx: &mut Context<Self>) {
     let conversation = &run.read(cx).conversation;
     // Only the run's own conversation groups, and only a turn that ended well.
-    if conversation.automation.is_empty() || conversation.started_by.is_some() || matches!(conversation.items.last(), Some(Item::Notice { .. })) {
+    if conversation.automation.is_empty()
+      || conversation.started_by.is_some()
+      || matches!(conversation.items.last(), Some(Item::Notice { event: None, .. }))
+    {
       return;
     }
     // A follow-up of the user after the run is over opens nothing. A ready-made automation run on the spot is not saved.
@@ -60,7 +63,7 @@ impl Workspace {
       .map(|conversation| {
         let outcome = match conversation.items.last() {
           _ if conversation.working || !conversation.waiting.is_empty() => RunOutcome::Running,
-          Some(Item::Notice { text }) => RunOutcome::Failed(text.clone()),
+          Some(Item::Notice { text, event: None }) => RunOutcome::Failed(text.clone()),
           _ => RunOutcome::Succeeded,
         };
         (conversation.id.clone(), conversation.started(), outcome)
@@ -89,7 +92,7 @@ impl Workspace {
     // How the run went is what its own conversation says; a group that failed is looked at in its conversation.
     let own = self.chats.iter().find(|chat| chat.read(cx).conversation.id == root);
     let failure = own.and_then(|chat| match chat.read(cx).conversation.items.last() {
-      Some(Item::Notice { text }) => Some(text.clone()),
+      Some(Item::Notice { text, event: None }) => Some(text.clone()),
       _ => None,
     });
     let now = now();

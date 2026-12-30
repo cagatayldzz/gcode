@@ -205,7 +205,7 @@ impl Chat {
   fn failed_quietly(&mut self, cx: &mut Context<Self>) {
     self.mark_busy(false);
     self.conversation.working = false;
-    self.conversation.items.push(Item::Notice { text: tr("processStoppedBefore").into() });
+    self.conversation.items.push(Item::failure(tr("processStoppedBefore")));
     cx.emit(ChatEvent::TurnEnded);
     self.changed(cx);
   }
@@ -396,7 +396,7 @@ impl Chat {
     self.background = handoff.background;
     self.ready = true;
     self.turn = handoff.turn;
-    self.later = handoff.later;
+    self.later = handoff.later.into();
     self.restore_edits(handoff.held, handoff.blocked);
     let conversation = &mut self.conversation;
     (conversation.working, conversation.writing, conversation.pondering, conversation.waiting) =
@@ -435,7 +435,7 @@ impl Chat {
       waiting: conversation.waiting.clone(),
       turn: self.turn.clone(),
       background: self.background.clone(),
-      later: self.later.clone(),
+      later: self.later.texts(),
       // Held messages stay in `later`.
       unsent: Vec::new(),
       held: self.edits.held(),

@@ -153,7 +153,7 @@ fn folding_reads_the_folded_turn_alone() {
 fn changes_further_back_match_a_full_rebuild() {
   let mut chat = Chat::of(20);
   let at = chat.model.asked()[2] + 1;
-  *chat.conversation.items.modify(at).unwrap() = Item::Notice { text: "Changed".into() };
+  *chat.conversation.items.modify(at).unwrap() = Item::failure("Changed");
   chat.sync();
   chat.assert_like_rebuilt();
   chat.conversation = chat.conversation.clone();

@@ -3,8 +3,8 @@
 use futures::{executor::block_on, StreamExt as _};
 use std::{io::Write as _, path::PathBuf, sync::mpsc, time::Duration};
 use ws_conversation::{
-  allow_line, load_all, remove, save, user_line, BackgroundTask, Conversation, Event, Item, Process, Protocol as _, Reach, Request, Start, Status,
-  StreamJsonProtocol, Unsent, WorkBranch,
+  allow_line, load_all, remove, save, user_line, BackgroundTask, Conversation, Event, Item, NoticeEvent, Process, Protocol as _, Reach, Request,
+  Start, Status, StreamJsonProtocol, Unsent, WorkBranch,
 };
 
 /// Fails the test run when the returned guard is still held after half a minute. A turn whose request is never answered waits
@@ -99,7 +99,7 @@ fn an_early_end_is_explained() {
   let mut conversation = Conversation::default();
   conversation.said("hello");
   conversation.apply(Event::Closed("not found".into()));
-  assert!(matches!(conversation.items.last(), Some(Item::Notice { text }) if text == "not found"));
+  assert!(matches!(conversation.items.last(), Some(Item::Notice { text, event: None }) if text == "not found"));
   assert!(!conversation.working);
 }
 
@@ -457,6 +457,7 @@ fn a_conversation_moves_to_another_project() {
   conversation.name_branch("ticket");
 
   conversation.move_to("/right".into(), "Moved".into());
+  assert_eq!(conversation.items.last(), Some(&Item::event(NoticeEvent::Moved, "Moved")), "a move is not told as a failure");
 
   assert_eq!((conversation.project.clone(), conversation.folder.clone()), (PathBuf::from("/right"), PathBuf::from("/right")));
   assert!(conversation.session.is_none() && conversation.sessions().any(|session| session == "old"));
@@ -464,6 +465,15 @@ fn a_conversation_moves_to_another_project() {
   conversation.said("second");
   let note = conversation.carried_note().expect("the history goes along");
   assert!(note.contains("first") && note.contains("/right"), "{note}");
+}
+
+/// A notice saved before notices told what they are of is read as a failure, and a failure is saved as it was then.
+#[test]
+fn a_notice_without_an_event_is_a_failure() {
+  let saved = r#"{"kind":"notice","text":"Lost"}"#;
+  let notice: Item = serde_json::from_str(saved).unwrap();
+  assert_eq!(notice, Item::failure("Lost"));
+  assert_eq!(serde_json::to_string(&notice).unwrap(), saved);
 }
 
 /// What can be put back after a message is what was written since it, and a withdrawn message takes its checkpoint with it.
