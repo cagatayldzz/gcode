@@ -105,16 +105,6 @@ private struct Lost: Error {
   let kept: Bool
 }
 
-/// A change whose outcome is not known.
-private struct Unsettled {
-  let operation: String
-  /// The computer's record that can tell.
-  let ledger: String
-  let lane: String
-  let capability: Capability?
-  let until: ContinuousClock.Instant
-}
-
 /// The connection to the paired computer. A computer that can answers requests as each is done, told apart by their ids; an
 /// earlier one is sent one at a time. A broken connection is opened again by the next request.
 public actor Client: RemoteCalling, ThreadStream, ConsoleStream, SearchStream {
@@ -128,7 +118,7 @@ public actor Client: RemoteCalling, ThreadStream, ConsoleStream, SearchStream {
   /// The longest answer that is read.
   private static let answerLimit = 16 * 1024 * 1024
   /// How long a change of unknown outcome can be settled, and how many of them are remembered.
-  private static let settlePatience: Duration = .seconds(600)
+  private static let settlePatience: TimeInterval = 600
   private static let unsettledLimit = 32
 
   private let pairing: Pairing
@@ -151,8 +141,17 @@ public actor Client: RemoteCalling, ThreadStream, ConsoleStream, SearchStream {
   private var line: [(ticket: Int, cost: Cost, go: CheckedContinuation<Void, Error>)] = []
   /// The last change of each lane, which the next one waits for.
   private var lanes: [String: Task<Void, Never>] = [:]
-  /// The changes whose outcome is not known, by what was asked.
-  private var unsettled: [Data: Unsettled] = [:]
+  /// The changes whose outcome is not known, by a digest of what was asked. Written out as it changes, except once the client
+  /// is closed, so that what an unpaired computer was asked is not written back after it was removed.
+  private var unsettled: [String: Unsettled] = [:] {
+    didSet {
+      if !closed && unsettled != oldValue { log?.save(unsettled) }
+    }
+  }
+  /// Where `unsettled` survives the app; nil for a connection that only reads.
+  private let log: OperationLog?
+  /// The newest change of each lane that is still under way and must not be done twice, which the same one asked again joins.
+  private var underway: [String: (content: Data, ticket: Int, task: Task<any Sendable, Error>)] = [:]
   /// The host that answered last, tried first.
   private var preferred: String?
   /// What the computer said of itself when it was last greeted; kept while the connection is closed.
@@ -166,22 +165,25 @@ public actor Client: RemoteCalling, ThreadStream, ConsoleStream, SearchStream {
   /// The connections of the subscriptions, which end with this one.
   private var streams: [Client] = []
 
-  public init(pairing: Pairing) {
+  /// `operations` is the file that keeps changes of unknown outcome across launches of the app.
+  public init(pairing: Pairing, operations: URL? = nil) {
     let queue = DispatchQueue(label: "remote-client")
     let (pin, port) = (pairing.pin, pairing.port)
-    self.init(pairing: pairing, queue: queue) { host in
+    self.init(pairing: pairing, queue: queue, operations: operations) { host in
       try await Self.connect(to: host, port: port, pin: pin, on: queue)
     }
   }
 
   init(
     pairing: Pairing, queue: DispatchQueue = DispatchQueue(label: "remote-client"), answerPatience: Duration = .seconds(25),
-    dial: @escaping @Sendable (String) async throws -> any Wire
+    operations: URL? = nil, dial: @escaping @Sendable (String) async throws -> any Wire
   ) {
     self.pairing = pairing
     self.queue = queue
     self.answerPatience = answerPatience
     self.dial = dial
+    log = operations.map { OperationLog(file: $0, computer: pairing.pin) }
+    unsettled = log?.load() ?? [:]
   }
 
   /// Whether the computer answers requests as each is done.
@@ -200,13 +202,52 @@ public actor Client: RemoteCalling, ThreadStream, ConsoleStream, SearchStream {
           throw RemoteError.unreachable
         }
       }
-    case .write(let lane, let keeps):
-      return try await ordered(lane) { try await self.change(request, lane: lane, keeps: keeps, as: type) }
+    case .write(let lane, false):
+      // Another change now follows the newest one of the lane, so asking for that one again is meant anew.
+      underway[lane] = nil
+      return try await ordered(lane) { try await self.change(request, lane: lane, keeps: false, as: type) }
+    case .write(let lane, true):
+      return try await once(request, lane: lane, as: type)
     }
+  }
+
+  /// A change that would do harm twice. Asked again while the first is still under way, for instance from a screen that was
+  /// left and opened anew, it takes the first one's outcome. Only the newest of its lane is joined: after another change, the
+  /// same words are meant again.
+  private func once<Value: Decodable & Sendable>(_ request: Request, lane: String, as type: Value.Type) async throws -> Answer<Value> {
+    let content = try request.line(id: 0)
+    if let first = underway[lane], first.content == content, let answer = try await first.task.value as? Answer<Value> {
+      return answer
+    }
+    number += 1
+    let ticket = number
+    let task = queue(lane) { () async throws -> any Sendable in
+      do {
+        let answer = try await self.change(request, lane: lane, keeps: true, as: type)
+        await self.finished(lane, ticket: ticket)
+        return answer
+      } catch {
+        await self.finished(lane, ticket: ticket)
+        throw error
+      }
+    }
+    underway[lane] = (content, ticket, task)
+    guard let answer = try await task.value as? Answer<Value> else { throw RemoteError.garbled }
+    return answer
+  }
+
+  /// Stops offering a change to join once it has ended, unless a newer one took its place.
+  private func finished(_ lane: String, ticket: Int) {
+    if underway[lane]?.ticket == ticket { underway[lane] = nil }
   }
 
   /// Runs `body` after everything that was asked of the lane before it.
   private func ordered<Result: Sendable>(_ lane: String, _ body: @escaping @Sendable () async throws -> Result) async throws -> Result {
+    try await queue(lane, body).value
+  }
+
+  /// Puts `body` at the end of its lane and returns the task that runs it.
+  private func queue<Result: Sendable>(_ lane: String, _ body: @escaping @Sendable () async throws -> Result) -> Task<Result, Error> {
     let previous = lanes[lane]
     // A task of its own, so that leaving a screen does not cut a change off half way.
     let task = Task {
@@ -214,7 +255,7 @@ public actor Client: RemoteCalling, ThreadStream, ConsoleStream, SearchStream {
       return try await body()
     }
     lanes[lane] = Task { _ = try? await task.value }
-    return try await task.value
+    return task
   }
 
   /// A read, asked once more on a new connection when one that had served before turns out to be lost.
@@ -230,11 +271,11 @@ public actor Client: RemoteCalling, ThreadStream, ConsoleStream, SearchStream {
 
   /// A change, under an operation id the computer does once. When the answer is lost it is asked for again on a new
   /// connection; when that fails too, the id is kept, so that the user's next try asks about the first one instead of doing it
-  /// again.
+  /// again. It is kept from before the request is written, since the app may be ended while the answer is on its way.
   private func change<Value: Decodable & Sendable>(_ request: Request, lane: String, keeps: Bool, as type: Value.Type) async throws
     -> Answer<Value>
   {
-    let content = try request.line(id: 0)
+    let content = Self.digest(of: try request.line(id: 0))
     let earlier = unsettled[content]
     let operation = earlier?.operation ?? UUID().uuidString
     // The computer's record that has to still be there, once the request may have reached it.
@@ -244,13 +285,19 @@ public actor Client: RemoteCalling, ThreadStream, ConsoleStream, SearchStream {
       do {
         let reply = try await exchange(request, cost: request.isUrgent ? .urgent : .write, known: nil) {
           let current = host?.capabilities.contains(.operations) == true ? host?.ledger : nil
-          let expired = earlier.map { $0.until < .now } ?? false
+          let expired = earlier.map { $0.until < Date.now } ?? false
           // A computer that restarted or waited too long would do it a second time, so the user has to look first.
           if let ledger, ledger != current || expired {
             unsettled[content] = nil
             throw RemoteError.unconfirmed
           }
           ledger = current
+          if keeps, let current {
+            let until = earlier?.until ?? Date.now + Self.settlePatience
+            remember(
+              Unsettled(operation: operation, ledger: current, lane: lane, capability: request.capability?.rawValue, until: until),
+              for: content)
+          }
           return current == nil ? nil : operation
         }
         do {
@@ -277,23 +324,31 @@ public actor Client: RemoteCalling, ThreadStream, ConsoleStream, SearchStream {
         throw error
       }
     }
-    if keeps, let ledger {
-      let until = earlier?.until ?? ContinuousClock.now + Self.settlePatience
-      unsettled[content] = Unsettled(operation: operation, ledger: ledger, lane: lane, capability: request.capability, until: until)
-      while unsettled.count > Self.unsettledLimit, let oldest = unsettled.min(by: { $0.value.until < $1.value.until }) {
-        unsettled[oldest.key] = nil
-      }
-    }
     // Without a kept id, trying again would be a new operation.
     throw keeps ? RemoteError.uncertain : RemoteError.unconfirmed
   }
 
+  /// The name what was asked is kept under, which does not give its words away.
+  private static func digest(of content: Data) -> String {
+    SHA256.hash(data: content).map { String(format: "%02x", $0) }.joined()
+  }
+
+  /// Keeps a change of unknown outcome; the one that runs out first gives way when there are too many.
+  private func remember(_ change: Unsettled, for content: String) {
+    var kept = unsettled
+    kept[content] = change
+    while kept.count > Self.unsettledLimit, let oldest = kept.min(by: { $0.value.until < $1.value.until }) {
+      kept[oldest.key] = nil
+    }
+    unsettled = kept
+  }
+
   /// Forgets what was open for a change that was answered, and for earlier ones of its kind that the user has since replaced,
   /// such as a message that was edited and sent.
-  private func settle(_ content: Data, lane: String, capability: Capability?, keeps: Bool) {
+  private func settle(_ content: String, lane: String, capability: Capability?, keeps: Bool) {
     unsettled[content] = nil
     guard keeps else { return }
-    unsettled = unsettled.filter { $0.value.lane != lane || $0.value.capability != capability }
+    unsettled = unsettled.filter { $0.value.lane != lane || $0.value.capability != capability?.rawValue }
   }
 
   /// Writes a request once and waits for its answer. `operation` is called right before writing, on the connection that will
