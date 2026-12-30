@@ -107,10 +107,6 @@ impl InboxPage {
       };
       Empty::new().flex_1().child(EmptyHeader::new().description(EmptyDescription::new().child(words)))
     });
-    // Collected before the parts that need the context to themselves.
-    let danger = cx.theme().danger;
-    let failures: Vec<Div> =
-      self.failures.iter().map(|failure| div().px_3().py_1().text_size(FONT_SIZE_SM).text_color(danger).child(failure.clone())).collect();
     v_flex()
       .size_full()
       .min_h_0()
@@ -121,7 +117,6 @@ impl InboxPage {
       .gap_2()
       .child(self.render_search(cx))
       .child(self.render_toolbar(loading, cx))
-      .children(failures)
       .children(empty)
       .when(!visible.is_empty(), |column| {
         // One row after the last card holds the button, while items are left without a card.

@@ -65,7 +65,6 @@ pub(crate) struct InboxPage {
   /// conversation shows at once.
   workspace: WeakEntity<Workspace>,
   entries: Vec<Arc<Entry>>,
-  failures: Vec<String>,
   read: InboxRead,
   read_file: PathBuf,
   filter: Filter,
@@ -140,7 +139,6 @@ impl InboxPage {
       settings,
       workspace,
       entries: Vec::new(),
-      failures: Vec::new(),
       read: InboxRead::load(&read_file),
       read_file,
       filter: Filter::default(),
@@ -204,7 +202,10 @@ impl InboxPage {
     let repositories = listing.repositories.iter().map(|id| listed_repository(id, &listing.entries)).collect();
     cx.emit(InboxEvent::Listed(repositories));
     self.entries = listing.entries;
-    self.failures = listing.failures;
+    // Report each failed repository through the app's notification history, including refreshes that finish offscreen.
+    for failure in listing.failures {
+      crate::failures::report(failure, cx);
+    }
     // The chosen item is shown as the service has it now; one that left the list stays until another is chosen.
     if let Some(chosen) = &self.selected {
       if let Some(entry) = self.entries.iter().find(|entry| entry.key == chosen.key) {
