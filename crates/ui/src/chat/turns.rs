@@ -7,10 +7,10 @@ use super::{
 use crate::attachment_marks::Kind;
 use crate::components::thinking_dots;
 use crate::components::{working_text, KeyboardStop as _};
-use crate::menu::{MenuButton as _, MenuOnRightClick as _};
+use crate::menu::{Menu, MenuButton as _, MenuOnRightClick as _};
 use crate::strings::{tr, trf, trn};
 use crate::tool_steps::{self, ToolKind};
-use gpui_kit::base::TextViewState;
+use gpui_kit::base::{TextSelection, TextViewState};
 use gpui_kit::component::alert::Alert;
 use gpui_kit::component::attachment::{Attachment, AttachmentMedia};
 use gpui_kit::component::separator::Separator;
@@ -37,6 +37,16 @@ pub(super) struct OpenMessage {
   words: SharedString,
   pieces: Rc<[Range<usize>]>,
   list: ListState,
+}
+
+/// The right click menu of text in the transcript, with what copies and what selects all of it. The text is only read, so
+/// cutting and pasting are shown but not offered.
+fn read_only_menu(menu: Menu, copy: PopupMenuItem, select_all: PopupMenuItem) -> Menu {
+  menu
+    .item(PopupMenuItem::new(tr("commonCut")).action(Box::new(Cut)).disabled(true))
+    .item(copy)
+    .item(PopupMenuItem::new(tr("commonPaste")).action(Box::new(Paste)).disabled(true))
+    .item(select_all)
 }
 
 /// Something that happened to the conversation, such as a move to another project: a quiet line across the transcript with what
@@ -162,12 +172,8 @@ impl Chat {
       });
     div().id(SharedString::from(format!("{id}-menu"))).test_support().child(view).native_context_menu(
       |menu, _, _| {
-        // An answer is only read, so cutting and pasting are shown but not offered.
-        menu
-          .item(PopupMenuItem::new(tr("commonCut")).action(Box::new(Cut)).disabled(true))
-          .item(PopupMenuItem::new(tr("commonCopy")).action(Box::new(Copy)))
-          .item(PopupMenuItem::new(tr("commonPaste")).action(Box::new(Paste)).disabled(true))
-          .item(PopupMenuItem::new(tr("commonSelectAll")).action(Box::new(SelectAll)))
+        let copy = PopupMenuItem::new(tr("commonCopy")).action(Box::new(Copy));
+        read_only_menu(menu, copy, PopupMenuItem::new(tr("commonSelectAll")).action(Box::new(SelectAll)))
       },
       cx,
     )
@@ -384,11 +390,77 @@ impl Chat {
     attached.iter().enumerate().map(|(index, path)| crate::attachment_marks::mark(Kind::drawn(path), index + 1)).collect::<Vec<_>>().join(" ")
   }
 
-  /// The bubble with the words of the message at `at`. A long message shows its start, or all of it in a box of its own.
+  /// The bubble with the words of the message at `at`, and its right click menu.
   fn render_words(&self, at: usize, words: &str, attached: &[PathBuf], cx: &mut Context<Self>) -> AnyElement {
-    let bubble = div().max_w(rems(32.)).px_4().py_2p5().rounded_md().bg(cx.theme().primary.opacity(0.14));
+    let whole = self.whole_message == Some(at);
+    let bubble = div()
+      .id(SharedString::from(format!("chat-message-bubble-{at}")))
+      .max_w(rems(32.))
+      .px_4()
+      .py_2p5()
+      .rounded_md()
+      .bg(cx.theme().primary.opacity(0.14))
+      // A message selected whole holds the keyboard, so that the copy key takes its words.
+      .when(whole, |bubble| {
+        let words = SharedString::from(words.to_string());
+        bubble
+          .track_focus(&self.message_focus)
+          .on_action(move |_: &Copy, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(words.to_string())))
+          // The next press, on the words or anywhere else, starts over.
+          .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| this.drop_whole_message(cx)))
+          .on_mouse_down_out(cx.listener(|this, event: &MouseDownEvent, _, cx| {
+            // A right click elsewhere opens another menu and leaves this selection as it is.
+            if event.button == MouseButton::Left {
+              this.drop_whole_message(cx);
+            }
+          }))
+      });
+    let bubble = self.render_bubble(at, words, attached, bubble, cx);
+    let (chat, words) = (cx.entity().downgrade(), SharedString::from(words.to_string()));
+    bubble.test_support().native_context_menu(
+      move |menu, _, cx| {
+        // Read as the menu opens: a press on a menu that is drawn by the app counts as one outside the bubble.
+        let whole = chat.upgrade().is_some_and(|chat| chat.read(cx).whole_message == Some(at));
+        let (copied, chat) = (words.clone(), chat.clone());
+        let copy = PopupMenuItem::new(tr("commonCopy")).on_click(move |_, window, cx| {
+          let text = if whole { copied.to_string() } else { TextSelection::selected_text(window, cx).trim().to_string() };
+          if !text.is_empty() {
+            cx.write_to_clipboard(ClipboardItem::new_string(text));
+          }
+        });
+        let select_all = PopupMenuItem::new(tr("commonSelectAll")).on_click(move |_, window, cx| {
+          // What was dragged over gives way to the whole message.
+          TextSelection::clear(window, cx);
+          let _ = chat.update(cx, |chat, cx| {
+            chat.whole_message = Some(at);
+            chat.selected = None;
+            cx.notify();
+          });
+          // A menu drawn by the app gives the keyboard back as it closes, so it is asked for afterwards.
+          let chat = chat.clone();
+          window.defer(cx, move |window, cx| {
+            if let Some(chat) = chat.upgrade() {
+              chat.read(cx).message_focus.clone().focus(window, cx);
+            }
+          });
+        });
+        read_only_menu(menu, copy, select_all)
+      },
+      cx,
+    )
+  }
+
+  /// Takes the highlight off a message that was selected whole.
+  fn drop_whole_message(&mut self, cx: &mut Context<Self>) {
+    self.whole_message = None;
+    cx.notify();
+  }
+
+  /// Fills `bubble` with the words of the message at `at`. A long message shows its start, or all of it in a box of its own.
+  fn render_bubble(&self, at: usize, words: &str, attached: &[PathBuf], bubble: Stateful<Div>, cx: &mut Context<Self>) -> Stateful<Div> {
+    let whole = self.whole_message == Some(at);
     let Some(preview) = crate::long_text::preview(words) else {
-      return bubble.child(Self::render_parts(at, words, attached, cx)).into_any_element();
+      return bubble.child(Self::render_parts(at, words, attached, whole, cx));
     };
     // What was opened belongs to these words only; another message may stand at this position since.
     let open = self.open_messages.get(&at).filter(|open| open.words.as_ref() == words);
@@ -402,22 +474,19 @@ impl Chat {
       .label(label)
       .on_click(cx.listener(move |this, _, _, cx| this.toggle_message(at, cx)));
     let body = match open {
-      Some(open) => Self::render_open_message(at, open, attached.to_vec(), cx),
-      None => Self::render_parts(at, preview, attached, cx),
+      Some(open) => Self::render_open_message(at, open, attached.to_vec(), whole, cx),
+      None => Self::render_parts(at, preview, attached, whole, cx),
     };
     // An opened message takes the full width of a bubble, as its pieces are measured one by one.
-    bubble
-      .when(open.is_some(), |bubble| bubble.w_full())
-      .child(v_flex().gap_1p5().child(body).child(h_flex().justify_end().child(toggle)))
-      .into_any_element()
+    bubble.when(open.is_some(), |bubble| bubble.w_full()).child(v_flex().gap_1p5().child(body).child(h_flex().justify_end().child(toggle)))
   }
 
   /// The words of a sent message with the passages it quotes set apart.
-  fn render_parts(at: usize, shown: &str, attached: &[PathBuf], cx: &App) -> AnyElement {
+  fn render_parts(at: usize, shown: &str, attached: &[PathBuf], whole: bool, cx: &App) -> AnyElement {
     let muted = cx.theme().muted_foreground;
     let parts = cite::parts(shown).into_iter().enumerate().map(|(index, part)| {
       match part {
-        cite::Part::Words(words) => crate::attachment_view::marked_words(format!("chat-words-{at}-{index}"), words, attached, cx),
+        cite::Part::Words(words) => crate::attachment_view::marked_words(format!("chat-words-{at}-{index}"), words, attached, whole, cx),
         // A quote is a quiet line of its own above the words about it.
         cite::Part::Quote(quote) => div()
           .px_2p5()
@@ -435,14 +504,14 @@ impl Chat {
   }
 
   /// The whole of a long message, in a box that scrolls and draws only the pieces in sight.
-  fn render_open_message(at: usize, open: &OpenMessage, attached: Vec<PathBuf>, cx: &mut Context<Self>) -> AnyElement {
+  fn render_open_message(at: usize, open: &OpenMessage, attached: Vec<PathBuf>, whole: bool, cx: &mut Context<Self>) -> AnyElement {
     let (words, pieces) = (open.words.clone(), open.pieces.clone());
     let text = list(
       open.list.clone(),
       cx.processor(move |_, index: usize, _, cx| match pieces.get(index) {
         Some(piece) => {
           let shown = words[piece.clone()].to_string();
-          crate::attachment_view::marked_words(format!("chat-words-{at}-piece-{index}"), shown, &attached, cx)
+          crate::attachment_view::marked_words(format!("chat-words-{at}-piece-{index}"), shown, &attached, whole, cx)
         }
         None => div().into_any_element(),
       }),

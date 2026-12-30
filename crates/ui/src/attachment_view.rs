@@ -410,8 +410,8 @@ pub(crate) fn hover_card(hovered: &HoveredMark, input: &Entity<TextareaState>, c
 }
 
 /// The words of a sent message, which can be selected, with its marks underlined in the link color; resting on one shows its
-/// card.
-pub(crate) fn marked_words(id: String, words: String, attachments: &[PathBuf], cx: &App) -> AnyElement {
+/// card. With `whole` all of them are painted as selected.
+pub(crate) fn marked_words(id: String, words: String, attachments: &[PathBuf], whole: bool, cx: &App) -> AnyElement {
   let marked: Vec<_> = find(&words)
     .into_iter()
     .filter_map(|mark| {
@@ -420,15 +420,19 @@ pub(crate) fn marked_words(id: String, words: String, attachments: &[PathBuf], c
     })
     .collect();
   let shown = SelectableText::new(SharedString::from(id.clone()), words.clone());
+  // Selectable text cannot be told to select everything, so a message selected whole gets the same background by hand.
+  let selection = HighlightStyle { background_color: Some(cx.theme().selection), ..HighlightStyle::default() };
+  let selected = whole.then_some((0..words.len(), selection));
   if marked.is_empty() {
-    return div().cursor_text().child(shown).into_any_element();
+    return div().cursor_text().child(shown.highlights(selected)).into_any_element();
   }
   let style = HighlightStyle {
     color: Some(cx.theme().link),
     underline: Some(UnderlineStyle { thickness: px(1.), color: Some(cx.theme().link), wavy: false }),
     ..HighlightStyle::default()
   };
-  let highlights: Vec<_> = marked.iter().map(|(range, _)| (range.clone(), style)).collect();
+  // Highlights may not overlap, so the marks are merged into the background of the selection.
+  let highlights: Vec<_> = combine_highlights(selected, marked.iter().map(|(range, _)| (range.clone(), style))).collect();
   // Selectable text has no tooltips of its own. An unseen copy of the words, laid out the same way right over them, tells which
   // mark the pointer rests on; it does not block the pointer, so dragging still selects the words under it.
   let hover = InteractiveText::new(SharedString::from(format!("{id}-marks")), StyledText::new(words)).tooltip(move |index, _, cx| {

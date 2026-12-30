@@ -274,6 +274,10 @@ pub(crate) struct Chat {
   _unsent: Option<Task<()>>,
   /// The quotes that go with the next message.
   cites: Vec<cite::Cite>,
+  /// The position of the sent message that *Select All* of its menu took whole.
+  whole_message: Option<usize>,
+  /// Holds the keyboard while a message is taken whole, for the copy key.
+  message_focus: FocusHandle,
   /// The lines added and removed by the conversation's work, which the workspace counts while the conversation is shown.
   pub(crate) changed_lines: Option<(usize, usize)>,
   /// The id of the copy button that was just pressed, which shows a check until `copied_reset` puts the copy icon back.

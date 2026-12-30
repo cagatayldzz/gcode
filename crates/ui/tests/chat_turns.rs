@@ -406,6 +406,39 @@ fn the_words_of_a_sent_message_can_be_selected_and_copied(cx: &mut TestAppContex
   assert_eq!(cx.read_from_clipboard().and_then(|item| item.text()).as_deref(), Some("pick these words"));
 }
 
+/// The right click menu of a sent message selects and copies all of it.
+#[gpui_kit::test]
+fn the_menu_of_a_sent_message_selects_and_copies_it(cx: &mut TestAppContext) {
+  let (_data, handle) = open_conversation(cx);
+  say(cx, handle, "take all of this");
+  wait_for_the_turn_to_end(cx, handle);
+  // The rows are reached by the keyboard: *Select All* is the last one, *Copy* the first that can be chosen.
+  let choose = |cx: &mut TestAppContext, key: &str| {
+    cx.update_window(handle, |_, window, cx| {
+      window.render_frame(cx);
+      let middle = window.find("chat-message-bubble-0").bounds().center();
+      window.pointer_down(middle, gpui_kit::MouseButton::Right, cx);
+      window.pointer_up(middle, gpui_kit::MouseButton::Right, cx);
+    })
+    .unwrap();
+    draw(cx);
+    for key in [key, "enter"] {
+      cx.simulate_keystrokes(handle, key);
+      draw(cx);
+    }
+  };
+  let copied = |cx: &mut TestAppContext| cx.read_from_clipboard().and_then(|item| item.text());
+
+  choose(cx, "up");
+  cx.simulate_keystrokes(handle, "secondary-c");
+  draw(cx);
+  assert_eq!(copied(cx).as_deref(), Some("take all of this"), "the copy key takes a message selected whole");
+
+  cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(String::new()));
+  choose(cx, "down");
+  assert_eq!(copied(cx).as_deref(), Some("take all of this"), "so does the menu");
+}
+
 /// Runs `git` in the folder and returns what it printed; fails the test when it fails.
 fn git(root: &Path, arguments: &[&str]) -> String {
   let output = std::process::Command::new("git").arg("-C").arg(root).args(arguments).output().expect("run git");

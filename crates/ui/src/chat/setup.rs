@@ -138,6 +138,8 @@ impl Chat {
       _comment: comment_subscription,
       _tokens: token_subscription,
       cites: Vec::new(),
+      whole_message: None,
+      message_focus: cx.focus_handle(),
       changed_lines: None,
       copied: None,
       copied_reset: None,
