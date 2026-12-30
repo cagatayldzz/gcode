@@ -2923,6 +2923,7 @@
   "sideDiffGenerate": "Commit mesajı oluştur",
   "sideDiffCloseFile": "Dosyayı kapat",
   "sideDiffWrap": "Satır kaydır",
+  "sideDiffShowPicture": "Resmi büyüt",
   "turnsMoreCommand": "+{} komut daha",
   "turnsMoreCommands": "+{} komut daha",
   "turnsMoreStep": "+{} adım daha",

@@ -10,7 +10,7 @@ use crate::components::{surface_column, Surface};
 use crate::explorer;
 use crate::menu::MenuOnRightClick as _;
 use crate::quick_open::{FileChosen, QuickOpen};
-use crate::side_diff::{CommitAsk, SideDiff};
+use crate::side_diff::{CommitAsk, ShowPicture, SideDiff};
 use crate::strings::{tr, trf, trn};
 
 /// Which of the panel's own views was chosen. A shell or a page chosen after it takes its place on screen.
@@ -42,7 +42,7 @@ type ViewKey = (SideOwner, PathBuf);
 #[derive(Default)]
 pub(super) struct SideViews {
   /// Each diff view, with the subscriptions that carry its requests to the workspace.
-  diffs: HashMap<ViewKey, (Entity<SideDiff>, [Subscription; 2])>,
+  diffs: HashMap<ViewKey, (Entity<SideDiff>, [Subscription; 3])>,
   code: HashMap<ViewKey, CodeView>,
 }
 
@@ -107,7 +107,8 @@ impl Workspace {
       // The column of the chosen file is drawn by the window, which has to hear of a choice.
       let chosen = cx.observe(&diff, |_, _, cx| cx.notify());
       let commits = cx.subscribe_in(&diff, window, |this, diff, ask: &CommitAsk, window, cx| this.side_commit(diff.clone(), ask, window, cx));
-      self.side_views.diffs.insert(key, (diff, [chosen, commits]));
+      let pictures = cx.subscribe_in(&diff, window, |this, _, picture: &ShowPicture, window, cx| this.show_image(picture.0.clone(), window, cx));
+      self.side_views.diffs.insert(key, (diff, [chosen, commits, pictures]));
     }
     self.select_side_view(SideView::Diff, window, cx);
   }

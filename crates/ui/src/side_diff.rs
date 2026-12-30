@@ -6,6 +6,8 @@
 
 use crate::strings::{tr, trn};
 use crate::{
+  attachment_marks::Kind,
+  attachment_view::Preview,
   commit_view::Load,
   diff_table::{prepare, DiffTable},
   settings::SettingsModel,
@@ -65,6 +67,14 @@ struct Listing {
   head: SharedString,
 }
 
+/// What the column of the chosen file shows of it.
+enum FileView {
+  /// The changed lines of a text file.
+  Lines(Entity<DiffTable>),
+  /// A picture, which has no lines: the file on disk, shown small.
+  Picture(PathBuf),
+}
+
 /// The files that changed in one project and the diff of the one chosen among them.
 pub(crate) struct SideDiff {
   settings: Entity<SettingsModel>,
@@ -73,7 +83,7 @@ pub(crate) struct SideDiff {
   listing: Load<Listing>,
   /// The file whose diff is shown.
   chosen: Option<PathBuf>,
-  diff: Load<Entity<DiffTable>>,
+  diff: Load<FileView>,
   /// The patch the shown diff was made from, so that an unchanged file keeps its scroll position and unfolded lines.
   patch: String,
   list_task: Option<Task<()>>,
@@ -108,6 +118,12 @@ pub(crate) enum CommitAsk {
 }
 
 impl EventEmitter<CommitAsk> for SideDiff {}
+
+/// The small picture of a changed file was clicked, which the window shows large.
+pub(crate) struct ShowPicture(pub PathBuf);
+
+// Let the window open the picture, as it does those of a conversation.
+impl EventEmitter<ShowPicture> for SideDiff {}
 
 impl SideDiff {
   /// The view of the changes of the project at `root`, which opens a file with `open`.
@@ -281,8 +297,19 @@ impl SideDiff {
       if previous.as_deref() == Some(patch.as_str()) {
         return Ok(None);
       }
-      crate::diff_view::warm(&theme, &patch);
-      let prepared = prepare(&theme, &patch, &file)?;
+      // A picture has no lines to compare, so the file itself is shown. Not one that was deleted, and not for a branch, whose
+      // version is not the one on disk.
+      let picture = (branch.is_none() && Kind::drawn(&file) == Kind::Image && patch.lines().any(|line| line.starts_with("Binary files ")))
+        .then(|| ws_git::workdir_file(&root, &file))
+        .flatten()
+        .filter(|path| path.is_file());
+      let prepared = match picture {
+        Some(path) => Err(path),
+        None => {
+          crate::diff_view::warm(&theme, &patch);
+          Ok(prepare(&theme, &patch, &file)?)
+        }
+      };
       Ok::<_, String>(Some((patch, prepared)))
     });
     self.diff_task = Some(cx.spawn(async move |this, cx| {
@@ -292,8 +319,17 @@ impl SideDiff {
         match result {
           Ok(None) => return,
           Ok(Some((patch, prepared))) => {
-            let settings = this.settings.clone();
-            this.diff = Load::Ready(cx.new(|cx| DiffTable::compact(prepared, settings, cx)));
+            this.diff = Load::Ready(match prepared {
+              Ok(prepared) => {
+                let settings = this.settings.clone();
+                FileView::Lines(cx.new(|cx| DiffTable::compact(prepared, settings, cx)))
+              }
+              Err(path) => {
+                // Pictures are kept by path, so one written anew would still show as it was.
+                ImageSource::from(path.clone()).remove_asset(cx);
+                FileView::Picture(path)
+              }
+            });
             this.patch = patch;
           }
           Err(error) => {
@@ -570,6 +606,25 @@ impl SideDiff {
     top.child(Input::new(&self.message).small().suffix(generate)).child(h_flex().w_full().gap_1().child(commit).child(more))
   }
 
+  /// The small picture of a changed file, which a click shows large.
+  fn thumbnail(path: PathBuf, cx: &mut Context<Self>) -> AnyElement {
+    let shown = path.clone();
+    let frame = div()
+      .id("side-diff-thumbnail")
+      .test_support()
+      .size_48()
+      .max_w_full()
+      .rounded_md()
+      .border_1()
+      .border_color(colors(cx).border)
+      .overflow_hidden()
+      .cursor_pointer()
+      .tooltip(|window, cx| Tooltip::new(tr("sideDiffShowPicture")).build(window, cx))
+      .on_click(cx.listener(move |_, _, _, cx| cx.emit(ShowPicture(shown.clone()))))
+      .child(Preview::new(path).framed());
+    h_flex().w_full().p_3().justify_center().child(frame).into_any_element()
+  }
+
   /// The column of the chosen file: its tab, the folders to it, the size of the change with the steps through it, and the diff.
   /// `None` while no file is chosen.
   pub fn render_file(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -578,7 +633,7 @@ impl SideDiff {
     let muted = cx.theme().muted_foreground;
     let name = file.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
     let table = match &self.diff {
-      Load::Ready(table) => Some(table.clone()),
+      Load::Ready(FileView::Lines(table)) => Some(table.clone()),
       _ => None,
     };
     let totals = table.as_ref().map(|table| table.read(cx).line_totals());
@@ -666,7 +721,8 @@ impl SideDiff {
         h_flex().gap_2().p_3().child(Spinner::new().small()).child(Label::new(tr("commonLoading")).text_color(muted)).into_any_element()
       }
       Load::Failed(message) => Label::new(message.clone()).p_3().text_color(muted).into_any_element(),
-      Load::Ready(table) => div().size_full().child(table.clone()).into_any_element(),
+      Load::Ready(FileView::Lines(table)) => div().size_full().child(table.clone()).into_any_element(),
+      Load::Ready(FileView::Picture(path)) => Self::thumbnail(path.clone(), cx),
     };
     // The surrounding split draws the divider at the file column's left edge.
     Some(v_flex().size_full().overflow_hidden().child(tab).child(path).child(bar).child(div().flex_1().min_h_0().child(body)).into_any_element())

@@ -2923,6 +2923,7 @@
   "sideDiffGenerate": "Generate a commit message",
   "sideDiffCloseFile": "Close the file",
   "sideDiffWrap": "Wrap",
+  "sideDiffShowPicture": "Show the picture large",
   "turnsMoreCommand": "+{} more command",
   "turnsMoreCommands": "+{} more commands",
   "turnsMoreStep": "+{} more step",

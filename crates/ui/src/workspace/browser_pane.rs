@@ -374,18 +374,18 @@ impl Workspace {
       .size_full()
       .child(
         h_flex()
-          .id("side-tabs")
           .flex_none()
           .h_10()
           .pl_2()
-          // The buttons that maximize and close the panel lie over the end of the row.
+          // The buttons that maximize and close the panel lie over the end of the row. The room for them is outside the part that
+          // scrolls, so that many tabs cannot reach under them.
           .pr(rems(4.5))
           .gap_1()
           .items_center()
-          .overflow_x_scroll()
           .border_b_1()
           .border_color(palette.border)
-          .children(tabs)
+          // Only the tabs scroll; the plus button stays in reach however many there are.
+          .child(h_flex().id("side-tabs").min_w_0().h_full().gap_1().items_center().overflow_x_scroll().children(tabs))
           .child(self.side_add_button(cx)),
       )
       .child(div().flex_1().min_h_0().w_full().child(content))

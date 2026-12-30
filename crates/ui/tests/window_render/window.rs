@@ -515,6 +515,41 @@ fn the_side_diff_shows_a_file_only_while_it_is_chosen(cx: &mut TestAppContext) {
   assert!(shown(cx), "down on the last file keeps its diff open");
 }
 
+/// A changed picture has no lines, so the right panel shows it small, and a click shows it large until Escape.
+#[gpui_kit::test]
+fn the_side_diff_shows_a_picture_small_and_large(cx: &mut TestAppContext) {
+  let (data, handle) = open_window_with_project_trust(cx, true);
+  let project = data.path().join("project");
+  git2::Repository::init(&project).expect("create the repository");
+  image::RgbaImage::new(8, 8).save(project.join("icon.png")).expect("write a picture");
+  cx.dispatch_action(handle, ws_ui::NewThread);
+  draw_every_window(cx);
+  let press = |cx: &mut TestAppContext, id: &'static str| {
+    cx.update_window(handle, |_, window, cx| {
+      window.render_frame(cx);
+      window.click(id, cx);
+    })
+    .unwrap();
+    draw_every_window(cx);
+  };
+  let found = |cx: &mut TestAppContext, id: &'static str| {
+    cx.update_window(handle, |_, window, cx| {
+      window.render_frame(cx);
+      window.try_find(id).is_some()
+    })
+    .unwrap()
+  };
+  press(cx, "composer-side-button");
+  press(cx, "side-surface-diff");
+  press(cx, "side-diff-file-icon.png");
+  assert!(found(cx, "side-diff-thumbnail"), "the picture is shown in place of the lines");
+  press(cx, "side-diff-thumbnail");
+  assert!(found(cx, "image-preview"), "a click shows it large");
+  cx.simulate_keystrokes(handle, "escape");
+  draw_every_window(cx);
+  assert!(!found(cx, "image-preview"), "Escape puts it away");
+}
+
 /// The split button of the title band opens the second group while no file is open and nothing holds the keyboard focus.
 #[gpui_kit::test]
 fn the_split_button_works_without_an_open_file(cx: &mut TestAppContext) {
