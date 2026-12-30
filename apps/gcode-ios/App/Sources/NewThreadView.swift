@@ -3,6 +3,8 @@ import SwiftUI
 
 /// Starts a conversation in one of the computer's projects.
 struct NewThreadView: View {
+  /// The project to start in; nil takes the one that is open.
+  var preselected: String? = nil
   /// Opens the conversation that was started.
   let started: (String) -> Void
 
@@ -71,7 +73,7 @@ struct NewThreadView: View {
       .onAppear {
         if project.isEmpty {
           let listed = session.overview?.projects ?? []
-          let current = listed.first { $0.path == model.navigation.project }
+          let current = listed.first { $0.path == preselected ?? model.navigation.project }
           project = (current ?? listed.first)?.path ?? ""
           text = model.navigation.newDraft(in: project)
         }
