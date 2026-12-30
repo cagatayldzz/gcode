@@ -427,6 +427,7 @@ impl Render for Workspace {
       .on_action(cx.listener(Self::toggle_first_maximize))
       .on_action(cx.listener(Self::toggle_activity_log_action))
       .on_action(cx.listener(Self::new_thread))
+      .on_action(cx.listener(Self::scroll_threads_to_top))
       .on_action(cx.listener(Self::toggle_terminal_dock))
       .on_action(cx.listener(Self::show_project_scripts))
       .on_action(cx.listener(Self::show_project_tests))

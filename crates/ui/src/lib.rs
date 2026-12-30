@@ -280,6 +280,8 @@ actions!(
     // Puts away the picture shown large over the window.
     CloseImagePreview,
     ClearThreadSelection,
+    // Scrolls the thread list beside the rail back to its first group.
+    ScrollThreadsToTop,
     // Moves terminals between the main area and the editor's lower dock.
     ToggleTerminalDock,
     // Shows or hides the left sidebar without changing its selected view.

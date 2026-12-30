@@ -2,8 +2,9 @@
 //! near the pointer widen like a wave, a card says what that message asked and how it was answered, and a click goes there. The
 //! outline needs room beside the messages: it fades away in a narrow view and back in a wide one.
 
-use super::{view::GLIDE_STEPS, *};
+use super::*;
 use crate::components::KeyboardStop as _;
+use crate::components::{scroll_glide_fraction, SCROLL_GLIDE_STEPS};
 
 /// The width, in rems, of a line the pointer is nowhere near.
 const RESTING_WIDTH: f32 = 0.375;
@@ -114,17 +115,16 @@ impl Chat {
       self.list.scroll_to(ListOffset { item_ix: near, offset_in_item: Pixels::ZERO });
     }
     self.glide = Some(cx.spawn(async move |this, cx| {
-      for step in 1..=GLIDE_STEPS {
+      for step in 1..=SCROLL_GLIDE_STEPS {
         cx.background_executor().timer(Duration::from_millis(16)).await;
         let kept = this.update(cx, |this, cx| {
           let end = ListOffset { item_ix: target, offset_in_item: Pixels::ZERO };
-          if step == GLIDE_STEPS {
+          if step == SCROLL_GLIDE_STEPS {
             this.list.scroll_to(end);
           } else {
             // A cubic ease out, as on the way to the end. The distance is read each frame, since rows that come into sight
             // are only then measured.
-            let left = |step: u32| (1. - step as f32 / GLIDE_STEPS as f32).powi(3);
-            this.list.scroll_by(this.distance_to(end) * (1. - left(step) / left(step - 1)));
+            this.list.scroll_by(this.distance_to(end) * scroll_glide_fraction(step));
           }
           cx.notify();
         });

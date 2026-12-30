@@ -623,6 +623,36 @@ pub(crate) fn sidebar_list_row(palette: &Colors) -> Div {
   h_flex().px_3().border_b_1().border_color(row_divider(palette)).cursor_pointer()
 }
 
+/// The shared number of frames in a scroll to an edge or a message.
+pub(crate) const SCROLL_GLIDE_STEPS: u32 = 18;
+
+/// The share of the remaining distance to cover this frame for a cubic ease out.
+pub(crate) fn scroll_glide_fraction(step: u32) -> f32 {
+  let remaining = |step: u32| (1. - step as f32 / SCROLL_GLIDE_STEPS as f32).powi(3);
+  1. - remaining(step) / remaining(step - 1)
+}
+
+/// A round scroll control with its own solid background so content never shows through it.
+pub(crate) fn scroll_edge_button(
+  id: &'static str,
+  icon: &'static str,
+  label: &'static str,
+  on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+  cx: &App,
+) -> Div {
+  div().rounded_full().shadow_md().bg(crate::theme::modal_fill().unwrap_or(cx.theme().popover)).child(
+    Button::new(id)
+      .cursor_pointer()
+      .size_8()
+      .rounded_full()
+      .outline()
+      .icon(Icon::empty().path(icon))
+      .tooltip(label)
+      .accessibility_label(label)
+      .on_click(on_click),
+  )
+}
+
 /// A list with the Kit's scrollbar over its right edge, the one the explorer has: it shows while the list scrolls and fades out when it is
 /// idle, so it takes no column of its own and a short list has nothing to show. Its users are the columns beside the rail, so it
 /// has the rail's fill.

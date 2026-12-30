@@ -734,6 +734,8 @@ pub struct Workspace {
   changes_scroll: VirtualListScrollHandle,
   /// The scroll position of the thread list beside the rail, shared with its scrollbar.
   navigator_scroll: ScrollHandle,
+  /// Keeps the glide to the top alive until it finishes or the user scrolls again.
+  navigator_glide: Option<Task<()>>,
   /// Row sizes of the virtualized Changes list.
   change_sizes: RefCell<Rc<Vec<Size<Pixels>>>>,
   /// Makes the open project's index ready in the background; a newer project replaces (cancels) it.

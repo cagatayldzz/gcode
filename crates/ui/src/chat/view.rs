@@ -1,9 +1,7 @@
 //! Drawing the conversation: its list of turns, the scroll to the end and the frame around them.
 
 use super::*;
-
-/// How many frames the scroll to the end takes.
-pub(super) const GLIDE_STEPS: u32 = 18;
+use crate::components::{scroll_edge_button, scroll_glide_fraction, SCROLL_GLIDE_STEPS};
 
 impl Chat {
   /// The strips that say what is wrong with where the work starts or goes, each with what fixes it.
@@ -38,13 +36,12 @@ impl Chat {
   /// Scrolls to the end over a few frames, fast at first and slowing as it arrives, and then follows the end again.
   fn glide_to_end(&mut self, cx: &mut Context<Self>) {
     self.glide = Some(cx.spawn(async move |this, cx| {
-      for step in 1..=GLIDE_STEPS {
+      for step in 1..=SCROLL_GLIDE_STEPS {
         cx.background_executor().timer(std::time::Duration::from_millis(16)).await;
         let kept = this.update(cx, |this, cx| {
           // A cubic ease out: this step's share of what is left. The end is read each frame, since the list may grow while it scrolls.
-          let left = |step: u32| (1. - step as f32 / GLIDE_STEPS as f32).powi(3);
-          this.list.scroll_by(this.distance_to_end() * (1. - left(step) / left(step - 1)));
-          if step == GLIDE_STEPS {
+          this.list.scroll_by(this.distance_to_end() * scroll_glide_fraction(step));
+          if step == SCROLL_GLIDE_STEPS {
             this.stick_to_end();
           }
           cx.notify();
@@ -98,18 +95,8 @@ impl Render for Chat {
     let column = || v_flex().flex_none().w_full().max_w(rems(48.)).px_6();
     let at_end = self.distance_to_end() < rems(2.).to_pixels(FONT_SIZE);
     let to_end = (!at_end && !self.list.is_following_tail()).then(|| {
-      Button::new("chat-scroll-end")
-        .cursor_pointer()
-        .size_8()
-        .rounded_full()
-        .outline()
-        .icon(Icon::empty().path("icons/chevron-down.svg"))
-        .tooltip(tr("viewScrollToEnd"))
-        .accessibility_label(tr("viewScrollToEnd"))
-        .on_click(cx.listener(|this, _, _, cx| this.glide_to_end(cx)))
+      scroll_edge_button("chat-scroll-end", "icons/chevron-down.svg", tr("viewScrollToEnd"), cx.listener(|this, _, _, cx| this.glide_to_end(cx)), cx)
     });
-    // The button stands over the messages, so it has a solid ground of its own: the window's surface may be see-through.
-    let to_end = to_end.map(|button| div().rounded_full().shadow_md().bg(crate::theme::modal_fill().unwrap_or(cx.theme().popover)).child(button));
     // The messages end where the message box begins: they never show through or below it, on a see-through window too. Only the
     // button back to the end stands over them.
     let messages = div()

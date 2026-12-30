@@ -268,6 +268,7 @@ impl Workspace {
       compare_scroll: ScrollHandle::new(),
       changes_scroll: VirtualListScrollHandle::new(),
       navigator_scroll: ScrollHandle::new(),
+      navigator_glide: None,
       change_sizes: RefCell::new(Rc::new(Vec::new())),
       index_task: Task::ready(()),
       window_active: true,
@@ -383,8 +384,11 @@ impl Workspace {
         }),
         cx.subscribe_in(&composer_input, window, |this, _, event: &InputEvent, window, cx| {
           // Enter starts the conversation, as it sends a message in one; Shift+Enter only adds a line break.
-          if matches!(event, InputEvent::PressEnter { shift: false, .. }) {
-            this.start_conversation(window, cx);
+          match event {
+            InputEvent::PressEnter { shift: false, .. } => this.start_conversation(window, cx),
+            // A hash opens the project list while it is being typed; ordinary text closes it.
+            InputEvent::Change => this.refresh_composer_projects(cx),
+            _ => {}
           }
         }),
         // ⌘↩ in the message commits.
