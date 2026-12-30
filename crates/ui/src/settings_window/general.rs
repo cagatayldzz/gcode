@@ -127,7 +127,7 @@ impl SettingsWindow {
   /// How much history new terminals keep.
   pub(super) fn history_card(&self, cx: &App) -> Div {
     let palette = colors(cx);
-    card(&palette, vec![row("icons/history.svg", tr("generalTerminalHistory"), tr("generalLinesEachNew"), self.scrollback_control(cx), cx)])
+    card(&palette, vec![row("icons/rotate-ccw-clock.svg", tr("generalTerminalHistory"), tr("generalLinesEachNew"), self.scrollback_control(cx), cx)])
   }
 
   /// The saving settings of the editor.

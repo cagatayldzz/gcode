@@ -56,7 +56,6 @@ mod diff_model;
 mod diff_table;
 mod diff_view;
 pub mod disk_seen;
-mod disk_usage;
 mod dock_skin;
 mod editor;
 mod explorer;
@@ -72,6 +71,8 @@ mod hosting_listing;
 mod image_menu;
 mod job_scope;
 mod labels;
+// The job that installs a language server, public for its test.
+pub mod language_server_install;
 mod language_servers;
 mod line_comments;
 mod line_edits;

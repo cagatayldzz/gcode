@@ -1,13 +1,15 @@
 //! The language servers page of Settings: for each language, whether its server is installed, running and used, with the
-//! command that installs it and a way to choose another program. Nothing is installed or downloaded from here.
+//! command that installs it and a way to choose another program. A missing server is installed only after the user agrees in a dialog.
 
 use crate::strings::{tr, trf};
 use crate::{
   components::display_path,
-  components::icon_tile,
+  components::{icon_tile, CenteredModal as _},
   editor::problems::server_settings,
+  language_server_install::InstallServer,
   settings::{SettingsModel, Store},
   settings_window::card,
+  task_dialog::TaskDialog,
   theme::{colors, FONT_SIZE_SM},
   workspace::Workspace,
 };
@@ -18,13 +20,14 @@ use gpui_kit::{
     h_flex,
     label::Label,
     switch::Switch,
-    v_flex, ActiveTheme as _, Icon, Sizable as _,
+    v_flex, ActiveTheme as _, Icon, Sizable as _, WindowExt as _,
   },
   *,
 };
 use std::{
   collections::{HashMap, HashSet},
   path::PathBuf,
+  sync::Arc,
 };
 use ws_language::{Adapter, ADAPTERS};
 
@@ -90,6 +93,35 @@ impl LanguageServers {
     .detach();
   }
 
+  /// Open the dialog that installs a family's server, and look again when it is over.
+  fn install(&mut self, adapter: &'static Adapter, window: &mut Window, cx: &mut Context<Self>) {
+    // Only shells that understand the way the command is passed on are used.
+    let shell = std::env::var("SHELL")
+      .ok()
+      .filter(|shell| ["/zsh", "/bash", "/sh", "/ksh"].iter().any(|name| shell.ends_with(name)))
+      .unwrap_or_else(|| "/bin/sh".into());
+    let task: Arc<dyn ws_extensions::Task> = Arc::new(InstallServer::new(adapter, shell));
+    let page = cx.weak_entity();
+    let handle = window.window_handle();
+    let dialog = cx.new(|_| {
+      TaskDialog::new(task.clone(), move |cx| {
+        let _ = handle.update(cx, |_, window, cx| {
+          let _ = page.update(cx, |this, cx| {
+            // A server that was already switched on starts for the open files now that it is there.
+            let enabled = this.model.read(cx).preferences.enabled_language_servers.iter().any(|name| name == adapter.family);
+            if enabled {
+              this.workspace.clone().update(cx, |workspace, cx| workspace.restart_language_servers(window, cx));
+            }
+            this.look_up(cx);
+          });
+        });
+      })
+    });
+    window.open_dialog(cx, move |surface, _, _| {
+      surface.centered_modal().title(task.title()).close_button(false).overlay_closable(false).keyboard(false).child(dialog.clone())
+    });
+  }
+
   /// One language: its state, the switch that turns it off and the actions on its program.
   fn row(&self, adapter: &'static Adapter, running: usize, cx: &mut Context<Self>) -> Div {
     let palette = colors(cx);
@@ -143,6 +175,15 @@ impl LanguageServers {
                 .icon(Icon::empty().path("icons/copy.svg"))
                 .tooltip(tr("lspCopyInstallCommand"))
                 .on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(adapter.install.to_owned()))),
+            )
+          })
+          .when(matches!(found, Some(None)), |actions| {
+            actions.child(
+              Button::new(SharedString::from(format!("server-install-{family}")))
+                .small()
+                .outline()
+                .label(tr("commonInstall"))
+                .on_click(cx.listener(move |this, _, window, cx| this.install(adapter, window, cx))),
             )
           })
           .child(

@@ -22,7 +22,7 @@ highlighter draws a text** — up to ~0.1 s for a few tens of KB. So the work is
 | **Hover prefetch** | After 120 ms on a file (`HOVER_PREPARE_DELAY`), `prefetch` reads it and draws its editor out of sight for half a second. Files over **100 KB are skipped**: drawing them would stall the window, so they open on click and finish highlighting in the background. |
 | **Language warm-up** | Shortly after launch the panel draws a few lines of each common language out of sight, one every 250 ms (`WARMUP_SAMPLES`), so the Kit's syntax definitions are loaded before the first real file. |
 | **Optimized dependencies** | `Cargo.toml` sets `opt-level = 3` for dependencies in the dev profile; without it the highlighter is about ten times slower. |
-| **Light debug information** | The dev profile keeps line tables only and 16 code units for the workspace crates. With full debug information and 256 units the `ws-ui` library was 430 MB and every rebuild left about 256 object files in `target` (hundreds of GB over weeks). A running development app runs `scripts/build/prune-target.sh` in the background, at most once a day, which keeps the newest two copies of each crate's build and incremental cache in `target`. **Settings → Storage → Projects** measures and cleans such build folders. |
+| **Light debug information** | The dev profile keeps line tables only and 16 code units for the workspace crates. With full debug information and 256 units the `ws-ui` library was 430 MB and every rebuild left about 256 object files in `target` (hundreds of GB over weeks). A running development app runs `scripts/build/prune-target.sh` in the background, at most once a day, which keeps the newest two copies of each crate's build and incremental cache in `target`. |
 | **`ActiveTab`** | The panel sends `ActiveTab` whenever the shown tab changes; the workspace selects the same file or change in the sidebar. |
 
 ## Highlighting
@@ -189,7 +189,7 @@ table `ws_language::ADAPTERS`; `ws_language::find_server_with` picks the program
 | C, C++, Objective-C | `clangd` | `compile_commands.json`, `compile_flags.txt`, `CMakeLists.txt`, `.clangd`, `Makefile`, `.git` |
 
 Project folders are searched only inside the trusted root. **Settings → Language servers** shows for each family whether its program was
-found or is running, copies the install command (nothing is installed for the user), turns a family off, chooses another program and
+found or is running, copies the install command, installs a missing server after the user agrees in a dialog (`language_server_install`, which runs that command through the login shell and can be cancelled), turns a family off, chooses another program and
 restarts the running servers. The choices are `enabled_language_servers`, `offered_language_servers` and `language_server_programs` in `preferences.json`; a
 change restarts the servers of the open files.
 
