@@ -11679,15 +11679,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ws-disk"
-version = "0.1.0"
-dependencies = [
- "git2",
- "tempfile",
- "ws-git",
-]
-
-[[package]]
 name = "ws-extensions"
 version = "0.1.0"
 dependencies = [
@@ -11946,7 +11937,6 @@ dependencies = [
  "ws-conversation",
  "ws-debugger",
  "ws-devices",
- "ws-disk",
  "ws-extensions",
  "ws-git",
  "ws-hosting",

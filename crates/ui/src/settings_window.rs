@@ -53,6 +53,7 @@ mod parts;
 mod profile;
 mod shortcuts;
 mod storage;
+mod storage_contents;
 mod system;
 
 /// The pages of Settings.

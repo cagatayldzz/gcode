@@ -1,7 +1,8 @@
 //! The Storage page: what the data folder takes and what of it can go, and the button that frees it.
 
+use super::look::tile;
 use super::look::Mark;
-use super::{card, plain_row, row, section};
+use super::{card, row, section_title, storage_contents};
 use crate::components::{size_label, CenteredModal as _};
 use crate::strings::{tr, trf};
 use crate::theme::colors;
@@ -11,7 +12,7 @@ use gpui_kit::{
     h_flex,
     notification::Notification,
     spinner::Spinner,
-    v_flex, Disableable as _, Sizable as _, WindowExt as _,
+    v_flex, Disableable as _, Icon, Sizable as _, WindowExt as _,
   },
   *,
 };
@@ -27,6 +28,17 @@ const PARTS: [(&str, &str, Mark); 6] = [
   ("simulator", "storageEmulatorSetup", "icons/smartphone.svg"),
   ("worktrees", "storageWorkCopies", "icons/git-branch.svg"),
 ];
+
+/// What the folder of everything else leaves out, because each has a row of its own.
+const OWN_ROWS: [&str; PARTS.len()] = {
+  let mut names = [""; PARTS.len()];
+  let mut index = 0;
+  while index < PARTS.len() {
+    names[index] = PARTS[index].0;
+    index += 1;
+  }
+  names
+};
 
 /// How strongly each part is drawn in the bar and in its row's dot, the rest last.
 const STRENGTHS: [f32; PARTS.len() + 1] = [1., 0.84, 0.7, 0.56, 0.44, 0.33, 0.2];
@@ -117,7 +129,7 @@ impl Sizes {
 }
 
 /// The bytes of a file or of everything in a folder; links are not followed.
-fn size_of(path: &Path) -> u64 {
+pub(super) fn size_of(path: &Path) -> u64 {
   let Ok(metadata) = std::fs::symlink_metadata(path) else { return 0 };
   if !metadata.is_dir() {
     return metadata.len();
@@ -192,62 +204,112 @@ impl StoragePage {
     });
   }
 
-  /// The total, the bar of what takes it and one row per part.
+  /// The total and the bar of what takes it, then one row per part with the eye that shows what is in it.
   fn overview(&self, sizes: Sizes, cx: &App) -> Div {
     let palette = colors(cx);
     let data = ws_storage::data_dir();
-    let value = |count: u64| div().text_color(palette.text_secondary).child(size_label(count));
     let other = sizes.total.saturating_sub(sizes.parts.iter().sum());
     // Largest first, so that the bar and the list read the same way; the rest stays last.
-    let mut parts: Vec<(&'static str, Mark, u64)> = PARTS.iter().zip(sizes.parts).map(|(&(_, title, mark), size)| (title, mark, size)).collect();
-    parts.sort_by_key(|part| std::cmp::Reverse(part.2));
-    parts.push(("storageOther", "icons/ellipsis.svg", other));
-    parts.retain(|part| part.2 > 0);
-    let bar = h_flex().h_3().w_full().gap_px().rounded_full().overflow_hidden().bg(palette.surface_alt).children(parts.iter().zip(STRENGTHS).map(
-      |(&(_, _, size), strength)| {
-        let share = if sizes.total == 0 { 0. } else { size as f32 / sizes.total as f32 };
-        div().h_full().w(relative(share)).bg(palette.accent.opacity(strength))
-      },
-    ));
-    let mut rows = vec![plain_row("icons/hard-drive.svg", tr("storageTotal"), value(sizes.total), cx)];
-    rows.extend(parts.iter().zip(STRENGTHS).map(|(&(title, mark, size), strength)| {
+    let mut parts: Vec<(Option<&'static str>, &'static str, Mark, u64)> =
+      PARTS.iter().zip(sizes.parts).map(|(&(folder, title, mark), size)| (Some(folder), title, mark, size)).collect();
+    parts.sort_by_key(|part| std::cmp::Reverse(part.3));
+    parts.push((None, "storageOther", "icons/ellipsis.svg", other));
+    parts.retain(|part| part.3 > 0);
+    let share = |size: u64| if sizes.total == 0 { 0. } else { size as f32 / sizes.total as f32 };
+    let bar = h_flex()
+      .h_2()
+      .w_full()
+      .gap_px()
+      .rounded_full()
+      .overflow_hidden()
+      .bg(palette.surface_alt)
+      .children(parts.iter().zip(STRENGTHS).map(|(part, strength)| div().h_full().w(relative(share(part.3))).bg(palette.accent.opacity(strength))));
+    let reveal_data = data.clone();
+    let reveal =
+      Button::new("storage-reveal").small().outline().label(tr("commonRevealInFinder")).on_click(move |_, _, cx| cx.reveal_path(&reveal_data));
+    let head = v_flex()
+      .p_4()
+      .gap_3()
+      .child(
+        h_flex()
+          .justify_between()
+          .items_end()
+          .child(
+            v_flex()
+              .child(div().text_color(palette.text_secondary).child(tr("storageTotal")))
+              .child(div().text_2xl().font_weight(FontWeight::SEMIBOLD).child(size_label(sizes.total))),
+          )
+          .child(reveal),
+      )
+      .child(bar);
+    let mut rows = vec![head];
+    rows.extend(parts.into_iter().zip(STRENGTHS).map(|((folder, title, mark, size), strength)| {
+      // The rest is the data folder itself without the parts listed above it.
+      let (path, skip) = match folder {
+        Some(folder) => (data.join(folder), Vec::new()),
+        None => (data.clone(), OWN_ROWS.to_vec()),
+      };
+      let eye = Button::new(SharedString::from(format!("storage-show-{title}")))
+        .small()
+        .ghost()
+        .icon(Icon::empty().path("icons/eye.svg"))
+        .tooltip(tr("storageShowContents"))
+        .on_click(move |_, window, cx| storage_contents::show(tr(title), path.clone(), skip.clone(), window, cx));
       // The dot ties the row to its slice of the bar.
-      let dot = div().size_2().rounded_full().bg(palette.accent.opacity(strength));
-      plain_row(mark, tr(title), h_flex().gap_2().items_center().child(value(size)).child(dot), cx)
+      let dot = div().flex_none().size_2().rounded_full().bg(palette.accent.opacity(strength));
+      // A part too small to round to one percent still says that it is there.
+      let percent = match (share(size) * 100.).round() as u32 {
+        0 => "<1%".to_string(),
+        percent => format!("{percent}%"),
+      };
+      h_flex()
+        .gap_3()
+        .px_4()
+        .py_2()
+        .items_center()
+        .child(tile(mark, cx))
+        .child(h_flex().flex_1().min_w_0().gap_2().items_center().child(div().truncate().child(tr(title))).child(dot))
+        .child(div().flex_none().text_color(palette.text_secondary).child(percent))
+        .child(h_flex().flex_none().w_20().justify_end().child(size_label(size)))
+        .child(eye)
     }));
-    let reveal = Button::new("storage-reveal").small().outline().label(tr("commonRevealInFinder")).on_click(move |_, _, cx| cx.reveal_path(&data));
-    v_flex().gap_4().child(bar).child(card(&palette, rows)).child(h_flex().justify_end().child(reveal))
+    card(&palette, rows)
   }
 
-  /// What can be removed, each with its size and button, and the button that removes all of it.
+  /// What can be removed, each with its size and button, under a heading that holds the button that removes all of it.
   fn cleanup(&self, sizes: Sizes, cx: &mut Context<Self>) -> Div {
     let palette = colors(cx);
     let found: Vec<(Item, u64)> = Item::ALL.into_iter().zip(sizes.items).filter(|(_, size)| *size > 0).collect();
     let bytes: u64 = found.iter().map(|(_, size)| size).sum();
     let rows = Item::ALL.into_iter().zip(sizes.items).map(|(item, size)| {
       let (id, title, hint, mark) = item.look();
-      let button = Button::new(id)
-        .small()
-        .outline()
-        .label(trf("storageClean", &[&size_label(size)]))
-        .disabled(self.cleaning || size == 0)
-        .on_click(cx.listener(move |this, _, window, cx| this.confirm(vec![item], size, window, cx)));
-      row(mark, tr(title), tr(hint), button, cx)
+      // An item with nothing to remove says so instead of offering a button that cannot be pressed.
+      let control = if size == 0 {
+        div().text_color(palette.text_secondary).child(tr("storageNothingToClean")).into_any_element()
+      } else {
+        Button::new(id)
+          .small()
+          .outline()
+          .label(trf("storageClean", &[&size_label(size)]))
+          .disabled(self.cleaning)
+          .on_click(cx.listener(move |this, _, window, cx| this.confirm(vec![item], size, window, cx)))
+          .into_any_element()
+      };
+      row(mark, tr(title), tr(hint), control, cx)
     });
     let rows = rows.collect();
     let all: Vec<Item> = found.iter().map(|(item, _)| *item).collect();
     let everything = (!all.is_empty()).then(|| {
-      h_flex().justify_end().child(
-        Button::new("storage-clean-all")
-          .small()
-          .primary()
-          .label(trf("storageCleanAll", &[&size_label(bytes)]))
-          .loading(self.cleaning)
-          .disabled(self.cleaning)
-          .on_click(cx.listener(move |this, _, window, cx| this.confirm(all.clone(), bytes, window, cx))),
-      )
+      Button::new("storage-clean-all")
+        .small()
+        .primary()
+        .label(trf("storageCleanAll", &[&size_label(bytes)]))
+        .loading(self.cleaning)
+        .disabled(self.cleaning)
+        .on_click(cx.listener(move |this, _, window, cx| this.confirm(all.clone(), bytes, window, cx)))
     });
-    v_flex().gap_3().child(card(&palette, rows)).children(everything)
+    let heading = h_flex().justify_between().items_center().child(section_title(tr("storageCleanup"))).children(everything);
+    v_flex().gap_2().child(heading).child(card(&palette, rows))
   }
 }
 
@@ -257,6 +319,6 @@ impl Render for StoragePage {
     let Some(sizes) = self.sizes else { return v_flex().w_full().items_center().child(Spinner::new()) };
     let overview = self.overview(sizes, cx);
     let cleanup = self.cleanup(sizes, cx);
-    v_flex().w_full().gap_8().child(overview).child(section(tr("storageCleanup"), cleanup))
+    v_flex().w_full().gap_8().child(overview).child(cleanup)
   }
 }

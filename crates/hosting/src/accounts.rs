@@ -59,7 +59,7 @@ impl Provider {
         permissions: &[
           ("Contents: Read and write", "clone, fetch, pull and push"),
           ("Pull requests: Read and write", "list and open pull requests"),
-          ("Issues: Read and write", "list, comment on and close issues from the Inbox and their conversations"),
+          ("Issues: Read and write", "list, comment on and close issues from Issues & PRs and their conversations"),
           ("Actions: Read and write", "read workflow runs and logs, rerun and cancel them"),
           ("Metadata: Read-only", "added automatically"),
         ],
@@ -74,7 +74,7 @@ impl Provider {
         place: "Azure DevOps → User settings → Personal access tokens → New Token.",
         permissions: &[
           ("Code: Read & write", "list repositories, clone, push, and list and open pull requests"),
-          ("Work Items: Read & write", "optional: work items in the Inbox"),
+          ("Work Items: Read & write", "optional: work items in Issues & PRs"),
         ],
         note: "Under Organization choose your organization, not \"All accessible organizations\": tokens for all organizations stop working on December 1, 2026. Pick Custom defined to see the Code scope.",
       },
