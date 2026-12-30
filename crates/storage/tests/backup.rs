@@ -337,3 +337,20 @@ fn the_documentation_table_matches_what_a_backup_carries() {
     assert_eq!(table.get(name).map(String::as_str), Some(expected), "{name} is excluded ({reason}): the guide must say `{expected}`");
   }
 }
+
+/// JSON sections stand in the file as JSON, other text as a string, and both come back with hashes that hold.
+#[test]
+fn json_sections_are_written_as_json_and_old_string_sections_are_still_read() {
+  let mut archive = Archive::new("1", 1, Vec::new());
+  archive.add_section("settings", r#"{"documents":{"window.json":{"width":1280.5}}}"#.into());
+  archive.add_section("secrets", "sealed text".into());
+  let file: Value = serde_json::from_str(&archive.to_text()).unwrap();
+  assert_eq!(file["sections"]["settings"]["documents"]["window.json"]["width"], 1280.5);
+  assert_eq!(file["sections"]["secrets"], "sealed text");
+  let read = Archive::parse(&archive.to_text()).unwrap();
+  assert!(read.verify().is_ok() && read == archive);
+  // A format 1 file holds the same JSON as a string, in whatever layout it was written; writing it again must not break its hash.
+  let old = r#"{"manifest":{"format_version":1,"sections":[{"name":"settings","size":2,"sha256":"44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"}]},"sections":{"settings":"{}"}}"#;
+  let old = Archive::parse(old).unwrap();
+  assert!(old.verify().is_ok() && Archive::parse(&old.to_text()).unwrap().verify().is_ok());
+}

@@ -90,7 +90,7 @@ fn old_automatic_backups_are_pruned_and_other_files_stay() {
   let folder = backup_dir(machine.data.path());
   fs::create_dir(&folder).unwrap();
   fs::write(folder.join("notes.txt"), "mine").unwrap();
-  let settings = BackupSettings { keep_newest: 2, keep_weekly: 0, keep_monthly: 0, ..BackupSettings::default() };
+  let settings = BackupSettings { keep_newest: 2, ..BackupSettings::default() };
   for day in 1..=5u64 {
     assert!(matches!(scheduled(&machine.env(day * 86_400), &settings, None), Scheduled::Written(_)));
   }

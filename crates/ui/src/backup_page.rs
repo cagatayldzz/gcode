@@ -25,21 +25,8 @@ use std::rc::Rc;
 use ws_hosting::secrets_backup::{forget_schedule_password, remember_schedule_password, schedule_password, schedule_store};
 use ws_storage::{backup_dir, data_dir, estimate_extras, BackupSettings, BackupState, Extras, Health, Interval};
 
-/// The choices of retention that the steppers move through.
-const COUNTS: [(&str, &str, usize, usize); 3] = [
-  ("Keep the newest", "How many of the latest backups are kept.", 1, 50),
-  ("Then one a week for", "Weeks that keep their newest backup after those.", 0, 52),
-  ("Then one a month for", "Months that keep their newest backup after those.", 0, 60),
-];
-
-/// The setting behind the retention count at `position` of [`COUNTS`].
-fn count_of(settings: &mut BackupSettings, position: usize) -> &mut usize {
-  match position {
-    0 => &mut settings.keep_newest,
-    1 => &mut settings.keep_weekly,
-    _ => &mut settings.keep_monthly,
-  }
-}
+/// The title, the help and the range of the number of days that keep a backup.
+const DAYS_KEPT: (&str, &str, usize, usize) = ("Days to keep", "Each of the latest days with a backup keeps its newest one.", 1, 50);
 
 /// A time in seconds since 1970 as the person's own clock shows it, such as `2026-12-30 09:57`.
 pub(crate) fn local_stamp(seconds: u64) -> String {
@@ -58,9 +45,9 @@ fn nested_row(title: &'static str, description: impl Into<SharedString>, control
 
 /// The page: the settings, the state of the last backup and the sizes of the optional sections.
 pub(crate) struct BackupPage {
-  /// The fields of the retention counts, in the order of [`COUNTS`], and what listens to them.
-  counts: [Entity<InputState>; 3],
-  _counts_changes: Vec<Subscription>,
+  /// The field of the number of days kept, and what listens to it.
+  days: Entity<InputState>,
+  _days_changes: [Subscription; 2],
   settings: BackupSettings,
   state: BackupState,
   service: Option<Entity<BackupService>>,
@@ -97,16 +84,13 @@ impl BackupPage {
     let r2 = cx.new(|cx| crate::backup_r2::R2Section::new(window, cx));
     // The checklist at the top follows the connection.
     let _r2_changes = cx.observe(&r2, |_, _, cx| cx.notify());
-    let mut settings = BackupSettings::load(&data_dir());
-    let counts: [Entity<InputState>; 3] = std::array::from_fn(|position| {
-      let value = count_of(&mut settings, position).to_string();
-      cx.new(|cx| InputState::new(window, cx).default_value(value))
-    });
-    let _counts_changes = counts.iter().enumerate().flat_map(|(position, field)| Self::watch_count(position, field, window, cx)).collect();
+    let settings = BackupSettings::load(&data_dir());
+    let days = cx.new(|cx| InputState::new(window, cx).default_value(settings.keep_newest.to_string()));
+    let _days_changes = Self::watch_days(&days, window, cx);
     let mut page = Self {
       settings,
-      counts,
-      _counts_changes,
+      days,
+      _days_changes,
       state: BackupState::load(&data_dir()),
       service,
       sizes: None,
@@ -249,37 +233,36 @@ impl BackupPage {
     }))
   }
 
-  /// Takes a retention count, from the buttons or from typing, and saves it when it changed.
-  fn keep_count(&mut self, position: usize, value: usize, cx: &mut Context<Self>) {
-    let (_, _, low, high) = COUNTS[position];
-    let count = count_of(&mut self.settings, position);
-    if (low..=high).contains(&value) && *count != value {
-      *count = value;
+  /// Takes the number of days to keep, from the buttons or from typing, and saves it when it changed.
+  fn keep_days(&mut self, value: usize, cx: &mut Context<Self>) {
+    let (_, _, low, high) = DAYS_KEPT;
+    if (low..=high).contains(&value) && self.settings.keep_newest != value {
+      self.settings.keep_newest = value;
       self.changed(cx);
     }
   }
 
-  /// Listens to the field of one retention count: its buttons, what is typed, and leaving it, which shows the kept value again.
-  fn watch_count(position: usize, field: &Entity<InputState>, window: &mut Window, cx: &mut Context<Self>) -> [Subscription; 2] {
-    let steps = cx.subscribe_in(field, window, move |this, field, event: &NumberInputEvent, window, cx| {
+  /// Listens to the field of the days: its buttons, what is typed, and leaving it, which shows the kept value again.
+  fn watch_days(field: &Entity<InputState>, window: &mut Window, cx: &mut Context<Self>) -> [Subscription; 2] {
+    let steps = cx.subscribe_in(field, window, |this, field, event: &NumberInputEvent, window, cx| {
       let NumberInputEvent::Step(action) = event;
-      let (_, _, low, high) = COUNTS[position];
-      let current = *count_of(&mut this.settings, position);
+      let (_, _, low, high) = DAYS_KEPT;
+      let current = this.settings.keep_newest;
       let next = match action {
         StepAction::Increment => current.saturating_add(1).min(high),
         StepAction::Decrement => current.saturating_sub(1).max(low),
       };
-      this.keep_count(position, next, cx);
+      this.keep_days(next, cx);
       field.update(cx, |field, cx| field.set_value(next.to_string(), window, cx));
     });
-    let typed = cx.subscribe_in(field, window, move |this, field, event: &InputEvent, window, cx| match event {
+    let typed = cx.subscribe_in(field, window, |this, field, event: &InputEvent, window, cx| match event {
       InputEvent::Change => {
         if let Ok(value) = field.read(cx).value().trim().parse() {
-          this.keep_count(position, value, cx);
+          this.keep_days(value, cx);
         }
       }
       InputEvent::Blur => {
-        let kept = count_of(&mut this.settings, position).to_string();
+        let kept = this.settings.keep_newest.to_string();
         field.update(cx, |field, cx| field.set_value(kept, window, cx));
       }
       _ => {}
@@ -452,15 +435,9 @@ impl Render for BackupPage {
         cx,
       ),
     ];
-    let retention: Vec<Div> = ["backup-newest", "backup-weekly-count", "backup-monthly-count"]
-      .into_iter()
-      .zip(COUNTS)
-      .zip(&self.counts)
-      .map(|((id, (title, help, ..)), field)| {
-        let control = div().id(id).test_support().w_32().flex_none().child(NumberInput::new(field).small().accessibility_label(tr(title)));
-        nested_row(tr(title), tr(help), control, cx)
-      })
-      .collect();
+    let (title, help, ..) = DAYS_KEPT;
+    let days = div().id("backup-newest").test_support().w_32().flex_none().child(NumberInput::new(&self.days).small().accessibility_label(tr(title)));
+    let retention = nested_row(tr(title), tr(help), days, cx);
     let size_of = |slot: usize| self.sizes.map_or("measuring…".to_owned(), |sizes| trf("backupPageAbout", &[&(size_label(sizes[slot]))]));
     // Secrets have a section of their own that is always open: they are off by default, and hidden in a closed section the person
     // would only learn that a backup has no keys after reading the file.
@@ -506,7 +483,8 @@ impl Render for BackupPage {
               None => tr("backupLookingPassword").into(),
             }))
             .text_size(FONT_SIZE_SM)
-            .text_color(muted),
+            // Without a password the secrets are left out of every backup, so that line is not a muted aside.
+            .text_color(if self.password_kept == Some(false) { cx.theme().warning } else { muted }),
           ),
       );
     }
@@ -537,7 +515,7 @@ impl Render for BackupPage {
     let kept = trf("backupPageKeepsNewest", &[&self.settings.keep_newest]);
     let mut advanced = vec![div().child(self.section("backup-options", tr("backupPageOptions"), kept, cx))];
     if self.open.contains("backup-options") {
-      advanced.extend(retention);
+      advanced.push(retention);
     }
     let mut holds = vec![div().child(self.section("backup-included", tr("backupIncluded"), extras, cx))];
     if self.open.contains("backup-included") {

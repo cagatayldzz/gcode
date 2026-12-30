@@ -42,12 +42,8 @@ pub struct BackupSettings {
   pub interval: Option<Interval>,
   /// Back up a little after the settings, projects or secrets change.
   pub after_changes: bool,
-  /// How many of the newest backups are kept.
+  /// How many days keep a backup: the newest of each of the latest days that have one.
   pub keep_newest: usize,
-  /// How many more are kept, the newest of each of this many weeks.
-  pub keep_weekly: usize,
-  /// How many more are kept, the newest of each of this many months.
-  pub keep_monthly: usize,
   /// Seal the secrets into scheduled backups. Needs a backup password kept in the credential store.
   pub include_secrets: bool,
   /// Include the saved versions of edited files (`local-history`).
@@ -67,15 +63,13 @@ pub struct BackupSettings {
 }
 
 impl Default for BackupSettings {
-  /// A weekly timer, keeping the newest 7, one a week for 4 weeks and one a month for 6.
+  /// A weekly timer, keeping one backup for each of the latest 7 days that have one.
   fn default() -> Self {
     Self {
       on_quit: false,
       interval: Some(Interval::Weekly),
       after_changes: false,
       keep_newest: 7,
-      keep_weekly: 4,
-      keep_monthly: 6,
       include_secrets: false,
       include_history: false,
       include_recovery: false,
@@ -109,8 +103,6 @@ impl BackupSettings {
       interval,
       after_changes: flag("after_changes", default.after_changes),
       keep_newest: count("keep_newest", default.keep_newest, 200).max(1),
-      keep_weekly: count("keep_weekly", default.keep_weekly, 52),
-      keep_monthly: count("keep_monthly", default.keep_monthly, 60),
       include_secrets: flag("include_secrets", default.include_secrets),
       include_history: flag("include_history", default.include_history),
       include_recovery: flag("include_recovery", default.include_recovery),
@@ -129,8 +121,6 @@ impl BackupSettings {
       "interval": self.interval.map(Interval::name),
       "after_changes": self.after_changes,
       "keep_newest": self.keep_newest,
-      "keep_weekly": self.keep_weekly,
-      "keep_monthly": self.keep_monthly,
       "include_secrets": self.include_secrets,
       "include_history": self.include_history,
       "include_recovery": self.include_recovery,

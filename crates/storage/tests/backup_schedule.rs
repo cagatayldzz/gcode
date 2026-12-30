@@ -32,9 +32,9 @@ fn settings_round_trip_and_are_clamped() {
   };
   settings.save(directory.path()).unwrap();
   assert_eq!(BackupSettings::load(directory.path()), settings);
-  fs::write(directory.path().join("backup_settings.json"), r#"{"keep_newest":0,"keep_weekly":9999,"stale_days":0,"interval":"hourly"}"#).unwrap();
+  fs::write(directory.path().join("backup_settings.json"), r#"{"keep_newest":0,"stale_days":0,"interval":"hourly"}"#).unwrap();
   let loaded = BackupSettings::load(directory.path());
-  assert_eq!((loaded.keep_newest, loaded.keep_weekly, loaded.stale_days, loaded.interval), (1, 52, 1, None));
+  assert_eq!((loaded.keep_newest, loaded.stale_days, loaded.interval), (1, 1, None));
 }
 
 /// Quit, timer and change each follow their own switch; a failure waits an hour; a burst of changes
@@ -57,19 +57,24 @@ fn a_backup_is_due_by_its_trigger_with_a_fake_clock() {
   assert!(due(&settings, &failed, 2_000_000 + RETRY_AFTER_FAILURE, Trigger::Timer, true));
 }
 
-/// Retention keeps the newest N, one a week and one a month, and nothing else.
+/// The seconds of `hour` o'clock on a day of December 2026, by the clock of this computer.
+fn local(day: i8, hour: i8) -> u64 {
+  let time = jiff::civil::date(2026, 12, day).at(hour, 0, 0, 0).to_zoned_datetime(jiff::tz::TimeZone::system()).unwrap();
+  time.timestamp().as_second() as u64
+}
+
+/// Retention keeps one backup a day, the newest, for the latest N days that have one, however many a day made.
 #[test]
-fn retention_keeps_the_newest_and_one_per_week_and_month() {
-  let settings = BackupSettings { keep_newest: 2, keep_weekly: 2, keep_monthly: 2, ..BackupSettings::default() };
-  // One backup a day for 100 days; index 0 is the oldest.
-  let base = 100 * 7 * DAY;
-  let times: Vec<u64> = (0..100).map(|day| base + day * DAY).collect();
-  let kept: Vec<usize> = (0..times.len()).filter(|index| !prune_plan(&times, &settings).contains(index)).collect();
-  assert!(kept.contains(&99) && kept.contains(&98), "the newest two stay");
-  assert!(kept.len() <= 6 && kept.len() >= 3, "newest, weekly and monthly overlap: {kept:?}");
+fn retention_keeps_the_newest_backup_of_each_of_the_latest_days() {
+  let settings = BackupSettings::default();
+  // Morning and evening backups from the 20th to the 30th, with none on the 25th.
+  let times: Vec<u64> = (20..=30).filter(|day| *day != 25).flat_map(|day| [local(day, 1), local(day, 23)]).collect();
+  let removed = prune_plan(&times, &settings);
+  let kept: Vec<u64> = (0..times.len()).filter(|index| !removed.contains(index)).map(|index| times[index]).collect();
+  assert_eq!(kept, [23, 24, 26, 27, 28, 29, 30].map(|day| local(day, 23)));
   assert_eq!(prune_plan(&[5], &settings), Vec::<usize>::new(), "a single backup is never pruned");
-  let none = BackupSettings { keep_newest: 1, keep_weekly: 0, keep_monthly: 0, ..BackupSettings::default() };
-  assert_eq!(prune_plan(&[1, 3, 2], &none), vec![0, 2], "only the newest is kept");
+  let one = BackupSettings { keep_newest: 1, ..settings };
+  assert_eq!(prune_plan(&[local(1, 8), local(3, 8), local(2, 8)], &one), vec![0, 2], "only the newest day is kept");
 }
 
 /// Only files the app named are listed or removed; other files in the destination stay.
@@ -82,7 +87,7 @@ fn pruning_touches_only_the_archives_the_app_made() {
   }
   fs::write(destination.path().join("holiday-photos.json"), "mine").unwrap();
   fs::write(destination.path().join("app-auto-20200101-000000-1.json"), "a copy with a wrong stamp").unwrap();
-  let settings = BackupSettings { keep_newest: 2, keep_weekly: 0, keep_monthly: 0, ..BackupSettings::default() };
+  let settings = BackupSettings { keep_newest: 2, ..BackupSettings::default() };
   assert_eq!(list_automatic(destination.path(), "app").len(), 5);
   let removed = prune_automatic(destination.path(), "app", &settings).unwrap();
   assert_eq!(removed.len(), 3);

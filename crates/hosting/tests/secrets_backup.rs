@@ -65,8 +65,8 @@ fn a_wrong_password_reveals_nothing_and_conflicts_are_kept() {
   assert!(open_from(&archive, "").is_err());
   // A changed section is refused the same way, by the hash and by the seal.
   let mut value: serde_json::Value = serde_json::from_str(&archive.to_text()).unwrap();
-  let body = value["sections"]["secrets"].as_str().unwrap().replace("\"data\": \"", "\"data\": \"AAAA");
-  value["sections"]["secrets"] = body.into();
+  let data = value["sections"]["secrets"]["data"].as_str().unwrap().to_owned();
+  value["sections"]["secrets"]["data"] = format!("AAAA{data}").into();
   let changed = Archive::parse(&value.to_string()).unwrap();
   assert!(!changed.verify().is_ok() && open_from(&changed, "correct horse").is_err());
   // Existing names stay unless replacing is asked for.

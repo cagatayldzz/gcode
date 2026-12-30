@@ -16,7 +16,7 @@ is made from **Settings → Backup**, from the command palette (**Backup: Back U
 - **Secrets in automatic backups.** They are included only when you turn **Secrets** on (its own section, always open, below the cloud copy) and keep a password for scheduled backups (it is stored in
   the system's credential store, never in a file). Without it the backup holds everything else and its notes say the secrets were left out. A
   secret is never written unsealed, in the backup folder or anywhere else.
-- **Retention.** The newest backups are kept (7 by default), plus the newest of each of the last weeks (4) and months (6). Only files the app
+- **Retention.** One backup a day is kept: the newest of each of the last 7 days (by default) that have one, in the folder and in R2. Only files the app
   named `<name>-auto-<date>-<seconds>.json` are ever removed; anything else in the folder is left alone.
 - **Optional data.** Saved versions of files, editor drafts and terminal layouts are off by default (they are large or private). Settings → Backup
   shows the size of each before you turn it on. Files over 1 MiB and credential-like files are never kept in local history, so they are not in a backup.

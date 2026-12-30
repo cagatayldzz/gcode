@@ -146,7 +146,7 @@ fn the_program_has_exit_codes_and_json_output() {
   // The missing folder is printed with the separator of this system.
   assert!(out.contains(other_home.path().join("code").join("app").to_str().unwrap()), "{out}");
   // A damaged archive exits with 1 and writes nothing; an unknown command exits with 2.
-  let text = fs::read_to_string(&output).unwrap().replace("\"theme\\\": \\\"dark\\\"", "\"theme\\\": \\\"evil\\\"");
+  let text = fs::read_to_string(&output).unwrap().replace("\"theme\": \"dark\"", "\"theme\": \"evil\"");
   fs::write(&output, text).unwrap();
   let (status, out, _) = run(data.path(), home.path(), &["backup", "verify", path]);
   assert_eq!(status, 1, "{out}");

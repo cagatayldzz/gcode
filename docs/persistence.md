@@ -313,16 +313,17 @@ create|verify|restore` runs all of it (the app will call the same functions). Th
 
 ```json
 {
-  "manifest": { "format_version": 1, "app_version": "...", "created": 1800000000, "profiles": [{ "id": "default", "name": "Default" }],
+  "manifest": { "format_version": 2, "app_version": "...", "created": 1800000000, "profiles": [{ "id": "default", "name": "Default" }],
                 "secrets_included": false, "notes": ["..."], "sections": [{ "name": "projects/default", "size": 123, "sha256": "..." }] },
-  "sections": { "projects/default": "{ \"documents\": { \"projects.json\": { ... } } }" }
+  "sections": { "projects/default": { "documents": { "projects.json": { ... } } } }
 }
 ```
 
 - **Sections** are independent, so a restore can take some: `profiles`, `settings` (the documents shared by every profile:
   `keybindings`, `environments`, `templates`, `ssh_profiles`, `extensions`, `commit`, `window`, `recent`), and for each profile
-  `settings/<id>` (`preferences.json`), `projects/<id>`, `accounts/<id>` and `trust/<id>`, plus the sealed `secrets`. A section is the text its
-  owner wrote; the manifest holds its size and SHA-256, and `verify` checks both without a password.
+  `settings/<id>` (`preferences.json`), `projects/<id>`, `accounts/<id>` and `trust/<id>`, plus the sealed `secrets`. A section that is a JSON
+  object or list is written as JSON, any other as a string; the manifest holds the size and SHA-256 of its text (for JSON, the
+  two-space pretty form), and `verify` checks both without a password. Format 1, with every section a string, is still read.
 - Documents are read through the schema registry, so versions are migrated and retired keys (the plain-text `api_key` of `commit.json`) are
   gone. Keys this build does not know stay in their document, and sections or manifest keys of a newer build are kept when the file is read
   and written again. A format newer than this build is refused; an unknown section is reported and left alone by a restore.
@@ -362,8 +363,8 @@ create|verify|restore` runs all of it (the app will call the same functions). Th
   size first). A bundle is `{ "files": { "<hash>/<name>": "<base64>" } }`; the reader accepts only paths of one or two plain parts, so a crafted
   archive cannot write outside the folder it belongs to, and a bundle holds at most 64 MiB (the rest is counted in the warnings).
 - **Automatic backups** (`backup_schedule.rs`): `due` decides from the settings, the state and the clock (a parameter, so a test sets it) whether a
-  trigger (quit, timer, change) runs a backup; a failure waits an hour and a burst of changes five minutes. `prune_plan` keeps the newest N, the
-  newest of each of the latest weeks and months, and only archives named `<name>-auto-<date>-<seconds>.json`. `write_atomically` writes a hidden
+  trigger (quit, timer, change) runs a backup; a failure waits an hour and a burst of changes five minutes. `prune_plan` keeps the newest backup
+  of each of the latest N days (local calendar) that have one, and only archives named `<name>-auto-<date>-<seconds>.json`. `write_atomically` writes a hidden
   temporary file and renames it. `health` gives the state the Backup page shows and `reminder_due` the quiet reminder. The app-wide owner is
   `BackupService` (`crates/ui/src/backup_service.rs`); the engine call is `ws_hosting::backup::scheduled`.
 - The password is read from the terminal without echo, from a file (`--password-file`, which may be `/dev/fd/N`) or from the standard input

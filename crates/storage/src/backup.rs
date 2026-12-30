@@ -3,15 +3,16 @@
 //! section is decided by [`crate::backup_data`] and, for the secrets, by the hosting crate.
 //!
 //! The file is a JSON object: a `manifest` (format version, app version, time, profiles, and for every section its size and SHA-256)
-//! and `sections`, a map from a section name to its text. A section's text is whatever its owner wrote: JSON for settings, a sealed
-//! (encrypted) bundle for the secrets. Keys and sections that a newer build added are kept when a file is read and written again.
+//! and `sections`, a map from a section name to its content. A section that is a JSON object or list (settings, projects) stands in
+//! the file as JSON, so the file can be read by a person; any other text stands as a string. In memory every section is text, and its
+//! size and hash are those of that text. Keys and sections that a newer build added are kept when a file is read and written again.
 
 use serde_json::{json, Map, Value};
 use sha2::{Digest as _, Sha256};
 use std::{collections::BTreeMap, io, path::Path};
 
-/// The format this build writes; a file of a newer one is refused instead of half read.
-pub const FORMAT_VERSION: u64 = 1;
+/// The format this build writes; a file of a newer one is refused instead of half read. Format 1 wrote every section as a string; format 2 writes JSON sections as JSON. Both are read.
+pub const FORMAT_VERSION: u64 = 2;
 
 /// The largest archive a reader accepts, in bytes. The file is plain text with no compression, so the limit is also the most memory
 /// a crafted file can make a reader use.
@@ -131,6 +132,16 @@ fn digest(text: &str) -> String {
   Sha256::digest(text.as_bytes()).iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
+/// The one way a JSON section is written as text, so that reading it back from the file gives the same bytes and hash.
+fn canonical(value: &Value) -> String {
+  serde_json::to_string_pretty(value).unwrap_or_default()
+}
+
+/// The JSON object or list that `text` is the canonical form of; `None` for any other text, which the file keeps as a string.
+fn embedded(text: &str) -> Option<Value> {
+  serde_json::from_str::<Value>(text).ok().filter(|value| (value.is_object() || value.is_array()) && canonical(value) == text)
+}
+
 impl Archive {
   /// An empty archive for the profiles given, written by `app_version` at `created` (seconds since the epoch).
   pub fn new(app_version: &str, created: u64, profiles: Vec<ProfileEntry>) -> Self {
@@ -149,6 +160,11 @@ impl Archive {
 
   /// Adds a section, or replaces the one with the same name, and records its size and hash.
   pub fn add_section(&mut self, name: &str, text: String) {
+    // JSON is brought into its canonical form before it is hashed, so the file can hold it as JSON.
+    let text = match serde_json::from_str::<Value>(&text) {
+      Ok(value) if value.is_object() || value.is_array() => canonical(&value),
+      _ => text,
+    };
     let info = SectionInfo { name: name.to_owned(), size: text.len() as u64, sha256: digest(&text) };
     match self.manifest.sections.iter_mut().find(|section| section.name == name) {
       Some(existing) => *existing = info,
@@ -178,7 +194,8 @@ impl Archive {
   /// The archive as the text of the file.
   pub fn to_text(&self) -> String {
     let mut manifest = self.manifest.unknown.clone();
-    manifest.insert("format_version".into(), self.manifest.format_version.into());
+    // Always the current format: the layout written here is this build's, whatever the file that was read had.
+    manifest.insert("format_version".into(), FORMAT_VERSION.into());
     manifest.insert("app_version".into(), self.manifest.app_version.clone().into());
     manifest.insert("created".into(), self.manifest.created.into());
     manifest.insert("profiles".into(), self.manifest.profiles.iter().map(|profile| json!({ "id": profile.id, "name": profile.name })).collect());
@@ -190,7 +207,9 @@ impl Archive {
     );
     let mut root = self.unknown.clone();
     root.insert(MANIFEST_KEY.into(), Value::Object(manifest));
-    root.insert(SECTIONS_KEY.into(), Value::Object(self.sections.iter().map(|(name, text)| (name.clone(), Value::String(text.clone()))).collect()));
+    // A text that is not canonical JSON (one read from a format 1 file) stays a string, so that its hash still holds.
+    let bodies = self.sections.iter().map(|(name, text)| (name.clone(), embedded(text).unwrap_or_else(|| Value::String(text.clone()))));
+    root.insert(SECTIONS_KEY.into(), Value::Object(bodies.collect()));
     serde_json::to_string_pretty(&Value::Object(root)).unwrap_or_default()
   }
 
@@ -219,7 +238,11 @@ impl Archive {
       if !is_valid_name(&name) {
         return Err("The backup holds a section with a name that is not valid.".into());
       }
-      let Value::String(body) = body else { return Err(format!("The section {name} is not text.")) };
+      let body = match body {
+        Value::String(text) => text,
+        value @ (Value::Object(_) | Value::Array(_)) if version > 1 => canonical(&value),
+        _ => return Err(format!("The section {name} is not text.")),
+      };
       sections.insert(name, body);
     }
     let text_of = |value: Option<Value>| value.and_then(|value| value.as_str().map(str::to_owned));
