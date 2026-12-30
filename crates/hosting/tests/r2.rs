@@ -127,7 +127,7 @@ fn old_backups_are_removed_from_the_bucket() {
   let (old, sent, new) = (auto_name(&slug, 100), auto_name(&slug, 200), auto_name(&slug, 300));
   let answer = listing(&[&format!("{slug}-latest-backup"), &old, &sent, &new]);
   let (endpoint, served) = serve_each(vec![("200 OK", answer), ("204 No Content", String::new())]);
-  let settings = BackupSettings { keep_newest: 1, keep_weekly: 0, keep_monthly: 0, ..BackupSettings::default() };
+  let settings = BackupSettings { keep_newest: 1, ..BackupSettings::default() };
   prune(&config(), "secret", &endpoint, &settings, &sent, 0).unwrap();
   let requests = served.join().unwrap();
   assert!(requests[1].0.starts_with(&format!("DELETE /backups/{old} HTTP/1.1")), "{}", requests[1].0);
@@ -160,4 +160,12 @@ fn a_backup_is_uploaded_only_when_due() {
   assert_eq!((saved.attempted_at, saved.error.is_some(), saved.uploaded.as_deref()), (Some(10), true, Some("sent")));
   assert!(mirror(data.path(), &store, Some("missing"), 20, false, &Transfer::default()).is_none(), "the next try waits");
   assert!(mirror(data.path(), &store, Some("missing"), 20, true, &Transfer::default()).is_some(), "the button does not");
+}
+
+/// The dashboard link names the connected account and bucket, with a jurisdiction in the path.
+#[test]
+fn the_dashboard_page_follows_the_account_and_bucket() {
+  assert_eq!(config().dashboard_url(), "https://dash.cloudflare.com/abc123/r2/default/buckets/backups");
+  let europe = R2Config { account_id: "abc123.eu".into(), ..config() };
+  assert_eq!(europe.dashboard_url(), "https://dash.cloudflare.com/abc123/r2/eu/buckets/backups");
 }
