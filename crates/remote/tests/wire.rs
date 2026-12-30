@@ -84,7 +84,9 @@ fn reads_what_the_phone_writes() {
     assert!(serde_json::from_value::<Method>(Value::Object(request)).is_ok(), "{name}");
     read.push(name);
   }
+  // A method may be written in more than one shape, such as a start with and without a choice.
   read.sort_unstable();
+  read.dedup();
   let mut offered = CAPABILITIES.to_vec();
   offered.sort_unstable();
   assert_eq!(read, offered);

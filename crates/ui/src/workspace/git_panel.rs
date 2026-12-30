@@ -703,7 +703,7 @@ impl Workspace {
           // Each view has its icon and a short name. They are the tab's children because a tab given an icon drops its label.
           .children(
             [
-              ("icons/file-diff.svg", tr("gitPanelUncommitted")),
+              ("icons/file-diff.svg", tr("commonChanges")),
               ("icons/git-compare-arrows.svg", tr("gitPanelBranches")),
               ("icons/rotate-ccw-clock.svg", tr("commonHistory")),
             ]
