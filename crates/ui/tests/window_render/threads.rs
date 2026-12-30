@@ -2042,9 +2042,9 @@ fn the_rail_opens_the_inbox(cx: &mut TestAppContext) {
   .unwrap();
 }
 
-// The inbox's filter is a panel whose groups start folded, and it stays open while choices are made in it.
+// The inbox's filter is a column at the right that the funnel opens and closes, and it stays open while choices are made in it.
 #[gpui_kit::test]
-fn the_inbox_filter_unfolds_its_groups_and_stays_open(cx: &mut TestAppContext) {
+fn the_inbox_funnel_opens_and_closes_the_filter_column(cx: &mut TestAppContext) {
   let (_data, handle) = open_window_with_project_trust(cx, true);
   // Each press is drawn before the next one looks for its row.
   let press = |cx: &mut TestAppContext, id: &'static str| {
@@ -2055,51 +2055,22 @@ fn the_inbox_filter_unfolds_its_groups_and_stays_open(cx: &mut TestAppContext) {
     .unwrap();
     draw_every_window(cx);
   };
-  press(cx, "inbox-view");
-  press(cx, "inbox-filter-menu");
-  cx.update_window(handle, |_, window, cx| {
-    window.render_frame(cx);
-    assert!(window.try_find("inbox-filter-group-Status").is_some());
-    assert!(window.try_find("inbox-filter-state-Closed").is_none(), "the group starts folded");
-  })
-  .unwrap();
-  press(cx, "inbox-filter-group-Status");
-  press(cx, "inbox-filter-state-Closed");
-  cx.update_window(handle, |_, window, cx| {
-    window.render_frame(cx);
-    assert!(window.try_find("inbox-filter-state-Closed").is_some(), "the filter is still open");
-  })
-  .unwrap();
-}
-
-// In a short window the filter's panel scrolls instead of growing past the edge, which would move it under the pointer.
-#[gpui_kit::test]
-fn the_inbox_filter_stays_in_place_while_groups_unfold(cx: &mut TestAppContext) {
-  let (_data, handle) = open_window_with_project_trust(cx, true);
-  cx.simulate_window_resize(handle, gpui_kit::size(gpui_kit::px(900.), gpui_kit::px(360.)));
-  draw_every_window(cx);
-  // Each press is drawn before the next one looks for its row.
-  let press = |cx: &mut TestAppContext, id: &'static str| {
+  let shown = |cx: &mut TestAppContext, id: &'static str| {
     cx.update_window(handle, |_, window, cx| {
       window.render_frame(cx);
-      window.click(id, cx);
-    })
-    .unwrap();
-    draw_every_window(cx);
-  };
-  let panel = |cx: &mut TestAppContext| {
-    cx.update_window(handle, |_, window, cx| {
-      window.render_frame(cx);
-      window.find("inbox-filter-panel").bounds()
+      window.try_find(id).is_some()
     })
     .unwrap()
   };
   press(cx, "inbox-view");
+  assert!(!shown(cx, "inbox-filter-panel"), "the column starts closed");
   press(cx, "inbox-filter-menu");
-  let folded = panel(cx);
-  press(cx, "inbox-filter-group-Updated");
-  press(cx, "inbox-filter-group-Status");
-  assert_eq!(panel(cx).origin, folded.origin);
+  assert!(shown(cx, "inbox-filter-panel"));
+  press(cx, "inbox-filter-mine");
+  press(cx, "inbox-filter-clear");
+  assert!(shown(cx, "inbox-filter-panel"), "the column is still open");
+  press(cx, "inbox-filter-menu");
+  assert!(!shown(cx, "inbox-filter-panel"));
 }
 
 /// Activating the system's notification about a conversation shows that conversation.

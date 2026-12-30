@@ -1,14 +1,15 @@
 //! The Automations page of the rail: the profile's automations in a list and, beside it, the chosen one's runs or the editor that
 //! writes one, by hand or from a ready-made task.
 
-use crate::menu::MenuButton as _;
 use crate::strings::{tr, translate, trf, Locale};
 use crate::time_periods::row_heading;
 use crate::{
   agent_settings::update_agents,
   assistants::{enabled, Assistant},
   automation_writer::{self, Field},
-  components::{icon_tile, list_heading, scrolling_row, soft_input, thinking_dots, CenteredModal as _, KeyboardStop as _},
+  components::{
+    choice_row, icon_tile, list_heading, row_name, rows, scrolling_row, soft_input, thinking_dots, CenteredModal as _, KeyboardStop as _,
+  },
   settings::{SettingsModel, Store},
   theme::{colors, Colors, FONT_SIZE, FONT_SIZE_SM},
   workspace::Workspace,
@@ -21,7 +22,6 @@ use gpui_kit::{
     h_flex,
     input::{Input, InputState, Textarea, TextareaState},
     label::Label,
-    menu::PopupMenuItem,
     resizable::{h_resizable, resizable_panel},
     stepper::{Stepper, StepperItem},
     switch::Switch,
@@ -129,54 +129,6 @@ fn schedule_label(automation: &Automation) -> &'static str {
 /// The agents that can run without anybody at a terminal: those that talk as a chat.
 pub(crate) fn chat_agents(store: &Store, cx: &App) -> Vec<Assistant> {
   enabled(&store.preferences(cx).agents).into_iter().filter(|assistant| !assistant.chat.is_empty()).collect()
-}
-
-/// What a settings row says at its left: a muted icon and the name of the setting.
-fn row_name(icon: &'static str, title: &'static str, palette: &Colors) -> Div {
-  h_flex()
-    .flex_none()
-    .gap_2()
-    .items_center()
-    .child(Icon::empty().path(icon).size_4().text_color(palette.text_secondary))
-    .child(div().text_color(palette.text_secondary).child(title))
-}
-
-/// A settings row that opens a menu of choices, each a value and the words shown for it. The whole row is the button, with the
-/// name of the setting at the left and the chosen value at the right, and the chosen one is ticked.
-fn choice_row<T: Clone + PartialEq + 'static>(
-  id: &'static str,
-  icon: &'static str,
-  title: &'static str,
-  choices: Vec<(T, SharedString)>,
-  current: T,
-  palette: &Colors,
-  choose: impl Fn(T, &mut App) + Clone + 'static,
-) -> impl IntoElement {
-  let value = choices.iter().find(|(value, _)| *value == current).map(|(_, label)| label.clone()).unwrap_or_default();
-  // The words are children rather than the button's label, so the label read aloud has to be given.
-  let said = format!("{title}: {value}");
-  let words = h_flex()
-    .flex_1()
-    .min_w_0()
-    .gap_3()
-    .items_center()
-    .justify_between()
-    .child(row_name(icon, title, palette))
-    .child(div().min_w_0().truncate().child(value));
-  Button::new(id).ghost().w_full().h_9().px_2().accessibility_label(said).child(words).dropdown_caret(true).native_dropdown_menu(
-    move |mut menu, _, _| {
-      for (value, label) in &choices {
-        let (choose, value, checked) = (choose.clone(), value.clone(), *value == current);
-        menu = menu.item(PopupMenuItem::new(label.clone()).checked(checked).on_click(move |_, _, cx| choose(value.clone(), cx)));
-      }
-      menu
-    },
-  )
-}
-
-/// The bordered box that holds settings rows which belong together.
-fn rows(palette: &Colors) -> Div {
-  v_flex().p_1().gap_0p5().rounded_lg().border_1().border_color(palette.border)
 }
 
 /// A ready-made task as a card: its icon, its name and how often it runs.

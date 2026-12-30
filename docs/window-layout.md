@@ -37,9 +37,9 @@ ends), so widening the column in one widens it in the others.
 of every project whose remote a connected account serves, in a list as wide as the other left columns, and the chosen one beside it
 (comments, a comment field, and for a GitHub pull request its changes and checks). The list shows 25 cards and a button that adds the next 25; a new search or filter starts over, and *Mark all as read* still covers every listed item. The list, the History list, the Automations list (below *Running*, by the latest run) and the compare list of branches share their time headings (`time_periods.rs`): the five newest under *Recent*, the rest under *Today*, *Yesterday*, *Last 7 days*, *Last 1 month*, *Last 3 months* and *Older*. `inbox_filter.rs` holds what the filter menu does. The column's head is the search field with the
 filter button, and under them a switch between the connected services, *Mark all as read*, *Refresh* and *Add connection*. The
-filter's choices are in a panel like that of the thread column (`inbox/filter_menu.rs`), which stays open while several are
-chosen; the groups for the age, the statuses, the types and the projects start folded and unfold like the categories of the
-project menu. ⌘ clicks pick several cards, and *Start conversations* of their right click starts
+filter button opens and closes a column at the right of the page (`inbox/filter_panel.rs`), as wide as the one beside the automation
+editor and with the same rows (`components.rs`): a switch for *Assigned to me*, menus for the age, the statuses, the types and the
+projects, and *Clear filters*. ⌘ clicks pick several cards, and *Start conversations* of their right click starts
 one for each and sends it at once (`start_each_about`), with the assistant and choices a new conversation would offer; closed items
 and those that have one are left out.
 The services are asked 15 seconds after the window opens, every five minutes after that and when the page is opened or refreshed; the

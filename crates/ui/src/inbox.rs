@@ -3,13 +3,14 @@
 
 pub(crate) mod data;
 mod detail;
-mod filter_menu;
+mod filter_panel;
 mod list;
 
 use crate::{chat::Chat, inbox_filter::Filter, settings::SettingsModel, strings::tr, workspace::Workspace};
 use data::{Entry, Listing};
 use gpui_kit::{
   component::{
+    h_flex,
     input::{InputEvent, InputState, TextareaState},
     resizable::{h_resizable, resizable_panel},
   },
@@ -60,8 +61,8 @@ pub(crate) struct InboxPage {
   read: InboxRead,
   read_file: PathBuf,
   filter: Filter,
-  /// The groups of the filter panel that are unfolded; all start folded, so that the panel opens short.
-  open_groups: HashSet<filter_menu::Group>,
+  /// Whether the filter's column is open at the right of the page.
+  filters_shown: bool,
   /// Only the items of this service, when one is chosen.
   provider: Option<Provider>,
   search: Entity<InputState>,
@@ -117,7 +118,7 @@ impl InboxPage {
       read: InboxRead::load(&read_file),
       read_file,
       filter: Filter::default(),
-      open_groups: HashSet::new(),
+      filters_shown: false,
       provider: None,
       search,
       selected: None,
@@ -285,6 +286,8 @@ impl Render for InboxPage {
           .child(self.render_list(cx)),
       )
       .child(resizable_panel().child(div().size_full().min_w_0().child(self.render_detail(cx))));
-    div().size_full().text_size(crate::theme::FONT_SIZE).child(split)
+    // The filter's column takes its room from the item, not from the list, and stays beside it until the funnel closes it.
+    let filters = self.filters_shown.then(|| self.render_filters(cx));
+    h_flex().size_full().text_size(crate::theme::FONT_SIZE).child(div().flex_1().min_w_0().h_full().child(split)).children(filters)
   }
 }

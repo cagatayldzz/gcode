@@ -21,7 +21,7 @@ use gpui_kit::{
     scroll::ScrollableElement as _,
     spinner::Spinner,
     tab::{Tab, TabBar},
-    v_flex, ActiveTheme as _, Icon, Sizable as _,
+    v_flex, ActiveTheme as _, Icon, Selectable as _, Sizable as _,
   },
   *,
 };
@@ -185,7 +185,7 @@ impl InboxPage {
       })
   }
 
-  /// The head of the column: the search field with the filter at its end and a line under it.
+  /// The head of the column: the search field with the filter's funnel at its end and a line under it.
   fn render_search(&self, cx: &mut Context<Self>) -> Div {
     let muted = cx.theme().muted_foreground;
     // The funnel is tinted while a choice leaves items out, as that of the thread column is.
@@ -196,8 +196,10 @@ impl InboxPage {
       .cursor_pointer()
       .icon(Icon::empty().path("icons/funnel.svg").text_color(tint))
       .tooltip(tr("commonFilter"))
-      .accessibility_label(tr("commonFilter"));
-    crate::components::search_row(&self.search, cx).child(self.filter_menu(funnel, cx))
+      .accessibility_label(tr("commonFilter"))
+      .selected(self.filters_shown)
+      .on_click(cx.listener(|this, _, _, cx| this.toggle_filters(cx)));
+    crate::components::search_row(&self.search, cx).child(funnel)
   }
 
   /// The row under the search field: the services at the left and what acts on the list at the right, with no line under it.

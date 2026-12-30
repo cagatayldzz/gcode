@@ -1109,3 +1109,66 @@ pub(crate) fn tinted_list_heading(id: impl Into<ElementId>, title: impl Into<Sha
     .child(Separator::horizontal())
     .into_any_element()
 }
+
+/// What a settings row says at its left: a muted icon and the name of the setting.
+pub(crate) fn row_name(icon: &'static str, title: &'static str, palette: &Colors) -> Div {
+  h_flex()
+    .flex_none()
+    .gap_2()
+    .items_center()
+    .child(Icon::empty().path(icon).size_4().text_color(palette.text_secondary))
+    .child(div().text_color(palette.text_secondary).child(title))
+}
+
+/// A settings row that opens a menu of choices, each a value and the words shown for it. The whole row is the button, with the
+/// name of the setting at the left and the chosen value at the right, and the chosen one is ticked.
+pub(crate) fn choice_row<T: Clone + PartialEq + 'static>(
+  id: &'static str,
+  icon: &'static str,
+  title: &'static str,
+  choices: Vec<(T, SharedString)>,
+  current: T,
+  palette: &Colors,
+  choose: impl Fn(T, &mut App) + Clone + 'static,
+) -> impl IntoElement {
+  let value = choices.iter().find(|(value, _)| *value == current).map(|(_, label)| label.clone()).unwrap_or_default();
+  let choices = choices.into_iter().map(|(choice, label)| (choice.clone(), label, choice == current)).collect();
+  menu_row(id, icon, title, value, choices, palette, choose)
+}
+
+/// A settings row like [`choice_row`] in which any number of the choices can be ticked: each comes with whether it is, and `value`
+/// is what the row says they amount to.
+pub(crate) fn menu_row<T: Clone + 'static>(
+  id: &'static str,
+  icon: &'static str,
+  title: &'static str,
+  value: SharedString,
+  choices: Vec<(T, SharedString, bool)>,
+  palette: &Colors,
+  choose: impl Fn(T, &mut App) + Clone + 'static,
+) -> impl IntoElement {
+  // The words are children rather than the button's label, so the label read aloud has to be given.
+  let said = format!("{title}: {value}");
+  let words = h_flex()
+    .flex_1()
+    .min_w_0()
+    .gap_3()
+    .items_center()
+    .justify_between()
+    .child(row_name(icon, title, palette))
+    .child(div().min_w_0().truncate().child(value));
+  Button::new(id).ghost().w_full().h_9().px_2().accessibility_label(said).child(words).dropdown_caret(true).native_dropdown_menu(
+    move |mut menu, _, _| {
+      for (value, label, checked) in &choices {
+        let (choose, value) = (choose.clone(), value.clone());
+        menu = menu.item(PopupMenuItem::new(label.clone()).checked(*checked).on_click(move |_, _, cx| choose(value.clone(), cx)));
+      }
+      menu
+    },
+  )
+}
+
+/// The bordered box that holds settings rows which belong together.
+pub(crate) fn rows(palette: &Colors) -> Div {
+  v_flex().p_1().gap_0p5().rounded_lg().border_1().border_color(palette.border)
+}
