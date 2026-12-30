@@ -176,6 +176,11 @@ mod remote;
 mod remote_start;
 mod resume_card;
 pub(crate) use remote::RemoteUsage;
+// The merge a paired phone asks for and what became of work on a branch.
+mod remote_tasks;
+pub(crate) use remote_tasks::{branch_busy, branch_problem, merge_blocker};
+#[cfg(unix)]
+pub(crate) use thread_tools::WORKING_LIMIT;
 // The terminals a paired phone looks at.
 mod remote_terminals;
 mod rename;

@@ -15,8 +15,11 @@ public struct Alert: Equatable, Sendable {
   public let project: String
   /// The certificate pin of the computer, which tells pairings apart and is not a secret.
   public let computer: String
+  /// When the conversation last changed, which tells two ends of its work apart.
+  public let updated: UInt64
 
-  public init(kind: Kind, thread: String, project: String, computer: String) {
+  public init(kind: Kind, thread: String, project: String, computer: String, updated: UInt64 = 0) {
+    self.updated = updated
     self.kind = kind
     self.thread = thread
     self.project = project
@@ -124,7 +127,7 @@ public struct AlertLedger: Codable, Equatable, Sendable {
         new.append(Alert(kind: .waiting(request: id), thread: thread.id, project: thread.project, computer: computer))
       }
       gone += before.requests.subtracting(waiting).map { Alert.id(computer: computer, thread: thread.id, request: $0) }
-      let end = Alert(kind: .finished, thread: thread.id, project: thread.project, computer: computer)
+      let end = Alert(kind: .finished, thread: thread.id, project: thread.project, computer: computer, updated: thread.updated)
       if finished && !before.finished { new.append(end) }
       if before.finished && !finished { gone.append(end.id) }
       // Only what still holds is kept: a request id that is used again later is a new request.

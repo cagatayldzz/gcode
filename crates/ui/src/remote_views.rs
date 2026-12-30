@@ -95,6 +95,13 @@ pub(crate) fn job(method: &Method, cx: &mut App) -> Option<Result<Job, String>> 
     Method::Settings { profile } => crate::remote_summary::settings(profile.as_deref(), cx),
     Method::Devices | Method::Device { .. } | Method::Frame { .. } | Method::Touch { .. } => devices(method.clone(), cx),
     Method::Projects => crate::remote_projects::overview(cx),
+    Method::GitStatus { .. } | Method::GitDiff { .. } | Method::GitStage { .. } | Method::GitRun { .. } | Method::GitTask { .. } => {
+      crate::remote_git::job(method, cx)
+    }
+    Method::Worktrees { project } => crate::remote_tasks::worktrees(project, cx),
+    Method::TaskReview { thread, file } => crate::remote_tasks::review(thread, file.as_deref(), cx),
+    Method::Work { thread, action } => crate::remote_work::job(thread, action.clone(), cx),
+    Method::Repositories => repositories(cx),
     Method::FindThreads { query, archived } => crate::remote_threads::find(query, *archived, cx),
     Method::Shells { .. } | Method::OpenShell { .. } | Method::CloseShell { .. } | Method::ShellInput { .. } | Method::Console { .. } => {
       crate::remote_terminals::job(method, cx)
@@ -112,6 +119,7 @@ pub(crate) fn job(method: &Method, cx: &mut App) -> Option<Result<Job, String>> 
       file_job(method, place, path, cx)
     }
     Method::Git { place } => root(place, cx).map(|root| Box::new(move || ws_remote::git_state(&root).map_err(words)) as Job),
+    Method::Repository { project, action } => crate::remote_repository::job(project, action, cx),
     // A search is sent by the server, which only needs to know the folder.
     Method::Search { place, .. } => root(place, cx).map(|root| Box::new(move || Ok(json!({ "root": root }))) as Job),
     Method::ReplacePreview { place, .. } | Method::Replace { place, .. } | Method::PlanChange { place, .. } | Method::ChangeFile { place, .. } => {
@@ -166,6 +174,23 @@ fn hosting(method: Method, project: &str, cx: &App) -> Result<Job, String> {
     let (connection, repository) = target.ok_or_else(|| tr("commonNoConnected").to_string())?;
     ws_remote::hosted(&method, &root, &connection, &repository)
   }))
+}
+
+/// The work for listing the repositories a phone can handle issues in, each project once, with the accounts of the window that
+/// lists it.
+fn repositories(cx: &App) -> Result<Job, String> {
+  let mut projects: Vec<(String, String, ws_hosting::Accounts)> = Vec::new();
+  for (_, workspace) in host::windows(cx) {
+    let workspace = workspace.read(cx);
+    let accounts = workspace.remote_accounts(cx);
+    for (path, name) in workspace.remote_projects() {
+      if !projects.iter().any(|(known, ..)| *known == path) {
+        projects.push((path, name, accounts.clone()));
+      }
+    }
+  }
+  // The remotes and the Keychain are read off the interface thread.
+  Ok(Box::new(move || Ok(ws_remote::repositories(&projects, |accounts| Box::new(accounts.keychain())))))
 }
 
 /// The folder whose terminals a request means: a listed project's, or the home folder for an empty name.

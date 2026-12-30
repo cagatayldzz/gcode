@@ -10,7 +10,9 @@ pub use checkpoint::{drop_checkpoints, take_checkpoint};
 
 // Putting files back from a snapshot, and recovering what that replaced.
 mod restore;
-pub use restore::{recover_files, restore_checkpoint, RestoreFailure, Restored};
+pub use restore::{
+  content_name, preview_restore, recover_files, restore_checkpoint, restore_reviewed, RestoreFailure, RestorePatch, RestorePreview, Restored,
+};
 
 // Whether finished work reached `origin`.
 mod pushed;
@@ -75,11 +77,12 @@ mod compare;
 // Work of a conversation on a branch of its own, made and merged without a checkout.
 mod work_branch;
 pub use work_branch::{
-  behind_origin, branch_changes, branch_file_diff, branch_message, branch_tip, bring_work_back, discard_work, fast_forward, has_branch, has_commits,
-  is_empty_branch, main_branch, merge_work_branch, missing_on_branch, next_work_branch, place_empty_branch, plan_discard, prepare_base_resolution,
-  prepare_branch_commit, prepare_combination, prepare_resolution, prepare_work_commit, project_code, push_work, remote_branch_tip, remote_conflicts,
-  remote_default_tip, repository_root, review_branch, set_work_aside, unpushed_fork_point, BaseResolution, BehindBase, BranchChange, BranchCommit,
-  BranchMerge, BranchReview, Combination, DiscardPlan, Discarded, MovedWork, Resolution, Source, ThreadWork, Version, WorkCommit,
+  behind_origin, branch_changes, branch_file_diff, branch_file_patch, branch_message, branch_tip, bring_work_back, discard_work, fast_forward,
+  has_branch, has_commits, is_empty_branch, main_branch, merge_work_branch, missing_on_branch, next_work_branch, place_empty_branch, plan_discard,
+  prepare_base_resolution, prepare_branch_commit, prepare_combination, prepare_resolution, prepare_work_commit, project_code, push_work,
+  remote_branch_tip, remote_conflicts, remote_default_tip, repository_root, review_branch, set_work_aside, unpushed_fork_point, BaseResolution,
+  BehindBase, BranchChange, BranchCommit, BranchMerge, BranchReview, Combination, DiscardPlan, Discarded, MovedWork, Resolution, Source, ThreadWork,
+  Version, WorkCommit,
 };
 
 // A HEAD that names a missing branch, and what puts it right.
@@ -93,11 +96,24 @@ pub use history::{commit_detail, commit_file_diff, file_history, history, histor
 
 mod history_edit;
 mod linked;
-pub use linked::main_checkout;
+pub use linked::{linked_checkouts, main_checkout, Checkout};
 mod merge;
 mod operation;
+// Finishing a stopped operation from another device, and what a merge would conflict in.
+mod conflict_resolve;
+pub use conflict_resolve::{
+  commit_id, conflict_working_file, operation_state, predicted_conflicts, resolve_with_side, resolve_with_text, ConflictEntry, OperationState,
+  WorkingFile,
+};
 mod staging;
 pub use staging::{change_index, change_index_hunks, staging_diff, HunkSpan, StageDiff, StageSide};
+
+// Staging, committing and publishing what a person has reviewed.
+mod reviewed;
+pub use reviewed::{
+  commit_reviewed, fetch_reviewed, pull_reviewed, push_reviewed, remote_address, repository_state, reviewed_diff, stage_reviewed, staged_patch,
+  without_logins, CommitLine, Refusal, RefusalCode, RemoteTarget, RepositoryState, ReviewedDiff, SideChange, PREVIEW_COMMITS,
+};
 
 pub use history_edit::{
   commit_sequence, history_head, rebase_onto, reset_to_commit, rewrite_commit_sequence, CommitSequence, HistoryHead, ResetMode, RewriteCommit,

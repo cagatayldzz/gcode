@@ -32,8 +32,10 @@ ws-hosting.workspace = true
 ws-index.workspace = true
 ws-language.workspace = true
 ws-product.workspace = true
+ws-push.workspace = true
 ws-storage.workspace = true
 ws-terminal.workspace = true
+ws-tracker.workspace = true
 
 [dev-dependencies]
 # Makes and reads the pictures of the device tests.

@@ -36,7 +36,17 @@ extension Request {
       default: .write(lane: "device:\(device)", keeps: false)
       }
     case .organizing(let request): request.effect
+    case .push(let request):
+      switch request {
+      case .event: .read
+      // Sending a registration again keeps the same one.
+      case .register, .revoke: .write(lane: "push", keeps: false)
+      }
+    case .tracker(let request): request.effect
+    case .repository(let request): request.effect
+    case .changes(let request): request.effect
     case .upload(let request): request.effect
+    case .tasks(let request): request.effect
     case .find(let request):
       switch request {
       case .search, .preview, .plan: .read

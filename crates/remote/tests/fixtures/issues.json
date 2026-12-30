@@ -1,0 +1,32 @@
+{
+  "repositories": {
+    "repositories": [{ "project": "/sample", "name": "App", "service": "GitHub", "repository": "octo/app" }],
+    "providers": [{ "service": "GitHub", "host": "github.com" }]
+  },
+  "issues": {
+    "repository": "octo/app",
+    "service": "GitHub",
+    "noun": "issue",
+    "write": true,
+    "issues": [
+      { "number": 7, "title": "Bug", "author": "ann", "open": true, "labels": ["bug"], "assignees": [], "comments": 1,
+        "updated": "2026-01-02T00:00:00Z", "url": "https://example.test/issues/7" }
+    ],
+    "more": false,
+    "incomplete": false
+  },
+  "issue": {
+    "issue": {
+      "number": 7, "title": "Bug", "author": "ann", "open": true, "labels": ["bug"], "assignees": [], "comments": 1,
+      "updated": "2026-01-02T00:00:00Z", "url": "https://example.test/issues/7", "body": "Steps", "bodyTruncated": false,
+      "reason": "", "locked": false, "milestone": "", "kind": ""
+    },
+    "comments": [{ "id": "3", "author": "bob", "created": "2026-01-03T00:00:00Z", "body": "Seen it" }],
+    "truncated": false,
+    "revision": "a20d233cc96cfdc47f242fc0",
+    "noun": "issue",
+    "write": true,
+    "closeReasons": true,
+    "task": "Work on this issue.\n\nIssue #7: https://example.test/issues/7\nBug\n\nSteps"
+  }
+}

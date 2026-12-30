@@ -34,6 +34,7 @@ ws-git.workspace = true
 ws-commitgen.workspace = true
 ws-conversation.workspace = true
 ws-remote.workspace = true
+ws-push.workspace = true
 # Draws the code a phone is paired with.
 qrcode = { version = "0.15.0", default-features = false, features = ["svg"] }
 ws-language.workspace = true

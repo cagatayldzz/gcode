@@ -134,6 +134,19 @@ impl Workspace {
     Generator { config, instructions, agent }
   }
 
+  /// Whoever writes commit messages here, ready to be asked off the interface thread by a paired phone's request.
+  pub(crate) fn remote_commit_writer(&self, project: &Path, cx: &App) -> Result<crate::remote_git::Writer, String> {
+    let generator = self.commit_generator(project, cx);
+    if generator.needs_api_key() {
+      return Err(tr("commitBoxAddApiKey").into());
+    }
+    let store = super::commit_box::commit_key_store(cx);
+    Ok(Box::new(move |diff| {
+      let (message, truncated) = generator.generate(&store, diff, &CancelToken::default())?;
+      Ok((message.summary, message.description, truncated))
+    }))
+  }
+
   /// The command line and variables of the agent that writes, signed in as the account new conversations use.
   fn agent_run(&self, project: &Path, config: &Config, instructions: &str, cx: &App) -> Result<AgentRun, String> {
     let preferences = &self.settings.read(cx).preferences.agents;

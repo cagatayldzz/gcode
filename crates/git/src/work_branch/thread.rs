@@ -48,11 +48,21 @@ pub fn branch_changes(path: &Path, branch: &str, base: &str) -> Result<Vec<Branc
 
 /// The patch of one file (relative to the repository) as the work of `branch` changes it, with the whole file around the changes.
 pub fn branch_file_diff(path: &Path, branch: &str, base: &str, file: &Path) -> Result<String, String> {
+  file_diff(path, branch, base, file, crate::diff::WHOLE_FILE)
+}
+
+/// The same with only a few lines around each change, for a reader that is sent a bounded amount.
+pub fn branch_file_patch(path: &Path, branch: &str, base: &str, file: &Path) -> Result<String, String> {
+  file_diff(path, branch, base, file, 3)
+}
+
+/// The patch of one file with `context` unchanged lines around each change.
+fn file_diff(path: &Path, branch: &str, base: &str, file: &Path, context: u32) -> Result<String, String> {
   let repository = Repository::discover(path).map_err(message)?;
   let (start, tip) = work_range(&repository, branch, base)?;
   let tree = |id: Oid| repository.find_commit(id).and_then(|commit| commit.tree()).map_err(message);
   let mut options = DiffOptions::new();
-  options.disable_pathspec_match(true).context_lines(crate::diff::WHOLE_FILE);
+  options.disable_pathspec_match(true).context_lines(context);
   // A path libgit2 refuses matches nothing, so the result is ignored.
   let _ = options.pathspec(file);
   let diff = repository.diff_tree_to_tree(Some(&tree(start)?), Some(&tree(tip)?), Some(&mut options)).map_err(message)?;

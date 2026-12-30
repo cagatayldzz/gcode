@@ -73,6 +73,33 @@ public enum Capability: String, CaseIterable, Sendable {
   case editQueued = "edit_queued"
   case cancelQueued = "cancel_queued"
 
+  /// The history and branches of a repository, and finishing what stopped on conflicts.
+  case repository
+
+  /// The repositories and issues of the listed projects.
+  case repositories, issues, issue
+  case createIssue = "create_issue"
+  case editIssue = "edit_issue"
+  case commentIssue = "comment_issue"
+  case setIssueState = "set_issue_state"
+
+  /// Parallel conversations, worktrees and merging what was reviewed.
+  case tasks, worktrees
+  case taskReview = "task_review"
+  case taskMerge = "task_merge"
+
+  /// Telling this phone about events through the computer's push sender.
+  case pushRegister = "push_register"
+  case pushRevoke = "push_revoke"
+  case pushEvent = "push_event"
+
+  /// Staging, committing and publishing.
+  case gitStatus = "git_status"
+  case gitDiff = "git_diff"
+  case gitStage = "git_stage"
+  case gitRun = "git_run"
+  case gitTask = "git_task"
+
   /// What a computer of protocol 1 does without listing it.
   public static let version1: Set<Capability> = [.overview, .thread, .send, .start, .answer, .reply, .stop]
 }
@@ -212,6 +239,21 @@ public enum Request: Sendable {
   /// Something about the hosting service of a project's repository.
   case hosted(HostingRequest)
 
+  /// Registering for push notifications and following one.
+  case push(PushRequest)
+
+  /// Something about the history and branches of a project's repository.
+  case repository(RepositoryRequest)
+
+  /// Something about the repositories and issues of the listed projects.
+  case tracker(IssueRequest)
+
+  /// Something about the conversations as parallel work.
+  case tasks(TaskRequest)
+
+  /// Staging, committing and publishing in a repository.
+  case changes(ChangesRequest)
+
   /// What the computer has to be able to do for this request; nil for the greeting, which every computer takes.
   public var capability: Capability? {
     switch self {
@@ -223,6 +265,11 @@ public enum Request: Sendable {
     case .terminal(let request): request.capability
     case .managed(let request): request.capability
     case .hosted(let request): request.capability
+    case .push(let request): request.capability
+    case .tracker(let request): request.capability
+    case .tasks(let request): request.capability
+    case .repository: .repository
+    case .changes(let request): request.capability
     case .overview: .overview
     case .thread: .thread
     case .watch: .watch
@@ -288,9 +335,24 @@ public enum Request: Sendable {
     case .terminal(let request):
       object.merge(request.fields) { current, _ in current }
       object["method"] = request.capability.rawValue
+    case .tracker(let request):
+      object.merge(request.fields) { current, _ in current }
+      object["method"] = request.capability.rawValue
+    case .tasks(let request):
+      object.merge(request.fields) { current, _ in current }
+      object["method"] = request.capability.rawValue
+    case .push(let request):
+      object.merge(request.fields) { current, _ in current }
+      object["method"] = request.capability.rawValue
     case .hosted(let request):
       object.merge(request.fields) { current, _ in current }
       object["method"] = request.capability.rawValue
+    case .changes(let request):
+      object.merge(request.fields) { current, _ in current }
+      object["method"] = request.capability.rawValue
+    case .repository(let request):
+      object.merge(request.fields) { current, _ in current }
+      object["method"] = "repository"
     case .managed(let request):
       object.merge(request.fields) { current, _ in current }
       object["method"] = request.capability.rawValue

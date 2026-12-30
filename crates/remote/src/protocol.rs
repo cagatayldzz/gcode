@@ -35,6 +35,12 @@ pub const CAPABILITIES: &[&str] = &[
   "folder",
   "file",
   "git",
+  "repository",
+  "git_status",
+  "git_diff",
+  "git_stage",
+  "git_run",
+  "git_task",
   "terminals",
   "screen",
   "previews",
@@ -108,6 +114,21 @@ pub const CAPABILITIES: &[&str] = &[
   "upload_chunk",
   "upload_cancel",
   "submit",
+  "repositories",
+  "issues",
+  "issue",
+  "create_issue",
+  "edit_issue",
+  "comment_issue",
+  "set_issue_state",
+  "tasks",
+  "worktrees",
+  "task_review",
+  "task_merge",
+  "work",
+  "push_register",
+  "push_revoke",
+  "push_event",
 ];
 
 /// What this computer does beyond answering methods, listed to the phone with them.
@@ -400,6 +421,69 @@ pub enum Method {
     #[serde(flatten)]
     place: Place,
   },
+  /// The history and branches of a listed project's repository, and finishing what stopped on conflicts.
+  Repository {
+    project: String,
+    #[serde(flatten)]
+    action: crate::RepositoryAction,
+  },
+  /// What there is to review before staging, committing or publishing in the place's repository. `remote` picks where a push
+  /// would go.
+  #[serde(rename = "git_status")]
+  GitStatus {
+    #[serde(flatten)]
+    place: Place,
+    #[serde(default)]
+    remote: Option<String>,
+  },
+  /// The diff of one file on one side, in hunks, with the revision of what was read.
+  #[serde(rename = "git_diff")]
+  GitDiff {
+    #[serde(flatten)]
+    place: Place,
+    path: String,
+    side: crate::GitSide,
+  },
+  /// Stages an unstaged change or unstages a staged one, the whole file or the hunks at these positions, while the diff still
+  /// has the revision that was read.
+  #[serde(rename = "git_stage")]
+  GitStage {
+    #[serde(flatten)]
+    place: Place,
+    path: String,
+    side: crate::GitSide,
+    revision: String,
+    #[serde(default)]
+    hunks: Vec<usize>,
+  },
+  /// Starts a commit, fetch, pull, push or message under an id of the phone's own; sending it again starts nothing more.
+  #[serde(rename = "git_run")]
+  GitRun {
+    #[serde(flatten)]
+    place: Place,
+    task: String,
+    #[serde(flatten)]
+    action: crate::GitAction,
+  },
+  /// How such a task stands.
+  #[serde(rename = "git_task")]
+  GitTask { task: String },
+  /// Where to tell this phone about waiting requests and finished work: its delivery token, and that of a running Live Activity.
+  #[serde(rename = "push_register")]
+  PushRegister {
+    device: String,
+    token: String,
+    environment: ws_push::Environment,
+    tag: String,
+    #[serde(default)]
+    activity: Option<String>,
+  },
+  /// Stops telling this phone.
+  #[serde(rename = "push_revoke")]
+  PushRevoke { device: String },
+  /// Where the event of a notification leads. It only reads: nothing in a notification can answer a request.
+  #[serde(rename = "push_event")]
+  PushEvent { event: String },
   /// The terminals of a listed project; an empty one means those of the home folder.
   Terminals { project: String },
   /// What one of those terminals shows.
@@ -505,6 +589,53 @@ pub enum Method {
   /// Starts one run now, on the computer.
   #[serde(rename = "run_automation")]
   RunAutomation { automation: String },
+  /// The listed projects whose repository a connected account serves, and the connected services.
+  Repositories,
+  /// The issues of a listed project's repository: `open`, `closed` or `all`, matching `search`, `pages` pages of them.
+  Issues {
+    project: String,
+    state: String,
+    #[serde(default)]
+    search: String,
+    pages: u32,
+  },
+  /// One issue with its comments.
+  Issue { project: String, number: u64 },
+  /// Opens an issue.
+  #[serde(rename = "create_issue")]
+  CreateIssue {
+    project: String,
+    title: String,
+    #[serde(default)]
+    body: String,
+    #[serde(default)]
+    labels: Vec<String>,
+  },
+  /// Changes the parts that are named, of an issue whose words are still those of the revision `seen`.
+  #[serde(rename = "edit_issue")]
+  EditIssue {
+    project: String,
+    number: u64,
+    seen: String,
+    #[serde(default)]
+    title: Option<String>,
+    #[serde(default)]
+    body: Option<String>,
+    #[serde(default)]
+    labels: Option<Vec<String>>,
+  },
+  /// Adds a comment to an issue.
+  #[serde(rename = "comment_issue")]
+  CommentIssue { project: String, number: u64, text: String },
+  /// Closes an issue, with a reason where the service keeps one, or opens it again.
+  #[serde(rename = "set_issue_state")]
+  SetIssueState {
+    project: String,
+    number: u64,
+    open: bool,
+    #[serde(default)]
+    reason: Option<String>,
+  },
   /// The open pull requests of a listed project's repository.
   Pulls { project: String },
   /// The branches a new pull request of the project would start with.
@@ -703,6 +834,30 @@ pub enum Method {
     #[serde(default)]
     revision: String,
   },
+  /// The conversations as parallel work, newest first, the ones that wait for the user among them. `before` is the cursor of
+  /// an earlier page.
+  Tasks {
+    #[serde(default)]
+    before: Option<String>,
+  },
+  /// The linked worktrees of a listed project's repository.
+  Worktrees { project: String },
+  /// What the branch of a conversation would bring into its base, with the patch of `file` when one is named.
+  #[serde(rename = "task_review")]
+  TaskReview {
+    thread: String,
+    #[serde(default)]
+    file: Option<String>,
+  },
+  /// Has the pull request of a conversation merged, while its branch is still at the reviewed commit.
+  #[serde(rename = "task_merge")]
+  TaskMerge { thread: String, revision: String },
+  /// Reviews a conversation's work and approves, restores or discards what was reviewed. Merging stays `task_merge`.
+  Work {
+    thread: String,
+    #[serde(flatten)]
+    action: crate::WorkAction,
+  },
 }
 
 // Sorting requests.
@@ -719,7 +874,13 @@ impl Method {
       | Self::Runs { project, .. }
       | Self::RunJobs { project, .. }
       | Self::JobLog { project, .. }
-      | Self::RerunRun { project, .. } => Some(project),
+      | Self::RerunRun { project, .. }
+      | Self::Issues { project, .. }
+      | Self::Issue { project, .. }
+      | Self::CreateIssue { project, .. }
+      | Self::EditIssue { project, .. }
+      | Self::CommentIssue { project, .. }
+      | Self::SetIssueState { project, .. } => Some(project),
       _ => None,
     }
   }

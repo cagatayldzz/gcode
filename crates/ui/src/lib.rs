@@ -118,6 +118,8 @@ mod remote_summary;
 mod remote_threads;
 // Parallel work, worktrees and merging from a paired phone.
 mod remote_tasks;
+// Reviewing, approving, restoring and discarding a conversation's work from a paired phone.
+mod remote_work;
 // The terminals a paired phone views, opens and types into.
 mod remote_terminals;
 mod remote_views;

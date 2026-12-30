@@ -98,7 +98,14 @@ pub fn hosted(method: &Method, root: &Path, connection: &Connection, repository:
       if source == target {
         return Err("The branch and the target are the same.".into());
       }
-      let new = NewPullRequest { title: title.into(), description: body.clone(), source: source.into(), target: target.into(), draft: *draft };
+      let new = NewPullRequest {
+        title: title.into(),
+        description: body.clone(),
+        source: source.into(),
+        target: target.into(),
+        draft: *draft,
+        work_item: None,
+      };
       let made = create_pull_request(connection, repository, &new).map_err(words)?;
       Ok(json!({ "number": made.number, "url": made.url }))
     }
@@ -193,7 +200,8 @@ pub fn hosted(method: &Method, root: &Path, connection: &Connection, repository:
       }
       Ok(json!({}))
     }
-    _ => Err("The request is not about a hosting service.".into()),
+    // The issues of the repository, which every service has.
+    _ => crate::issues::answer(method, connection, repository),
   }
 }
 

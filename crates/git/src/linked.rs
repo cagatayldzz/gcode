@@ -46,3 +46,39 @@ pub fn main_checkout(root: &Path) -> Option<PathBuf> {
   let back = entry.join(back.trim()).canonicalize().ok()?;
   (back == marker.canonicalize().ok()?).then(|| common.parent().map(Path::to_path_buf))?
 }
+
+/// One linked checkout of a repository, as it can be shown.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Checkout {
+  /// The folder it lies in, which may be gone.
+  pub path: PathBuf,
+  /// The branch it has checked out; `None` for a detached or unreadable one.
+  pub branch: Option<String>,
+  pub locked: bool,
+  /// Its folder is gone or no longer belongs to the repository.
+  pub missing: bool,
+}
+
+/// The linked checkouts of the repository that holds `path`, by folder. They are only read: the app makes and removes none.
+pub fn linked_checkouts(path: &Path) -> Result<Vec<Checkout>, String> {
+  let repository = Repository::discover(path).map_err(|error| error.message().to_owned())?;
+  let names = repository.worktrees().map_err(|error| error.message().to_owned())?;
+  let mut found: Vec<Checkout> = names
+    .iter()
+    .flatten()
+    // One that cannot be looked up was removed meanwhile.
+    .filter_map(|name| repository.find_worktree(name).ok())
+    .map(|worktree| {
+      let path = worktree.path().to_path_buf();
+      let missing = worktree.validate().is_err() || !path.is_dir();
+      let branch = (!missing)
+        .then(|| Repository::open(&path).ok())
+        .flatten()
+        .and_then(|checkout| checkout.head().ok().filter(|head| head.is_branch()).and_then(|head| head.shorthand().ok().map(str::to_owned)));
+      let locked = matches!(worktree.is_locked(), Ok(git2::WorktreeLockStatus::Locked(_)));
+      Checkout { path, branch, locked, missing }
+    })
+    .collect();
+  found.sort_by(|a, b| a.path.cmp(&b.path));
+  Ok(found)
+}

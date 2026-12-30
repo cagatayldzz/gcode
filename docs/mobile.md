@@ -227,6 +227,31 @@ A check, run or job is `pending`, `passed`, `failed` or `incomplete` (cancelled,
 as it is for the desktop app (`Outcome`). A comment the changes moved past is marked outdated. Lists and patches that are cut say so.
 Both sides test these answers against `crates/remote/tests/fixtures/hosting.json`.
 
+## Repositories and issues
+
+The issues button on the **Git** tab lists the projects whose repository a connected account serves, with the connected services, and
+then a repository's issues (work items on Azure DevOps): searched on the computer, loaded 50 at a time (`pages`, at most 20), and
+opened with their comments. The phone can open an issue, change its title, text and labels, comment, close (with a reason on GitHub)
+and reopen. The computer asks with its own account (`ws-remote`, `issues.rs`, on `ws-tracker`), so no token or login reaches the
+phone. There is nothing to switch on: the Inbox of the desktop app has no extension switch either.
+
+| Request | Effect |
+| --- | --- |
+| `repositories` | listed projects with their service and repository, and the connected services with their hosts |
+| `issues` with `project`, `state`, `search`, `pages` | the list, `more`, and `incomplete` when the search stopped before the service ran out |
+| `issue` with `number` | the issue, its newest 200 comments (the first 200 on Azure DevOps), a `revision` and the `task` text |
+| `create_issue`, `comment_issue` | done once under the request's `operation`, so that a lost answer never posts twice |
+| `edit_issue` with `seen` | only the parts that are named; refused when the title, text or labels changed since `seen` |
+| `set_issue_state` with `open`, `reason` | nothing is sent when the issue already is as asked |
+
+- `write` is `false` when the service is sure to refuse changes (the probe of `ws_hosting::write_access`, which changes nothing);
+  the phone then only reads, and the computer refuses a change before sending it.
+- Text of over 60,000 characters is cut and cannot be edited from the phone. Changing a work item's text replaces its HTML with
+  plain text.
+- **Start a task** fills a new conversation's draft with the text the desktop's Inbox starts one with (`item_task`), so the
+  conversation is linked to the issue. The user sends it; the usual trust rules apply.
+- Both sides test these answers against `crates/remote/tests/fixtures/issues.json`.
+
 ## Usage and settings of the computer
 
 The app's own settings hold what is this device's: its appearance and a list of its keyboard shortcuts. Under **On your computer** are
@@ -359,7 +384,7 @@ line; a subscription (below) has a connection of its own:
 ← {"id":2,"unchanged":true}            or {"id":2,"ok":{…},"revision":"…"}   or {"id":2,"error":"…"}
 ```
 
-Methods: `automations`, `save_automation`, `switch_automation`, `run_automation`, `overview`, `thread`, `watch`, `send`, `start`, `start_options`, `input`, `answer`, `reply`, `stop`, `folder`, `file`, `git`, `terminals`, `screen`, `previews`, `tunnel`, `attach`, `devices`, `device`, `frame`, `touch`, `language`, `apply_edit`, `search`, `replace_preview`, `replace`, `plan_change`, `change_file`, `threads`, `entries`, `tool_output`, `organize`, `find_threads`, `lineage`, `edit_queued`, `cancel_queued`, `regenerate`, `branch`, `repository`, `git_status`, `git_diff`, `git_stage`, `git_run`, `git_task`, `shells`, `open_shell`, `close_shell`, `shell_input`, `console`, `upload_begin`, `upload_chunk`, `upload_cancel`, `submit`, `push_register`, `push_revoke`, `push_event`, `usage`,
+Methods: `automations`, `save_automation`, `switch_automation`, `run_automation`, `overview`, `thread`, `watch`, `send`, `start`, `start_options`, `input`, `answer`, `reply`, `stop`, `folder`, `file`, `git`, `terminals`, `screen`, `previews`, `tunnel`, `attach`, `devices`, `device`, `frame`, `touch`, `language`, `apply_edit`, `search`, `replace_preview`, `replace`, `plan_change`, `change_file`, `threads`, `entries`, `tool_output`, `organize`, `find_threads`, `lineage`, `edit_queued`, `cancel_queued`, `regenerate`, `branch`, `repository`, `git_status`, `git_diff`, `git_stage`, `git_run`, `git_task`, `shells`, `open_shell`, `close_shell`, `shell_input`, `console`, `upload_begin`, `upload_chunk`, `upload_cancel`, `submit`, `repositories`, `issues`, `issue`, `create_issue`, `edit_issue`, `comment_issue`, `set_issue_state`, `push_register`, `push_revoke`, `push_event`, `usage`,
 `tasks`, `worktrees`, `task_review`, `task_merge`, `settings` (`crates/remote/src/protocol.rs`, and `apps/gcode-ios/Core` for the other end). The list of conversations is asked for
 again every three seconds while the app is in front; an
 unchanged answer costs a few bytes. Connections, line length, waiting times and requests in flight are limited (`server.rs`).

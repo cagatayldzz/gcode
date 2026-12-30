@@ -9,6 +9,12 @@ use gpui_kit::component::dialog::DialogFooter;
 use std::sync::{Arc, Mutex};
 use ws_git::{DiscardPlan, Discarded, ThreadWork};
 
+// The same discard asked for by a paired phone.
+mod remote;
+
+/// Asked with the work as it is read right before it is discarded; a refusal changes nothing.
+type Verify = Box<dyn FnOnce(&Prepared) -> Result<(), String> + Send>;
+
 /// Whether a conversation has work that could be discarded, or that the dialog has something to say about.
 pub(super) fn has_work(chat: &Chat) -> bool {
   let conversation = &chat.conversation;
@@ -235,7 +241,7 @@ impl Workspace {
             let choice = chosen.read(cx);
             (choice.pushed.clone().filter(|_| choice.delete_remote), choice.request.filter(|_| choice.close_request))
           };
-          workspace.update(cx, |this, cx| this.discard(chat.clone(), remote, request, window, cx));
+          workspace.update(cx, |this, cx| this.discard(chat.clone(), remote, request, None, window, cx));
         })
       });
       let cancel = Button::new("discard-cancel").label(if effect { tr("commonCancel") } else { tr("commonClose") }).primary();
@@ -249,8 +255,17 @@ impl Workspace {
     });
   }
 
-  /// Discards the work, as it stands now, and then what was ticked on the remote.
-  fn discard(&mut self, chat: Entity<Chat>, remote: Option<String>, request: Option<u64>, window: &mut Window, cx: &mut Context<Self>) {
+  /// Discards the work, as it stands now, and then what was ticked on the remote. With `verify` it was asked for by a phone:
+  /// only the reviewed work is discarded, and the remote is left alone unless everything in the folder went.
+  fn discard(
+    &mut self,
+    chat: Entity<Chat>,
+    remote: Option<String>,
+    request: Option<u64>,
+    verify: Option<Verify>,
+    window: &mut Window,
+    cx: &mut Context<Self>,
+  ) {
     if !self.can_change_branch(&chat, window, cx) {
       return;
     }
@@ -262,10 +277,12 @@ impl Workspace {
     self.branch_jobs.insert(id.clone(), Task::ready(()));
     let result: Arc<Mutex<Option<Discarded>>> = Arc::default();
     let (slot, name) = (result.clone(), id.clone());
+    let reviewed = verify.is_some();
     self.move_in_folder(
       folder.clone(),
       move || {
         let prepared = inputs.prepare()?;
+        verify.map_or(Ok(()), |verify| verify(&prepared))?;
         let discarded = ws_git::discard_work(&prepared.folder, &prepared.work, &name)?;
         let moved = ws_git::MovedWork { files: discarded.done.files.clone(), kept: discarded.done.kept.clone() };
         *slot.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(discarded);
@@ -274,14 +291,19 @@ impl Workspace {
       move |this, moved, window, cx| {
         this.branch_jobs.remove(&id);
         let discarded = result.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).take();
+        let complete = discarded.as_ref().is_some_and(|discarded| discarded.failure.is_none());
         match (moved, discarded) {
           (Ok(_), Some(discarded)) => this.finish_discard(&chat, discarded, window, cx),
-          (Err(error), _) => this.tell_chat(&id, gpui_kit::component::notification::NotificationType::Error, error, window, cx),
+          (Err(error), _) => {
+            // Kept for a paired phone, which does not see the notifications of this computer.
+            super::remote_tasks::note_branch_problem(&id, error.clone(), cx);
+            this.tell_chat(&id, gpui_kit::component::notification::NotificationType::Error, error, window, cx)
+          }
           (Ok(_), None) => {}
         }
         this.refresh_job_status(&project, cx);
         this.check_bases(cx);
-        if remote.is_some() || request.is_some() {
+        if (complete || !reviewed) && (remote.is_some() || request.is_some()) {
           this.discard_remote(id, folder, remote, request, window, cx);
         }
         cx.notify();
@@ -297,6 +319,7 @@ impl Workspace {
     if let Some(failure) = &discarded.failure {
       // The thread keeps its work, so that the discard can be tried again.
       let said = trf("discardWorkNotEverything", &[&failure]);
+      super::remote_tasks::note_branch_problem(&chat.read(cx).conversation.id.clone(), said.clone(), cx);
       // Only the record is wanted here; the notification itself is made when it is shown.
       let _ = crate::failure(said.clone());
       let about = chat.read(cx).conversation.id.clone();

@@ -60,6 +60,30 @@ pub(crate) struct TerminalWatch {
   pub subscriptions: Vec<Subscription>,
 }
 
+// What phones do with finished work.
+impl RemoteAccess {
+  /// Whether the user lets phones have reviewed work merged.
+  pub(crate) fn merge_allowed(&self) -> bool {
+    self.identity.as_ref().is_some_and(|identity| identity.merge)
+  }
+}
+
+/// Lets paired phones merge reviewed work, or stops them, and saves the choice. The next request is judged by the new answer.
+pub(crate) fn set_remote_merge(on: bool, cx: &mut App) {
+  if !cx.has_global::<RemoteAccess>() {
+    return;
+  }
+  let remote = cx.global_mut::<RemoteAccess>();
+  let Some(mut next) = remote.identity.clone() else { return };
+  next.merge = on;
+  if let Err(error) = next.save(&remote.path) {
+    crate::failures::save_failed(tr("remoteTheSettings"), error, cx);
+    return;
+  }
+  remote.identity = Some(next);
+  cx.refresh_windows();
+}
+
 // What phones do with terminals.
 impl RemoteAccess {
   /// Whether the user lets phones type into terminals and open them.
@@ -213,6 +237,8 @@ pub fn enable_remote_access(cx: &mut App) {
     }
   })
   .detach();
+  // Looks for what phones are to be told while any has registered.
+  crate::remote_push::start(cx);
   restart(cx);
 }
 
@@ -247,6 +273,10 @@ pub(crate) fn set_remote_enabled(on: bool, cx: &mut App) {
     *identity = Some(next);
     Ok(())
   });
+  // A phone is told nothing while mobile access is off; it registers again when it connects.
+  if !on {
+    crate::remote_push::forget_all(cx);
+  }
 }
 
 /// Makes a new pairing secret, so that every paired phone has to pair again.
@@ -258,6 +288,8 @@ pub(crate) fn renew_remote_pairing(cx: &mut App) {
     *identity = Some(next);
     Ok(())
   });
+  // Unpaired phones must receive nothing more.
+  crate::remote_push::forget_all(cx);
 }
 
 /// Changes the identity and applies it to the server.
@@ -445,6 +477,12 @@ fn run(method: Method, cx: &mut App) -> Result<Value, String> {
     | Method::Regenerate { .. }
     | Method::Branch { .. }
     | Method::Lineage { .. }) => crate::remote_threads::run(method, cx),
+    Method::Tasks { before } => crate::remote_tasks::list(before.as_deref(), cx),
+    Method::TaskMerge { thread, revision } => crate::remote_tasks::merge(&thread, &revision, cx),
+    // Taken by `remote_views::job`, since both read the repository.
+    Method::Worktrees { .. } | Method::TaskReview { .. } => Err(tr("remoteNoProject").to_string()),
+    // Taken by `remote_views::job`, since it reads the repository.
+    Method::Work { .. } => Err(tr("remoteGone").to_string()),
     // Taken by `remote_views::job`, since it reads every transcript.
     Method::FindThreads { .. } => Err(tr("remoteGone").to_string()),
     Method::Stop { thread } => host::find(&thread, cx)?.0.update(cx, |chat, cx| chat.remote_stop(cx)).map(|()| done),
@@ -489,6 +527,12 @@ fn run(method: Method, cx: &mut App) -> Result<Value, String> {
     | Method::PlanChange { .. }
     | Method::ChangeFile { .. }
     | Method::Git { .. }
+    | Method::Repository { .. }
+    | Method::GitStatus { .. }
+    | Method::GitDiff { .. }
+    | Method::GitStage { .. }
+    | Method::GitRun { .. }
+    | Method::GitTask { .. }
     | Method::Usage { .. }
     | Method::Settings { .. } => Err(tr("remoteNoFile").to_string()),
     Method::Pulls { .. }
@@ -500,11 +544,19 @@ fn run(method: Method, cx: &mut App) -> Result<Value, String> {
     | Method::Runs { .. }
     | Method::RunJobs { .. }
     | Method::JobLog { .. }
-    | Method::RerunRun { .. } => Err(tr("remoteNoProject").to_string()),
+    | Method::RerunRun { .. }
+    | Method::Repositories
+    | Method::Issues { .. }
+    | Method::Issue { .. }
+    | Method::CreateIssue { .. }
+    | Method::EditIssue { .. }
+    | Method::CommentIssue { .. }
+    | Method::SetIssueState { .. } => Err(tr("remoteNoProject").to_string()),
     // Taken by `remote_language::job`, since a server takes long.
     Method::Language { .. } | Method::ApplyEdit { .. } => Err(tr("remoteNoFile").to_string()),
     // Taken by `remote_views::job` as well, since the tools of a device take long.
     Method::Devices | Method::Device { .. } | Method::Frame { .. } | Method::Touch { .. } => Err(tr("remoteNoDevices").to_string()),
+    method @ (Method::PushRegister { .. } | Method::PushRevoke { .. } | Method::PushEvent { .. }) => crate::remote_push::run(method, cx),
     // The server answers the first two itself and a picture is taken before this is reached.
     Method::Previews | Method::Tunnel { .. } | Method::Attach { .. } => Err(tr("remoteNoFile").to_string()),
     // Taken by `remote_uploads` before this is reached.

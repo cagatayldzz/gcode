@@ -9,6 +9,7 @@ struct ThreadListView: View {
   @State private var settings = false
   @State private var projects = false
   @State private var archive = false
+  @State private var tasks = false
   /// What the computer found for the search beyond the listed conversations.
   @State private var found: FoundThreads?
 
@@ -68,6 +69,11 @@ struct ThreadListView: View {
             Button("Archived", systemImage: "archivebox") { archive = true }
           }
         }
+        if session.supports(.tasks) {
+          ToolbarItem(placement: .topBarTrailing) {
+            Button("Parallel work", systemImage: "person.2") { tasks = true }
+          }
+        }
         if session.supports(.projects) {
           ToolbarItem(placement: .topBarTrailing) {
             Button("Projects", systemImage: "folder") { projects = true }
@@ -83,11 +89,12 @@ struct ThreadListView: View {
       .sheet(isPresented: $settings) { SettingsView() }
       .sheet(isPresented: $projects) { ProjectsView() }
       .sheet(isPresented: $archive) { ArchiveView() }
+      .sheet(isPresented: $tasks) { TasksView() }
     } detail: { thread in
       ThreadView(thread: thread)
     }
     // A notification leads to its conversation, past the settings.
-    .onChange(of: model.route) { (settings, projects, archive) = (false, false, false) }
+    .onChange(of: model.route) { (settings, projects, archive, tasks) = (false, false, false, false) }
   }
 
   private var groups: [(title: String, threads: [ThreadSummary])] {

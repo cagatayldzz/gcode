@@ -53,6 +53,8 @@ mod tasks;
 // Files a phone attaches to a message, sent in pieces.
 mod upload;
 mod wire;
+// The approval, restoring and discarding of a conversation's work.
+mod work;
 
 pub use browse::{file, folder, git_state, BrowseError, FILE_LIMIT, FOLDER_LIMIT};
 pub use console::{console_rows, HISTORY_LIMIT};
@@ -88,3 +90,4 @@ pub use upload::{
   append_upload, begin_upload, cancel_upload, claim_uploads, clear_uploads, referenced_files, Claimed, ATTACHMENT_LIMIT, UPLOAD_CHUNK, UPLOAD_LIMIT,
 };
 pub use wire::{automation, automations, detail, overview, review_of, status_name, summary};
+pub use work::{work_counts, work_file_patch, work_patch, WorkAction, WORK_PATCH_LIMIT};

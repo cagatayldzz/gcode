@@ -27,7 +27,7 @@ pub use combine::{prepare_combination, Combination, Source};
 pub use conflicts::{prepare_resolution, remote_conflicts, Resolution};
 pub use discard::{discard_work, plan_discard, DiscardPlan, Discarded, ThreadWork};
 pub use forward::{behind_origin, BehindBase};
-pub use thread::{branch_changes, branch_file_diff, push_work, BranchChange};
+pub use thread::{branch_changes, branch_file_diff, branch_file_patch, push_work, BranchChange};
 
 /// The branch a new commit starts from when it does not exist yet, as `git update-ref` writes it.
 const NO_COMMIT: &str = "0000000000000000000000000000000000000000";
