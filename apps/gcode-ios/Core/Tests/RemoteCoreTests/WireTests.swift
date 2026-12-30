@@ -178,6 +178,13 @@ func appliesTheChangeTheComputerSends(newer: Bool) throws {
     .tasks(.list(before: nil)), .tasks(.list(before: "1700000000:thread-1")), .tasks(.worktrees(project: "/sample")),
     .tasks(.review(thread: "thread-1", file: nil)), .tasks(.review(thread: "thread-1", file: "README.md")),
     .tasks(.merge(thread: "thread-1", revision: "0123456789abcdef0123456789abcdef01234567")),
+    .work(.review(thread: "thread-1", branch: nil, file: nil)), .work(.review(thread: "thread-1", branch: "topic", file: "README.md")),
+    .work(.approve(thread: "thread-1", revision: "abc", branch: nil, files: ["README.md"])),
+    .work(.approve(thread: "thread-1", revision: "abc", branch: "topic", files: [])),
+    .work(.restorePreview(thread: "thread-1", at: 0)), .work(.restore(thread: "thread-1", at: 0, revision: "abc")),
+    .work(.recover(thread: "thread-1", recovery: "refs/x")), .work(.discardPreview(thread: "thread-1")),
+    .work(.discard(thread: "thread-1", revision: "abc", deleteBranch: nil, closeRequest: nil)),
+    .work(.discard(thread: "thread-1", revision: "abc", deleteBranch: "topic", closeRequest: 4)),
   ]
   let expected = try #require(try fixtures()["requests"] as? [[String: Any]])
   #expect(requests.count == expected.count)

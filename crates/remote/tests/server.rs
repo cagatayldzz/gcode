@@ -122,6 +122,10 @@ fn lists_only_known_methods() {
     if *capability == "repository" {
       request["action"] = json!("branches");
     }
+    // The work of a conversation is asked about one thing at a time, named by its action.
+    if *capability == "work" {
+      request["action"] = json!("review");
+    }
     // Git changes name a side, what was reviewed and, for a task, its kind.
     if capability.starts_with("git_") {
       request["side"] = json!("staged");
