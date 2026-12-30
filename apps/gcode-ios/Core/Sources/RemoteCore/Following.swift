@@ -27,6 +27,7 @@ public struct ThreadChange: Decodable, Equatable, Sendable {
   let total: Int?
   let summary: ThreadSummary?
   let queued: [String]?
+  let queue: [QueuedMessage]?
   let requests: [PendingRequest]?
   let working: Bool?
   /// Set to nil when the branch went away, and absent when it is the same.
@@ -34,7 +35,7 @@ public struct ThreadChange: Decodable, Equatable, Sendable {
   let changes: [ChangedFile]?
 
   private enum CodingKeys: String, CodingKey {
-    case from, cursor, writing, items, earlier, total, summary, queued, requests, working, branch, changes
+    case from, cursor, writing, items, earlier, total, summary, queued, queue, requests, working, branch, changes
   }
 
   public init(from decoder: Decoder) throws {
@@ -47,6 +48,7 @@ public struct ThreadChange: Decodable, Equatable, Sendable {
     total = try values.decodeIfPresent(Int.self, forKey: .total)
     summary = try values.decodeIfPresent(ThreadSummary.self, forKey: .summary)
     queued = try values.decodeIfPresent([String].self, forKey: .queued)
+    queue = try values.decodeIfPresent([QueuedMessage].self, forKey: .queue)
     requests = try values.decodeIfPresent([PendingRequest].self, forKey: .requests)
     working = try values.decodeIfPresent(Bool.self, forKey: .working)
     // `decodeIfPresent` would read a null branch as one that did not change.
@@ -101,6 +103,7 @@ extension ThreadDetail {
     }
     summary = change.summary ?? summary
     queued = change.queued ?? queued
+    queue = change.queue ?? queue
     requests = change.requests ?? requests
     working = change.working ?? working
     if let branch = change.branch { self.branch = branch }
@@ -116,11 +119,14 @@ public final class ThreadFeed {
   public private(set) var cursor: String?
   /// Whether a subscription keeps it current, so that nothing else has to look.
   public internal(set) var isStreaming = false
+  /// The entries before those of `detail`, as far as they are held.
+  public internal(set) var history = History()
 
   public init() {}
 
   /// Replaces what is held.
   func show(_ detail: ThreadDetail, revision: String) {
+    history.follow(self.detail, detail)
     self.detail = detail
     cursor = revision
   }

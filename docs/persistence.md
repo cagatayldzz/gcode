@@ -28,6 +28,7 @@ Everything gCode owns lives in one data directory:
 ├── tool_servers.json        the profile's tool servers, as an `mcpServers` object, edited by the user
 ├── edits/                   which conversation has which file, and who waits for it (see Conversations)
 ├── attachments/<time>-<name>   copies of the pictures and videos attached in a message box, so that a sent message still shows them after the original is gone; removed with the only conversation that names them, or 30 days after being made when nothing names them
+├── phone-uploads/<id>/      files a paired phone is sending for a message, moved to attachments/ with it (see mobile.md); `phone-uploads-dev/` for a development build
 ├── thumbnails/<hash>/<name>.png   still pictures of attached videos, made once by Quick Look (macOS)
 ├── restore-points/<id>/     what a restore replaced, so it can be undone (see Backup archive)
 ├── backup_state.json        when the last backup was made, its size and place, whether it has a password (never the password)

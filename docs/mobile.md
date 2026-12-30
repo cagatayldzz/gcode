@@ -265,6 +265,25 @@ when mobile access is switched off or renewed, and when the app quits.
 - A screenshot, marked up with a finger, is sent with `attach` to the picked conversation as a JPEG of at most 1,600 pixels on its
   longer side. The computer takes a JPEG or PNG of up to 2 MB and names the file itself (`picture.rs`).
 
+## Attaching files
+
+A message and a new conversation can carry pictures from the camera or the photo library, files from the Files app and files of
+the conversation's or project's folder on the computer, at most ten in all. The assistant gets them as the desktop's message box
+sends attachments: as mentions of files after the words, which every assistant that can talk reads from disk.
+
+- A file of the computer is only named (`references`). The computer takes it when it is a file below that folder, under the
+  place rules of [looking](#looking-at-files-git-and-terminals).
+- A file of the phone is sent in pieces of at most 128 KiB, up to 20 MB (`upload_begin`, `upload_chunk`; `upload.rs`). Each piece
+  names its offset, so a piece sent twice is written once and `upload_begin` tells where to go on after a lost connection. Only
+  pictures (JPEG, PNG, GIF, WebP), PDF and UTF-8 text are taken, judged by their bytes; the phone converts other pictures, such as
+  HEIC, to JPEG.
+- `submit` carries the words, the finished uploads and the references. The uploads move to `attachments/` of the data directory;
+  when the message is refused, they wait again, so that nothing is sent twice. The words stay in the phone's field until the
+  computer has taken the message.
+- Removing a file sends `upload_cancel`. What a phone leaves behind (`phone-uploads/` of the data directory) is removed an hour
+  after its last piece, at the next upload, and whenever the service starts or stops. The list of added files is kept while the
+  app runs, not across its restarts.
+
 ## Pairing
 
 Settings → Mobile switches access on and shows a QR code. The phone's camera (or the app's scanner, or the pasted link) reads
@@ -296,7 +315,7 @@ line; a subscription (below) has a connection of its own:
 ← {"id":2,"unchanged":true}            or {"id":2,"ok":{…},"revision":"…"}   or {"id":2,"error":"…"}
 ```
 
-Methods: `automations`, `save_automation`, `switch_automation`, `run_automation`, `overview`, `thread`, `watch`, `send`, `start`, `input`, `answer`, `reply`, `stop`, `folder`, `file`, `git`, `terminals`, `screen`, `previews`, `tunnel`, `attach`, `devices`, `device`, `frame`, `touch`, `language`, `apply_edit`, `search`, `replace_preview`, `replace`, `plan_change`, `change_file`, `shells`, `open_shell`, `close_shell`, `shell_input`, `console`, `usage`,
+Methods: `automations`, `save_automation`, `switch_automation`, `run_automation`, `overview`, `thread`, `watch`, `send`, `start`, `start_options`, `input`, `answer`, `reply`, `stop`, `folder`, `file`, `git`, `terminals`, `screen`, `previews`, `tunnel`, `attach`, `devices`, `device`, `frame`, `touch`, `language`, `apply_edit`, `search`, `replace_preview`, `replace`, `plan_change`, `change_file`, `threads`, `entries`, `tool_output`, `organize`, `find_threads`, `lineage`, `edit_queued`, `cancel_queued`, `regenerate`, `branch`, `shells`, `open_shell`, `close_shell`, `shell_input`, `console`, `upload_begin`, `upload_chunk`, `upload_cancel`, `submit`, `usage`,
 `settings` (`crates/remote/src/protocol.rs`, and `apps/gcode-ios/Core` for the other end). The list of conversations is asked for
 again every three seconds while the app is in front; an
 unchanged answer costs a few bytes. Connections, line length, waiting times and requests in flight are limited (`server.rs`).
@@ -319,15 +338,34 @@ A computer without `multiplex` is sent one request at a time.
 
 A change carries an `operation` id of the phone's own (keys and touches do not: they are sent once, as they happen). A computer
 that lists `operations` carries it out once and answers every further sending of it with the first outcome (`operations.rs`); it
-remembers the last 256 of them in memory, under the `ledger` name that `hello` tells.
+remembers 256 of them in memory, under the `ledger` name that `hello` tells. The oldest finished one gives way, so that one
+still under way is not done a second time.
 
 - When the answer is lost, the phone reconnects and sends the same request under the same id.
 - When that fails too, or the computer is still at work (`"code":"uncertain"`), the user is told that it is not confirmed. For what
   would do harm twice (messages, pictures, new conversations, runs, saves, pull requests and the like) the phone keeps the id for
-  ten minutes, so that sending the same again settles the first one. It is kept while the app runs: an app that iOS ended does not
-  know it any more.
+  ten minutes, so that sending the same again settles the first one. It is written to `operations.json` before the request is
+  sent (a digest of what was asked, not its text), so that it is still known after iOS ended the app; unpairing removes it.
+- The same such change asked again while the first is under way takes the first one's outcome.
 - When the computer's app restarted meanwhile (another `ledger`), the ten minutes are over, or the computer has no `operations`,
   nothing is sent again by itself: the phone says that it cannot tell whether it happened, for the user to look first.
+
+## Starting a conversation
+
+`start_options` names a listed project and answers with the assistants, each with its accounts, models, reasoning levels and
+permission modes, what the computer's settings would start it with and why something cannot be picked: conversations or the
+assistant switched off (in the settings or for the project), a program that only runs in a terminal or is not installed, full
+access that was not confirmed, and, for the whole project, missing trust (`ws_ui`, `workspace/remote_start.rs`; `ws-remote`,
+`start.rs`).
+
+`start` takes the pick as `choice`: `assistant`, `account` (empty for the assistant's own sign-in) and, when named, `model`,
+`effort` and `mode`; a part left out is the assistant's own default, not the app's. It is checked against the options of that
+moment and refused, saying which part, when the computer no longer offers it. Without `choice` the settings decide. A computer
+that does not list `start_options` is sent none, since it would ignore it.
+
+A start changes none of the computer's defaults. A conversation started on another assistant or account than the app's keeps it
+(`kept_from`) until the user chooses something else on the computer: an assistant in that conversation, or another assistant or
+account for the app.
 
 ## Following a conversation
 
@@ -367,6 +405,49 @@ being in the phone's model, without drawing it.
 | reads of the conversation: during the reply / quiet | about 10 a second / none | 1 a second / 1 for each request |
 
 What the app costs under load, and how that is measured again, is in [mobile-performance.md](mobile-performance.md).
+
+## Older conversations and entries
+
+A look carries the newest only: the list the 200 newest conversations (and every older one that waits for the user), a
+conversation its last 150 entries. A computer that lists `threads`, `entries` and `tool_output` sends the rest when the user asks
+(`pages.rs`; on the phone `Paging.swift`).
+
+| Request | Answers |
+| --- | --- |
+| `threads` with `before`, the `older` of the overview or of the page before | the next 100 lines and the next `older`. A cursor is the time and id of the last line, which new conversations do not move |
+| `entries` with `thread`, `before`, `limit`, `at` and `mark` | up to 150 entries that end before the position `before`. `at` and `mark` (a hash of an entry's kind and words, call or duration) name an entry the phone holds; when it is not there any more the answer is `reset` |
+| `tool_output` with `thread`, `position`, `mark` and `offset` | 20,000 characters of the whole summary and output of a step that was sent `cut`, with the `next` offset |
+
+- The phone lists each conversation once, by id. Those that new ones push out of the overview stay below it; when so much is new
+  that some could be missed, the older pages are dropped. It keeps at most 2,000 older lines. An older line is as it was when it
+  was loaded until it moves up into the overview; pulling the list down drops the older pages.
+- Entries that leave the last 150 stay on screen. The phone keeps at most 1,200 earlier ones, in one unbroken run: reading far
+  back gives up the newer ones, which can be loaded again where they are missing. A rewritten transcript drops them all.
+- The list's search filters what is loaded at once and asks the computer for the rest, archived conversations included
+  ([Organizing conversations](#organizing-conversations)).
+
+## Organizing conversations
+
+A row of the list and a conversation's menu pin, unpin, archive and restore it; **Archived** lists what was set aside. The
+computer's conversations are changed, so both sides show the same. As on the computer, archiving takes the pin off.
+
+| Request | Effect |
+| --- | --- |
+| `organize` with `thread`, `pinned`, `archived` | sets the marks that are named |
+| `find_threads` with `query`, `archived` | searches titles, projects and what was said, newest first, at most 50 (`more` says so); without words it lists the archived ones |
+| `lineage` with `thread` | the conversation it came from, the ones branched off it, its worktree's name and the assistant's session |
+| `edit_queued`, `cancel_queued` with `message` | changes or removes a waiting message by the name in the detail's `queue`. One that was sent or removed meanwhile is refused, and the phone keeps the words |
+| `regenerate` with `position`, `at` | asks a message again, only between turns and only while that message is still there |
+| `branch` with `text` | a new conversation that refers to this one, as *Branch in new thread* does |
+
+A branch is not a fork of the assistant's session: none of the assistants is asked to fork one. The new conversation is handed
+what was said as a reference, the original stays as it is, and the parent is read from the reference on the first line (or from
+`started_by`). Which entry a branch was made at is not recorded. **Edit and send again** sends a new message, and **Quote in
+reply** puts the whole reply (its first 2,000 characters) above what is written.
+
+The message being written for a conversation is kept on the phone, apart per paired computer (`drafts/messages/`,
+`MessageDrafts.swift`), shortly after typing pauses. A send takes out only what the computer accepted; what was typed meanwhile
+stays. Unpairing removes the drafts.
 
 ## Approvals
 

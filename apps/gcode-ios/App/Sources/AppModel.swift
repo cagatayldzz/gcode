@@ -20,6 +20,8 @@ final class AppModel {
   var composing = false
   /// The editors of the open tabs.
   @ObservationIgnored let files = OpenFiles()
+  /// The messages being written, kept on the phone by computer and conversation.
+  @ObservationIgnored let composers = ComposerDrafts(root: draftsFolder.appending(path: "messages", directoryHint: .isDirectory))
   /// Raised to read what is on screen again.
   private(set) var reload = 0
 
@@ -45,7 +47,11 @@ final class AppModel {
 
   func unpair(keepingDrafts: Bool = false) {
     files.closeAll()
-    if !keepingDrafts { DraftStore.removeAll(in: draftsFolder) }
+    composers.close()
+    if !keepingDrafts {
+      DraftStore.removeAll(in: draftsFolder)
+      try? FileManager.default.removeItem(at: Self.operationsFile)
+    }
     // What was selected and written belongs to the computer that is left.
     UserDefaults.standard.removeObject(forKey: Self.navigationKey)
     navigation = Navigation()
@@ -76,6 +82,8 @@ final class AppModel {
   }
 
   private static let navigationKey = "navigation"
+  /// Where changes of unknown outcome are kept, so that trying one again after the app was ended does not do it twice.
+  private static let operationsFile = URL.applicationSupportDirectory.appending(path: "operations.json")
 
   /// Where the user was with this computer; a fresh start for another one.
   private static func kept(for pin: String) -> Navigation {
@@ -133,6 +141,6 @@ final class AppModel {
   }
 
   private static func open(_ pairing: Pairing) -> Session {
-    Session(pairing: pairing, client: Client(pairing: pairing))
+    Session(pairing: pairing, client: Client(pairing: pairing, operations: operationsFile))
   }
 }

@@ -4,6 +4,11 @@ import Foundation
 public enum Capability: String, CaseIterable, Sendable {
   case overview, thread, watch, send, start, input, answer, reply, stop, folder, file, git, terminals, screen, usage, settings
   case devices, device, frame, touch
+  /// What a new conversation in a project can be started with.
+  case startOptions = "start_options"
+  /// Older lines of the list, older entries of a transcript and the whole output of a tool step.
+  case threads, entries
+  case toolOutput = "tool_output"
   case extensions, toggle, notes, note, createnote, editnote, pinnote, deletenote
   case pulls, pull, runs
   case pullDraft = "pull_draft"
@@ -51,10 +56,22 @@ public enum Capability: String, CaseIterable, Sendable {
   case planChange = "plan_change"
   case changeFile = "change_file"
 
+  /// Attaching files to a message: sending them in pieces and the message that names them.
+  case uploadBegin = "upload_begin"
+  case uploadChunk = "upload_chunk"
+  case uploadCancel = "upload_cancel"
+  case submit
+
   /// Not requests: the computer answers requests of one connection as each is done and understands `cancel`.
   case multiplex
   /// Not a request: the computer does a request with an operation id once, however often it is sent.
   case operations
+
+  /// Organizing conversations, their queue and their branches.
+  case organize, lineage, regenerate, branch
+  case findThreads = "find_threads"
+  case editQueued = "edit_queued"
+  case cancelQueued = "cancel_queued"
 
   /// What a computer of protocol 1 does without listing it.
   public static let version1: Set<Capability> = [.overview, .thread, .send, .start, .answer, .reply, .stop]
@@ -108,7 +125,10 @@ public enum Request: Sendable {
   /// A conversation followed by its changes, on a connection that carries nothing else afterwards.
   case watch(String)
   case send(thread: String, text: String)
-  case start(project: String, text: String)
+  /// A new conversation; without a choice the computer's settings are used.
+  case start(project: String, text: String, choice: StartChoice? = nil)
+  /// What a new conversation in the project can be started with.
+  case startOptions(project: String)
   /// The whole input of a waiting request.
   case input(thread: String, request: String)
   /// Agreeing names the revision of the request that was reviewed.
@@ -174,6 +194,15 @@ public enum Request: Sendable {
   /// Searching, replacing and changing the entries of a place.
   case find(FindRequest)
 
+  /// Something about the files attached to a message.
+  case upload(UploadRequest)
+
+  /// Organizing conversations and changing what waits in them.
+  case organizing(ThreadRequest)
+
+  /// What the first look leaves on the computer, a page at a time.
+  case paged(PagingRequest)
+
   /// Something about the terminals of a project.
   case terminal(TerminalRequest)
 
@@ -188,6 +217,9 @@ public enum Request: Sendable {
     switch self {
     case .hello: nil
     case .find(let request): request.capability
+    case .upload(let request): request.capability
+    case .paged(let request): request.capability
+    case .organizing(let request): request.capability
     case .terminal(let request): request.capability
     case .managed(let request): request.capability
     case .hosted(let request): request.capability
@@ -196,6 +228,7 @@ public enum Request: Sendable {
     case .watch: .watch
     case .send: .send
     case .start: .start
+    case .startOptions: .startOptions
     case .input: .input
     case .answer: .answer
     case .reply: .reply
@@ -243,6 +276,15 @@ public enum Request: Sendable {
     case .find(let request):
       object.merge(request.fields) { current, _ in current }
       object["method"] = request.capability.rawValue
+    case .upload(let request):
+      object.merge(request.fields) { current, _ in current }
+      object["method"] = request.capability.rawValue
+    case .paged(let request):
+      object.merge(request.fields) { current, _ in current }
+      object["method"] = request.capability.rawValue
+    case .organizing(let request):
+      object.merge(request.fields) { current, _ in current }
+      object["method"] = request.capability.rawValue
     case .terminal(let request):
       object.merge(request.fields) { current, _ in current }
       object["method"] = request.capability.rawValue
@@ -268,8 +310,12 @@ public enum Request: Sendable {
       object["method"] = "send"
       object["thread"] = thread
       object["text"] = text
-    case .start(let project, let text):
+    case .startOptions(let project):
+      object["method"] = "start_options"
+      object["project"] = project
+    case .start(let project, let text, let choice):
       object["method"] = "start"
+      object["choice"] = choice?.fields
       object["project"] = project
       object["text"] = text
     case .input(let thread, let request):

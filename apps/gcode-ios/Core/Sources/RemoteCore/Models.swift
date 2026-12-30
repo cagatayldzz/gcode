@@ -37,12 +37,16 @@ public struct ThreadSummary: Decodable, Hashable, Sendable, Identifiable {
   public let pending: [String]?
   public let unseen: Bool
   public let pinned: Bool
+  /// Set for one that was set aside, which only a search, its branches and its own screen show.
+  public var archived: Bool? = nil
 }
 
 /// The projects and conversations of the computer.
 public struct Overview: Decodable, Equatable, Sendable {
   public let projects: [Project]
   public let threads: [ThreadSummary]
+  /// The cursor to ask for the conversations below these with; missing when there are none.
+  public let older: String?
   /// The ids of the extensions that run; missing from an older computer.
   public let extensions: [String]?
 }
@@ -62,7 +66,18 @@ public struct Item: Decodable, Equatable, Sendable, Identifiable {
   public let output: String?
   public let failed: Bool?
   public let milliseconds: UInt64?
+  /// Whether the summary or output of a tool step was sent cut off.
+  public let cut: Bool?
+  /// The assistant's own name of a tool call.
+  let call: String?
+  /// When a message was said or a reply came, which names a message together with its position.
+  public let at: UInt64?
   public var id: Int { position }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind, position, text, name, summary, output, failed, milliseconds, cut, at
+    case call = "id"
+  }
 }
 
 /// A choice of a question.
@@ -156,6 +171,8 @@ public struct ThreadDetail: Decodable, Equatable, Sendable {
   public internal(set) var writing: String
   /// Messages that wait for the running turn to end.
   public internal(set) var queued: [String]
+  /// The same messages with their names; missing from an older computer.
+  public internal(set) var queue: [QueuedMessage]?
   public internal(set) var requests: [PendingRequest]
   public internal(set) var working: Bool
   public internal(set) var branch: String?
