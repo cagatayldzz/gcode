@@ -673,12 +673,14 @@ impl Workspace {
       .id("git-view-header")
       .test_support()
       .flex_none()
-      .px_3()
+      // Narrower sides than the rows below, so that three named tabs fit the sidebar.
+      .px_2()
       .py_2()
-      // The segmented control of the diff's Unified and Split, at the usual size: it is the panel's main switch.
+      // The segmented control of the diff's Unified and Split, in its small size, which leaves room for the names.
       .child(
         TabBar::new("git-view-switch")
           .segmented()
+          .small()
           .flex_none()
           .bg(crate::theme::raised(colors(cx).surface_alt, cx))
           .selected_index(match view {
@@ -698,7 +700,7 @@ impl Workspace {
               this.set_git_view(GitView::History, cx);
             }
           }))
-          // Marks without words keep the switch small; the tooltip and the accessible label still say what each view is.
+          // Each view has its icon and a short name. They are the tab's children because a tab given an icon drops its label.
           .children(
             [
               ("icons/file-diff.svg", tr("gitPanelUncommitted")),
@@ -708,9 +710,8 @@ impl Workspace {
             .map(|(icon, name)| {
               Tab::new()
                 .cursor_pointer()
-                .icon(Icon::empty().path(icon))
                 .aria_label(name)
-                .tooltip(move |window, cx| Tooltip::new(name).build(window, cx))
+                .child(h_flex().gap_1().text_size(FONT_SIZE_SM).child(Icon::empty().path(icon).size_3p5()).child(name))
             }),
           ),
       );

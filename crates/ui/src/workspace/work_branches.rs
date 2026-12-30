@@ -2,12 +2,13 @@
 //! creates it from the Git actions, and without one nothing is committed. With the preference `branch_after_turn` the work of a
 //! turn is committed there when it ends. Committed work leaves the folder, which goes on showing the base, until the next message of the conversation. With `merge_after_turn` the commit is pushed, its pull request opened and merged without being asked. Otherwise the user
 //! approves twice. First the changed code: what is left is committed, the branch is pushed to `origin` and a pull
-//! request is opened. Then the pull request, which the hosting service merges into the base. The app never commits to the local base.
+//! request is opened once the user confirms it in a dialog, which can link an issue or work item. Then the pull request, which the hosting service merges into the base. The app never commits to the local base.
 //! A dialog asks only about files that cannot be told apart from the work of others or may hold a secret.
 
 use super::commit_agent::Generator;
 use super::commit_box::commit_key_store;
 use super::*;
+use crate::pull_request::PullRequestTarget;
 use crate::strings::{tr, trf, trn};
 use crate::{chat::Chat, components::PICKER_WIDTH, connections::credentials_for_repository};
 use std::collections::HashSet;
@@ -15,11 +16,36 @@ use std::time::{Duration, Instant};
 use ws_conversation::{Status, WorkBranch};
 use ws_git::Part;
 
+// The same approval asked for by a paired phone.
+mod remote;
+
+/// Asked right before a commit is published; a refusal leaves the branch as it was.
+type Verify = Box<dyn FnOnce() -> Result<(), String> + Send>;
+
 /// The warning of a file that is never committed without the user.
 const SECRET: &str = "May contain a key, token or password";
 
 /// How often in a row the assistant is asked by itself to fix conflicts before the user is.
 const AUTOMATIC_FIXES: u8 = 3;
+
+/// How the pull request of a pushed branch is opened.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Request {
+  /// After the user has confirmed it in a dialog.
+  Ask,
+  /// Without asking, for an approval given on a phone.
+  Open,
+  /// Without asking, and merged right after, for work that merges by itself.
+  Merge,
+}
+
+/// What the background read of a pushed branch found.
+enum Found {
+  /// The number of its pull request, which is open now.
+  Open(u64),
+  /// The request still to be confirmed.
+  Draft(Box<PullRequestTarget>),
+}
 
 /// How asking for the merge of a pull request ended, when nothing went wrong on the way.
 enum MergeOutcome {
@@ -558,6 +584,8 @@ impl Workspace {
     cx: &mut Context<Self>,
   ) {
     let work = cx.background_executor().spawn(async move { work() });
+    // What is told a phone as the latest failure is about work that is being tried again now.
+    super::remote_tasks::clear_branch_problem(&id, cx);
     let key = id.clone();
     let job = cx.spawn_in(window, async move |this, cx| {
       let result = work.await;
@@ -584,6 +612,8 @@ impl Workspace {
   /// Shows why a conversation's branch job failed. A login the host turned down, or the lack of one, is shown like a failed push
   /// from the Git panel: the account is marked and the notification offers to connect it again.
   pub(super) fn branch_job_failure(&mut self, id: &str, error: String, window: &mut Window, cx: &mut Context<Self>) {
+    // Kept for a paired phone, which does not see the notifications of this computer.
+    super::remote_tasks::note_branch_problem(id, error.clone(), cx);
     if !needs_reconnect(&error) {
       self.tell_chat(id, gpui_kit::component::notification::NotificationType::Error, error, window, cx);
       return;
@@ -731,6 +761,19 @@ impl Workspace {
     window: &mut Window,
     cx: &mut Context<Self>,
   ) {
+    let (id, plan) = self.planning(&chat, or_current, None, cx);
+    self.run_branch_job(id, plan, move |this, plan, window, cx| done(this, chat, plan, window, cx), window, cx);
+  }
+
+  /// What [`Self::plan_work`] reads in the background, with what only the window knows taken now. `name` stands for the branch
+  /// of a conversation that has none yet, which nothing is created for.
+  fn planning(
+    &self,
+    chat: &Entity<Chat>,
+    or_current: bool,
+    name: Option<&str>,
+    cx: &App,
+  ) -> (String, impl FnOnce() -> Result<BranchPlan, String> + Send + 'static) {
     let (parts, unclear) = (chat.read(cx).turn_parts.pending(), chat.read(cx).unclear.clone());
     let conversation = &chat.read(cx).conversation;
     let (id, folder) = (conversation.id.clone(), conversation.folder.clone());
@@ -738,7 +781,7 @@ impl Workspace {
     let names = BranchNames {
       open: conversation.open_branch().cloned(),
       // A name whose branch was merged is not used again: the remote may still have that branch.
-      kept: conversation.branch_for_work().map(str::to_owned),
+      kept: conversation.branch_for_work().or(name).map(str::to_owned),
       named: conversation.branch_named,
       or_current,
     };
@@ -750,13 +793,7 @@ impl Workspace {
       .filter(|other| other.id != id && other.folder == folder && !other.archived && (other.unmerged() || other.working))
       .flat_map(|other| other.own_files())
       .collect();
-    self.run_branch_job(
-      id,
-      move || plan_branch(&folder, names, files, parts, &unclear, &others),
-      move |this, plan, window, cx| done(this, chat, plan, window, cx),
-      window,
-      cx,
-    );
+    (id, move || plan_branch(&folder, names, files, parts, &unclear, &others))
   }
 
   /// The dialog before work is committed to a branch, and with `After::Push` also pushed.
@@ -810,7 +847,7 @@ impl Workspace {
           let target = WorkBranch { name: branch.clone(), base: base.clone(), merged: false, pushed: false, pull_request: None, aside: false };
           // What is on the branch already can be pushed without another commit.
           if nothing && after == After::Push && (commits > 0 || !listed) {
-            workspace.update(cx, |this, cx| this.push_conversation(chat.clone(), target, false, window, cx));
+            workspace.update(cx, |this, cx| this.push_conversation(chat.clone(), target, Request::Ask, window, cx));
             return true;
           }
           if nothing && after == After::Direct && !listed {
@@ -830,9 +867,26 @@ impl Workspace {
 
   /// Writes the message and commits the files to the branch, then goes on to push it when the user asked for that.
   fn commit_to_branch(&mut self, chat: Entity<Chat>, target: WorkBranch, chosen: Chosen, after: After, window: &mut Window, cx: &mut Context<Self>) {
+    self.commit_verified(chat, target, chosen, after, None, window, cx);
+  }
+
+  /// The same commit, which `verify` can still refuse once the files are read.
+  #[allow(clippy::too_many_arguments)]
+  fn commit_verified(
+    &mut self,
+    chat: Entity<Chat>,
+    target: WorkBranch,
+    chosen: Chosen,
+    after: After,
+    verify: Option<Verify>,
+    window: &mut Window,
+    cx: &mut Context<Self>,
+  ) {
     if !self.can_change_branch(&chat, window, cx) {
       return;
     }
+    // `verify` comes with an approval from a phone, whose user cannot answer a dialog on this computer.
+    let request = if verify.is_some() { Request::Open } else { Request::Ask };
     if matches!(after, After::Push | After::Direct) {
       chat.update(cx, |chat, cx| chat.set_pushing(true, cx));
     }
@@ -849,11 +903,14 @@ impl Workspace {
         // The branch the folder shows takes an ordinary commit, which also keeps the folder in step with it.
         if ws_git::checked_out_branch(&folder).as_deref() == Some(branch.as_str()) {
           let (summary, description) = writer.write(&store, &ws_git::diff_files(&folder, &whole)?);
+          // An ordinary commit reads the files as it is made, so this is asked after the message, which takes long.
+          verify.map_or(Ok(()), |verify| verify())?;
           let outcome = ws_git::commit(&folder, &whole, &summary, &description)?;
           return Ok((outcome.warning, ws_git::branch_tip(&folder, &branch)));
         }
         // The files are read first, so that edits made while the message is written are not committed under it.
         let commit = ws_git::prepare_work_commit(&folder, &branch, &parts, &whole)?.commit.ok_or(tr("branchesChangesBranch"))?;
+        verify.map_or(Ok(()), |verify| verify())?;
         let (summary, description) = writer.write(&store, &commit.diff);
         commit.publish(&folder, &summary, &description)?;
         Ok((None, ws_git::branch_tip(&folder, &branch)))
@@ -875,8 +932,8 @@ impl Workspace {
         });
         this.refresh_job_status(&project, cx);
         match after {
-          After::Push => this.push_conversation(chat, target, false, window, cx),
-          After::Merge => this.push_conversation(chat, target, true, window, cx),
+          After::Push => this.push_conversation(chat, target, request, window, cx),
+          After::Merge => this.push_conversation(chat, target, Request::Merge, window, cx),
           // A turn that ended while the message was written found the branch busy.
           After::Stay => this.branch_turn(chat, window, cx),
           After::Wait => this.set_aside(chat, None, window, cx),
@@ -961,7 +1018,8 @@ impl Workspace {
   }
 
   /// The user approves the next step of a conversation's work: its changed code, or its pull request. Commit and push is confirmed in a
-  /// dialog first, since it sends the work to the remote; the steps of a pull request that exists or failed to open are not.
+  /// dialog first, since it sends the work to the remote; merging a pull request is not, and opening
+  /// one has its own dialog.
   pub(super) fn approve(&mut self, chat: Entity<Chat>, window: &mut Window, cx: &mut Context<Self>) {
     if !self.can_change_branch(&chat, window, cx) {
       return;
@@ -976,7 +1034,7 @@ impl Workspace {
       }
       match branch.pull_request {
         Some(number) => self.merge_request(chat, branch, number, window, cx),
-        None => self.open_request(chat, branch, false, window, cx),
+        None => self.open_request(chat, branch, Request::Ask, window, cx),
       }
       return;
     }
@@ -1015,8 +1073,8 @@ impl Workspace {
     );
   }
 
-  /// Pushes the branch to `origin` and goes on to open its pull request, which `merge` has merged right after.
-  fn push_conversation(&mut self, chat: Entity<Chat>, target: WorkBranch, merge: bool, window: &mut Window, cx: &mut Context<Self>) {
+  /// Pushes the branch to `origin` and goes on to open its pull request, as `request` says.
+  fn push_conversation(&mut self, chat: Entity<Chat>, target: WorkBranch, request: Request, window: &mut Window, cx: &mut Context<Self>) {
     if !self.can_change_branch(&chat, window, cx) {
       return;
     }
@@ -1048,7 +1106,7 @@ impl Workspace {
         this.refresh_job_status(&project, cx);
         // A turn that began meanwhile has changes to push first.
         if chat.read(cx).conversation.board_status() == Status::PullRequest {
-          this.open_request(chat, target, merge, window, cx);
+          this.open_request(chat, target, request, window, cx);
         }
       },
       window,
@@ -1057,7 +1115,8 @@ impl Workspace {
   }
 
   /// Opens the pull request of a pushed branch, or takes the open one it has already: further commits went into that one.
-  fn open_request(&mut self, chat: Entity<Chat>, target: WorkBranch, merge: bool, window: &mut Window, cx: &mut Context<Self>) {
+  /// With `Request::Ask` a new one is only opened once the user has confirmed it in a dialog.
+  fn open_request(&mut self, chat: Entity<Chat>, target: WorkBranch, request: Request, window: &mut Window, cx: &mut Context<Self>) {
     if !self.can_change_branch(&chat, window, cx) {
       return;
     }
@@ -1074,21 +1133,60 @@ impl Workspace {
         let (connection, repository) = repository_of(&accounts, &folder)?;
         let open = ws_hosting::pull_requests(&connection, &repository).map_err(|error| error.to_string())?;
         if let Some(found) = open.into_iter().find(|request| request.source == source && request.target == base) {
-          return Ok(found.number);
+          return Ok(Found::Open(found.number));
         }
         // The conversation is named after what the user typed, which is not for others to read; the commits say what was done.
         let (title, mut description) = ws_git::branch_message(&folder, &source, &base)?;
+        // The dialog adds the line that closes the issue itself, when the request is sent.
+        if request == Request::Ask {
+          let url = ws_git::remote_url(&folder).ok_or(tr("branchesRepositoryNo"))?;
+          // Azure branches are often named after their work item, which the field then starts with.
+          let work_item = source.parse().ok().filter(|_| connection.account.provider == ws_hosting::Provider::AzureDevOps);
+          return Ok(Found::Draft(Box::new(PullRequestTarget {
+            remote_url: url,
+            source,
+            unpushed: 0,
+            published: true,
+            suggested_title: title,
+            suggested_description: description,
+            base: Some(base),
+            work_item,
+            conversations: vec![items.to_vec()],
+          })));
+        }
         let name = format!("{}/{}", repository.namespace, repository.name);
         description = ws_conversation::closing_description(&description, ws_conversation::linked_issue(&items, &name));
-        let new = ws_hosting::NewPullRequest { title, description, source, target: base, draft: false };
+        let new = ws_hosting::NewPullRequest { title, description, source, target: base, draft: false, work_item: None };
         ws_hosting::create_pull_request(&connection, &repository, &new)
-          .map(|request| request.number)
+          .map(|request| Found::Open(request.number))
           .map_err(|error| trf("branchesBranchPushed", &[&error]))
       },
-      move |this, number, window, cx| {
-        chat.update(cx, |chat, cx| chat.set_pull_request(number, cx));
-        // The work leaves the folder before the merge, so that the base can be brought forward over it afterwards.
-        this.set_aside(chat, merge.then_some((target, number)), window, cx);
+      move |this, found, window, cx| match found {
+        Found::Open(number) => {
+          chat.update(cx, |chat, cx| chat.set_pull_request(number, cx));
+          // The work leaves the folder before the merge, so that the base can be brought forward over it afterwards.
+          this.set_aside(chat, (request == Request::Merge).then_some((target, number)), window, cx);
+        }
+        Found::Draft(draft) => this.confirm_request(chat, target, *draft, window, cx),
+      },
+      window,
+      cx,
+    );
+  }
+
+  /// The dialog before a pull request is opened: its texts and target can be changed, and an issue or work item linked. Closing it
+  /// leaves the branch pushed, and Create pull request asks again.
+  fn confirm_request(&mut self, chat: Entity<Chat>, branch: WorkBranch, draft: PullRequestTarget, window: &mut Window, cx: &mut Context<Self>) {
+    self.open_pull_request_dialog(
+      draft,
+      move |this, opened, window, cx| {
+        // The merge and the conflict checks follow the branch the request goes into, which may have been changed in the dialog.
+        if opened.target != branch.base {
+          let moved = WorkBranch { base: opened.target.clone(), ..branch.clone() };
+          chat.update(cx, |chat, cx| chat.set_branch(WorkBranch { pushed: true, ..moved }, cx));
+        }
+        chat.update(cx, |chat, cx| chat.set_pull_request(opened.number, cx));
+        this.set_aside(chat.clone(), None, window, cx);
       },
       window,
       cx,
@@ -1097,6 +1195,21 @@ impl Workspace {
 
   /// Has the hosting service merge the pull request into the base, after which the conversation is done.
   pub(super) fn merge_request(&mut self, chat: Entity<Chat>, target: WorkBranch, number: u64, window: &mut Window, cx: &mut Context<Self>) {
+    self.merge_reviewed(chat, target, number, None, window, cx);
+  }
+
+  /// The same merge. With `reviewed` it was asked for from a phone: only that commit is merged, and nothing the user did not
+  /// ask for there follows, such as having the assistant fix conflicts.
+  pub(super) fn merge_reviewed(
+    &mut self,
+    chat: Entity<Chat>,
+    target: WorkBranch,
+    number: u64,
+    reviewed: Option<String>,
+    window: &mut Window,
+    cx: &mut Context<Self>,
+  ) {
+    let remote = reviewed.is_some();
     chat.update(cx, |chat, cx| chat.set_pushing(true, cx));
     let conversation = &chat.read(cx).conversation;
     let (id, folder, project) = (conversation.id.clone(), conversation.folder.clone(), conversation.project.clone());
@@ -1109,6 +1222,10 @@ impl Workspace {
       move || {
         let (connection, repository) = repository_of(&accounts, &folder)?;
         let head = ws_git::branch_tip(&folder, &branch).ok_or_else(|| trf("branchesNoLocalBranch", &[&branch]))?;
+        // A commit made since the review is not what was agreed to. The service in turn refuses a head that is not its own.
+        if reviewed.as_ref().is_some_and(|reviewed| reviewed != &head) {
+          return Err(tr("remoteMergeMoved").to_string());
+        }
         // A service that does not require its checks would merge over failed ones, so they are looked at first. Only GitHub
         // reports them; elsewhere, and when they cannot be read, the service decides.
         if let Ok(status) = ws_hosting::review_status(&connection, &repository, number) {
@@ -1136,12 +1253,16 @@ impl Workspace {
       move |this, outcome, window, cx| {
         // Failed checks are the assistant's to fix when the user asks for it.
         if let MergeOutcome::ChecksFailed(checks) = &outcome {
+          let said = trf("branchesPullRequest", &[&number, &checks.join(", ")]);
+          super::remote_tasks::note_branch_problem(&chat.read(cx).conversation.id.clone(), said, cx);
           this.offer_check_fix(chat, number, checks, window, cx);
           return;
         }
         if matches!(outcome, MergeOutcome::Conflicts) {
+          let said = trf("branchesPullRequestNumber", &[&number, &target.base]);
+          super::remote_tasks::note_branch_problem(&chat.read(cx).conversation.id.clone(), said, cx);
           // Merging by itself hands the conflicts to the assistant, a few times before the user is asked.
-          if this.merges_by_itself(cx) && chat.read(cx).fixes < AUTOMATIC_FIXES {
+          if !remote && this.merges_by_itself(cx) && chat.read(cx).fixes < AUTOMATIC_FIXES {
             chat.update(cx, |chat, _| chat.fixes += 1);
             this.fix_conflicts(chat, window, cx);
           } else {
