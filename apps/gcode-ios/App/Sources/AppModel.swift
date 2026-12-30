@@ -3,11 +3,24 @@ import Observation
 import RemoteCore
 import UIKit
 
-/// The pairing the app holds, and the notifications about it. What is known of the computer lives in its session.
+/// The computers the app is paired with, the one it works with and the notifications about it. What is known of that computer
+/// lives in its session; the others keep only what `SavedHost` names.
 @MainActor @Observable
 final class AppModel {
-  /// Nil while no computer is paired.
+  /// Nil while no computer is chosen.
   private(set) var session: Session?
+  /// The saved computers, as the Keychain holds them.
+  private(set) var catalog = HostCatalog()
+  /// The phone's own network, watched while the app is in front.
+  let network = NetworkWatch()
+  /// What the connections of each computer did since the app started, by computer.
+  @ObservationIgnored private var logs: [String: ConnectionLog] = [:]
+  /// Set while the Keychain could not be read, when nothing must be written over it.
+  @ObservationIgnored private var unread = false
+  /// Asks the other saved computers whether they are there, while a screen lists them.
+  @ObservationIgnored private(set) lazy var probe = HostProbe { [weak self] pairing in
+    self?.probeConnection(pairing) ?? Client(pairing: pairing)
+  }
   /// Whether the user switched notifications on.
   private(set) var notifies = false
   /// Push notifications and the Live Activity, a choice of their own beside the local notifications.
@@ -31,43 +44,148 @@ final class AppModel {
   @ObservationIgnored private var notifier: Notifier!
 
   init() {
-    session = Keychain.load().map(Self.open)
     notifications = Notifications { [weak self] in self?.route = $0 }
     notifier = Notifier(center: notifications, file: URL.applicationSupportDirectory.appending(path: "alerts.json"))
     notifies = notifier.isEnabled
     notifications.pushed = { [weak self] push in Task { await self?.follow(push) } }
     notifications.pushTag = { [weak self] in self?.push.tag }
-    if let pin = session?.pairing.pin { navigation = Self.kept(for: pin) }
+    network.changed = { [weak self] kind, vpn in
+      guard let self, let pin = session?.pairing.pin else { return }
+      log(of: pin).network(kind, vpn: vpn)
+    }
+    load()
   }
 
+  /// Saves a computer and works with it. A known one, told by its certificate, takes the new address and secret and keeps its
+  /// drafts.
   func pair(_ new: Pairing) {
-    // Changes not saved yet are still for this computer when it is the same one, paired again.
-    unpair(keepingDrafts: new.pin == session?.pairing.pin)
-    let kept = Keychain.save(new, inBackground: notifies)
-    session = Self.open(new)
-    navigation = Self.kept(for: new.pin)
+    // While the Keychain cannot be read, the pairing is only held in memory: `store` writes nothing over what is there.
+    load()
+    let left = leave()
+    catalog.pair(new)
+    let kept = store()
+    enter(leaving: left)
     if !kept { session?.failure = "The pairing could not be kept and will be gone after the app closes." }
   }
 
-  func unpair(keepingDrafts: Bool = false) {
-    let left = session?.pairing
-    Task { await push.disable(left) }
-    files.closeAll()
-    composers.close()
-    if !keepingDrafts {
-      DraftStore.removeAll(in: draftsFolder)
-      try? FileManager.default.removeItem(at: Self.operationsFile)
+  /// Works with another saved computer. What is on screen of the one before is given up with its session.
+  func use(_ id: String) {
+    guard id != session?.pairing.pin, catalog[id] != nil else { return }
+    let left = leave()
+    catalog.select(id)
+    store()
+    enter(leaving: left)
+  }
+
+  /// Goes to what a tapped notification is about, on the saved computer it came from. The tap is the choice of that computer.
+  func open(_ route: AlertRoute) {
+    use(route.computer)
+    self.route = route
+  }
+
+  func rename(_ id: String, to name: String) {
+    catalog.rename(id, to: name)
+    store()
+  }
+
+  /// Forgets a computer and everything the phone holds for it. The others are not touched.
+  func remove(_ id: String) {
+    guard let host = catalog[id] else { return }
+    if catalog.selected == id {
+      _ = leave()
+      Task { await push.disable(host.pairing) }
+      BackgroundRefresh.cancel()
+      Task { await notifier.reset() }
     }
-    // What was selected and written belongs to the computer that is left.
-    UserDefaults.standard.removeObject(forKey: Self.navigationKey)
+    DraftStore(root: draftsFolder, pin: id).removeAll()
+    composers.remove(pin: id)
+    try? FileManager.default.removeItem(at: Self.operationsFile(id))
+    UserDefaults.standard.removeObject(forKey: Self.navigationKey(id))
+    logs[id] = nil
+    catalog.remove(id)
+    store()
+  }
+
+  /// What the connections of a computer did.
+  func log(of id: String) -> ConnectionLog {
+    if let log = logs[id] { return log }
+    let log = ConnectionLog()
+    logs[id] = log
+    return log
+  }
+
+  /// Takes over how a computer answered, from its session or from a probe.
+  func observe(_ id: String, _ observation: HostObservation) {
+    if catalog.observe(id, observation) { store() }
+  }
+
+  /// Takes over what the session in use found; a session that was left says nothing.
+  func observe(_ looked: Session) {
+    guard looked === session, let observation = looked.observation else { return }
+    observe(looked.pairing.pin, observation)
+  }
+
+  /// A probe's connection, which shares the computer's log.
+  func probeConnection(_ pairing: Pairing) -> Client {
+    Client(pairing: pairing, diagnostics: log(of: pairing.pin))
+  }
+
+  /// Reads the saved computers, once. A phone that is still locked is asked again when the app comes to the front.
+  private func load() {
+    guard catalog.hosts.isEmpty, session == nil else { return }
+    switch Keychain.load(inBackground: notifies) {
+    case .unavailable: unread = true
+    case .catalog(let found):
+      unread = false
+      catalog = found
+      migrate()
+      if session == nil && catalog.current != nil { enter(leaving: nil) }
+    }
+  }
+
+  @discardableResult
+  private func store() -> Bool {
+    !unread && Keychain.save(catalog, inBackground: notifies)
+  }
+
+  /// Gives up everything of the computer in use and returns its pairing. Its drafts and unsettled changes stay on the phone,
+  /// under its own name.
+  private func leave() -> Pairing? {
+    let left = session?.pairing
+    keepNavigation()
+    files.closeAll()
     navigation = Navigation()
-    (link, composing) = (nil, false)
+    (link, composing, route) = (nil, false, nil)
     session?.close()
     session = nil
-    route = nil
-    Keychain.save(nil)
-    BackgroundRefresh.cancel()
-    Task { await notifier.reset() }
+    return left
+  }
+
+  /// Opens the chosen computer, and moves push to it when another one was in use.
+  private func enter(leaving left: Pairing?) {
+    guard let pairing = catalog.current?.pairing else { return }
+    navigation = Self.kept(for: pairing.pin)
+    session = Session(
+      pairing: pairing,
+      client: Client(pairing: pairing, operations: Self.operationsFile(pairing.pin), diagnostics: log(of: pairing.pin)))
+    guard let left else { return }
+    // The same computer paired again only brought a new address or secret.
+    if left.pin != pairing.pin { push.move(from: left, to: pairing) } else { push.refresh(pairing) }
+  }
+
+  /// An earlier app kept one file of unsettled changes and one place; they move to the computer they were kept for.
+  private func migrate() {
+    let files = FileManager.default
+    let old = URL.applicationSupportDirectory.appending(path: "operations.json")
+    if let pin = catalog.selected, files.fileExists(atPath: old.path) {
+      try? files.createDirectory(at: Self.operationsFile(pin).deletingLastPathComponent(), withIntermediateDirectories: true)
+      try? files.moveItem(at: old, to: Self.operationsFile(pin))
+    }
+    let defaults = UserDefaults.standard
+    if let data = defaults.data(forKey: "navigation"), let kept = try? JSONDecoder().decode(Kept.self, from: data) {
+      defaults.set(data, forKey: Self.navigationKey(kept.pin))
+      defaults.removeObject(forKey: "navigation")
+    }
   }
 
   /// Reads what is on screen again.
@@ -79,7 +197,7 @@ final class AppModel {
   /// Saves where the user is, for the next launch.
   func keepNavigation() {
     guard let pin = session?.pairing.pin, let data = try? JSONEncoder().encode(Kept(pin: pin, navigation: navigation)) else { return }
-    UserDefaults.standard.set(data, forKey: Self.navigationKey)
+    UserDefaults.standard.set(data, forKey: Self.navigationKey(pin))
   }
 
   private struct Kept: Codable {
@@ -87,13 +205,17 @@ final class AppModel {
     let navigation: Navigation
   }
 
-  private static let navigationKey = "navigation"
-  /// Where changes of unknown outcome are kept, so that trying one again after the app was ended does not do it twice.
-  private static let operationsFile = URL.applicationSupportDirectory.appending(path: "operations.json")
+  private static func navigationKey(_ pin: String) -> String { "navigation.\(pin)" }
+
+  /// Where changes of unknown outcome are kept, one file for each computer, so that trying one again after the app was ended or
+  /// another computer was used does not do it twice. The pin is hex, which is safe as a file name.
+  private static func operationsFile(_ pin: String) -> URL {
+    URL.applicationSupportDirectory.appending(path: "operations/\(pin).json")
+  }
 
   /// Where the user was with this computer; a fresh start for another one.
   private static func kept(for pin: String) -> Navigation {
-    let data = UserDefaults.standard.data(forKey: navigationKey)
+    let data = UserDefaults.standard.data(forKey: navigationKey(pin))
     let kept = data.flatMap { try? JSONDecoder().decode(Kept.self, from: $0) }
     return kept?.pin == pin ? kept?.navigation ?? Navigation() : Navigation()
   }
@@ -121,6 +243,9 @@ final class AppModel {
 
   /// Records what is on the computer while the user has the app at hand, and plans the next look when it is being left.
   func sceneChanged(toBackground: Bool) async {
+    // The network is only watched while the app is in front.
+    if toBackground { network.stop() } else { network.start() }
+    if !toBackground { load() }
     if !toBackground { push.refresh(session?.pairing) }
     guard notifies, session != nil else { return }
     guard toBackground else { return await check(quietly: true) }
@@ -142,7 +267,7 @@ final class AppModel {
   /// Asks the computer where a tapped push notification leads; the screens then read the conversation anew.
   private func follow(_ tapped: PushRoute) async {
     guard let pairing = session?.pairing, push.accepts(tapped) else {
-      session?.failure = "That notification is from a computer this phone is no longer paired with."
+      session?.failure = "That notification is from a computer this phone is not working with now."
       return
     }
     if let found = await push.resolve(tapped, pairing: pairing) {
@@ -156,12 +281,13 @@ final class AppModel {
   /// Looks at the computer over a connection of its own.
   private func check(quietly: Bool) async {
     guard let pairing = session?.pairing else { return }
-    let outcome = await notifier.check(pairing: pairing, client: Client(pairing: pairing), quietly: quietly)
+    // Only the computer in use is looked at; the other saved ones are never asked in the background.
+    let client = Client(pairing: pairing, diagnostics: log(of: pairing.pin))
+    let outcome = await notifier.check(pairing: pairing, client: client, quietly: quietly)
     // A computer that no longer accepts this phone is not asked again until it is paired again.
-    if outcome == .unpaired { BackgroundRefresh.cancel() }
-  }
-
-  private static func open(_ pairing: Pairing) -> Session {
-    Session(pairing: pairing, client: Client(pairing: pairing, operations: operationsFile))
+    if outcome == .unpaired {
+      observe(pairing.pin, HostObservation(state: .unpaired))
+      BackgroundRefresh.cancel()
+    }
   }
 }

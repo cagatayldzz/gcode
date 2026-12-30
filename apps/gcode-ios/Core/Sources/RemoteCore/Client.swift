@@ -1,6 +1,7 @@
 import CryptoKit
 import Foundation
 import Network
+import os
 import Security
 
 /// What a session needs of the connection to a computer, so that tests can stand in for it.
@@ -11,6 +12,8 @@ public protocol RemoteCalling: Sendable {
   func close() async
   /// What the computer said of itself; nil before it was greeted.
   var host: HostInfo? { get async }
+  /// Connects and greets, sending no request.
+  func greet() async throws -> HostInfo
   /// A further connection to the same computer, for requests that must not wait behind others. Closing this one closes it.
   func dedicated() async -> any RemoteCalling
   /// Opens a pipe to a shared server of the computer, on a connection of its own.
@@ -28,6 +31,9 @@ extension RemoteCalling {
   public var host: HostInfo? {
     get async { nil }
   }
+
+  /// Nor be greeted.
+  public func greet() async throws -> HostInfo { throw RemoteError.unsupported }
 
   /// A stand-in cannot pipe.
   public func openTunnel(port: Int) async throws -> Tunnel { throw RemoteError.unsupported }
@@ -164,24 +170,27 @@ public actor Client: RemoteCalling, ThreadStream, ConsoleStream, SearchStream {
   private var received = ContinuousClock.now
   /// The connections of the subscriptions, which end with this one.
   private var streams: [Client] = []
+  /// Where what happens to this computer's connections is noted, shared with the further ones.
+  private let diagnostics: ConnectionLog?
 
   /// `operations` is the file that keeps changes of unknown outcome across launches of the app.
-  public init(pairing: Pairing, operations: URL? = nil) {
+  public init(pairing: Pairing, operations: URL? = nil, diagnostics: ConnectionLog? = nil) {
     let queue = DispatchQueue(label: "remote-client")
     let (pin, port) = (pairing.pin, pairing.port)
-    self.init(pairing: pairing, queue: queue, operations: operations) { host in
+    self.init(pairing: pairing, queue: queue, operations: operations, diagnostics: diagnostics) { host in
       try await Self.connect(to: host, port: port, pin: pin, on: queue)
     }
   }
 
   init(
     pairing: Pairing, queue: DispatchQueue = DispatchQueue(label: "remote-client"), answerPatience: Duration = .seconds(25),
-    operations: URL? = nil, dial: @escaping @Sendable (String) async throws -> any Wire
+    operations: URL? = nil, diagnostics: ConnectionLog? = nil, dial: @escaping @Sendable (String) async throws -> any Wire
   ) {
     self.pairing = pairing
     self.queue = queue
     self.answerPatience = answerPatience
     self.dial = dial
+    self.diagnostics = diagnostics
     log = operations.map { OperationLog(file: $0, computer: pairing.pin) }
     unsettled = log?.load() ?? [:]
   }
@@ -400,6 +409,7 @@ public actor Client: RemoteCalling, ThreadStream, ConsoleStream, SearchStream {
           if !Task.isCancelled { await self?.expire(id) }
         }
         flight[id] = pending
+        diagnostics?.sent(data.count)
         wire.send(data) { error in
           // Ends the reading too, which fails everything on this connection.
           if error != nil { wire.cancel() }
@@ -430,7 +440,7 @@ public actor Client: RemoteCalling, ThreadStream, ConsoleStream, SearchStream {
         pending.waiting?.resume(returning: data)
         release(pending.cost)
       } catch {
-        if self.wire === wire { disconnect() }
+        if self.wire === wire { disconnect(error as? RemoteError == .garbled ? .garbled : .lost) }
         return
       }
     }
@@ -453,7 +463,7 @@ public actor Client: RemoteCalling, ThreadStream, ConsoleStream, SearchStream {
   private func expire(_ id: Int) {
     guard let pending = flight[id] else { return }
     if received <= pending.sent {
-      disconnect()
+      disconnect(.timeout)
     } else {
       flight[id]?.waiting = nil
       pending.waiting?.resume(throwing: RemoteError.unreachable)
@@ -517,7 +527,7 @@ public actor Client: RemoteCalling, ThreadStream, ConsoleStream, SearchStream {
 
   /// A client of its own for the same computer. One made after closing is closed already.
   public func dedicated() async -> any RemoteCalling {
-    let other = Client(pairing: pairing)
+    let other = Client(pairing: pairing, diagnostics: diagnostics)
     await other.prefer(preferred)
     if closed { await other.close() }
     // Those that ended are forgotten here, as for subscriptions.
@@ -531,7 +541,7 @@ public actor Client: RemoteCalling, ThreadStream, ConsoleStream, SearchStream {
   /// opens many of these.
   public func openTunnel(port: Int) async throws -> Tunnel {
     guard !closed else { throw RemoteError.unreachable }
-    let other = Client(pairing: pairing)
+    let other = Client(pairing: pairing, diagnostics: diagnostics)
     await other.prefer(preferred)
     do {
       let tunnel = try await other.handOver(to: port)
@@ -576,7 +586,7 @@ public actor Client: RemoteCalling, ThreadStream, ConsoleStream, SearchStream {
 
   /// A client of its own that carries the computer's lines for one request.
   private func subscription(_ request: Request, known: String?) async throws -> Client {
-    let stream = Client(pairing: pairing)
+    let stream = Client(pairing: pairing, diagnostics: diagnostics)
     await stream.prefer(preferred)
     // Those that ended are forgotten here, which is the only time their number can grow.
     var open: [Client] = []
@@ -614,9 +624,12 @@ public actor Client: RemoteCalling, ThreadStream, ConsoleStream, SearchStream {
     do {
       return try decode(await readLine(from: wire, patience: Self.silencePatience))
     } catch let error as RemoteError {
+      // A subscription the app closed itself was not lost.
+      if !closed && !Task.isCancelled { diagnostics?.dropped(error == .garbled ? .garbled : .lost) }
       await close()
       throw error
     } catch {
+      if !closed && !Task.isCancelled { diagnostics?.dropped(.lost) }
       await close()
       throw RemoteError.unreachable
     }
@@ -638,8 +651,18 @@ public actor Client: RemoteCalling, ThreadStream, ConsoleStream, SearchStream {
     }
   }
 
-  /// Drops the connection; what waits for an answer on it fails, and the next request opens a new one.
-  private func disconnect() {
+  /// Connects and greets, sending no request. A connection that is still good is used as it is.
+  public func greet() async throws -> HostInfo {
+    guard !closed else { throw RemoteError.unreachable }
+    _ = try await open()
+    guard let host else { throw RemoteError.unreachable }
+    return host
+  }
+
+  /// Drops the connection; what waits for an answer on it fails, and the next request opens a new one. `reason` is noted when
+  /// the drop was not the app's own wish.
+  private func disconnect(_ reason: ConnectionDrop? = nil) {
+    if wire != nil, !closed, let reason { diagnostics?.dropped(reason) }
     wire?.cancel()
     wire = nil
     reading = nil
@@ -658,7 +681,7 @@ public actor Client: RemoteCalling, ThreadStream, ConsoleStream, SearchStream {
     if let opening { return try await opening.value }
     // One that carries requests is in use however long ago it was last answered.
     if let wire, wire.usable, !flight.isEmpty || answered.duration(to: .now) < Self.reusePatience { return wire }
-    disconnect()
+    disconnect(wire?.usable == false ? .lost : .idle)
     let task = Task { try await self.establish() }
     opening = task
     defer { opening = nil }
@@ -672,67 +695,108 @@ public actor Client: RemoteCalling, ThreadStream, ConsoleStream, SearchStream {
       hosts.remove(at: at)
       hosts.insert(preferred, at: 0)
     }
+    // Another computer may hold one of the addresses, so the next one is still tried; if none is the paired one, that is said.
+    var impostor = false
     for address in hosts {
       // Closing may happen while an earlier host is tried.
       guard !closed else { break }
-      guard let wire = try? await dial(address) else { continue }
+      let wire: any Wire
+      do {
+        wire = try await dial(address)
+      } catch {
+        let failure = error as? ConnectionFailure ?? .unreachable
+        if failure == .certificate { impostor = true }
+        diagnostics?.failed(address: address, failure)
+        continue
+      }
       // Or while this one was connecting, when there was nothing to cancel yet.
       guard !closed else {
         wire.cancel()
         break
       }
       self.wire = wire
+      let asked = ContinuousClock.now
       do {
         let line = try await direct(.hello(token: pairing.token), over: wire)
         // An incompatible computer is given up here, before the request that asked for the connection is written.
         host = try decodeHello(line)
       } catch let error as RemoteError {
+        let failure: ConnectionFailure =
+          switch error {
+          case .unpaired: .unpaired
+          case .incompatible: .incompatible
+          case .garbled: .garbled
+          default: .unreachable
+          }
+        diagnostics?.failed(address: address, failure)
         disconnect()
         throw error
       } catch {
+        diagnostics?.failed(address: address, .unreachable)
         disconnect()
         continue
       }
+      diagnostics?.connected(address: address, roundTrip: asked.duration(to: .now))
       preferred = address
       return wire
     }
-    throw RemoteError.unreachable
+    throw impostor ? RemoteError.untrusted : RemoteError.unreachable
   }
 
   /// A TLS connection that accepts the paired computer's certificate and no other.
   private static func connect(to host: String, port: UInt16, pin: String, on queue: DispatchQueue) async throws -> NWConnection {
     let tls = NWProtocolTLS.Options()
+    // Remembers that the certificate was refused, which the connection's own error does not tell apart.
+    let mismatch = OSAllocatedUnfairLock(initialState: false)
     sec_protocol_options_set_verify_block(
       tls.securityProtocolOptions,
       { _, trust, complete in
         let trust = sec_trust_copy_ref(trust).takeRetainedValue()
         guard let leaf = (SecTrustCopyCertificateChain(trust) as? [SecCertificate])?.first else { return complete(false) }
         let digest = SHA256.hash(data: SecCertificateCopyData(leaf) as Data)
-        complete(digest.map { String(format: "%02x", $0) }.joined() == pin)
+        let matches = digest.map { String(format: "%02x", $0) }.joined() == pin
+        if !matches { mismatch.withLock { $0 = true } }
+        complete(matches)
       }, queue)
     guard let port = NWEndpoint.Port(rawValue: port) else { throw RemoteError.unreachable }
     let connection = NWConnection(host: NWEndpoint.Host(host), port: port, using: NWParameters(tls: tls))
-    let (states, report) = AsyncStream.makeStream(of: Bool.self)
+    // Nil once ready, otherwise why it did not get there.
+    let (states, report) = AsyncStream.makeStream(of: ConnectionFailure?.self)
     connection.stateUpdateHandler = { state in
       switch state {
-      case .ready: report.yield(true)
+      case .ready: report.yield(nil)
       // Waiting means refused or no route; another host may do better.
-      case .failed, .cancelled, .waiting: report.yield(false)
+      case .failed(let error), .waiting(let error): report.yield(Self.failure(error))
+      case .cancelled: report.yield(.unreachable)
       default: break
       }
     }
     connection.start(queue: queue)
     let timeout = Task {
       try await Task.sleep(for: connectPatience)
-      report.yield(false)
+      report.yield(.timeout)
     }
     defer { timeout.cancel() }
-    for await ready in states {
-      if ready { return connection }
+    var failure = ConnectionFailure.unreachable
+    for await outcome in states {
+      guard let outcome else { return connection }
+      failure = outcome
       break
     }
     connection.cancel()
-    throw RemoteError.unreachable
+    throw mismatch.withLock({ $0 }) ? ConnectionFailure.certificate : failure
+  }
+
+  /// What the system's error means for the diagnostics.
+  private static func failure(_ error: NWError) -> ConnectionFailure {
+    switch error {
+    case .tls: .tls
+    case .dns: .name
+    case .posix(.ECONNREFUSED): .refused
+    case .posix(.ENETDOWN), .posix(.ENETUNREACH), .posix(.EHOSTUNREACH), .posix(.EHOSTDOWN): .noRoute
+    case .posix(.ETIMEDOUT): .timeout
+    default: .unreachable
+    }
   }
 
   /// Writes one request line and reads one answer line, on a connection that carries nothing else.
@@ -752,6 +816,7 @@ public actor Client: RemoteCalling, ThreadStream, ConsoleStream, SearchStream {
   private func write(_ request: Request, over wire: any Wire, known: String?) async throws {
     number += 1
     let line = try request.line(id: number, known: known)
+    diagnostics?.sent(line.count)
     try await withCheckedThrowingContinuation { (done: CheckedContinuation<Void, Error>) in
       wire.send(line) { error in
         if let error { done.resume(throwing: error) } else { done.resume() }
@@ -774,6 +839,7 @@ public actor Client: RemoteCalling, ThreadStream, ConsoleStream, SearchStream {
           let line = Data(buffer[buffer.startIndex..<end])
           buffer = Data(buffer[buffer.index(after: end)...])
           answered = .now
+          diagnostics?.answered()
           return line
         }
         guard buffer.count < Self.answerLimit else { throw RemoteError.garbled }
@@ -782,6 +848,7 @@ public actor Client: RemoteCalling, ThreadStream, ConsoleStream, SearchStream {
         guard self.wire === wire else { throw RemoteError.unreachable }
         buffer.append(data)
         received = .now
+        diagnostics?.received(data.count)
       }
     } onCancel: {
       wire.cancel()

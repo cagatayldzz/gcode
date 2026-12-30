@@ -21,12 +21,17 @@ struct MobileApp: App {
           RootView()
             .environment(session)
             .id(session.id)
-        } else {
+        } else if model.catalog.hosts.isEmpty {
           PairingView()
+        } else {
+          // Computers are saved and none is chosen, such as after the one in use was removed.
+          NavigationStack { ComputersView() }
         }
       }
       .environment(model)
       .preferredColorScheme(appearance.scheme)
+      // A launch straight into the foreground changes no phase.
+      .task { if phase != .background { model.network.start() } }
       .onChange(of: phase) {
         if phase != .active { model.keepNavigation() }
         if phase != .inactive { Task { await model.sceneChanged(toBackground: phase == .background) } }

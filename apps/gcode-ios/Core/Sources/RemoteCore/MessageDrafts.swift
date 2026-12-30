@@ -26,6 +26,11 @@ public struct MessageDraftStore: Sendable {
     try? Data(text.utf8).write(to: file, options: .atomic)
   }
 
+  /// Drops the messages of one computer.
+  public func removeAll(pin: String) {
+    try? FileManager.default.removeItem(at: root.appending(path: Self.name(pin), directoryHint: .isDirectory))
+  }
+
   private func url(_ thread: String, _ pin: String) -> URL {
     root.appending(path: Self.name(pin), directoryHint: .isDirectory).appending(path: Self.name(thread))
   }
@@ -82,6 +87,15 @@ public final class ComposerDrafts {
     let draft = ComposerDraft(thread: thread, pin: pin, store: store)
     open[[pin, thread]] = draft
     return draft
+  }
+
+  /// Removes the messages of one computer that is forgotten; those of the others stay.
+  public func remove(pin: String) {
+    for (key, draft) in open where key.first == pin {
+      draft.closed = true
+      open[key] = nil
+    }
+    store.removeAll(pin: pin)
   }
 
   /// Forgets what is held in memory, when the pairing is given up and its files are removed.

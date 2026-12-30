@@ -36,6 +36,8 @@ let draftsFolder = URL.applicationSupportDirectory.appending(path: "drafts", dir
   }
 
   func closeAll() {
+    // What was typed last is written before the editors go, for when this computer is used again.
+    entries.values.forEach { $0.editor.keep() }
     entries = [:]
   }
 }

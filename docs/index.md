@@ -85,5 +85,6 @@ Rendering is a pure function of state: **no state changes and no focus requests 
 - [Cost of inactive windows](./inactive-energy.md) — CPU, wakeups and energy of windows nobody is working in
 - [Distribution and launch](./distribution.md) — package managers, feedback, metrics decision, launch checklist
 - [Mobile access](./mobile.md) — the iPhone app and the door it comes through
+- [Mobile: saved computers and connections](./mobile-connections.md) — several pairings, diagnostics, the relay question
 - [Backup and restore](./backup.md) — back up, restore, move to a new machine, recover from a lost password
 - [Remote backup destinations](./backup-destinations.md) — why backups go to a folder, and what a remote would need

@@ -42,6 +42,11 @@ public struct DraftStore: Sendable {
     folder = root.appending(path: Self.name(pin), directoryHint: .isDirectory)
   }
 
+  /// Drops the drafts of this computer only.
+  public func removeAll() {
+    try? FileManager.default.removeItem(at: folder)
+  }
+
   /// Drops the drafts of every computer.
   public static func removeAll(in root: URL) {
     try? FileManager.default.removeItem(at: root)

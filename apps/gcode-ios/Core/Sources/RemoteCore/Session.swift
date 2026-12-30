@@ -16,6 +16,10 @@ public final class Session: Identifiable {
   public private(set) var outdated = false
   /// Whether it was because the computer no longer accepts the pairing, which only pairing again repairs.
   public private(set) var unpaired = false
+  /// Whether it was because another certificate answered than the paired computer's.
+  public private(set) var untrusted = false
+  /// The wait before the next look, longer while the computer stays away.
+  @ObservationIgnored private var looking = Backoff(base: .seconds(3))
   /// What the computer said of itself; nil before it was reached.
   public private(set) var host: HostInfo?
   /// Why the last thing the user did failed.
@@ -69,6 +73,18 @@ public final class Session: Identifiable {
     await client.dedicated()
   }
 
+  /// How long the screen that keeps the list current waits before it looks again.
+  public var pause: Duration { looking.failures == 0 ? looking.base : looking.delay }
+
+  /// What is known of the computer from this session; nil before the first look ended.
+  public var observation: HostObservation? {
+    if unpaired { return HostObservation(state: .unpaired) }
+    if outdated { return HostObservation(state: .outdated) }
+    if untrusted { return HostObservation(state: .untrusted) }
+    if problem != nil { return HostObservation(state: .unreachable) }
+    return host.map { HostObservation(state: .reachable, info: $0) }
+  }
+
   /// Looks at the list of conversations.
   public func refresh() async {
     guard !closed else { return }
@@ -81,9 +97,12 @@ public final class Session: Identifiable {
         overview = value
         overviewRevision = revision
       }
-      (problem, outdated, unpaired) = (nil, false, false)
+      (problem, outdated, unpaired, untrusted) = (nil, false, false, false)
+      looking.succeeded()
     } catch {
       note(error)
+      // A look cut short by leaving the screen says nothing about the computer.
+      if !Task.isCancelled { looking.failed() }
     }
     await greeted()
   }
@@ -94,7 +113,7 @@ public final class Session: Identifiable {
     do {
       let answer = try await client.call(.thread(thread), as: ThreadDetail.self, known: known)
       guard !closed else { return nil }
-      (problem, outdated, unpaired) = (nil, false, false)
+      (problem, outdated, unpaired, untrusted) = (nil, false, false, false)
       await greeted()
       guard !closed else { return nil }
       if case .value(let value, let revision) = answer { return (value, revision) }
@@ -115,6 +134,8 @@ public final class Session: Identifiable {
     settled: Duration = .seconds(5)
   ) async {
     var polls = false
+    // A short limit, since nothing else wakes a subscription when the computer comes back.
+    var absent = Backoff(base: retry, limit: .seconds(10))
     while !closed && !Task.isCancelled {
       if polls {
         await look(at: thread, into: feed)
@@ -132,7 +153,9 @@ public final class Session: Identifiable {
         note(error)
       }
       let held = since.map { $0.duration(to: .now) >= settled } ?? false
-      try? await Task.sleep(for: held ? soon : retry)
+      // Each failure in a row waits longer; a subscription that held starts over.
+      if held { absent.succeeded() } else { absent.failed() }
+      try? await Task.sleep(for: held ? soon : absent.delay)
     }
   }
 
@@ -150,7 +173,7 @@ public final class Session: Identifiable {
       guard !closed, !Task.isCancelled else { return }
       try feed.take(line)
       received()
-      (problem, outdated, unpaired) = (nil, false, false)
+      (problem, outdated, unpaired, untrusted) = (nil, false, false, false)
     }
   }
 
@@ -239,6 +262,7 @@ public final class Session: Identifiable {
     problem = error.localizedDescription
     if case RemoteError.incompatible = error { outdated = true } else { outdated = false }
     unpaired = error as? RemoteError == .unpaired
+    untrusted = error as? RemoteError == .untrusted
   }
 
   /// Keeps why something the user did failed.

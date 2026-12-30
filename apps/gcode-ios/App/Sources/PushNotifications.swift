@@ -89,6 +89,26 @@ final class PushController {
     }
   }
 
+  /// Moves push to another computer: the one left is told to stop, when it can be reached, and the Live Activity of its work
+  /// ends. The choice and Apple's token stay.
+  func move(from old: Pairing, to new: Pairing) {
+    guard enabled else { return }
+    let revocation = registrar.leave()
+    (pairing, status) = (new, .waitingForToken)
+    if let revocation {
+      Task {
+        let client = Client(pairing: old)
+        _ = try? await client.call(.push(revocation), as: Nothing.self, known: nil)
+        await client.close()
+      }
+    }
+    Task {
+      await endActivities()
+      // Unless yet another computer was chosen meanwhile.
+      if pairing == new { refresh(new) }
+    }
+  }
+
   /// Switches everything of push off. Giving up the token stops delivery even when the computer cannot be told.
   func disable(_ pairing: Pairing?) async {
     guard enabled else { return }

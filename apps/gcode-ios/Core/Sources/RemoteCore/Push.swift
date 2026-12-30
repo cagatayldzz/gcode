@@ -185,6 +185,17 @@ public final class PushRegistrar {
     }
   }
 
+  /// Ends the tie to the computer registered with and keeps the choice and the token, for moving to another computer. Returns
+  /// the revocation to send to the one left; nil when nothing was registered. The state changes before this returns, so that a
+  /// registration with the next computer cannot be undone by it.
+  public func leave() -> PushRequest? {
+    let device = state.device
+    (state.device, state.tag, state.computer) = ("", "", "")
+    activity = nil
+    keep()
+    return device.isEmpty ? nil : .revoke(device: device)
+  }
+
   /// Switches push off and tells the computer, when it can be reached. The caller also gives up the token with the system,
   /// which stops delivery when the computer cannot be told.
   public func disable(client: (any RemoteCalling)?) async {
