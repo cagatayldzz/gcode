@@ -32,6 +32,11 @@ impl EditorPanel {
       targets.contains(&real).then_some(real)
     })
   }
+
+  /// Whether a changed buffer is of a file below `folder`, which is given resolved.
+  pub(crate) fn unsaved_within(&self, folder: &std::path::Path) -> bool {
+    self.files.iter().filter(|(_, file)| file.dirty).any(|(path, _)| path.canonicalize().unwrap_or_else(|_| path.clone()).starts_with(folder))
+  }
 }
 
 /// A rename ready to preview: what each file would look like.

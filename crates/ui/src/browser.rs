@@ -21,6 +21,9 @@ use gpui_kit::{
 };
 use std::{path::PathBuf, rc::Rc};
 
+/// What a paired phone sees of a tab and does on its page.
+mod phone;
+
 /// Keeping the sign-ins of pages across restarts.
 #[cfg(target_os = "macos")]
 pub mod sign_ins;
@@ -821,6 +824,12 @@ mod native {
     /// Whether the view is on screen.
     pub fn shown(&self) -> bool {
       self.shown.get()
+    }
+
+    /// The number the system knows the view's window by, and where in that window the view is.
+    pub fn in_window(&self) -> (isize, Bounds<Pixels>) {
+      use wry::WebViewExtMacOS as _;
+      (self.web.ns_window().windowNumber(), self.at.get())
     }
 
     /// Scales the page.

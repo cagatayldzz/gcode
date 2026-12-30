@@ -40,6 +40,16 @@ pub(crate) fn job(method: &Method, cx: &App) -> Result<Job, String> {
   })
 }
 
+/// Runs other long repository work as one of the phones' tasks, so that only one works on a repository at a time.
+pub(crate) fn run_task(
+  task: &str,
+  root: &Path,
+  asked: String,
+  work: impl FnOnce() -> serde_json::Value + Send + 'static,
+) -> Result<serde_json::Value, String> {
+  TASKS.run(task, root, asked, work, STARTED)
+}
+
 /// The work that starts a task, with what it needs from the window that lists the folder.
 fn run(place: &Place, task: String, action: GitAction, cx: &App) -> Result<Job, String> {
   let root = root(place, cx)?;

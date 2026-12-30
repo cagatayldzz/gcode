@@ -124,6 +124,11 @@ pub enum RepositoryAction {
   },
   /// Continues, skips a commit of, or aborts the operation that `token` names.
   Step { token: String, step: Step },
+  /// Stashes, tags, patches, recovery, bisect and status. The application answers these itself.
+  Maintenance {
+    #[serde(flatten)]
+    request: crate::Maintenance,
+  },
 }
 
 // Telling requests apart for the application.
@@ -380,7 +385,8 @@ pub fn repository(root: &Path, action: &RepositoryAction, bookmarks: &[String]) 
     RepositoryAction::Search { query, content } => search(root, query, *content),
     RepositoryAction::Commit { commit: id } => commit(root, id, bookmarks),
     // Kept with the application's projects, which only it can write.
-    RepositoryAction::Bookmark { .. } => Err("This request is not answered here.".into()),
+    // Maintenance needs the place of the phone's uploads and runs its long work as tasks.
+    RepositoryAction::Bookmark { .. } | RepositoryAction::Maintenance { .. } => Err("This request is not answered here.".into()),
     RepositoryAction::Branches => branches(root),
     RepositoryAction::Create { name, carry } => {
       ws_git::create_branch_with(root, name, changes(*carry))?;

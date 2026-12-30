@@ -19,6 +19,8 @@ doctest = false
 [dependencies]
 base64 = "0.23.1"
 futures.workspace = true
+# Cuts a browser page out of the picture of its window and encodes it.
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
 rcgen = { version = "0.14.12", default-features = false, features = ["crypto", "ring"] }
 ring = "0.17.14"
 rustls = { version = "0.23.49", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
@@ -38,8 +40,6 @@ ws-terminal.workspace = true
 ws-tracker.workspace = true
 
 [dev-dependencies]
-# Makes and reads the pictures of the device tests.
-image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
 tempfile = "3.27.0"
 
 # Stands in for a language server in the language tests.

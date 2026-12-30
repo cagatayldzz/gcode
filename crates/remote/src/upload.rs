@@ -157,6 +157,17 @@ pub fn append_upload(folder: &Path, upload: &str, offset: u64, data: &str) -> Re
   Ok(json!({ "offset": end }))
 }
 
+/// The bytes of an upload that arrived whole, for a request that reads it without claiming it for a message.
+pub(crate) fn upload_data(folder: &Path, upload: &str) -> Result<PathBuf, String> {
+  let slot = slot(folder, upload)?;
+  let _lock = locked();
+  let (size, _) = meta(&slot).ok_or("The file is no longer on the computer. Pick it again.")?;
+  if arrived(&slot) != size {
+    return Err("The file has not arrived whole yet.".to_string());
+  }
+  Ok(slot.join(DATA))
+}
+
 /// Removes an upload. One that is gone already is fine.
 pub fn cancel_upload(folder: &Path, upload: &str) -> Result<Value, String> {
   let slot = slot(folder, upload)?;

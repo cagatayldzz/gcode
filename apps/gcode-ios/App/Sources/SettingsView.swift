@@ -16,9 +16,8 @@ struct SettingsView: View {
 
   /// The state of the connection in a few words. A refused pairing is told apart from a computer that does not answer.
   private var status: String {
-    if session.problem == nil { return "Connected" }
-    if session.unpaired { return "Pair again" }
-    return session.outdated ? "Update needed" : "Not reachable"
+    guard let observation = session.observation, observation.state != .reachable else { return "Connected" }
+    return observation.state.title
   }
 
   var body: some View {
@@ -44,6 +43,9 @@ struct SettingsView: View {
           }
         }
         Section("Computer") {
+          LabeledContent("Name", value: model.catalog.current?.title ?? "")
+          NavigationLink("Computers") { ComputersView() }
+          NavigationLink("Connection diagnostics") { ConnectionDiagnosticsView(computer: session.pairing.pin) }
           ForEach(session.pairing.hosts, id: \.self) { Text($0) }
           LabeledContent("Port", value: String(session.pairing.port))
         }
@@ -54,8 +56,9 @@ struct SettingsView: View {
         }
         notifications
         PushSettingsSection()
+        DictationSettingsSection()
         Section {
-          Button("Unpair", role: .destructive) { confirming = true }
+          Button("Remove this computer", role: .destructive) { confirming = true }
         }
       }
       .navigationTitle("Settings")
@@ -67,11 +70,14 @@ struct SettingsView: View {
       }
       .preferredColorScheme(appearance.scheme)
       .task { allowed = await model.notificationsAllowed() }
-      .confirmationDialog("Unpair this computer?", isPresented: $confirming, titleVisibility: .visible) {
-        Button("Unpair", role: .destructive) {
+      .confirmationDialog("Remove this computer?", isPresented: $confirming, titleVisibility: .visible) {
+        Button("Remove", role: .destructive) {
+          let computer = session.pairing.pin
           dismiss()
-          model.unpair()
+          model.remove(computer)
         }
+      } message: {
+        Text("Its pairing and the drafts kept for it are deleted from this phone.")
       }
     }
   }

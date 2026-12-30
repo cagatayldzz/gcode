@@ -29,6 +29,10 @@ pub use message::check_conventional;
 mod policy;
 pub use policy::{hooks, set_hook_enabled, set_signing, signing, Hook, Signing, SigningFormat};
 
+// State names and recovery steps for maintenance done from another device.
+mod maintenance;
+pub use maintenance::{create_branch_at, git_directory, is_trusted_repository, require_no_operation, tag_id, worktree_state};
+
 // Listing and updating submodules.
 mod submodules;
 pub use submodules::{submodules, update_submodules, SubmoduleInfo, SubmoduleState};

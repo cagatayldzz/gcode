@@ -53,6 +53,8 @@ gpui-kit-assets.workspace = true
 futures.workspace = true
 serde = { version = "1", features = ["derive"] }
 serde_json.workspace = true
+# Encodes the pictures of a browser page that a paired phone is sent.
+base64 = "0.23.1"
 gltf = { version = "1.4.1", default-features = false, features = ["utils"] }
 glam = "0.34.4"
 image = { version = "0.25.10", default-features = false, features = ["bmp", "jpeg", "png", "tiff"] }
@@ -102,7 +104,6 @@ objc2-app-kit = { version = "0.3.2", default-features = false, features = [
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSData", "NSError", "NSFileManager", "NSGeometry", "NSString", "NSURL"] }
 
 [dev-dependencies]
-base64 = "0.23.1"
 proptest = "1.12"
 # Counts the allocations of the measurement of the list of messages.
 stats_alloc = "0.1.10"

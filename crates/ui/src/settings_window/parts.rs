@@ -43,6 +43,7 @@ pub(super) enum Part {
   MobileTerminals,
   MobileFolders,
   MobilePreviews,
+  MobileBrowser,
   /// A page that is a single block of its own.
   Whole(Page),
 }
@@ -78,6 +79,7 @@ impl Part {
       Self::MobileTerminals => "mobileTerminals",
       Self::MobileFolders => "mobileFolders",
       Self::MobilePreviews => "mobilePreviews",
+      Self::MobileBrowser => "mobileBrowser",
       Self::Links | Self::Experimental | Self::ComputerState | Self::AppSnap | Self::MobileAccess | Self::Whole(_) => return None,
     };
     Some(tr(key))
@@ -115,7 +117,7 @@ impl SettingsWindow {
       Page::AppSnap => vec![Part::AppSnap, Part::AppSnapPermissions],
       // The rest of the page appears once there is a code to pair with.
       Page::Mobile if cx.try_global::<crate::remote::RemoteAccess>().and_then(crate::remote::RemoteAccess::pairing).is_some() => {
-        vec![Part::MobileAccess, Part::MobilePair, Part::MobileTerminals, Part::MobileFolders, Part::MobilePreviews]
+        vec![Part::MobileAccess, Part::MobilePair, Part::MobileTerminals, Part::MobileFolders, Part::MobilePreviews, Part::MobileBrowser]
       }
       Page::Mobile => vec![Part::MobileAccess],
       _ => vec![Part::Whole(page)],
@@ -167,6 +169,7 @@ impl SettingsWindow {
       Part::MobileTerminals => self.phone_terminals(cx).into_any_element(),
       Part::MobileFolders => self.project_folders(cx).into_any_element(),
       Part::MobilePreviews => self.shared_servers(cx).into_any_element(),
+      Part::MobileBrowser => self.shared_tabs(cx).into_any_element(),
       Part::Whole(page) => self.whole_page(page, window, cx),
     }
   }

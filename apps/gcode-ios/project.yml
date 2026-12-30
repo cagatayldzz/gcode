@@ -48,6 +48,8 @@ targets:
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
         NSCameraUsageDescription: The camera scans the pairing code shown on your computer and takes photos you attach to messages.
+        NSMicrophoneUsageDescription: The microphone records only while you dictate a message. The audio is recognised on this phone and not kept.
+        NSSpeechRecognitionUsageDescription: Your dictation is turned into text on this phone, for you to correct before you add it to a message.
         NSLocalNetworkUsageDescription: The app talks to your paired computer on the local network.
         CFBundleURLTypes:
           - CFBundleURLName: ${MOBILE_BUNDLE_ID}

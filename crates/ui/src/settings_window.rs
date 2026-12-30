@@ -47,6 +47,8 @@ mod layout;
 mod library;
 pub(crate) mod look;
 mod mobile;
+// The browser tabs a phone may be given, one switch each.
+mod mobile_browser;
 mod models;
 mod nav;
 mod parts;
@@ -410,6 +412,7 @@ impl SettingsWindow {
     // The servers that can be shared with a phone are looked for when the page is opened.
     if page == Page::Mobile {
       cx.defer(crate::remote_previews::look);
+      cx.defer(crate::remote_browser::look);
     }
     if page == Page::Usage {
       // The window may be the one asking for this page, and then it can only be asked back once it is done.

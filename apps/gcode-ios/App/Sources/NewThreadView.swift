@@ -13,6 +13,8 @@ struct NewThreadView: View {
   @Environment(\.dismiss) private var dismiss
   @State private var project = ""
   @State private var text = ""
+  /// What is selected in that field, which dictated words replace.
+  @State private var selection: Range<Int>?
   @State private var sending = false
   /// What the picked project can be started with; nil until it is read, and on a computer that does not tell.
   @State private var options: StartOptions?
@@ -24,11 +26,16 @@ struct NewThreadView: View {
   var body: some View {
     NavigationStack {
       Form {
+        // With several computers, which one will do the work is said before anything is started.
+        if model.catalog.hosts.count > 1, let computer = model.catalog.current?.title {
+          LabeledContent("Runs on", value: computer)
+        }
         Picker("Project", selection: $project) {
           ForEach(session.overview?.projects ?? []) { Text($0.name).tag($0.path) }
         }
-        TextField("What should be done?", text: $text, axis: .vertical)
+        PromptField(title: "What should be done?", text: $text, selection: $selection)
           .lineLimit(4...12)
+        DictationButton(text: $text, selection: selection)
         if session.supports(.submit) && !project.isEmpty {
           Section("Attachments") {
             AttachmentList(place: .project(project))
