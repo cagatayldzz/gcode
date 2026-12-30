@@ -14,7 +14,7 @@ use gpui_kit::{
   },
   *,
 };
-use ws_hosting::{Accounts, NewPullRequest, PullRequest};
+use ws_hosting::{Accounts, NewPullRequest, Provider, PullRequest, RepoRef};
 
 /// What the form tells the window: the pull request was opened, or the service refused the token.
 pub(crate) enum PullRequestEvent {
@@ -36,6 +36,10 @@ pub(crate) struct PullRequestForm {
   title: Entity<InputState>,
   description: Entity<TextareaState>,
   target: Entity<InputState>,
+  /// The number of the issue or work item to link; may stay empty.
+  work_item: Entity<InputState>,
+  /// Whether the repository is on Azure DevOps, which calls that a work item.
+  azure: bool,
   draft: bool,
   busy: bool,
   error: Option<SharedString>,
@@ -52,6 +56,11 @@ pub(crate) struct PullRequestTarget {
   pub unpushed: usize,
   pub published: bool,
   pub suggested_title: String,
+  pub suggested_description: String,
+  /// The branch the request should go into; the repository's default one when not given.
+  pub base: Option<String>,
+  /// The issue or work item the field starts with.
+  pub work_item: Option<u64>,
   /// The transcripts of the conversations whose work is on the branch; the request closes the issues they were started from.
   pub conversations: Vec<Vec<ws_conversation::Item>>,
 }
@@ -65,8 +74,15 @@ impl PullRequestForm {
   /// Initialize request fields and the repository target selected by the workspace.
   pub fn new(accounts: Accounts, target: PullRequestTarget, window: &mut Window, cx: &mut Context<Self>) -> Self {
     let title = cx.new(|cx| InputState::new(window, cx).placeholder(tr("commonTitleRequired")).default_value(target.suggested_title.clone()));
-    let description = cx.new(|cx| TextareaState::new(window, cx).placeholder(tr("commonDescription")));
-    let base = cx.new(|cx| InputState::new(window, cx).placeholder(tr("prLoadingDefaultBranch")));
+    let description =
+      cx.new(|cx| TextareaState::new(window, cx).placeholder(tr("commonDescription")).default_value(target.suggested_description.clone()));
+    let base =
+      cx.new(|cx| InputState::new(window, cx).placeholder(tr("prLoadingDefaultBranch")).default_value(target.base.clone().unwrap_or_default()));
+    let number = target.work_item.map(|number| number.to_string()).unwrap_or_default();
+    let work_item = cx.new(|cx| InputState::new(window, cx).placeholder(tr("prNumberOptional")).default_value(number));
+    // Which service it is only chooses the field's caption, and is read from the address so that the dialog opens at once.
+    let azure =
+      accounts.items.iter().any(|account| account.provider == Provider::AzureDevOps && RepoRef::for_account(account, &target.remote_url).is_some());
     let this = Self {
       remote_url: target.remote_url.clone(),
       accounts: accounts.clone(),
@@ -76,6 +92,8 @@ impl PullRequestForm {
       title,
       description,
       target: base,
+      work_item,
+      azure,
       draft: false,
       busy: false,
       error: None,
@@ -141,8 +159,16 @@ impl PullRequestForm {
       cx.notify();
       return;
     }
-    let mut new =
-      NewPullRequest { title, description: self.description.read(cx).value().to_string(), source: self.source.clone(), target, draft: self.draft };
+    // A number copied from the service may carry its `#`.
+    let written = self.work_item.read(cx).value().trim().trim_start_matches('#').to_string();
+    let work_item = written.parse::<u64>().ok().filter(|number| *number > 0);
+    if !written.is_empty() && work_item.is_none() {
+      self.error = Some(tr("prEnterNumberOnly").into());
+      cx.notify();
+      return;
+    }
+    let description = self.description.read(cx).value().to_string();
+    let mut new = NewPullRequest { title, description, source: self.source.clone(), target, draft: self.draft, work_item };
     let (accounts, url, conversations) = (self.accounts.clone(), self.remote_url.clone(), self.conversations.clone());
     self.busy = true;
     self.error = None;
@@ -201,6 +227,10 @@ impl Render for PullRequestForm {
       .child(field(tr("commonTitle"), crate::components::soft_input(&self.title, cx).into_any_element()))
       .child(field(tr("commonDescription"), crate::components::soft_textarea(&self.description, cx).h(px(110.)).into_any_element()))
       .child(field(tr("prTargetBranch"), crate::components::soft_input(&self.target, cx).into_any_element()))
+      .child(field(
+        if self.azure { tr("prWorkItem") } else { tr("inboxIssue") },
+        crate::components::soft_input(&self.work_item, cx).into_any_element(),
+      ))
       .child(h_flex().gap_2().items_center().child(Label::new(tr("prOpenDraft")).flex_1()).child(
         Switch::new("pull-request-draft").accessibility_label(tr("prDraftPullRequest")).checked(self.draft).on_change(cx.listener(
           |this, checked: &bool, _, cx| {

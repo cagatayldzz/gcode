@@ -11,7 +11,9 @@ use crate::{
   agent_accounts::Key,
   assistants::{enabled, Assistant},
   chat::Chat,
+  components::usage_meter,
   strings::trf,
+  theme::{colors, FONT_SIZE_SM},
 };
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -28,7 +30,17 @@ struct LimitAlert;
 /// Where the stopped conversations can move to.
 struct Target {
   key: Key,
-  label: String,
+  title: String,
+  /// The share of its 5-hour limit already used, when the account has said.
+  used: Option<f64>,
+}
+
+/// What the question says above its choices.
+struct Question {
+  title: SharedString,
+  detail: SharedString,
+  /// Labels the choice that moves nothing.
+  stay: &'static str,
 }
 
 // Watching the chosen account and acting on the user's choice.
@@ -62,12 +74,19 @@ impl Workspace {
       .filter(|chat| chat.update(cx, |chat, cx| chat.pause_for_limit(cx)))
       .count();
     let percent = (used * 100.).round();
-    let message = trf("limitAlertMessage", &[&self.account_title(&key, cx), &percent, &stopped]);
+    let account = self.account_title(&key, cx);
+    // The system's banner has no title of ours, so it gets the whole sentence.
+    let message = trf("limitAlertMessage", &[&account, &percent, &stopped]);
     // The warning is about the account, not one conversation, and comes once per filling up already.
     if !window.is_window_active() {
-      notify_system(format!("limit/{}", account_slug(&key)), message.clone(), cx);
+      notify_system(format!("limit/{}", account_slug(&key)), message, cx);
     }
-    self.ask_about_limit(key, message.into(), "limitAlertContinue", window, cx);
+    let question = Question {
+      title: trf("limitAlertUsedTitle", &[&percent]).into(),
+      detail: trf("limitAlertStopped", &[&account, &stopped]).into(),
+      stay: "limitAlertContinue",
+    };
+    self.ask_about_limit(key, question, window, cx);
   }
 
   /// A turn of `chat` ended on a used up limit: asks where its unfinished work goes on. Every such turn asks in the window, also
@@ -86,24 +105,31 @@ impl Workspace {
         chat.waits_for_limit() && chat.conversation.assistant == key.0 && chat.conversation.account == key.1
       })
       .count();
-    let message = trf("limitAlertReached", &[&self.account_title(&key, cx), &waiting]);
+    let account = self.account_title(&key, cx);
     if !window.is_window_active() {
       let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_secs());
       if self.limit_quiet.announce(key.clone(), resets_at, now) {
-        notify_system(tag, message.clone(), cx);
+        notify_system(tag, trf("limitAlertReached", &[&account, &waiting]), cx);
       }
     }
-    self.ask_about_limit(key, message.into(), "limitAlertRetry", window, cx);
+    let question = Question {
+      title: tr("limitAlertReachedTitle").into(),
+      detail: trf("limitAlertUnfinished", &[&account, &waiting]).into(),
+      stay: "limitAlertRetry",
+    };
+    self.ask_about_limit(key, question, window, cx);
   }
 
-  /// Shows the question about `key`, in place of an earlier one about it. `stay` labels the choice that moves nothing.
-  fn ask_about_limit(&mut self, key: Key, message: SharedString, stay: &'static str, window: &mut Window, cx: &mut Context<Self>) {
+  /// Shows the question about `key`, in place of an earlier one about it.
+  fn ask_about_limit(&mut self, key: Key, question: Question, window: &mut Window, cx: &mut Context<Self>) {
     // The choices are shown with their names and figures.
     self.read_account_names(cx);
     self.refresh_usage(cx);
     let workspace = cx.entity();
     let id = SharedString::from(account_slug(&key));
-    let notification = Notification::warning(message)
+    let stay = question.stay;
+    let notification = Notification::warning(question.detail)
+      .title(question.title)
       .id1::<LimitAlert>(id)
       // It waits for an answer.
       .autohide(false)
@@ -148,8 +174,7 @@ impl Workspace {
             return None;
           }
           let title = self.account_title(&key, cx);
-          let label = used.map_or_else(|| title.clone(), |used| format!("{title} ({}%)", (used * 100.).round()));
-          Some(Target { key, label })
+          Some(Target { key, title, used })
         })
         .collect()
     };
@@ -177,25 +202,36 @@ fn account_slug(key: &Key) -> String {
   format!("{}/{}", key.0, key.1.as_deref().unwrap_or_default())
 }
 
-/// The buttons of the question: one for each account to move to, and one to stay.
+/// The choices of the question: a row for each account to move to, showing how much room it has, and a quiet one to stay.
 fn limit_choices(workspace: &Entity<Workspace>, targets: Vec<Target>, stay: &str, cx: &mut Context<Notification>) -> Div {
-  let mut buttons = Vec::new();
+  // Choosing answers the warning, so it goes away with the choice.
+  let choose = |button: Button, target: Option<Key>, cx: &mut Context<Notification>| {
+    let workspace = workspace.clone();
+    button.cursor_pointer().on_click(cx.listener(move |note, _, window, cx| {
+      workspace.update(cx, |this, cx| this.go_on_after_limit(target.clone(), window, cx));
+      note.dismiss(window, cx);
+    }))
+  };
+  // The rows need a heading only when there is somewhere to move to.
+  let heading = (!targets.is_empty()).then(|| div().text_size(FONT_SIZE_SM).text_color(colors(cx).text_secondary).child(tr("limitAlertSwitchTo")));
+  let mut rows = Vec::new();
   for target in targets {
-    let id = SharedString::from(format!("limit-switch-{}-{}", target.key.0, target.key.1.as_deref().unwrap_or("builtin")));
-    let button = Button::new(id).small().primary().label(trf("limitAlertSwitch", &[&target.label]));
-    buttons.push((button, Some(target.key)));
+    let slug = account_slug(&target.key);
+    // A bar says at a glance how much room is left; without a figure the name stands alone.
+    let body = match target.used {
+      Some(used) => usage_meter(format!("limit-usage-{slug}").into(), target.title.clone(), used, None, cx),
+      None => div().truncate().text_size(FONT_SIZE_SM).child(target.title.clone()),
+    };
+    // The row is as tall as its two lines, not as a one-line button.
+    let button = Button::new(SharedString::from(format!("limit-switch-{slug}")))
+      .outline()
+      .w_full()
+      .h_auto()
+      .py_2()
+      .accessibility_label(trf("limitAlertSwitch", &[&target.title]))
+      .child(body.w_full());
+    rows.push(choose(button, Some(target.key), cx));
   }
-  buttons.push((Button::new("limit-continue").small().outline().label(tr(stay)), None));
-  let buttons: Vec<Button> = buttons
-    .into_iter()
-    .map(|(button, target)| {
-      let workspace = workspace.clone();
-      // Choosing answers the warning, so it goes away with the choice.
-      button.cursor_pointer().on_click(cx.listener(move |note, _, window, cx| {
-        workspace.update(cx, |this, cx| this.go_on_after_limit(target.clone(), window, cx));
-        note.dismiss(window, cx);
-      }))
-    })
-    .collect();
-  v_flex().pt_2().gap_1().children(buttons)
+  let stay = Button::new("limit-continue").small().ghost().label(tr(stay));
+  v_flex().pt_3().gap_2().children(heading).children(rows).child(h_flex().justify_end().child(choose(stay, None, cx)))
 }

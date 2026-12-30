@@ -960,8 +960,10 @@ pub(crate) fn choice_menu(id: &'static str, labels: Vec<SharedString>, chosen: u
 }
 
 /// How much of a limit is used: the name and the share over a bar that warns as it fills, with when it starts again under it.
-pub(crate) fn usage_meter(id: SharedString, title: &'static str, used: f64, note: Option<String>, cx: &App) -> Div {
+pub(crate) fn usage_meter(id: SharedString, title: impl Into<SharedString>, used: f64, note: Option<String>, cx: &App) -> Div {
   let palette = colors(cx);
+  // The title is shown and also names the bar, so it is kept to be used twice.
+  let title: SharedString = title.into();
   let share = used.clamp(0., 1.) as f32;
   let tint = match share {
     share if share >= 0.85 => cx.theme().danger,
@@ -976,7 +978,7 @@ pub(crate) fn usage_meter(id: SharedString, title: &'static str, used: f64, note
         .justify_between()
         .gap_2()
         .text_size(FONT_SIZE_SM)
-        .child(div().text_color(palette.text_secondary).child(title))
+        .child(div().min_w_0().truncate().text_color(palette.text_secondary).child(title.clone()))
         .child(div().font_weight(FontWeight::SEMIBOLD).child(format!("{}%", (used * 100.).round()))),
     )
     .child(Progress::new(id).small().color(tint).value(share * 100.).accessibility_label(title))

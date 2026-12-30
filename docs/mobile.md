@@ -385,7 +385,7 @@ line; a subscription (below) has a connection of its own:
 ```
 
 Methods: `automations`, `save_automation`, `switch_automation`, `run_automation`, `overview`, `thread`, `watch`, `send`, `start`, `start_options`, `input`, `answer`, `reply`, `stop`, `folder`, `file`, `git`, `terminals`, `screen`, `previews`, `tunnel`, `attach`, `devices`, `device`, `frame`, `touch`, `language`, `apply_edit`, `search`, `replace_preview`, `replace`, `plan_change`, `change_file`, `threads`, `entries`, `tool_output`, `organize`, `find_threads`, `lineage`, `edit_queued`, `cancel_queued`, `regenerate`, `branch`, `repository`, `git_status`, `git_diff`, `git_stage`, `git_run`, `git_task`, `shells`, `open_shell`, `close_shell`, `shell_input`, `console`, `upload_begin`, `upload_chunk`, `upload_cancel`, `submit`, `repositories`, `issues`, `issue`, `create_issue`, `edit_issue`, `comment_issue`, `set_issue_state`, `push_register`, `push_revoke`, `push_event`, `usage`,
-`tasks`, `worktrees`, `task_review`, `task_merge`, `settings` (`crates/remote/src/protocol.rs`, and `apps/gcode-ios/Core` for the other end). The list of conversations is asked for
+`tasks`, `worktrees`, `task_review`, `task_merge`, `work`, `settings` (`crates/remote/src/protocol.rs`, and `apps/gcode-ios/Core` for the other end). The list of conversations is asked for
 again every three seconds while the app is in front; an
 unchanged answer costs a few bytes. Connections, line length, waiting times and requests in flight are limited (`server.rs`).
 
@@ -542,8 +542,32 @@ own: the lines are its conversations.
   trusted project, with nothing left uncommitted and no job under way, at the reviewed commit. Failed checks and conflicts are
   told on the phone; a merge asked for from a phone never has an assistant fix them by itself.
 - Not there: the app makes and removes no worktrees, so there is no launch into a new one (a linked worktree made elsewhere and
-  opened as a project takes `start`); assistants' conversations cannot be paused; there is no token or cost budget; committing and
-  opening the pull request stay on the computer.
+  opened as a project takes `start`); assistants' conversations cannot be paused; there is no token or cost budget.
+
+## Approving work
+
+**Review work** (in a conversation's menu, under its changed files and on its line of parallel work) shows what approving would
+commit, on which branch and into which base, and each file's patch: the same plan the desktop's dialog makes, so only the
+conversation's own changes are offered. A file that may hold a key or password starts unticked. **Commit, push and open pull
+request** never merges; merging is the separate confirmation of [Parallel work](#parallel-work), behind its switch.
+
+| `work` with `action` | Does |
+| --- | --- |
+| `review` with `branch`, `file` | the step that is next (`publish`, `open_pull_request`, `merge` or `none`), files, commits waiting for a push, the messages files can be restored to, why the latest attempt failed and the `revision` |
+| `approve` with `revision`, `files` | commits the chosen files, pushes and opens the pull request, leaving out what is done; it answers when the work is under way |
+| `restore_preview`, `restore` with `at` | the files a restore would change with their patches, and the restore of exactly those |
+| `recover` with `recovery` | gives back what a restore replaced; only the conversation's own recovery points |
+| `discard_preview`, `discard` | what would be removed, and its removal; the remote branch and pull request only when named |
+
+- Every change names the `revision` of what was on screen: the content of the files, HEAD and the branch. When any of them moved,
+  nothing is done. An approval is compared again by the commit itself, since other conversations share the folder.
+- A push or pull request that fails keeps the commit; the next review offers only what is left. A failed restore says which files
+  stay changed and can put the earlier ones back.
+- Restore and discard change only the listed files; other edits in the folder stay. A restore of more than 200 files cannot be
+  reviewed in full and is done on the computer.
+- Nothing is changed while the conversation works, waits for an answer, is open in two places, has a job on its branch or belongs
+  to a project that is not trusted. Like [staging and publishing](#staging-and-publishing), it needs no switch.
+- The work is the desktop's own (`ws_ui`, `remote_work.rs` and `workspace/work_branches/remote.rs`, `discard_work/remote.rs`).
 
 ## Approvals
 
