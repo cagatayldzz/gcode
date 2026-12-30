@@ -11842,19 +11842,18 @@ dependencies = [
 name = "ws-spotify"
 version = "0.1.0"
 dependencies = [
- "ws-extensions",
-]
-
-[[package]]
-name = "ws-spotify-client"
-version = "0.1.0"
-dependencies = [
  "base64 0.23.1",
+ "futures",
  "getrandom 0.3.4",
+ "gpui-kit",
  "serde",
  "serde_json",
  "sha2",
  "ureq",
+ "wry",
+ "ws-activity",
+ "ws-extensions",
+ "ws-product",
 ]
 
 [[package]]
@@ -11959,7 +11958,7 @@ dependencies = [
  "ws-remote",
  "ws-runtime",
  "ws-simulations",
- "ws-spotify-client",
+ "ws-spotify",
  "ws-storage",
  "ws-terminal",
  "ws-tracker",

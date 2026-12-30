@@ -1,22 +1,21 @@
 //! One list on the right side: the liked songs, a playlist, an album or a show, with what plays it and its tracks.
 
 use super::{Kind, Read, Section, SpotifyPage};
+use crate::client::Entry;
 use crate::{
-  spotify::view::{clock, control},
-  strings::{tr, trf},
-  theme::{colors, FONT_SIZE_SM},
+  player::view::{clock, control},
+  shell::{look, tr, trf},
 };
 use gpui_kit::{
   component::{button::ButtonVariants as _, h_flex, spinner::Spinner, v_flex},
   *,
 };
 use std::sync::Arc;
-use ws_spotify_client::Entry;
 
 impl SpotifyPage {
   /// The list's picture, name and play button, then its tracks.
   pub(super) fn list(&self, cx: &mut Context<Self>) -> Div {
-    let palette = colors(cx);
+    let palette = look(cx);
     let entry = match &self.section {
       Section::Open(entry) => Some(entry.clone()),
       _ => None,
@@ -65,7 +64,7 @@ impl SpotifyPage {
             .hover(|row| row.bg(palette.hover))
             .child(div().flex_1().min_w_0().truncate().child(track.name.clone()))
             .child(div().flex_1().min_w_0().truncate().text_color(palette.text_secondary).child(track.detail.clone()))
-            .child(div().flex_none().text_size(FONT_SIZE_SM).text_color(palette.text_secondary).child(clock(track.duration_ms)))
+            .child(div().flex_none().text_size(palette.small_text).text_color(palette.text_secondary).child(clock(track.duration_ms)))
             .on_click(cx.listener(move |this, _, _, cx| match &context {
               Some(context) => {
                 let (context, uri) = (context.clone(), uri.clone());

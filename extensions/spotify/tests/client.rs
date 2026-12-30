@@ -1,6 +1,6 @@
 //! Links, the sign-in, the page server and the messages of the player, without reaching Spotify.
 
-use ws_spotify_client::{
+use ws_spotify::client::{
   answer, authorize_url, code_from_request, entries, history, is_client_id, lacks_permission, spotify_link, web_address, Message, Pkce, Repeat,
 };
 

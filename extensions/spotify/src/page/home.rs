@@ -1,10 +1,10 @@
 //! The home: shortcuts to the lists, then rows of covers made from what the account played, saved and follows.
 
 use super::{library::by_recency, Kind, Lists, Section, SpotifyPage};
+use crate::client::Entry;
 use crate::{
-  spotify::view::control,
-  strings::tr,
-  theme::{colors, FONT_SIZE_SM},
+  player::view::control,
+  shell::{look, scrolling_row, tr},
 };
 use gpui_kit::{
   component::{
@@ -15,7 +15,6 @@ use gpui_kit::{
   *,
 };
 use std::sync::Arc;
-use ws_spotify_client::Entry;
 
 /// How many shortcuts stand at the top, the liked songs included.
 const SHORTCUTS: usize = 8;
@@ -64,7 +63,7 @@ impl SpotifyPage {
 
   /// A shortcut: a small cover beside a name.
   fn shortcut(&self, entry: &Entry, cover: Div, section: Section, play: Option<String>, cx: &mut Context<Self>) -> AnyElement {
-    let palette = colors(cx);
+    let palette = look(cx);
     let group = SharedString::from(format!("spotify-tile-{}", entry.uri));
     h_flex()
       .id(group.clone())
@@ -104,7 +103,7 @@ impl SpotifyPage {
 
   /// One cover with its name and detail. A track plays its row from itself, an artist plays, and the rest open.
   fn card(&self, row: &str, all: &Arc<[Entry]>, index: usize, cx: &mut Context<Self>) -> AnyElement {
-    let palette = colors(cx);
+    let palette = look(cx);
     let entry = &all[index];
     let kind = Kind::of(&entry.uri);
     let group = SharedString::from(format!("spotify-{row}-{}", entry.uri));
@@ -125,7 +124,7 @@ impl SpotifyPage {
       .hover(|card| card.bg(palette.hover))
       .child(cover)
       .child(div().truncate().font_weight(FontWeight::SEMIBOLD).child(entry.name.clone()))
-      .child(div().truncate().text_size(FONT_SIZE_SM).text_color(palette.text_secondary).child(entry.detail.clone()))
+      .child(div().truncate().text_size(palette.small_text).text_color(palette.text_secondary).child(entry.detail.clone()))
       .on_click(cx.listener(move |this, _, _, cx| match kind {
         Kind::Track => this.play_tracks(&all, index, cx),
         Kind::Artist => this.play_uri(all[index].uri.clone(), cx),
@@ -140,14 +139,14 @@ impl SpotifyPage {
       return None;
     }
     let id: SharedString = id.into();
-    let muted = colors(cx).text_secondary;
+    let muted = look(cx).text_secondary;
     let expanded = self.expanded.contains(&id);
     let all: Arc<[Entry]> = entries.into();
     let cards: Vec<AnyElement> = (0..all.len()).map(|index| self.card(&id, &all, index, cx)).collect();
     let heading = v_flex()
       .flex_1()
       .min_w_0()
-      .children(caption.map(|caption| div().text_size(FONT_SIZE_SM).text_color(muted).child(caption.to_string())))
+      .children(caption.map(|caption| div().text_size(look(cx).small_text).text_color(muted).child(caption.to_string())))
       .child(div().truncate().text_xl().font_weight(FontWeight::BOLD).child(title.to_string()));
     let toggle = (entries.len() > ONE_LINE).then(|| {
       let label = if expanded { tr("turnsShowFewerSteps") } else { tr("spotifyShowAll") };
@@ -193,7 +192,7 @@ impl SpotifyPage {
       let shows = self.shelf("shows", None, tr("spotifyShows"), &lists.shows, cx);
       // Asked for alone, an empty row says so instead of leaving the page blank.
       if shows.is_none() && !music {
-        rows.push(div().px_2().text_color(colors(cx).text_secondary).child(tr("spotifyEmptyList").to_string()));
+        rows.push(div().px_2().text_color(look(cx).text_secondary).child(tr("spotifyEmptyList").to_string()));
       }
       rows.extend(shows);
     }
@@ -202,7 +201,7 @@ impl SpotifyPage {
 
   /// The right side: what stays over the content, then the content that scrolls.
   pub(super) fn content_panel(&self, content: Div, cx: &mut Context<Self>) -> Div {
-    let header = h_flex().flex_none().gap_2().px_4().py_2().items_center().rounded_t_lg().bg(crate::theme::surface(colors(cx).rail, cx));
+    let header = h_flex().flex_none().gap_2().px_4().py_2().items_center().rounded_t_lg().bg(look(cx).rail_surface);
     let header = match self.section {
       Section::Home => header.child(self.home_chips(cx)),
       _ => header.child(
@@ -215,6 +214,6 @@ impl SpotifyPage {
       .min_w_0()
       .h_full()
       .child(header)
-      .child(crate::components::scrolling_row(content, &self.content_scroll, "spotify-content-scrollbar", cx).rounded_b_lg())
+      .child(scrolling_row(content, &self.content_scroll, "spotify-content-scrollbar", cx).rounded_b_lg())
   }
 }

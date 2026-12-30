@@ -74,7 +74,7 @@ mod other {
   impl View {
     /// Says that there is no player here.
     pub(crate) fn build(_: &str, _: UnboundedSender<String>, _: &mut Window) -> Result<Self, String> {
-      Err(crate::strings::tr("spotifyMacOnly").to_string())
+      Err(crate::shell::tr("spotifyMacOnly").to_string())
     }
 
     /// Nothing to run.

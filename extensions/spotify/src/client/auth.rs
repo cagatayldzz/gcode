@@ -147,11 +147,11 @@ struct Tokens {
 
 /// Sends a form to the token address.
 fn token_request(form: &[(&str, &str)]) -> Result<Tokens, String> {
-  let mut response = crate::api::agent().post(TOKEN_URL).send_form(form.iter().copied()).map_err(|error| error.to_string())?;
+  let mut response = super::api::agent().post(TOKEN_URL).send_form(form.iter().copied()).map_err(|error| error.to_string())?;
   let status = response.status();
   let body = response.body_mut().read_to_string().map_err(|error| error.to_string())?;
   if !status.is_success() {
-    return Err(crate::api::refusal(status.as_u16(), &body));
+    return Err(super::api::refusal(status.as_u16(), &body));
   }
   serde_json::from_str(&body).map_err(|error| error.to_string())
 }

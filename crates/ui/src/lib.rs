@@ -169,7 +169,7 @@ mod settings;
 mod settings_window;
 mod side_diff;
 // The pace of redraws while an answer streams, public for its tests.
-mod spotify;
+mod spotify_shell;
 pub mod startup;
 pub mod stream_pace;
 // The time headings of the History and compare lists, public for their tests.
@@ -500,6 +500,8 @@ pub fn enable_native_menus(cx: &mut App) {
 
 /// Moves data saved under the previous name, loads the bundled fonts and registers editor highlighting.
 pub fn init(cx: &mut App) {
+  // The Spotify extension draws with the app's texts and theme, which it cannot reach by itself.
+  spotify_shell::install();
   // Enable fixtures only for debug launches with a separate data directory.
   if cfg!(debug_assertions) && ws_product::env_var("SIMULATOR").is_some() && ws_product::env_var("DATA_DIR").is_some() {
     cx.set_global(ws_simulations::Simulation);

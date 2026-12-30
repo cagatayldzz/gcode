@@ -521,7 +521,7 @@ impl Workspace {
       buttons.push(cell().child(button_frame().child(button).children(badge)).into_any_element());
     }
     // Spotify's page is drawn by the app itself, since the extension contract has no web view.
-    if crate::extensions::is_active(crate::spotify::EXTENSION, cx) {
+    if crate::extensions::is_active(ws_spotify::ID, cx) {
       buttons.push(cell().child(self.render_spotify_button(cx)).into_any_element());
     }
     // The tooltip says that a command runs, even when the terminal is hidden or docked below the editor.

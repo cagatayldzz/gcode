@@ -54,11 +54,16 @@ impl Locale {
   }
 }
 
+// The texts of one language: the app's file and those of the extensions that keep their own.
+fn catalog(files: &[&str]) -> HashMap<String, String> {
+  files.iter().flat_map(|file| serde_json::from_str::<HashMap<String, String>>(file).unwrap_or_default()).collect()
+}
+
 /// The English texts, read once from their file. They are what a language without a text falls back to.
-static ENGLISH: LazyLock<HashMap<String, String>> = LazyLock::new(|| serde_json::from_str(include_str!("../locales/en.json")).unwrap_or_default());
+static ENGLISH: LazyLock<HashMap<String, String>> = LazyLock::new(|| catalog(&[include_str!("../locales/en.json"), ws_spotify::ENGLISH]));
 
 /// The Turkish texts, read once from their file. A broken file shows English; the tests keep it from being broken.
-static TURKISH: LazyLock<HashMap<String, String>> = LazyLock::new(|| serde_json::from_str(include_str!("../locales/tr.json")).unwrap_or_default());
+static TURKISH: LazyLock<HashMap<String, String>> = LazyLock::new(|| catalog(&[include_str!("../locales/tr.json"), ws_spotify::TURKISH]));
 
 /// The key of each English text, for the texts that reach the interface as data (command titles, templates, the words of extensions)
 /// and so are known by what they say rather than by a key.

@@ -89,7 +89,7 @@ impl Workspace {
     let extensions_panel = cx.new(|cx| extensions::ExtensionsPanel::new(window, cx));
     // Made with the window and idle until its card is first opened: no Keychain read and no web view before that.
     let keychain = settings.read(cx).accounts.keychain();
-    let spotify = cx.new(|cx| crate::spotify::Spotify::new(keychain, window, cx));
+    let spotify = cx.new(|cx| ws_spotify::Spotify::new(crate::spotify_shell::vault(keychain), window, cx));
     let extension_page = cx.new(|cx| extensions::ExtensionPage::new(extensions_panel.clone(), cx));
     let compare_filter = cx.new(|cx| InputState::new(window, cx).placeholder(tr("constructSelectBranch")));
     let mut this = Self {

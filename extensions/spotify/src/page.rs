@@ -6,10 +6,10 @@ mod library;
 mod list;
 
 use self::library::{LibraryFilter, Order};
-use super::{Account, Spotify};
+use crate::client::{lacks_permission, Api, Entry, History, Library, Profile, Span};
 use crate::{
-  strings::{tr, trf},
-  theme::{colors, FONT_SIZE},
+  player::{token, Account, Spotify},
+  shell::{look, tr, trf},
 };
 use gpui_kit::{
   component::{
@@ -27,7 +27,6 @@ use std::{
   collections::{HashMap, HashSet},
   sync::Arc,
 };
-use ws_spotify_client::{lacks_permission, Api, Entry, History, Library, Profile, Span};
 
 /// How many tasks read pictures at once, so that the other background work is not held up.
 const PICTURE_TASKS: usize = 4;
@@ -108,7 +107,7 @@ fn optional<T: Default>(read: Result<T, String>) -> T {
 }
 
 /// The full page of one window's player.
-pub(crate) struct SpotifyPage {
+pub struct SpotifyPage {
   player: Entity<Spotify>,
   section: Section,
   lists: Read<Arc<Lists>>,
@@ -144,7 +143,7 @@ fn image(bytes: Vec<u8>) -> Arc<Image> {
 
 impl SpotifyPage {
   /// A page that has read nothing yet.
-  pub(crate) fn new(player: Entity<Spotify>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+  pub fn new(player: Entity<Spotify>, window: &mut Window, cx: &mut Context<Self>) -> Self {
     let search = cx.new(|cx| InputState::new(window, cx).placeholder(tr("spotifyFilter")));
     let start = f32::from(player.read(cx).volume);
     let volume = cx.new(|_| SliderState::new().min(0.).max(100.).step(1.).default_value(start));
@@ -193,7 +192,7 @@ impl SpotifyPage {
   }
 
   /// Called each time the page comes on screen: starts the player and reads the lists again when the last read failed.
-  pub(crate) fn open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+  pub fn open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     self.player.update(cx, |player, cx| player.retry(window, cx));
     let failed = matches!(self.lists, Read::Failed(_));
     self.read_lists(failed, cx);
@@ -201,7 +200,7 @@ impl SpotifyPage {
 
   /// Reads the library and the home once for each sign-in, or again with `again`.
   fn read_lists(&mut self, again: bool, cx: &mut Context<Self>) {
-    let Some((sign_in, session, keychain)) = self.player.read(cx).web_api() else {
+    let Some((sign_in, session, vault)) = self.player.read(cx).web_api() else {
       self.read_for = None;
       return;
     };
@@ -213,7 +212,7 @@ impl SpotifyPage {
     self.section = Section::Home;
     // What the page cannot do without comes first, so that it is shown while the other rows are still being read.
     let first = cx.background_spawn(async move {
-      let library = Library::new(super::token(&session, &keychain)?);
+      let library = Library::new(token(&session, &*vault)?);
       let lists = Lists {
         profile: optional(library.profile()),
         playlists: library.playlists()?,
@@ -268,7 +267,7 @@ impl SpotifyPage {
       cx.spawn(async move |this, cx| {
         for address in part {
           let asked = address.clone();
-          let bytes = cx.background_spawn(async move { ws_spotify_client::picture(&asked) }).await;
+          let bytes = cx.background_spawn(async move { crate::client::picture(&asked) }).await;
           let kept = this.update(cx, |this, cx| {
             this.pictures.insert(address, bytes.map(image));
             cx.notify();
@@ -289,10 +288,10 @@ impl SpotifyPage {
     self.tracks = Read::Loading;
     // Replacing the task drops the read of the list shown before.
     self.tracks_task = Task::ready(());
-    let Some((_, session, keychain)) = self.player.read(cx).web_api() else { return };
+    let Some((_, session, vault)) = self.player.read(cx).web_api() else { return };
     if section != Section::Home {
       let read = cx.background_spawn(async move {
-        let library = Library::new(super::token(&session, &keychain)?);
+        let library = Library::new(token(&session, &*vault)?);
         match section {
           Section::Open(entry) => match Kind::of(&entry.uri) {
             Kind::Album => library.album_tracks(&entry.uri),
@@ -335,7 +334,7 @@ impl SpotifyPage {
   /// The picture of an entry, or a note where there is none. Artists are `round`.
   fn picture(&self, address: &str, round: bool, cx: &App) -> Div {
     // The picture takes the corners itself: hiding the overflow of the frame only cuts along straight edges.
-    let frame = div().flex_none().overflow_hidden().bg(colors(cx).hover).map(|frame| match round {
+    let frame = div().flex_none().overflow_hidden().bg(look(cx).hover).map(|frame| match round {
       true => frame.rounded_full(),
       false => frame.rounded_md(),
     });
@@ -344,7 +343,7 @@ impl SpotifyPage {
         true => picture.rounded_full(),
         false => picture.rounded_md(),
       })),
-      None => frame.flex().items_center().justify_center().child(Icon::empty().path("icons/music.svg").text_color(colors(cx).text_secondary)),
+      None => frame.flex().items_center().justify_center().child(Icon::empty().path("icons/music.svg").text_color(look(cx).text_secondary)),
     }
   }
 
@@ -418,6 +417,6 @@ impl Render for SpotifyPage {
           .child(self.player_bar(cx))
       }
     };
-    v_flex().id("spotify-page").test_support().size_full().bg(cx.theme().background).text_size(FONT_SIZE).child(body)
+    v_flex().id("spotify-page").test_support().size_full().bg(cx.theme().background).text_size(look(cx).text).child(body)
   }
 }

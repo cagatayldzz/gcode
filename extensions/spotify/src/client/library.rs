@@ -1,6 +1,6 @@
 //! What the account has: its playlists, liked songs and listening history, read from the Web API for the full page of the player.
 
-use crate::api::{agent, refusal};
+use super::api::{agent, refusal};
 use serde_json::Value;
 use std::collections::HashSet;
 
@@ -108,7 +108,7 @@ pub enum Span {
 
 /// The part of an address that names one thing: the id at its end, safe for a path.
 fn id(uri: &str) -> String {
-  crate::auth::encode(uri.rsplit(':').next().unwrap_or_default())
+  super::auth::encode(uri.rsplit(':').next().unwrap_or_default())
 }
 
 /// Whether a failure says that the sign-in was not given a permission this read needs, so signing in again would help.

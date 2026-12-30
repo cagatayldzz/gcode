@@ -815,9 +815,9 @@ pub struct Workspace {
   /// The page of the Spotify player takes the main area.
   spotify_open: bool,
   /// That page, made when it is first shown.
-  spotify_page: Option<Entity<crate::spotify::page::SpotifyPage>>,
+  spotify_page: Option<Entity<ws_spotify::SpotifyPage>>,
   /// The Spotify player, which keeps playing while its page is not shown.
-  spotify: Entity<crate::spotify::Spotify>,
+  spotify: Entity<ws_spotify::Spotify>,
   /// Writes where the window is once it has stopped moving or resizing; a newer change replaces (cancels) the pending write.
   window_save: Task<()>,
   /// The latest placement, written at once when the window closes or the app quits, so that a move right before a restart is not lost.

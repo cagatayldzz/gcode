@@ -171,8 +171,11 @@ fn values_take_the_places_the_english_text_names() {
 
 #[test]
 fn every_key_the_screens_ask_for_is_in_every_language() {
-  let asked: BTreeSet<String> =
-    rust_literals(&["src"]).into_iter().filter(|literal| asked_for(&literal.before)).map(|literal| literal.value).collect();
+  let asked: BTreeSet<String> = rust_literals(&["src", "../../extensions/spotify/src"])
+    .into_iter()
+    .filter(|literal| asked_for(&literal.before))
+    .map(|literal| literal.value)
+    .collect();
   assert!(asked.len() > 1000, "only {} keys were found: the scan no longer reads the calls", asked.len());
   for locale in Locale::ALL {
     let missing: Vec<&String> = asked.iter().filter(|key| !locale.catalog().contains_key(*key)).collect();

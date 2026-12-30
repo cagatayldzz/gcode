@@ -20,7 +20,6 @@ repository/
 │   ├── remote/            ws-remote: TLS server, pairing and protocol of mobile access, and the devices a phone controls (see mobile.md)
 │   ├── product/           ws-product: the name, as constants generated from product.toml
 │   ├── debugger/          ws-debugger: debugging through the Debug Adapter Protocol (finding lldb-dap or debugpy, building the test, the session and the breakpoints)
-│   ├── spotify/           ws-spotify-client: Spotify sign-in, Web API calls and the player page
 │   ├── process/           ws-process: how every external program is run and stopped (one invocation, one stop request, bounded output)
 │   ├── devices/           ws-devices: the screen of an iOS simulator or Android emulator as pictures, touches, look, text size and power (the window draws it), how an Android virtual device is started and stopped, and how devices are created and configured and runtimes and system images are managed (`manage.rs`)
 │   ├── terminal/          PTY + emulator
@@ -43,7 +42,7 @@ repository/
 ├── extensions/            one Rust crate per extension, with its own tests
 │   ├── notes/              notes about the open project
 │   ├── simulator/          iOS and Android device tools
-│   └── spotify/            the switch of the Spotify player
+│   └── spotify/            the Spotify player: client, player, page and texts
 ├── docs/                  architecture and subsystem documentation
 ├── scripts/
 │   ├── build/              desktop build, bundle, and checks

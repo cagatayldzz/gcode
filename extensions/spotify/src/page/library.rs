@@ -1,11 +1,10 @@
 //! The column of the library: what kind to list, the search field, the order and the lines themselves.
 
 use super::{Kind, Lists, Section, SpotifyPage};
+use crate::client::Entry;
 use crate::{
-  components::{scrolling_row, soft_input},
-  spotify::view::control,
-  strings::tr,
-  theme::colors,
+  player::view::control,
+  shell::{look, scrolling_row, soft_input, tr},
 };
 use gpui_kit::{
   component::{
@@ -15,7 +14,6 @@ use gpui_kit::{
   prelude::FluentBuilder as _,
   *,
 };
-use ws_spotify_client::Entry;
 
 /// Which part of the library is listed.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -118,7 +116,7 @@ impl SpotifyPage {
 
   /// One line of the library. A line without a `section` plays at once.
   fn library_row(&self, entry: &Entry, section: Option<Section>, pinned: bool, cx: &mut Context<Self>) -> AnyElement {
-    let palette = colors(cx);
+    let palette = look(cx);
     let uri = entry.uri.clone();
     h_flex()
       .id(SharedString::from(format!("spotify-library-{uri}")))
@@ -180,7 +178,7 @@ impl SpotifyPage {
     let head = v_flex()
       .flex_none()
       .rounded_t_lg()
-      .bg(crate::theme::surface(colors(cx).rail, cx))
+      .bg(look(cx).rail_surface)
       .child(div().px_4().py_2().font_weight(FontWeight::BOLD).child(tr("spotifyLibrary")))
       .child(self.library_chips(cx))
       .child(self.library_tools(cx));

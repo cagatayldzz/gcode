@@ -1,6 +1,6 @@
 //! The Web API calls the player of the web view cannot make by itself: starting something, moving playback here, shuffle and repeat.
 
-use crate::auth::encode;
+use super::auth::encode;
 use serde_json::{json, Value};
 use std::time::Duration;
 

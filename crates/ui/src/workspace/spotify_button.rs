@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::components::playing_bars;
-use crate::spotify::page::SpotifyPage;
+use ws_spotify::SpotifyPage;
 
 impl Workspace {
   /// The rail button, and the mark over its corner while music plays.
@@ -34,7 +34,7 @@ impl Workspace {
 
   /// Gives the main area to the player's page. Like the other pages of the rail, it is left by choosing another one.
   pub(super) fn show_spotify(&mut self, _: &crate::ShowSpotify, window: &mut Window, cx: &mut Context<Self>) {
-    if !crate::extensions::is_active(crate::spotify::EXTENSION, cx) {
+    if !crate::extensions::is_active(ws_spotify::ID, cx) {
       return;
     }
     self.leave_settings();

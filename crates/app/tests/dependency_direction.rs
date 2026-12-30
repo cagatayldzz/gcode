@@ -149,8 +149,8 @@ fn every_dependency_is_used_by_the_package_that_lists_it() {
 
 #[test]
 fn extensions_reach_the_app_only_through_the_extension_contract() {
-  // What an extension may build on: the contract, the shared data folder rules, the issue tracker operations, the device operations, the notes model and the process runner.
-  const ALLOWED: [&str; 7] = ["ws-extensions", "ws-notebook", "ws-storage", "ws-tracker", "ws-devices", "ws-process", "ws-product"];
+  // What an extension may build on: the contract, the shared data folder rules, the issue tracker operations, the device operations, the notes model, the process runner and the activity log.
+  const ALLOWED: [&str; 8] = ["ws-activity", "ws-extensions", "ws-notebook", "ws-storage", "ws-tracker", "ws-devices", "ws-process", "ws-product"];
   for (name, (folder, manifest)) in members(&root()) {
     if folder.starts_with("extensions/") {
       for dependency in workspace_dependencies(&manifest) {
@@ -171,20 +171,12 @@ fn the_foundation_crates_depend_on_nothing_but_each_other() {
   }
 }
 
-// A library and an extension may share a folder name, but two packages cannot share a name. The extension keeps the plain one,
-// and each library that gives it up is listed here by folder, so no other package can drift from its folder unnoticed.
-const RENAMED: &[(&str, &str)] = &[("crates/spotify", "ws-spotify-client")];
-
 #[test]
 fn a_package_is_named_after_its_folder() {
   for (name, (folder, _)) in members(&root()) {
     let leaf = folder.rsplit('/').next().unwrap();
     // The executable's folder carries the product name, which no package may (see the test above), so it is named by its role.
-    let expected = match RENAMED.iter().find(|(renamed, _)| *renamed == folder) {
-      Some((_, package)) => (*package).to_owned(),
-      None if leaf.ends_with("-desktop") => "ws-desktop".to_owned(),
-      None => format!("ws-{leaf}"),
-    };
+    let expected = if leaf.ends_with("-desktop") { "ws-desktop".to_owned() } else { format!("ws-{leaf}") };
     assert_eq!(name, expected, "{folder} should hold the package {expected}");
   }
 }

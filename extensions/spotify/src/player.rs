@@ -1,11 +1,11 @@
 //! The Spotify player: signing in, the hidden page that plays the music, and the page that shows it all.
 //! The entity outlives the page, so leaving the page keeps the music playing.
 
-pub(crate) mod page;
-mod view;
+pub(crate) mod view;
 mod web;
 
-use crate::strings::{tr, trf};
+use crate::client::{authorize_url, is_client_id, spotify_link, wait_for_code, Api, Credentials, Message, Pkce, Repeat, Session, Track};
+use crate::shell::{tr, trf, Vault};
 use futures::{channel::mpsc, StreamExt as _};
 use gpui_kit::{component::input::InputState, *};
 use std::{
@@ -15,20 +15,12 @@ use std::{
   },
   time::{Duration, Instant},
 };
-use ws_hosting::{KeychainStore, TokenStore as _};
-use ws_spotify_client::{authorize_url, is_client_id, spotify_link, wait_for_code, Api, Credentials, Message, Pkce, Repeat, Session, Track};
-
-/// The id of the extension that switches the player on.
-pub(crate) const EXTENSION: &str = "spotify";
-
-/// The Keychain key of the sign-in.
-const KEY: &str = "spotify";
 
 /// The volume of a new player, in percent.
 const VOLUME: u8 = 80;
 
 /// Where the sign-in stands.
-enum Account {
+pub(crate) enum Account {
   /// The Keychain was not read yet.
   Unread,
   Reading,
@@ -38,19 +30,22 @@ enum Account {
   SignedIn(Arc<Mutex<Session>>),
 }
 
+/// What reading the account's lists takes: the number of the sign-in, its session and where it is stored.
+pub(crate) type SignedInApi = (u32, Arc<Mutex<Session>>, Arc<dyn Vault>);
+
 /// The player of one window.
-pub(crate) struct Spotify {
-  keychain: KeychainStore,
-  account: Account,
+pub struct Spotify {
+  vault: Arc<dyn Vault>,
+  pub(crate) account: Account,
   web: Option<web::View>,
   /// The id of this player among the account's devices, once it is one.
-  device: Option<String>,
+  pub(crate) device: Option<String>,
   /// The track, and when it was reported, which the position counts on from.
-  track: Option<(Track, Instant)>,
+  pub(crate) track: Option<(Track, Instant)>,
   /// The address of the cover and its picture once read.
-  cover: (String, Option<Arc<Image>>),
-  volume: u8,
-  error: Option<SharedString>,
+  pub(crate) cover: (String, Option<Arc<Image>>),
+  pub(crate) volume: u8,
+  pub(crate) error: Option<SharedString>,
   /// Counts the sign-ins, so that the full page reads the lists again after one.
   signed_in: u32,
   client_id: Entity<InputState>,
@@ -64,31 +59,31 @@ pub(crate) struct Spotify {
 /// The address of the player page, served once for the whole app.
 fn page() -> Result<String, String> {
   static PAGE: OnceLock<Result<String, String>> = OnceLock::new();
-  PAGE.get_or_init(|| ws_spotify_client::serve().map_err(|error| error.to_string())).clone()
+  PAGE.get_or_init(|| crate::client::serve().map_err(|error| error.to_string())).clone()
 }
 
 /// An access token, storing the sign-in again when Spotify replaced its refresh token. Runs off the interface thread.
-fn token(session: &Mutex<Session>, keychain: &KeychainStore) -> Result<String, String> {
+pub(crate) fn token(session: &Mutex<Session>, vault: &dyn Vault) -> Result<String, String> {
   let mut session = session.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
   let before = session.credentials().refresh_token.clone();
   let token = session.access_token()?;
   if session.credentials().refresh_token != before {
-    store(keychain, session.credentials())?;
+    store(vault, session.credentials())?;
   }
   Ok(token)
 }
 
 /// Writes the sign-in to the Keychain.
-fn store(keychain: &KeychainStore, credentials: &Credentials) -> Result<(), String> {
+fn store(vault: &dyn Vault, credentials: &Credentials) -> Result<(), String> {
   let text = serde_json::to_string(credentials).map_err(|error| error.to_string())?;
-  keychain.set(KEY, &text)
+  vault.write(&text)
 }
 
 impl Spotify {
   /// A player that has read nothing and made no view yet.
-  pub(crate) fn new(keychain: KeychainStore, window: &mut Window, cx: &mut Context<Self>) -> Self {
+  pub fn new(vault: Arc<dyn Vault>, window: &mut Window, cx: &mut Context<Self>) -> Self {
     Self {
-      keychain,
+      vault,
       account: Account::Unread,
       web: None,
       device: None,
@@ -121,20 +116,20 @@ impl Spotify {
   }
 
   /// Whether [`Self::load`] has something to do.
-  fn needs_load(&self) -> bool {
+  pub(crate) fn needs_load(&self) -> bool {
     matches!(self.account, Account::Unread) || (matches!(self.account, Account::SignedIn(_)) && self.web.is_none() && self.error.is_none())
   }
 
   /// What the full page reads the account's lists with, once signed in, and the number of the sign-in it belongs to.
-  fn web_api(&self) -> Option<(u32, Arc<Mutex<Session>>, KeychainStore)> {
+  pub(crate) fn web_api(&self) -> Option<SignedInApi> {
     match &self.account {
-      Account::SignedIn(session) => Some((self.signed_in, session.clone(), self.keychain.clone())),
+      Account::SignedIn(session) => Some((self.signed_in, session.clone(), self.vault.clone())),
       _ => None,
     }
   }
 
   /// Signs in again with the same app, which asks for the permissions added since the last sign-in.
-  fn reconnect(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+  pub(crate) fn reconnect(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     let Account::SignedIn(session) = &self.account else { return };
     let client_id = session.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).credentials().client_id.clone();
     self.client_id.update(cx, |input, cx| input.set_value(client_id, window, cx));
@@ -145,9 +140,9 @@ impl Spotify {
   /// Reads the stored sign-in off the interface thread.
   fn read_account(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     self.account = Account::Reading;
-    let keychain = self.keychain.clone();
+    let vault = self.vault.clone();
     cx.spawn_in(window, async move |this, cx| {
-      let stored = cx.background_spawn(async move { keychain.get(KEY) }).await;
+      let stored = cx.background_spawn(async move { vault.read() }).await;
       let _ = this.update_in(cx, |this, window, cx| {
         match stored.and_then(|text| serde_json::from_str::<Credentials>(&text).ok()) {
           Some(credentials) => {
@@ -243,9 +238,9 @@ impl Spotify {
   /// Answers the page's request for an access token.
   fn supply_token(&mut self, cx: &mut Context<Self>) {
     let Account::SignedIn(session) = &self.account else { return };
-    let (session, keychain) = (session.clone(), self.keychain.clone());
+    let (session, vault) = (session.clone(), self.vault.clone());
     cx.spawn(async move |this, cx| {
-      let token = cx.background_spawn(async move { token(&session, &keychain) }).await;
+      let token = cx.background_spawn(async move { token(&session, &*vault) }).await;
       let _ = this.update(cx, |this, cx| match token {
         Ok(token) => this.script(&format!("window.supplyToken({})", serde_json::Value::from(token))),
         Err(error) => this.fail(trf("spotifySignInFailed", &[&error]), cx),
@@ -267,7 +262,7 @@ impl Spotify {
     let address = address.to_string();
     cx.spawn(async move |this, cx| {
       let asked = address.clone();
-      let bytes = cx.background_spawn(async move { ws_spotify_client::picture(&asked) }).await;
+      let bytes = cx.background_spawn(async move { crate::client::picture(&asked) }).await;
       let _ = this.update(cx, |this, cx| {
         // A newer track may have taken its place meanwhile.
         if this.cover.0 == address {
@@ -280,38 +275,38 @@ impl Spotify {
   }
 
   /// Whether something is playing here.
-  pub(crate) fn playing(&self) -> bool {
+  pub fn playing(&self) -> bool {
     self.track.as_ref().is_some_and(|(track, _)| track.playing)
   }
 
   /// Where the track is now: the reported position and the time that passed since.
-  fn position_ms(&self) -> u64 {
+  pub(crate) fn position_ms(&self) -> u64 {
     let Some((track, read)) = &self.track else { return 0 };
     let passed = if track.playing { read.elapsed().as_millis() as u64 } else { 0 };
     (track.position_ms + passed).min(track.duration_ms)
   }
 
   /// Sends a button of the page to the player page.
-  fn control(&mut self, action: &str) {
+  pub(crate) fn control(&mut self, action: &str) {
     self.script(&format!("window.control('{action}')"));
   }
 
   /// Sets the volume, in percent.
-  fn set_volume(&mut self, volume: u8, cx: &mut Context<Self>) {
+  pub(crate) fn set_volume(&mut self, volume: u8, cx: &mut Context<Self>) {
     self.volume = volume.min(100);
     self.script(&format!("window.control('volume', {})", self.volume));
     cx.notify();
   }
 
   /// Makes a Web API call for this device off the interface thread.
-  fn call(&mut self, call: impl FnOnce(&Api) -> Result<(), String> + Send + 'static, cx: &mut Context<Self>) {
+  pub(crate) fn call(&mut self, call: impl FnOnce(&Api) -> Result<(), String> + Send + 'static, cx: &mut Context<Self>) {
     let (Account::SignedIn(session), Some(device)) = (&self.account, &self.device) else {
       return self.fail(tr("spotifyNotReady"), cx);
     };
-    let (session, keychain, device) = (session.clone(), self.keychain.clone(), device.clone());
+    let (session, vault, device) = (session.clone(), self.vault.clone(), device.clone());
     self.error = None;
     cx.spawn(async move |this, cx| {
-      let done = cx.background_spawn(async move { call(&Api::new(token(&session, &keychain)?, device)) }).await;
+      let done = cx.background_spawn(async move { call(&Api::new(token(&session, &*vault)?, device)) }).await;
       if let Err(error) = done {
         let _ = this.update(cx, |this, cx| this.fail(error, cx));
       }
@@ -357,12 +352,12 @@ impl Spotify {
     self.error = None;
     cx.open_url(&authorize_url(&client_id, &pkce));
     let done_page = tr("spotifySignedInPage").to_string();
-    let keychain = self.keychain.clone();
+    let vault = self.vault.clone();
     let waiting = cancel.clone();
     let signed_in = cx.background_spawn(async move {
       let code = wait_for_code(&pkce.state, &done_page, &waiting)?;
       let session = Session::sign_in(&client_id, &code, &pkce)?;
-      store(&keychain, session.credentials())?;
+      store(&*vault, session.credentials())?;
       Ok::<_, String>(session)
     });
     cx.spawn_in(window, async move |this, cx| {
@@ -401,7 +396,7 @@ impl Spotify {
   }
 
   /// Stops the sound when the extension is switched off; the sign-in stays for the next time.
-  pub(crate) fn stop(&mut self, cx: &mut Context<Self>) {
+  pub fn stop(&mut self, cx: &mut Context<Self>) {
     if self.web.is_none() {
       return;
     }

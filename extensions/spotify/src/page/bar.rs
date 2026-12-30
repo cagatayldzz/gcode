@@ -2,9 +2,8 @@
 
 use super::SpotifyPage;
 use crate::{
-  spotify::view::clock,
-  strings::tr,
-  theme::{colors, FONT_SIZE_SM},
+  player::view::clock,
+  shell::{look, tr},
 };
 use gpui_kit::{
   component::{
@@ -22,7 +21,7 @@ use gpui_kit::{
 impl SpotifyPage {
   /// The bar under the library and the content: the track at the left, its buttons and progress in the middle and the volume at the right.
   pub(super) fn player_bar(&self, cx: &mut Context<Self>) -> Div {
-    let palette = colors(cx);
+    let palette = look(cx);
     let (track, position, cover, ready, error) = {
       let player = self.player.read(cx);
       let track = player.track.as_ref().map(|(track, _)| track.clone());
@@ -35,14 +34,14 @@ impl SpotifyPage {
           .flex_1()
           .min_w_0()
           .child(div().truncate().font_weight(FontWeight::SEMIBOLD).child(track.title.clone()))
-          .child(div().truncate().text_size(FONT_SIZE_SM).text_color(palette.text_secondary).child(track.artist.clone())),
+          .child(div().truncate().text_size(palette.small_text).text_color(palette.text_secondary).child(track.artist.clone())),
       )
     });
     let middle = match &track {
       Some(track) => {
         let controls = self.player.update(cx, |player, cx| player.controls(track, cx));
         let percent = if track.duration_ms == 0 { 0. } else { position as f32 / track.duration_ms as f32 * 100. };
-        let time = |milliseconds: u64| div().flex_none().text_size(FONT_SIZE_SM).text_color(palette.text_secondary).child(clock(milliseconds));
+        let time = |milliseconds: u64| div().flex_none().text_size(palette.small_text).text_color(palette.text_secondary).child(clock(milliseconds));
         v_flex().gap_1().child(controls).child(
           h_flex()
             .gap_2()
@@ -89,6 +88,6 @@ impl SpotifyPage {
           .child(div().flex_1().min_w_0().child(middle))
           .child(div().w_1_4().min_w_0().child(volume)),
       )
-      .children(error.map(|error| div().text_size(FONT_SIZE_SM).text_color(cx.theme().danger).child(error)))
+      .children(error.map(|error| div().text_size(palette.small_text).text_color(cx.theme().danger).child(error)))
   }
 }

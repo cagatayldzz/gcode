@@ -67,7 +67,7 @@ impl Workspace {
       });
     }
     // The Spotify player is not a contributed view either: switching it off stops its sound here.
-    if !extensions::is_active(crate::spotify::EXTENSION, cx) {
+    if !extensions::is_active(ws_spotify::ID, cx) {
       self.spotify.update(cx, |player, cx| player.stop(cx));
       self.spotify_open = false;
     }
