@@ -5,6 +5,7 @@ use super::activity::{Session, Target};
 use super::thread_groups::ThreadGroup;
 use super::*;
 use crate::components::KeyboardStop as _;
+use crate::components::{scroll_edge_button, scroll_glide_fraction, SCROLL_GLIDE_STEPS};
 use crate::mentions::readable_title;
 use crate::menu::MenuOnRightClick as _;
 use crate::strings::{tr, trf};
@@ -17,16 +18,62 @@ use gpui_kit::component::{popover::Popover, spinner::Spinner};
 use ws_conversation::Status;
 
 /// How many done threads the list shows at first, and how many more each press of *Show more* adds.
-pub(super) const DONE_PAGE: usize = 10;
+pub(super) const DONE_PAGE: usize = 25;
 
 impl Workspace {
+  /// Glides the thread list to the top using the same easing as the conversation scroll control.
+  pub(super) fn scroll_threads_to_top(&mut self, _: &crate::ScrollThreadsToTop, _: &mut Window, cx: &mut Context<Self>) {
+    self.navigator_glide = Some(cx.spawn(async move |this, cx| {
+      for step in 1..=SCROLL_GLIDE_STEPS {
+        cx.background_executor().timer(Duration::from_millis(16)).await;
+        let kept = this.update(cx, |this, cx| {
+          // Read the current offset each frame so changes to the list's height are respected.
+          let mut offset = this.navigator_scroll.offset();
+          offset.y *= 1. - scroll_glide_fraction(step);
+          this.navigator_scroll.set_offset(offset);
+          cx.notify();
+        });
+        if kept.is_err() {
+          return;
+        }
+      }
+    }));
+  }
+
   /// The column: the header, then the cards in one scrolling list.
   pub(super) fn render_navigator(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let cards = self.render_session_cards(cx);
     // With nothing to list, a note says why and what to do, instead of an empty column.
     let list = if cards.is_empty() { self.render_no_threads(cx) } else { v_flex().children(cards).into_any_element() };
+    let threshold = rems(2.).to_pixels(FONT_SIZE);
+    let show_to_top = -self.navigator_scroll.offset().y >= threshold;
     // The handle ties the list to the scrollbar laid over it, which shows how far down a long list is and can be dragged.
-    let list = div().id("navigator-sessions").size_full().overflow_y_scroll().track_scroll(&self.navigator_scroll).pb_2().child(list);
+    let list = div()
+      .id("navigator-sessions")
+      .size_full()
+      .overflow_y_scroll()
+      .track_scroll(&self.navigator_scroll)
+      // The user's own scroll takes over from the glide.
+      .on_scroll(cx.listener(|this, _, _, _| this.navigator_glide = None))
+      .pb_2()
+      .child(list);
+    let list = crate::components::scrolling_row(list, &self.navigator_scroll, "navigator-scrollbar", cx).when(show_to_top, |list| {
+      // Mirror the conversation control at the top edge of the scrolling area, below the toolbar.
+      let button = scroll_edge_button(
+        "navigator-scroll-top",
+        "icons/chevron-up.svg",
+        tr("viewScrollToTop"),
+        cx.listener(|this, _, window, cx| this.scroll_threads_to_top(&crate::ScrollThreadsToTop, window, cx)),
+        cx,
+      );
+      let scroll = self.navigator_scroll.clone();
+      list.child(h_flex().absolute().top_2().left_0().right_0().justify_center().child(button)).on_children_prepainted(move |_, window, _| {
+        // Filtering or resizing can clamp the offset during layout, so check whether the button is still needed.
+        if -scroll.offset().y < threshold {
+          window.request_animation_frame();
+        }
+      })
+    });
     let rail = crate::theme::surface(colors(cx).rail, cx);
     v_flex()
       .id("navigator")
@@ -40,7 +87,7 @@ impl Workspace {
       .bg(rail)
       .child(self.render_navigator_header(cx))
       .child(self.render_threads_toolbar(cx))
-      .child(crate::components::scrolling_row(list, &self.navigator_scroll, "navigator-scrollbar", cx))
+      .child(list)
       // Under the list, so that it stays in view however far the sessions are scrolled.
       .children(self.render_tool_update_card(cx))
   }

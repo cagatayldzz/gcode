@@ -555,7 +555,7 @@ fn the_model_card_of_a_new_conversation_stars_a_model(cx: &mut TestAppContext) {
   assert_eq!(favorites, Some(&serde_json::json!(["claude/Opus"])), "{saved}");
 }
 
-/// A thread list longer than the column has a scrollbar at its right edge, and dragging it moves the list.
+/// A long thread list can be scrolled with the wheel and scrollbar and returned to the top with its button.
 #[gpui_kit::test]
 fn a_long_thread_list_has_a_scrollbar(cx: &mut TestAppContext) {
   use gpui_kit::test::TestQueryExt as _;
@@ -583,31 +583,47 @@ fn a_long_thread_list_has_a_scrollbar(cx: &mut TestAppContext) {
   let handle = cx.windows()[0];
   cx.update_window(handle, |_, window, cx| window.click("activity-toggle", cx)).unwrap();
   draw_every_window(cx);
+  let cards = |window: &gpui_kit::Window| {
+    let cards = window.elements().into_iter().filter(|element| format!("{:?}", element.path()).contains("nav-session-chat-"));
+    cards.map(|card| card.bounds()).collect::<Vec<_>>()
+  };
+  // The place of the highest card says how far the list is scrolled.
+  let top = |window: &gpui_kit::Window| cards(window).iter().map(|card| card.top()).min().expect("the threads are listed");
+  let start = cx
+    .update_window(handle, |_, window, cx| {
+      window.render_frame(cx);
+      assert!(window.try_find("navigator-scroll-top").is_none(), "the list is already at the top");
+      let start = top(window);
+      // The bar shows once the list scrolls, so the wheel moves it a little first.
+      let card = cards(window)[0];
+      let wheel = gpui_kit::ScrollEvent {
+        position: card.center(),
+        delta: gpui_kit::ScrollDelta::Pixels(gpui_kit::point(gpui_kit::px(0.), gpui_kit::px(-80.))),
+        ..Default::default()
+      };
+      window.dispatch_event(gpui_kit::InputEvent::to_platform_input(wheel), cx);
+      window.render_frame(cx);
+      let scrolled = top(window);
+      assert!(scrolled < start, "the wheel scrolls the list");
+      assert!(window.try_find("navigator-scroll-top").is_some(), "scrolling down reveals the button");
+      // The bar lies over the padding beside the cards, with its thumb at the top of the list.
+      let thumb = gpui_kit::point(card.right() + gpui_kit::px(2.), start + gpui_kit::px(20.));
+      window.drag(thumb, gpui_kit::point(thumb.x, thumb.y + gpui_kit::px(200.)), cx);
+      window.render_frame(cx);
+      assert!(top(window) < scrolled - gpui_kit::px(200.), "dragging the scrollbar moves the list further than the pointer went");
+      window.click("navigator-scroll-top", cx);
+      start
+    })
+    .unwrap();
+  // Advance each timer separately so that the glide can schedule the next frame.
+  for _ in 0..30 {
+    cx.executor().advance_clock(std::time::Duration::from_millis(16));
+    draw_every_window(cx);
+  }
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
-    let cards = |window: &gpui_kit::Window| {
-      let cards = window.elements().into_iter().filter(|element| format!("{:?}", element.path()).contains("nav-session-chat-"));
-      cards.map(|card| card.bounds()).collect::<Vec<_>>()
-    };
-    // The place of the highest card says how far the list is scrolled.
-    let top = |window: &gpui_kit::Window| cards(window).iter().map(|card| card.top()).min().expect("the threads are listed");
-    let start = top(window);
-    // The bar shows once the list scrolls, so the wheel moves it a little first.
-    let card = cards(window)[0];
-    let wheel = gpui_kit::ScrollEvent {
-      position: card.center(),
-      delta: gpui_kit::ScrollDelta::Pixels(gpui_kit::point(gpui_kit::px(0.), gpui_kit::px(-10.))),
-      ..Default::default()
-    };
-    window.dispatch_event(gpui_kit::InputEvent::to_platform_input(wheel), cx);
-    window.render_frame(cx);
-    let scrolled = top(window);
-    assert!(scrolled < start, "the wheel scrolls the list");
-    // The bar lies over the padding beside the cards, with its thumb at the top of the list.
-    let thumb = gpui_kit::point(card.right() + gpui_kit::px(2.), start + gpui_kit::px(20.));
-    window.drag(thumb, gpui_kit::point(thumb.x, thumb.y + gpui_kit::px(200.)), cx);
-    window.render_frame(cx);
-    assert!(top(window) < scrolled - gpui_kit::px(200.), "dragging the scrollbar moves the list further than the pointer went");
+    assert_eq!(top(window), start, "the first card is back in its original position");
+    assert!(window.try_find("navigator-scroll-top").is_none(), "the button disappears at the top");
   })
   .unwrap();
 }
@@ -622,8 +638,8 @@ fn done_threads_are_listed_a_few_at_a_time(cx: &mut TestAppContext) {
   fs::create_dir_all(data.path().join("conversations")).unwrap();
   fs::create_dir_all(&project).unwrap();
   fs::write(data.path().join("projects.json"), serde_json::json!({ "projects": [{ "path": project }], "active": project }).to_string()).unwrap();
-  // Two pages and a part of done threads; a window tall enough draws every one of the first page.
-  for id in 1..=25 {
+  // Leave done threads hidden after the first click so both full pages can be counted.
+  for id in 1..=55 {
     let saved = serde_json::json!({
       "id": id.to_string(), "project": project, "folder": project, "title": format!("Thread {id}"), "assistant": "claude",
       "marked_done": true,
@@ -644,10 +660,9 @@ fn done_threads_are_listed_a_few_at_a_time(cx: &mut TestAppContext) {
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
     let rows = |window: &gpui_kit::Window| {
-      let paths = window.elements().into_iter().map(|element| format!("{:?}", element.path()));
-      paths.filter(|path| path.contains("nav-session-chat-")).count()
+      window.elements().into_iter().filter(|element| element.path().last().is_some_and(|id| format!("{id:?}").contains("nav-session-chat-"))).count()
     };
-    let first = rows(window);
+    assert_eq!(rows(window), 25, "the first page has 25 done threads");
     assert!(window.try_find("navigator-show-more").is_some(), "the rest is offered");
     // The button is under the last card, so the list is scrolled to its end first.
     let card = window.elements().into_iter().find(|element| format!("{:?}", element.path()).contains("nav-session-chat-")).unwrap();
@@ -660,7 +675,7 @@ fn done_threads_are_listed_a_few_at_a_time(cx: &mut TestAppContext) {
     window.render_frame(cx);
     window.click("navigator-show-more", cx);
     window.render_frame(cx);
-    assert!(rows(window) > first, "more threads have a row");
+    assert_eq!(rows(window), 50, "showing more adds 25 done threads");
   })
   .unwrap();
 }
@@ -951,6 +966,54 @@ fn a_new_terminal_keeps_the_conversation_on_screen(cx: &mut TestAppContext) {
     assert!(window.try_find("composer-send").is_some() && window.try_find("drawer-add").is_none(), "the command closes the drawer");
   })
   .unwrap();
+}
+
+/// Enter on a project suggestion moves the draft instead of sending it, and a Markdown heading closes the suggestions.
+#[gpui_kit::test]
+fn a_hash_in_the_new_thread_box_offers_projects(cx: &mut TestAppContext) {
+  let data = scratch_data_dir();
+  let project = data.path().join("alpha");
+  let target = data.path().join("hexumi");
+  let mut projects = ws_storage::ProjectList::default();
+  for path in [&project, &target] {
+    fs::create_dir(path).unwrap();
+    projects.add(path.clone());
+  }
+  projects.save(&data.path().join("projects.json")).unwrap();
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  draw_every_window(cx);
+  let handle = cx.windows()[0];
+  cx.dispatch_action(handle, ws_ui::NewThread);
+  draw_every_window(cx);
+  let menu_is_open = |cx: &mut TestAppContext| {
+    cx.update_window(handle, |_, window, cx| {
+      window.render_frame(cx);
+      window.try_find("composer-project-matches").is_some()
+    })
+    .unwrap()
+  };
+
+  cx.simulate_input(handle, "#");
+  assert!(menu_is_open(cx));
+  cx.simulate_input(handle, " Heading");
+  assert!(!menu_is_open(cx));
+  cx.simulate_keystrokes(handle, "secondary-a backspace");
+  cx.simulate_input(handle, "fix #hex");
+  assert!(menu_is_open(cx));
+  cx.simulate_keystrokes(handle, "enter");
+  assert!(!menu_is_open(cx));
+
+  cx.executor().advance_clock(std::time::Duration::from_millis(500));
+  draw_every_window(cx);
+  let drafts = ws_conversation::load_drafts(&data.path().join("drafts"));
+  assert_eq!(drafts.len(), 1);
+  assert_eq!(drafts[0].project, target);
+  assert_eq!(drafts[0].text, "fix ");
 }
 
 /// What is written for a new conversation is listed as a draft and saved, survives another new thread, comes back with a click on its
