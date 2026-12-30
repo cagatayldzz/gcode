@@ -4,6 +4,7 @@ import SwiftUI
 /// The entry point: pairing first, then the conversations.
 @main
 struct MobileApp: App {
+  @UIApplicationDelegateAdaptor private var delegate: PushDelegate
   @State private var model = AppModel()
   @Environment(\.scenePhase) private var phase
   @AppStorage(Appearance.key) private var appearance = Appearance.system
@@ -30,6 +31,9 @@ struct MobileApp: App {
         if phase != .active { model.keepNavigation() }
         if phase != .inactive { Task { await model.sceneChanged(toBackground: phase == .background) } }
       }
+      // The Live Activity follows the list while the app is in front.
+      .onChange(of: model.session?.overview) { Task { await model.push.show(model.session?.overview) } }
+      .onChange(of: model.push.status) { Task { await model.push.show(model.session?.overview) } }
       // Any page or message can open such a link, so it never pairs by itself. One to a place only chooses what is shown.
       .onOpenURL { url in
         if let place = DeepLink(url) {

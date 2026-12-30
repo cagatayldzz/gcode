@@ -16,7 +16,12 @@ URL_SCHEME="$("$product" slug)"
 # A release passes the version of the iOS app; a build by hand takes what Cargo.toml says.
 APP_VERSION="${APP_VERSION:-$(sed -n '/^\[workspace\.package\]/,/^version = /s/^version = "\(.*\)"/\1/p' "$root/Cargo.toml")}"
 APP_BUILD="${APP_BUILD:-1}"
-export PRODUCT_DISPLAY_NAME MOBILE_BUNDLE_ID URL_SCHEME APP_VERSION APP_BUILD
+# Push needs the capability in the signing team, so it is only asked for on request: PUSH=1 ./generate.sh
+PUSH_ENTITLEMENTS=""
+if [[ "${PUSH:-}" == 1 ]]; then
+  PUSH_ENTITLEMENTS="App/Push.entitlements"
+fi
+export PRODUCT_DISPLAY_NAME MOBILE_BUNDLE_ID URL_SCHEME APP_VERSION APP_BUILD PUSH_ENTITLEMENTS
 
 icons="$here/Generated/Assets.xcassets/AppIcon.appiconset"
 mkdir -p "$icons"

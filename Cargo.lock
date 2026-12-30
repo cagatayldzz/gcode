@@ -7641,6 +7641,7 @@ dependencies = [
  "base64 0.22.1",
  "bytes",
  "encoding_rs",
+ "futures-channel",
  "futures-core",
  "futures-util",
  "h2",
@@ -11773,6 +11774,21 @@ name = "ws-product"
 version = "0.1.0"
 
 [[package]]
+name = "ws-push"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "reqwest",
+ "ring",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "ureq",
+ "ws-product",
+ "ws-storage",
+]
+
+[[package]]
 name = "ws-remote"
 version = "0.1.0"
 dependencies = [
@@ -11793,8 +11809,10 @@ dependencies = [
  "ws-index",
  "ws-language",
  "ws-product",
+ "ws-push",
  "ws-storage",
  "ws-terminal",
+ "ws-tracker",
 ]
 
 [[package]]
@@ -11945,6 +11963,7 @@ dependencies = [
  "ws-notebook",
  "ws-process",
  "ws-product",
+ "ws-push",
  "ws-remote",
  "ws-runtime",
  "ws-simulations",

@@ -53,6 +53,7 @@ struct SettingsView: View {
           Text("The app on the computer must be running and awake. Away from home, a private network such as Tailscale reaches it.")
         }
         notifications
+        PushSettingsSection()
         Section {
           Button("Unpair", role: .destructive) { confirming = true }
         }

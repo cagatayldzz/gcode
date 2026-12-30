@@ -16,6 +16,7 @@ targets:
       - Generated/Assets.xcassets
     dependencies:
       - package: RemoteCore
+      - target: Activity
     info:
       path: Generated/Info.plist
       properties:
@@ -26,6 +27,8 @@ targets:
         # Only the system's TLS and hashing are used, which the export rules exempt: TestFlight does not ask about each build.
         ITSAppUsesNonExemptEncryption: false
         UILaunchScreen: {}
+        # A Live Activity of ongoing work, which the user switches on beside push.
+        NSSupportsLiveActivities: true
         # A previewed development server is served to the web view on the phone itself, over plain HTTP.
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
@@ -56,6 +59,33 @@ targets:
         MARKETING_VERSION: ${APP_VERSION}
         CURRENT_PROJECT_VERSION: ${APP_BUILD}
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        SWIFT_VERSION: "6.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        CODE_SIGN_STYLE: Automatic
+        # Empty unless generate.sh was run with PUSH=1: a team without the Push Notifications capability cannot sign it.
+        CODE_SIGN_ENTITLEMENTS: ${PUSH_ENTITLEMENTS}
+  # Draws the Live Activity.
+  Activity:
+    type: app-extension
+    platform: iOS
+    sources:
+      - Activity/Sources
+    dependencies:
+      - package: RemoteCore
+    info:
+      path: Generated/Activity-Info.plist
+      properties:
+        CFBundleDisplayName: ${PRODUCT_DISPLAY_NAME}
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LinkScheme: ${URL_SCHEME}
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ${MOBILE_BUNDLE_ID}.activity
+        MARKETING_VERSION: ${APP_VERSION}
+        CURRENT_PROJECT_VERSION: ${APP_BUILD}
         SWIFT_VERSION: "6.0"
         TARGETED_DEVICE_FAMILY: "1,2"
         CODE_SIGN_STYLE: Automatic

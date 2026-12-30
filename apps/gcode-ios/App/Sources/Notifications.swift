@@ -7,6 +7,10 @@ import RemoteCore
 final class Notifications: NSObject, AlertCenter, UNUserNotificationCenterDelegate {
   /// Called with where an opened notification leads.
   private let opened: @MainActor @Sendable (AlertRoute) -> Void
+  /// Called with what an opened push notification carries, which the computer has to be asked about.
+  @MainActor var pushed: (@MainActor (PushRoute) -> Void)?
+  /// The tag of the pairing while the computer pushes to this phone.
+  @MainActor var pushTag: (@MainActor () -> String?)?
 
   init(opened: @escaping @MainActor @Sendable (AlertRoute) -> Void) {
     self.opened = opened
@@ -27,6 +31,12 @@ final class Notifications: NSObject, AlertCenter, UNUserNotificationCenterDelega
   }
 
   func post(_ alert: Alert) async throws {
+    // What already arrived by push is not told a second time; a push is named after its event.
+    if let tag = await pushTag?() {
+      let event = PushRoute.eventID(tag: tag, alert: alert)
+      let delivered = await UNUserNotificationCenter.current().deliveredNotifications()
+      if delivered.contains(where: { $0.request.identifier == event }) { return }
+    }
     let content = UNMutableNotificationContent()
     content.title = alert.title
     content.body = alert.body
@@ -49,7 +59,12 @@ final class Notifications: NSObject, AlertCenter, UNUserNotificationCenterDelega
 
   /// A tap only says where to go.
   func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
-    guard let route = AlertRoute(values: response.notification.request.content.userInfo) else { return }
+    let values = response.notification.request.content.userInfo
+    if let push = PushRoute(values: values) {
+      await MainActor.run { pushed?(push) }
+      return
+    }
+    guard let route = AlertRoute(values: values) else { return }
     await opened(route)
   }
 }

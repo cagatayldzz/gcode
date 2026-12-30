@@ -64,6 +64,7 @@ git2 = { version = "0.22.0", default-features = false }
 ws-git = { path = "crates/git" }
 ws-browser-tools = { path = "crates/browser-tools" }
 ws-remote = { path = "crates/remote" }
+ws-push = { path = "crates/push" }
 ws-commitgen = { path = "crates/commitgen" }
 ws-conversation = { path = "crates/conversation" }
 ws-automations = { path = "extensions/automations" }

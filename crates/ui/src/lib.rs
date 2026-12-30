@@ -105,11 +105,19 @@ mod remote_automations;
 // A phone's file changes and replacements.
 mod remote_extensions;
 mod remote_files;
+// Staging, committing and publishing from a paired phone.
+mod remote_git;
 mod remote_language;
 mod remote_projects;
+// Tells paired phones about waiting requests and finished work through the configured sender.
+mod remote_push;
+// The history, branches and conflicts of a project that a phone works with.
+mod remote_repository;
 mod remote_summary;
 // Organizing conversations from a paired phone.
 mod remote_threads;
+// Parallel work, worktrees and merging from a paired phone.
+mod remote_tasks;
 // The terminals a paired phone views, opens and types into.
 mod remote_terminals;
 mod remote_views;

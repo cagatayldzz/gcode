@@ -285,6 +285,9 @@
     ]
   },
   "requests": [
+    {"id": 1, "method": "push_register", "device": "d1", "token": "ab12", "environment": "sandbox", "tag": "t1", "activity": "cd34"},
+    {"id": 1, "method": "push_revoke", "device": "d1"},
+    {"id": 1, "method": "push_event", "event": "0123456789abcdef"},
     { "id": 1, "method": "threads", "before": "1700000000:thread-1" },
     { "id": 1, "method": "entries", "thread": "thread-1", "at": 150, "mark": "0123456789abcdef01234567", "before": 150, "limit": 150 },
     { "id": 1, "method": "tool_output", "thread": "thread-1", "position": 3, "mark": "0123456789abcdef01234567", "offset": 0 },
@@ -363,6 +366,89 @@
       "id": 1,
       "method": "git",
       "project": "/sample"
+    },
+    {
+      "id": 1,
+      "method": "git_status",
+      "project": "/sample"
+    },
+    {
+      "id": 1,
+      "method": "git_status",
+      "thread": "thread-1",
+      "remote": "backup"
+    },
+    {
+      "id": 1,
+      "method": "git_diff",
+      "project": "/sample",
+      "path": "README.md",
+      "side": "unstaged"
+    },
+    {
+      "id": 1,
+      "method": "git_stage",
+      "project": "/sample",
+      "path": "README.md",
+      "side": "staged",
+      "revision": "r1",
+      "hunks": [0]
+    },
+    {
+      "id": 1,
+      "method": "git_run",
+      "project": "/sample",
+      "task": "task-2",
+      "kind": "commit",
+      "summary": "Change it",
+      "description": "",
+      "branch": "main",
+      "head": "1234",
+      "index": "abcd"
+    },
+    {
+      "id": 1,
+      "method": "git_run",
+      "project": "/sample",
+      "task": "task-3",
+      "kind": "fetch",
+      "remote": "origin"
+    },
+    {
+      "id": 1,
+      "method": "git_run",
+      "project": "/sample",
+      "task": "task-4",
+      "kind": "pull",
+      "branch": "main",
+      "head": "1234",
+      "remote": "origin",
+      "remote_branch": "main"
+    },
+    {
+      "id": 1,
+      "method": "git_run",
+      "project": "/sample",
+      "task": "task-5",
+      "kind": "push",
+      "branch": "main",
+      "head": "1234",
+      "remote": "origin",
+      "remote_branch": "main"
+    },
+    {
+      "id": 1,
+      "method": "git_run",
+      "project": "/sample",
+      "task": "task-6",
+      "kind": "message",
+      "index": "abcd",
+      "reviewed": true
+    },
+    {
+      "id": 1,
+      "method": "git_task",
+      "task": "task-5"
     },
     {
       "id": 1,
@@ -454,6 +540,13 @@
     { "id": 1, "method": "run_jobs", "project": "/sample", "run": 9 },
     { "id": 1, "method": "job_log", "project": "/sample", "job": 41, "before": 100 },
     { "id": 1, "method": "rerun_run", "project": "/sample", "run": 9, "attempt": 1, "job": 41 },
+    { "id": 1, "method": "repositories" },
+    { "id": 1, "method": "issues", "project": "/sample", "state": "open", "search": "label:bug", "pages": 1 },
+    { "id": 1, "method": "issue", "project": "/sample", "number": 7 },
+    { "id": 1, "method": "create_issue", "project": "/sample", "title": "Bug", "body": "Steps", "labels": ["bug"] },
+    { "id": 1, "method": "edit_issue", "project": "/sample", "number": 7, "seen": "abc", "title": "Bug again" },
+    { "id": 1, "method": "comment_issue", "project": "/sample", "number": 7, "text": "Seen it" },
+    { "id": 1, "method": "set_issue_state", "project": "/sample", "number": 7, "open": false, "reason": "completed" },
     { "id": 1, "method": "buffer", "project": "/sample", "path": "a.txt", "page": 0 },
     { "id": 1, "method": "save", "project": "/sample", "path": "a.txt", "base": "abc", "unsaved": "def", "encoding": "utf-8", "eol": "crlf", "text": "a\n" },
     { "id": 1, "method": "history", "thread": "thread-1", "path": "a.txt" },
@@ -475,7 +568,27 @@
     {"id": 1, "method": "upload_begin", "upload": "u1", "name": "shot.png", "size": 3},
     {"id": 1, "method": "upload_chunk", "upload": "u1", "offset": 0, "data": "iVBO"},
     {"id": 1, "method": "upload_cancel", "upload": "u1"},
-    {"id": 1, "method": "submit", "thread": "thread-1", "text": "Look", "uploads": ["u1"], "references": ["src/a.rs"]}
+    {"id": 1, "method": "submit", "thread": "thread-1", "text": "Look", "uploads": ["u1"], "references": ["src/a.rs"]},
+    { "id": 1, "method": "repository", "project": "/sample", "action": "graph", "offset": 200, "bookmarked": false },
+    { "id": 1, "method": "repository", "project": "/sample", "action": "search", "query": "fix", "content": true },
+    { "id": 1, "method": "repository", "project": "/sample", "action": "commit", "commit": "abc" },
+    { "id": 1, "method": "repository", "project": "/sample", "action": "bookmark", "commit": "abc", "bookmarked": true },
+    { "id": 1, "method": "repository", "project": "/sample", "action": "branches" },
+    { "id": 1, "method": "repository", "project": "/sample", "action": "create", "name": "topic", "carry": "bring" },
+    { "id": 1, "method": "repository", "project": "/sample", "action": "switch", "name": "topic", "current": "main", "carry": "leave" },
+    { "id": 1, "method": "repository", "project": "/sample", "action": "compare", "branch": "topic", "remote": "origin" },
+    { "id": 1, "method": "repository", "project": "/sample", "action": "merge", "branch": "topic", "current": "main", "head": "abc", "target": "def" },
+    { "id": 1, "method": "repository", "project": "/sample", "action": "rebase", "branch": "topic", "current": "main", "head": "abc", "target": "def" },
+    { "id": 1, "method": "repository", "project": "/sample", "action": "operation" },
+    { "id": 1, "method": "repository", "project": "/sample", "action": "conflict", "path": "a.txt" },
+    { "id": 1, "method": "repository", "project": "/sample", "action": "resolve", "path": "a.txt", "token": "t", "revision": "r", "choice": "text", "text": "a\n" },
+    { "id": 1, "method": "repository", "project": "/sample", "action": "step", "token": "t", "step": "abort" },
+    {"id": 1, "method": "tasks"},
+    {"id": 1, "method": "tasks", "before": "1700000000:thread-1"},
+    {"id": 1, "method": "worktrees", "project": "/sample"},
+    {"id": 1, "method": "task_review", "thread": "thread-1"},
+    {"id": 1, "method": "task_review", "thread": "thread-1", "file": "README.md"},
+    {"id": 1, "method": "task_merge", "thread": "thread-1", "revision": "0123456789abcdef0123456789abcdef01234567"}
   ],
   "usage": {
     "profile": {

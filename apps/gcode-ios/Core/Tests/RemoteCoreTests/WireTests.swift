@@ -95,7 +95,10 @@ func appliesTheChangeTheComputerSends(newer: Bool) throws {
   (draft.name, draft.prompt, draft.project, draft.agent) = ("Nightly", "Check the build", "/sample", "assistant")
   draft.zone = "Europe/London"
   let mark = "0123456789abcdef01234567"
+  let compared = RepositoryRequest.Compared(branch: "topic", remote: nil, current: "main", head: "abc", target: "def")
   let requests: [Request] = [
+    .push(.register(device: "d1", token: "ab12", environment: .sandbox, tag: "t1", activity: "cd34")),
+    .push(.revoke(device: "d1")), .push(.event("0123456789abcdef")),
     .paged(.threads(before: "1700000000:thread-1")),
     .paged(.entries(thread: "thread-1", at: 150, mark: mark, before: 150, limit: 150)),
     .paged(.output(thread: "thread-1", position: 3, mark: mark, offset: 0)),
@@ -108,6 +111,18 @@ func appliesTheChangeTheComputerSends(newer: Bool) throws {
     .answer(thread: "thread-1", request: "permission-1", decision: .allow, revision: "abc"),
     .reply(thread: "thread-1", request: "question-1", answers: [(question: "Which?", answer: "A")]), .stop(thread: "thread-1"),
     .folder(.project("/sample"), path: ""), .file(.thread("thread-1"), path: "README.md"), .git(.project("/sample")),
+    .changes(.status(.project("/sample"), remote: nil)), .changes(.status(.thread("thread-1"), remote: "backup")),
+    .changes(.diff(.project("/sample"), path: "README.md", side: .unstaged)),
+    .changes(.stage(.project("/sample"), path: "README.md", side: .staged, revision: "r1", hunks: [0])),
+    .changes(
+      .run(
+        .project("/sample"), task: "task-2",
+        .commit(summary: "Change it", description: "", branch: "main", head: "1234", index: "abcd"))),
+    .changes(.run(.project("/sample"), task: "task-3", .fetch(remote: "origin"))),
+    .changes(.run(.project("/sample"), task: "task-4", .pull(branch: "main", head: "1234", remote: "origin", remoteBranch: "main"))),
+    .changes(.run(.project("/sample"), task: "task-5", .push(branch: "main", head: "1234", remote: "origin", remoteBranch: "main"))),
+    .changes(.run(.project("/sample"), task: "task-6", .message(index: "abcd", reviewed: true))),
+    .changes(.task("task-5")),
     .terminals(project: "/sample"), .screen(project: "/sample", terminal: "1"), .previews, .tunnel(port: 5173),
     .attach(thread: "thread-1", text: "Look", image: Data([0xFF, 0xD8, 0xFF])), .usage(profile: "default", days: 7),
     .settings(profile: nil), .extensions(project: "/sample"), .toggle(extension: "notes", enabled: true),
@@ -128,6 +143,11 @@ func appliesTheChangeTheComputerSends(newer: Bool) throws {
         comments: [LineNote(path: "a.rs", line: 2, old: true, body: "Why?")])),
     .hosted(.runs(project: "/sample", pages: 1)), .hosted(.jobs(project: "/sample", run: 9)),
     .hosted(.log(project: "/sample", job: 41, before: 100)), .hosted(.rerun(project: "/sample", run: 9, attempt: 1, job: 41)),
+    .tracker(.repositories), .tracker(.list(project: "/sample", state: "open", search: "label:bug", pages: 1)),
+    .tracker(.show(project: "/sample", number: 7)), .tracker(.create(project: "/sample", title: "Bug", body: "Steps", labels: ["bug"])),
+    .tracker(.edit(project: "/sample", number: 7, seen: "abc", title: "Bug again", body: nil, labels: nil)),
+    .tracker(.comment(project: "/sample", number: 7, text: "Seen it")),
+    .tracker(.setState(project: "/sample", number: 7, open: false, reason: "completed")),
     .buffer(.project("/sample"), path: "a.txt", page: 0),
     .save(.project("/sample"), path: "a.txt", edit: SaveEdit(base: "abc", unsaved: "def", encoding: "utf-8", eol: .crlf, text: "a\n")),
     .history(.thread("thread-1"), path: "a.txt"), .version(.project("/sample"), path: "a.txt", saved: 1_700_000_000_000),
@@ -145,6 +165,19 @@ func appliesTheChangeTheComputerSends(newer: Bool) throws {
     .upload(.begin(upload: "u1", name: "shot.png", size: 3)), .upload(.chunk(upload: "u1", offset: 0, data: Data([0x89, 0x50, 0x4E]))),
     .upload(.cancel(upload: "u1")),
     .upload(.submit(.thread("thread-1"), text: "Look", uploads: ["u1"], references: ["src/a.rs"], choice: nil)),
+    .repository(.graph(project: "/sample", offset: 200, bookmarked: false)),
+    .repository(.search(project: "/sample", query: "fix", content: true)), .repository(.commit(project: "/sample", id: "abc")),
+    .repository(.bookmark(project: "/sample", commit: "abc", bookmarked: true)), .repository(.branches(project: "/sample")),
+    .repository(.create(project: "/sample", name: "topic", carry: .bring)),
+    .repository(.switchBranch(project: "/sample", name: "topic", current: "main", carry: .leave)),
+    .repository(.compare(project: "/sample", branch: "topic", remote: "origin")),
+    .repository(.merge(project: "/sample", compared: compared)), .repository(.rebase(project: "/sample", compared: compared)),
+    .repository(.operation(project: "/sample")), .repository(.conflict(project: "/sample", path: "a.txt")),
+    .repository(.resolve(project: "/sample", path: "a.txt", token: "t", revision: "r", choice: .text("a\n"))),
+    .repository(.step(project: "/sample", token: "t", step: .abort)),
+    .tasks(.list(before: nil)), .tasks(.list(before: "1700000000:thread-1")), .tasks(.worktrees(project: "/sample")),
+    .tasks(.review(thread: "thread-1", file: nil)), .tasks(.review(thread: "thread-1", file: "README.md")),
+    .tasks(.merge(thread: "thread-1", revision: "0123456789abcdef0123456789abcdef01234567")),
   ]
   let expected = try #require(try fixtures()["requests"] as? [[String: Any]])
   #expect(requests.count == expected.count)

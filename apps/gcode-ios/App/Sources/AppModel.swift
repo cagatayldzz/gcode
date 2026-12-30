@@ -10,6 +10,8 @@ final class AppModel {
   private(set) var session: Session?
   /// Whether the user switched notifications on.
   private(set) var notifies = false
+  /// Push notifications and the Live Activity, a choice of their own beside the local notifications.
+  let push = PushController()
   /// Where an opened notification leads, until a screen has gone there.
   var route: AlertRoute?
   /// An opened link, until the computer's projects are known.
@@ -33,6 +35,8 @@ final class AppModel {
     notifications = Notifications { [weak self] in self?.route = $0 }
     notifier = Notifier(center: notifications, file: URL.applicationSupportDirectory.appending(path: "alerts.json"))
     notifies = notifier.isEnabled
+    notifications.pushed = { [weak self] push in Task { await self?.follow(push) } }
+    notifications.pushTag = { [weak self] in self?.push.tag }
     if let pin = session?.pairing.pin { navigation = Self.kept(for: pin) }
   }
 
@@ -46,6 +50,8 @@ final class AppModel {
   }
 
   func unpair(keepingDrafts: Bool = false) {
+    let left = session?.pairing
+    Task { await push.disable(left) }
     files.closeAll()
     composers.close()
     if !keepingDrafts {
@@ -115,6 +121,7 @@ final class AppModel {
 
   /// Records what is on the computer while the user has the app at hand, and plans the next look when it is being left.
   func sceneChanged(toBackground: Bool) async {
+    if !toBackground { push.refresh(session?.pairing) }
     guard notifies, session != nil else { return }
     guard toBackground else { return await check(quietly: true) }
     BackgroundRefresh.schedule()
@@ -130,6 +137,20 @@ final class AppModel {
     // Asked for first: the system may end this look before it is done.
     BackgroundRefresh.schedule()
     await check(quietly: false)
+  }
+
+  /// Asks the computer where a tapped push notification leads; the screens then read the conversation anew.
+  private func follow(_ tapped: PushRoute) async {
+    guard let pairing = session?.pairing, push.accepts(tapped) else {
+      session?.failure = "That notification is from a computer this phone is no longer paired with."
+      return
+    }
+    if let found = await push.resolve(tapped, pairing: pairing) {
+      route = found
+    } else {
+      navigation.destination = .activity
+      session?.failure = "The computer could not say what that notification was about."
+    }
   }
 
   /// Looks at the computer over a connection of its own.

@@ -364,3 +364,17 @@ func anEndedAppAsksAboutItsUnansweredChange(method: String) async throws {
   for task in work { try await task.value }
   #expect(Set(operations).count == 3)
 }
+
+@Test(.timeLimit(.minutes(1))) func aLostAnswerToACommentDoesNotMakeASecondOne() async throws {
+  let host = FakeHost(capabilities: capable + ["comment_issue"])
+  let client = host.client()
+  let request = Request.tracker(.comment(project: "/p", number: 7, text: "Seen it"))
+  let work = Task { _ = try await client.call(request, as: Nothing.self, known: nil) }
+  let first = await host.request(0)
+  host.drop(first)
+  let again = await host.request(1)
+  #expect(again.method == "comment_issue" && first.operation != nil && again.operation == first.operation)
+  host.answer(again)
+  try await work.value
+  #expect(host.sent.count == 2)
+}
