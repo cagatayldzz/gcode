@@ -70,7 +70,9 @@ assert_eq "no" "$([[ -d $target/debug/build/gpui/idle ]] && echo yes || echo no)
 assert_eq "yes" "$([[ -d $target/debug/build/gpui/r1 && -d $target/debug/build/gpui/r2 && -d $target/debug/build/gpui/r3 && -d $target/debug/build/gpui/hot ]] && echo yes || echo no)" "recent output stays above the budget"
 
 unit gpui locked dep-lib-gpui 202601010000
-output="$(python3 scripts/tests/fixtures/with-file-lock.py "$target/debug/.cargo-build-lock" \
+# Cargo locks with flock, which Linux offers as `flock` and macOS as `lockf`.
+if command -v flock >/dev/null; then hold=(flock); else hold=(lockf -k); fi
+output="$("${hold[@]}" "$target/debug/.cargo-build-lock" \
   bash scripts/build/prune-target.sh "$target" 2 9999 0)"
 assert_contains "Skipped busy Cargo profile" "$output" "cleanup skips an active build"
 assert_eq "yes" "$([[ -d $target/debug/build/gpui/locked ]] && echo yes || echo no)" "locked build output stays"
