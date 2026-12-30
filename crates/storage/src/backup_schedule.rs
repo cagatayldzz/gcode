@@ -2,6 +2,7 @@
 //! are removed, when the person is reminded, and how an archive reaches the backup folder without ever being seen half written.
 
 use crate::{backup::Archive, BackupSettings, BackupState};
+use jiff::{tz::TimeZone, Timestamp};
 use std::{
   fs, io,
   path::{Path, PathBuf},
@@ -61,29 +62,28 @@ pub fn due(settings: &BackupSettings, state: &BackupState, now: u64, reason: Tri
   }
 }
 
-/// The automatic backups to remove from `times` (the seconds each was made), as indexes. Kept: the newest `keep_newest`; the newest of each
-/// of the latest `keep_weekly` weeks that have one; the newest of each of the latest `keep_monthly` 30-day months that have one.
+/// The automatic backups to remove from `times` (the seconds each was made), as indexes. Kept: the newest backup of each of the latest
+/// `keep_newest` days that have one, by the calendar of this computer.
 pub fn prune_plan(times: &[u64], settings: &BackupSettings) -> Vec<usize> {
   let mut order: Vec<usize> = (0..times.len()).collect();
   order.sort_by_key(|&index| std::cmp::Reverse(times[index]));
-  let mut keep = vec![false; times.len()];
-  for &index in order.iter().take(settings.keep_newest.max(1)) {
-    keep[index] = true;
-  }
-  // The newest backup of each period, for the most recent periods that have any.
-  let mut keep_periods = |length: u64, count: usize| {
-    let mut seen: Vec<u64> = Vec::new();
-    for &index in &order {
-      let period = times[index] / length;
-      if !seen.contains(&period) && seen.len() < count {
-        seen.push(period);
-        keep[index] = true;
-      }
+  // Walking from the newest, the first backup met on a date is the one that day keeps. Days without a backup use up no place, so a
+  // computer that was off for a while does not lose the older ones.
+  let zone = TimeZone::system();
+  let (mut days, mut last_day, mut removed) = (0, None, Vec::new());
+  for index in order {
+    let day = i64::try_from(times[index])
+      .ok()
+      .and_then(|seconds| Timestamp::from_second(seconds).ok())
+      .map(|time| time.to_zoned_datetime(zone.clone()).date());
+    if day != last_day && days < settings.keep_newest.max(1) {
+      (days, last_day) = (days + 1, day);
+    } else {
+      removed.push(index);
     }
-  };
-  keep_periods(7 * DAY, settings.keep_weekly);
-  keep_periods(30 * DAY, settings.keep_monthly);
-  (0..times.len()).filter(|&index| !keep[index]).collect()
+  }
+  removed.sort_unstable();
+  removed
 }
 
 /// The automatic backups in `dir`, newest first, as `(path, seconds, bytes)`. Files the app did not name are not listed.
