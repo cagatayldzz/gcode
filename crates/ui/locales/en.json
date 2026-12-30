@@ -2157,6 +2157,7 @@
   "navMoveToProject": "Move to project",
   "navMovedToProject": "Moved to {}",
   "navMoveWorkWaits": "“{}” has work that is not merged. Merge or discard it before moving.",
+  "navThreadDetail": "Detail",
   "navThreadId": "Thread ID",
   "navigatorSessionsPath": "Path",
   "navUnarchiveConversation": "Unarchive conversation",

@@ -14,7 +14,7 @@ fn a_new_title_or_place_in_the_list_leaves_the_session_as_it_is() {
   let before = greeting();
   let mut after = before.clone();
   after.title = "Renamed".into();
-  (after.pinned, after.archived, after.marked_done) = (true, true, true);
+  (after.pinned, after.compact, after.archived, after.marked_done) = (true, true, true, true);
   assert!(before.differs_in_listing_only(&after));
 }
 

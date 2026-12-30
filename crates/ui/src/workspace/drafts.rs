@@ -235,6 +235,7 @@ impl Workspace {
         awaits: false,
         archived: false,
         pinned: false,
+        compact: false,
         age: age(Duration::from_secs(idle)),
         started: draft.started(),
       }

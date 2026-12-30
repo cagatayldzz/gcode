@@ -451,6 +451,8 @@ pub struct Conversation {
   pub archived: bool,
   /// Kept at the top of the sessions list.
   pub pinned: bool,
+  /// Its row in the sessions list takes one line. Off until the user chooses it.
+  pub compact: bool,
   /// The user discarded its work. It is marked so until the next message, which tells the assistant.
   pub discarded: bool,
   /// A message was taken back after the assistant may have heard it: the next one says so.
@@ -487,15 +489,15 @@ pub struct Conversation {
 }
 
 impl Conversation {
-  /// Whether `other` differs at most in how the conversation is listed: its title and whether it is pinned, archived or marked as
-  /// done. Its assistant knows nothing of those, so its session can go on. What is not saved is not compared.
+  /// Whether `other` differs at most in how the conversation is listed: its title and whether it is pinned, compact, archived or
+  /// marked as done. Its assistant knows nothing of those, so its session can go on. What is not saved is not compared.
   pub fn differs_in_listing_only(&self, other: &Self) -> bool {
     // A new entry is the common change and tells without writing both transcripts out.
     self.items.len() == other.items.len() && {
       let unlisted = |conversation: &Self| {
         let mut copy = conversation.clone();
         copy.title = String::new();
-        (copy.pinned, copy.archived, copy.marked_done) = (false, false, false);
+        (copy.pinned, copy.compact, copy.archived, copy.marked_done) = (false, false, false, false);
         serde_json::to_value(copy).ok()
       };
       unlisted(self).is_some_and(|mine| Some(mine) == unlisted(other))

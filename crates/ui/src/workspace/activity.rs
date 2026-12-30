@@ -25,6 +25,8 @@ pub(super) struct Session {
   pub(super) archived: bool,
   /// Kept at the top by the user; only conversations can be.
   pub(super) pinned: bool,
+  /// Listed on one line, as the user chose; only conversations can be.
+  pub(super) compact: bool,
   pub(super) age: String,
   /// When it began, in seconds since the epoch. The list is ordered by it, so that a row keeps its place while it works.
   pub(super) started: u64,
@@ -75,6 +77,7 @@ impl Workspace {
             awaits: matches!(state, SessionState::NeedsYou | SessionState::Done),
             archived: false,
             pinned: false,
+            compact: false,
             age: age(terminal.idle_for()),
             started: terminal.opened(),
           });
@@ -101,6 +104,7 @@ impl Workspace {
         awaits: !working && conversation.awaits_user(),
         archived: conversation.archived,
         pinned: conversation.pinned,
+        compact: conversation.compact,
         age: age(std::time::Duration::from_secs(since.saturating_sub(conversation.updated))),
         started: conversation.started(),
       });

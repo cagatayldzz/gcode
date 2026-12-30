@@ -2157,6 +2157,7 @@
   "navMoveToProject": "Projeye taşı",
   "navMovedToProject": "{} projesine taşındı",
   "navMoveWorkWaits": "“{}” sohbetinde birleştirilmemiş iş var. Taşımadan önce birleştirin veya atın.",
+  "navThreadDetail": "Detay",
   "navThreadId": "Konu kimliği",
   "navigatorSessionsPath": "Yol",
   "navUnarchiveConversation": "Konuşmayı arşivden çıkar",

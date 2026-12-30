@@ -1589,6 +1589,25 @@ fn a_pinned_thread_is_marked_in_the_list(cx: &mut TestAppContext) {
   .unwrap();
 }
 
+/// A thread set to one line keeps its pin and its last update, and drops the other lines, also after a restart.
+#[gpui_kit::test]
+fn a_compact_thread_row_takes_one_line(cx: &mut TestAppContext) {
+  use gpui_kit::test::TestQueryExt as _;
+  let (_data, _repository, handle) = open_project_with_thread(cx, serde_json::json!({ "compact": true, "pinned": true }));
+  cx.update_window(handle, |_, window, cx| window.click("activity-toggle", cx)).unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    let elements = window.elements();
+    let part = |name: &str| elements.iter().find(|element| format!("{:?}", element.path()).contains(name)).expect("the part").bounds();
+    let (pin, updated) = (part("session-pinned"), part("session-updated"));
+    assert!(pin.right() <= updated.left(), "the pin {pin:?} stands before the last update {updated:?}");
+    let row = part("nav-session-chat-");
+    assert!(row.size.height < gpui_kit::px(48.), "the row {row:?} is one line tall");
+  })
+  .unwrap();
+}
+
 /// Every row of the list says how long ago its thread was last updated.
 #[gpui_kit::test]
 fn a_thread_row_says_when_it_was_last_updated(cx: &mut TestAppContext) {

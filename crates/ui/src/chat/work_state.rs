@@ -204,6 +204,12 @@ impl Chat {
     self.changed(cx);
   }
 
+  /// Shows the conversation's row in the sessions list on one line, or on all of its lines again.
+  pub fn set_compact(&mut self, compact: bool, cx: &mut Context<Self>) {
+    self.conversation.compact = compact;
+    self.changed(cx);
+  }
+
   /// Marks the conversation as done, or takes the mark back, as the user chose. No file or branch is touched.
   pub fn set_marked_done(&mut self, done: bool, cx: &mut Context<Self>) {
     self.conversation.marked_done = done;

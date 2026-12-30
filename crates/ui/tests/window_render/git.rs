@@ -1352,9 +1352,9 @@ fn a_thread_is_moved_to_another_project(cx: &mut TestAppContext) {
   cx.update_window(handle, |_, window, cx| window.click("activity-toggle", cx)).unwrap();
   draw_every_window(cx);
 
-  // Below "Pin thread" and "Copy".
+  // Below "Pin thread", "Detail" and "Copy".
   open_thread_menu(cx, handle);
-  press(cx, handle, &["down", "down", "down", "right", "enter"]);
+  press(cx, handle, &["down", "down", "down", "down", "right", "enter"]);
 
   let saved = saved_document(data.path(), "7");
   let right = serde_json::json!(data.path().join("right"));
