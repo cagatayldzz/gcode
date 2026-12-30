@@ -30,6 +30,7 @@
   "agentAccountsUse": "Use",
   "pushWorkChoose": "Choose branches",
   "pushWorkConfirm": "Push this work to these branches?",
+  "pushWorkCreates": "New branch",
   "pushWorkFailed": "Could not push to {}: {}",
   "pushWorkHeldBack": "{} was not pushed, because another branch failed.",
   "pushWorkNewBranch": "New branch (optional)",

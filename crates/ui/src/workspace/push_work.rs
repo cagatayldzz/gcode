@@ -30,6 +30,35 @@ enum PushRow {
   Branch(ws_git::BranchEntry),
 }
 
+/// A branch about to get the work, as the last question shows it.
+struct PushTarget {
+  name: SharedString,
+  /// Set for the base and the default branch, which the list marks with a house.
+  home: bool,
+  /// Set for a name that no listed branch has, so pushing creates it.
+  new: bool,
+}
+
+/// The line that names one branch in the last question, marked so that it reads as a branch whatever it is called.
+fn target_row(target: &PushTarget, cx: &App) -> Div {
+  let mark = if target.home {
+    branch_home_mark(cx)
+  } else {
+    let icon = Icon::empty().path("icons/git-branch.svg").size_4().text_color(cx.theme().muted_foreground);
+    div().size_6().flex_none().flex().items_center().justify_center().child(icon)
+  };
+  h_flex()
+    .w_full()
+    .h_8()
+    .gap_2()
+    .px_2()
+    .items_center()
+    .child(mark)
+    .child(Label::new(target.name.clone()).flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis())
+    // A mistyped name would create a branch, so that is said before pushing.
+    .when(target.new, |row| row.child(Label::new(tr("pushWorkCreates")).text_size(FONT_SIZE_SM).text_color(cx.theme().muted_foreground).flex_none()))
+}
+
 /// The choice of where the work goes: any number of the known branches, and optionally one that does not exist yet.
 struct PushTargets {
   entries: Vec<ws_git::BranchEntry>,
@@ -77,6 +106,17 @@ impl PushTargets {
     }
     targets.sort_by_key(|target| target == base);
     targets
+  }
+
+  /// The chosen branches with what the last question says about each.
+  fn described(&self, targets: &[String]) -> Vec<PushTarget> {
+    targets
+      .iter()
+      .map(|name| {
+        let entry = self.entries.iter().find(|entry| &entry.name == name);
+        PushTarget { name: name.clone().into(), home: entry.is_some_and(|entry| entry.default), new: entry.is_none() }
+      })
+      .collect()
   }
 
   /// The lines of the list: the branches holding what was typed into the filter, whatever its case, in the branch menu's sections.
@@ -232,13 +272,17 @@ impl Workspace {
           window.push_notification(Notification::info(tr("pushWorkChoose")), cx);
           return;
         }
+        let described = chosen.read(cx).described(&targets);
         window.close_dialog(cx);
-        workspace.update(cx, |this, cx| this.confirm_push(chat.clone(), targets, window, cx));
+        workspace.update(cx, |this, cx| this.confirm_push(chat.clone(), described, window, cx));
       });
       let cancel = Button::new("push-targets-cancel").outline().label(tr("commonCancel"));
       dialog
         .centered_modal()
         .title(tr("pushWorkTitle"))
+        // A stray click or key would throw the choice away, so only the close button and Cancel leave.
+        .overlay_closable(false)
+        .keyboard(false)
         .p_5()
         .child(form.clone())
         .footer(DialogFooter::new().child(cancel.on_click(|_, window, cx| window.close_dialog(cx))).child(next))
@@ -246,10 +290,11 @@ impl Workspace {
   }
 
   /// Names every branch about to get the work, and pushes only on the button that says so.
-  fn confirm_push(&mut self, chat: Entity<Chat>, targets: Vec<String>, window: &mut Window, cx: &mut Context<Self>) {
+  fn confirm_push(&mut self, chat: Entity<Chat>, targets: Vec<PushTarget>, window: &mut Window, cx: &mut Context<Self>) {
     let workspace = cx.entity();
-    window.open_dialog(cx, move |dialog, _, _| {
-      let (workspace, chat, chosen) = (workspace.clone(), chat.clone(), targets.clone());
+    window.open_dialog(cx, move |dialog, _, cx| {
+      let names: Vec<String> = targets.iter().map(|target| target.name.to_string()).collect();
+      let (workspace, chat, chosen) = (workspace.clone(), chat.clone(), names);
       let push = Button::new("push-confirm").primary().label(tr("pushWorkPush")).on_click(move |_, window, cx| {
         window.close_dialog(cx);
         workspace.update(cx, |this, cx| {
@@ -264,7 +309,8 @@ impl Workspace {
         .centered_modal()
         .title(tr("pushWorkConfirm"))
         .p_5()
-        .child(v_flex().gap_1().children(targets.iter().map(|target| Label::new(SharedString::from(target)))))
+        // Framed as a list, so that a name such as "test" is not taken for a line of text.
+        .child(v_flex().p_1().border_1().border_color(cx.theme().border).rounded_md().children(targets.iter().map(|target| target_row(target, cx))))
         .footer(DialogFooter::new().child(cancel.on_click(|_, window, cx| window.close_dialog(cx))).child(push))
     });
   }

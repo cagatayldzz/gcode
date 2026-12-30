@@ -30,6 +30,7 @@
   "agentAccountsUse": "Kullan",
   "pushWorkChoose": "Branch seçin",
   "pushWorkConfirm": "Bu iş şu branch'lere push edilsin mi?",
+  "pushWorkCreates": "Yeni branch",
   "pushWorkFailed": "{} branch'ine push edilemedi: {}",
   "pushWorkHeldBack": "Başka bir branch başarısız olduğu için {} branch'ine push edilmedi.",
   "pushWorkNewBranch": "Yeni branch (isteğe bağlı)",
