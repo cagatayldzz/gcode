@@ -91,7 +91,11 @@ fn keeps_credentials_and_folders_on_the_computer() {
     assert_eq!(setup.server(name)["hidden"], true);
   }
   assert_eq!(setup.server("local")["command"], "•••/server");
-  assert_eq!(setup.server("local")["settings"], json!(["OTHER = ${OTHER}", "TOKEN = •••"]));
+  // The workspace can preserve JSON insertion order, so check the masked settings regardless of their order.
+  let local = setup.server("local");
+  let mut settings: Vec<_> = local["settings"].as_array().unwrap().iter().map(|setting| setting.as_str().unwrap()).collect();
+  settings.sort_unstable();
+  assert_eq!(settings, ["OTHER = ${OTHER}", "TOKEN = •••"]);
   assert_eq!(setup.server("remote")["url"], "https://example.com/mcp/•••?•••");
 }
 
@@ -135,10 +139,14 @@ fn writes_servers_that_start_off() {
   let mut setup = Setup::new(json!({}));
   let draft = command("npx", &["-y", "@modelcontextprotocol/server-memory"]);
   let add = ToolChange::Add { source: ToolSource::Profile, name: "memory".into(), draft: draft.clone() };
-  // An approval left over from before must not switch the new server on.
-  let signature = r#"{"args":["-y","@modelcontextprotocol/server-memory"],"command":"npx"}"#;
-  setup.trust.set_tool_approved(&setup.project.clone(), "memory", signature, true);
-  setup.trust.set_tool_approved(Path::new("/work/other"), "memory", signature, true);
+  // Take the signature from the saved definition, then simulate a file edited outside the app that left approvals behind.
+  setup.change(add.clone()).unwrap();
+  let signature = tool_servers_in(&setup.profile)[0].signature();
+  setup.trust.set_tool_approved(&setup.project, "memory", &signature, true);
+  setup.trust.set_tool_approved(Path::new("/work/other"), "memory", &signature, true);
+  ws_storage::set_tool_server(&setup.profile, "memory", None).unwrap();
+
+  // Recreating the profile server clears those approvals in both projects.
   setup.change(add.clone()).unwrap();
   assert!(setup.trust.tools.is_empty());
   assert_eq!(setup.server("memory")["enabled"], false);
