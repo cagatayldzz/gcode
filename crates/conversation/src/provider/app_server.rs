@@ -1,6 +1,6 @@
 //! The adapter of the assistant that is talked to through an app server; `app_server_protocol.rs` reads and writes its lines.
 
-use super::{account_folder, app_server_protocol::SERVERS_OPTION, usable_only, AppServerProtocol, Found, Logs, Protocol, Provider};
+use super::{account_folder, app_server_protocol::SERVERS_OPTION, usable_only, AppServerProtocol, Found, Logs, Opening, Protocol, Provider};
 use crate::{history::codex_line, read_codex, Usage};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use serde::Deserialize;
@@ -95,6 +95,13 @@ impl Provider for AppServer {
   fn writing_input(&self, system: &str, request: &str) -> String {
     // There is no option for the rules, so they stand in front of the request.
     format!("{system}\n\n{request}")
+  }
+
+  // Its terminal resumes by a subcommand and takes some of a conversation's options as settings.
+  fn terminal_arguments(&self, session: &str, options: Vec<String>, opening: &Opening) -> Option<Vec<String>> {
+    super::usable_session(session).then(|| {
+      ["resume".to_string(), session.to_string()].into_iter().chain(super::app_server_protocol::terminal_options(options, opening)).collect()
+    })
   }
 
   // It does not read the project's file of tool servers, so there is nothing to block: the allowed ones are all it gets.

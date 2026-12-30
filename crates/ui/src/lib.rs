@@ -102,6 +102,8 @@ mod remote;
 mod return_trace;
 // What a paired phone only looks at: files, repositories and terminals.
 mod remote_automations;
+// The browser tabs shared with paired phones.
+mod remote_browser;
 // A phone's file changes and replacements.
 mod remote_extensions;
 mod remote_files;
@@ -120,6 +122,10 @@ mod remote_threads;
 mod remote_tasks;
 // Reviewing, approving, restoring and discarding a conversation's work from a paired phone.
 mod remote_work;
+// Moving a conversation between the chat and a terminal from a paired phone.
+mod remote_continuation;
+// The tool servers of a project as a paired phone manages them.
+mod remote_tool_servers;
 // The terminals a paired phone views, opens and types into.
 mod remote_terminals;
 mod remote_views;

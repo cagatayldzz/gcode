@@ -56,6 +56,9 @@ impl Chat {
 
   /// Why nothing can be sent from the phone now, if something stands in the way.
   fn remote_may_send(&self, cx: &App) -> Result<(), String> {
+    if crate::remote_continuation::held(&self.conversation.id, cx) {
+      return Err(tr("continuationHeld").to_string());
+    }
     // `send` would put the message into the box of this window, where the phone's user cannot see it.
     let elsewhere = self.works_elsewhere() || (self.process.is_none() && self.relay_folder(cx).is_some_and(|folder| busy_elsewhere(&folder)));
     if elsewhere {

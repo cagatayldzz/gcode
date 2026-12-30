@@ -1,6 +1,6 @@
 //! The adapter of the assistant that streams JSON lines on its pipes for a conversation and answers `/usage` for the limits.
 
-use super::{account_folder, usable_only, Found, Logs, Protocol, Provider};
+use super::{account_folder, usable_only, Found, Logs, Opening, Protocol, Provider};
 use crate::{
   allow_always_line, allow_line, answers_line, deny_line, history::claude_line, initialize_line, interrupt_line, is_heartbeat, parse, proceed_line,
   read_claude, reread_line, user_line, Event, Request, Usage, CLAUDE_ARGUMENTS,
@@ -157,6 +157,12 @@ impl Provider for StreamJson {
 
   fn reads_project_servers(&self) -> bool {
     true
+  }
+
+  // Its terminal resumes a session by an option.
+  fn terminal_arguments(&self, session: &str, options: Vec<String>, _: &Opening) -> Option<Vec<String>> {
+    // The interactive program takes the same options as the one that talks in JSON lines.
+    super::usable_session(session).then(|| ["--resume".to_string(), session.to_string()].into_iter().chain(options).collect())
   }
 
   fn tool_server_arguments(&self, blocked: &[String], added: &serde_json::Map<String, Value>) -> Vec<String> {

@@ -101,6 +101,7 @@ pub(crate) fn job(method: &Method, cx: &mut App) -> Option<Result<Job, String>> 
     Method::Worktrees { project } => crate::remote_tasks::worktrees(project, cx),
     Method::TaskReview { thread, file } => crate::remote_tasks::review(thread, file.as_deref(), cx),
     Method::Work { thread, action } => crate::remote_work::job(thread, action.clone(), cx),
+    Method::Continuation { action } => crate::remote_continuation::job(action, cx),
     Method::Repositories => repositories(cx),
     Method::FindThreads { query, archived } => crate::remote_threads::find(query, *archived, cx),
     Method::Shells { .. } | Method::OpenShell { .. } | Method::CloseShell { .. } | Method::ShellInput { .. } | Method::Console { .. } => {

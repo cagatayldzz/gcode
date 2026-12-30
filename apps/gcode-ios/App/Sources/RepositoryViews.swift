@@ -69,7 +69,18 @@ struct RepositoryView: View {
       }
       .navigationTitle("Repository")
       .navigationBarTitleDisplayMode(.inline)
-      .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } } }
+      .toolbar {
+        ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
+        if session.supports(.maintenance) {
+          ToolbarItem(placement: .topBarTrailing) {
+            NavigationLink {
+              MaintenanceView(project: project) { changed() }
+            } label: {
+              Label("Maintenance and recovery", systemImage: "wrench.and.screwdriver")
+            }
+          }
+        }
+      }
       .task(id: generation) { await read() }
     }
   }

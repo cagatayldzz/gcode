@@ -7,6 +7,8 @@ pub(crate) use checkpoint::checkpoint_prefix;
 mod cite;
 pub(crate) mod completion;
 mod composer;
+// Going on with a conversation in a terminal.
+mod continuation;
 mod edit_queue;
 mod git_actions;
 pub(crate) use composer::box_strip;

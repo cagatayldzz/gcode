@@ -585,6 +585,16 @@ impl Terminal {
     cx.notify();
   }
 
+  /// Whether the program ended and the pane only shows what it left.
+  pub(crate) fn has_exited(&self) -> bool {
+    self.exited
+  }
+
+  /// What the program says of itself in its title: whether it works now. `None` when it reports nothing, as most do not.
+  pub(crate) fn reported_work(&self) -> Option<bool> {
+    self.session.reported_work()
+  }
+
   /// What the shell calls itself (the window title it reports), or the shell's name.
   pub fn title(&self) -> SharedString {
     self.title.clone()

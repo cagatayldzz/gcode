@@ -123,6 +123,12 @@ pub trait Provider: Sync {
   /// The models in the program's answer; empty when it cannot be read.
   fn models(&self, output: &str) -> Vec<Found>;
 
+  /// The options that resume `session` interactively in a terminal. `options` are those a conversation's process is given,
+  /// which the adapter translates where its terminal takes them differently. `None` for a program that cannot.
+  fn terminal_arguments(&self, _session: &str, _options: Vec<String>, _opening: &Opening) -> Option<Vec<String>> {
+    None
+  }
+
   /// The options that ask for a reasoning level.
   fn effort_arguments(&self, level: &str) -> Vec<String>;
 
@@ -188,6 +194,11 @@ pub fn provider(id: &str) -> Option<&'static dyn Provider> {
 /// The folder an account is kept in: the one given, else the one the variable names, else `fallback` in the home folder.
 fn account_folder(folder: Option<PathBuf>, variable: &dyn Fn(&str) -> Option<OsString>, name: &str, fallback: &str) -> Option<PathBuf> {
   folder.or_else(|| variable(name).map(PathBuf::from)).or_else(|| Some(std::env::home_dir()?.join(fallback)))
+}
+
+/// Whether a session name can be a word of a command line without being read as an option.
+fn usable_session(session: &str) -> bool {
+  !session.is_empty() && !session.starts_with('-') && session.chars().all(|one| one.is_ascii_alphanumeric() || "-_".contains(one))
 }
 
 /// Keeps only models whose names can be words of a command: the answer of a program is not trusted to be one.

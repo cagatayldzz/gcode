@@ -4,6 +4,11 @@ import Foundation
 public enum Capability: String, CaseIterable, Sendable {
   case overview, thread, watch, send, start, input, answer, reply, stop, folder, file, git, terminals, screen, usage, settings
   case devices, device, frame, touch
+  /// The browser tabs the computer's user shares, their pictures and touches on them.
+  case browser
+  case browserTabs = "browser_tabs"
+  case browserFrame = "browser_frame"
+  case browserInput = "browser_input"
   /// What a new conversation in a project can be started with.
   case startOptions = "start_options"
   /// Older lines of the list, older entries of a transcript and the whole output of a tool step.
@@ -66,6 +71,8 @@ public enum Capability: String, CaseIterable, Sendable {
   case multiplex
   /// Not a request: the computer does a request with an operation id once, however often it is sent.
   case operations
+  /// Not a method: `repository` also takes maintenance and recovery.
+  case maintenance
 
   /// Organizing conversations, their queue and their branches.
   case organize, lineage, regenerate, branch
@@ -89,11 +96,17 @@ public enum Capability: String, CaseIterable, Sendable {
   case taskMerge = "task_merge"
   /// Approving, restoring and discarding one conversation's work.
   case work
+  /// Moving a conversation between the chat and a terminal.
+  case continuation
 
   /// Telling this phone about events through the computer's push sender.
   case pushRegister = "push_register"
   case pushRevoke = "push_revoke"
   case pushEvent = "push_event"
+
+  /// The tool servers of a project, and changing them where the computer allows it.
+  case toolServers = "tool_servers"
+  case changeToolServer = "change_tool_server"
 
   /// Staging, committing and publishing.
   case gitStatus = "git_status"
@@ -256,8 +269,17 @@ public enum Request: Sendable {
   /// Reviewing one conversation's work and approving, restoring or discarding it.
   case work(WorkRequest)
 
+  /// Looking at or changing whether a conversation goes on in the chat or in a terminal.
+  case continuation(ContinuationRequest)
+
+  /// Looking at or changing the tool servers of a project.
+  case toolServers(ToolServerRequest)
+
   /// Staging, committing and publishing in a repository.
   case changes(ChangesRequest)
+
+  /// Something about the browser tabs the computer's user shares.
+  case browser(BrowserRequest)
 
   /// What the computer has to be able to do for this request; nil for the greeting, which every computer takes.
   public var capability: Capability? {
@@ -274,8 +296,11 @@ public enum Request: Sendable {
     case .tracker(let request): request.capability
     case .tasks(let request): request.capability
     case .work: .work
-    case .repository: .repository
+    case .continuation: .continuation
+    case .toolServers(let request): request.capability
+    case .repository(let request): request.capability
     case .changes(let request): request.capability
+    case .browser(let request): request.capability
     case .overview: .overview
     case .thread: .thread
     case .watch: .watch
@@ -350,6 +375,12 @@ public enum Request: Sendable {
     case .work(let request):
       object.merge(request.fields) { current, _ in current }
       object["method"] = "work"
+    case .continuation(let request):
+      object.merge(request.fields) { current, _ in current }
+      object["method"] = "continuation"
+    case .toolServers(let request):
+      object.merge(request.fields) { current, _ in current }
+      object["method"] = request.capability.rawValue
     case .push(let request):
       object.merge(request.fields) { current, _ in current }
       object["method"] = request.capability.rawValue
@@ -533,6 +564,8 @@ public enum Request: Sendable {
     case .applyEdit(let plan):
       object["method"] = "apply_edit"
       object["plan"] = plan
+    case .browser(let request):
+      object.merge(request.fields) { $1 }
     case .runAutomation(let id):
       object["method"] = "run_automation"
       object["automation"] = id
@@ -563,6 +596,8 @@ public enum RemoteError: LocalizedError, Equatable {
   /// The computer does not list what the request needs, so it was not sent.
   case unsupported
   case unreachable
+  /// Every address that answered showed another certificate than the paired computer's, so nothing was sent to it.
+  case untrusted
   case garbled
   /// A change was sent and its answer did not come. Sending the same again finds out, and does it once at most.
   case uncertain
@@ -577,6 +612,8 @@ public enum RemoteError: LocalizedError, Equatable {
     case .unsupported: "The app on your computer cannot do this. Update it there."
     case .unreachable:
       "The computer cannot be reached. It may be asleep or offline, or mobile access is off there. Your pairing is kept."
+    case .untrusted:
+      "Something else answered at your computer's address: its certificate is not the paired one. Nothing was sent to it."
     case .garbled: "The answer of the computer is not understood. Update both apps."
     case .uncertain: "The computer did not confirm this yet. Try again to find out: it is not done twice."
     case .unconfirmed: "The computer did not confirm this and cannot say whether it happened. Check there before trying again."

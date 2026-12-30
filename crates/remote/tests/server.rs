@@ -126,6 +126,20 @@ fn lists_only_known_methods() {
     if *capability == "work" {
       request["action"] = json!("review");
     }
+    // So is where a conversation goes on.
+    if *capability == "continuation" {
+      request["action"] = json!("look");
+    }
+    // A browser tab is named with what is done with it, and a touch with the picture it was made on.
+    if capability.starts_with("browser") {
+      request["tab"] = json!("1");
+      request["action"] = json!("select");
+      request["max"] = json!(640);
+      request["quality"] = json!(50);
+      request["view"] = json!("v");
+      request["kind"] = json!("key");
+      request["key"] = json!("enter");
+    }
     // Git changes name a side, what was reviewed and, for a task, its kind.
     if capability.starts_with("git_") {
       request["side"] = json!("staged");
@@ -147,6 +161,12 @@ fn lists_only_known_methods() {
       request["environment"] = json!("sandbox");
       request["tag"] = json!("t");
       request["event"] = json!("e");
+    }
+    // A change of a tool server names what to do with which listed one, and the revision of the list.
+    if *capability == "change_tool_server" {
+      request["action"] = json!("remove");
+      request["server"] = json!("s");
+      request["revision"] = json!("r");
     }
     request["saved"] = json!(1);
     request["plan"] = json!("p");

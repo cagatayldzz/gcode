@@ -141,7 +141,8 @@ impl Workspace {
         if !message.is_empty() {
           chat.update(cx, |chat, cx| chat.restore_to_box(message, window, cx));
         }
-        window.push_notification(crate::failure(tr("chatsConversationRunning")), cx);
+        let held = crate::remote_continuation::held(&chat.read(cx).conversation.id, cx);
+        window.push_notification(crate::failure(tr(if held { "continuationHeld" } else { "chatsConversationRunning" })), cx);
       }
       ChatEvent::Branch => this.branch_thread(chat, window, cx),
       ChatEvent::RenameBranch => this.ask_branch_name(chat.clone(), window, cx),
@@ -349,6 +350,10 @@ impl Workspace {
   /// Starts the process of a conversation, only with what the user agreed to.
   fn connect_chat(&mut self, chat: Entity<Chat>, _: &mut Window, cx: &mut Context<Self>) {
     chat.update(cx, |chat, _| chat.leave_missing_folder());
+    // A terminal holds the session, so not even the list of commands is asked of a second process.
+    if crate::remote_continuation::held(&chat.read(cx).conversation.id, cx) {
+      return;
+    }
     // Messages are held before they get here; this covers a start without one, such as for the list of commands.
     if chat.read(cx).permission_needed(cx).is_some() {
       chat.update(cx, |chat, cx| {

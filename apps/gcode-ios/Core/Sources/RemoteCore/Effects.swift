@@ -45,9 +45,12 @@ extension Request {
     case .tracker(let request): request.effect
     case .repository(let request): request.effect
     case .changes(let request): request.effect
+    case .browser(let request): request.effect
     case .upload(let request): request.effect
     case .tasks(let request): request.effect
     case .work(let request): request.effect
+    case .continuation(let request): request.effect
+    case .toolServers(let request): request.effect
     case .find(let request):
       switch request {
       case .search, .preview, .plan: .read

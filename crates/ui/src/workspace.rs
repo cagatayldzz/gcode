@@ -172,9 +172,13 @@ mod pull_request_work;
 mod push_work;
 mod quick_open;
 mod remote;
+// The browser tabs of the window as a paired phone reaches them.
+mod remote_browser;
 // The start of a conversation from a paired phone, with what it can be started with.
 mod remote_start;
 mod resume_card;
+// The terminal that goes on with a conversation for a paired phone.
+mod remote_continuation;
 pub(crate) use remote::RemoteUsage;
 // The merge a paired phone asks for and what became of work on a branch.
 mod remote_tasks;

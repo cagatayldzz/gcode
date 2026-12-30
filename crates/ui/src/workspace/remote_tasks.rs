@@ -74,7 +74,9 @@ impl Workspace {
   pub(crate) fn work_blocker(&self, chat: &Entity<Chat>, cx: &App) -> Option<String> {
     let shown = chat.read(cx);
     let conversation = &shown.conversation;
-    let reason = if shown.open_elsewhere() {
+    let reason = if crate::remote_continuation::held(&conversation.id, cx) {
+      "continuationHeld"
+    } else if shown.open_elsewhere() {
       "remoteElsewhere"
     } else if conversation.working || !conversation.waiting.is_empty() || conversation.pushing || self.remote_branch_busy(&conversation.id, cx) {
       "remoteBusy"

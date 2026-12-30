@@ -26,7 +26,7 @@ pub(crate) fn root(project: &str, cx: &App) -> Result<PathBuf, String> {
 }
 
 /// Whether the user lets phones type into terminals and open them.
-fn allowed(cx: &App) -> bool {
+pub(crate) fn allowed(cx: &App) -> bool {
   cx.try_global::<RemoteAccess>().is_some_and(RemoteAccess::terminals_allowed)
 }
 

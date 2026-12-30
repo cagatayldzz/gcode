@@ -530,6 +530,10 @@
     { "id": 1, "method": "device", "device": "android:Pixel_9", "action": "start" },
     { "id": 1, "method": "frame", "device": "android:Pixel_9", "max": 1280, "quality": 70 },
     { "id": 1, "method": "touch", "device": "android:Pixel_9", "stroke": "down", "x": 5000, "y": 2500, "width": 720, "height": 1600 },
+    { "id": 1, "method": "browser_tabs" },
+    { "id": 1, "method": "browser", "tab": "4294967298", "action": "open", "url": "https://example.com/" },
+    { "id": 1, "method": "browser_frame", "tab": "4294967298", "max": 1280, "quality": 70 },
+    { "id": 1, "method": "browser_input", "tab": "4294967298", "view": "0f1e2d3c4b5a6978", "kind": "tap", "x": 5000, "y": 2500 },
     { "id": 1, "method": "pulls", "project": "/sample" },
     { "id": 1, "method": "pull_draft", "project": "/sample" },
     { "id": 1, "method": "open_pull", "project": "/sample", "title": "Fix", "body": "Why", "source": "topic", "target": "main", "draft": false },
@@ -589,6 +593,12 @@
     {"id": 1, "method": "task_review", "thread": "thread-1"},
     {"id": 1, "method": "task_review", "thread": "thread-1", "file": "README.md"},
     {"id": 1, "method": "task_merge", "thread": "thread-1", "revision": "0123456789abcdef0123456789abcdef01234567"},
+    {"id": 1, "method": "tool_servers", "project": "/work/app"},
+    {"id": 1, "method": "change_tool_server", "project": "/work/app", "revision": "abc", "action": "add", "source": "profile", "name": "docs", "draft": {"kind": "http", "url": "https://example.com/mcp"}},
+    {"id": 1, "method": "change_tool_server", "project": "/work/app", "revision": "abc", "action": "edit", "server": "s1", "draft": {"kind": "command", "command": "npx", "args": ["-y", "@scope/server"]}},
+    {"id": 1, "method": "change_tool_server", "project": "/work/app", "revision": "abc", "action": "remove", "server": "s1"},
+    {"id": 1, "method": "change_tool_server", "project": "/work/app", "revision": "abc", "action": "enable", "server": "s1"},
+    {"id": 1, "method": "change_tool_server", "project": "/work/app", "revision": "abc", "action": "disable", "server": "s1"},
     {"id": 1, "method": "work", "thread": "thread-1", "action": "review"},
     {"id": 1, "method": "work", "thread": "thread-1", "action": "review", "branch": "topic", "file": "README.md"},
     {"id": 1, "method": "work", "thread": "thread-1", "action": "approve", "revision": "abc", "files": ["README.md"]},
@@ -598,7 +608,11 @@
     {"id": 1, "method": "work", "thread": "thread-1", "action": "recover", "recovery": "refs/x"},
     {"id": 1, "method": "work", "thread": "thread-1", "action": "discard_preview"},
     {"id": 1, "method": "work", "thread": "thread-1", "action": "discard", "revision": "abc"},
-    {"id": 1, "method": "work", "thread": "thread-1", "action": "discard", "revision": "abc", "delete_branch": "topic", "close_request": 4}
+    {"id": 1, "method": "work", "thread": "thread-1", "action": "discard", "revision": "abc", "delete_branch": "topic", "close_request": 4},
+    {"id": 1, "method": "continuation", "action": "look", "thread": "thread-1"},
+    {"id": 1, "method": "continuation", "action": "find", "project": "/sample", "terminal": "1"},
+    {"id": 1, "method": "continuation", "action": "to_terminal", "thread": "thread-1", "revision": "abc"},
+    {"id": 1, "method": "continuation", "action": "to_chat", "thread": "thread-1", "revision": "abc"}
   ],
   "usage": {
     "profile": {

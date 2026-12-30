@@ -17,6 +17,8 @@ public enum RepositoryRequest: Equatable, Sendable {
   case conflict(project: String, path: String)
   case resolve(project: String, path: String, token: String, revision: String, choice: Resolution)
   case step(project: String, token: String, step: OperationStep)
+  /// Stashes, tags, patches, recovery, bisect and status.
+  case maintenance(project: String, MaintenanceRequest)
 
   /// What happens to uncommitted changes when leaving a branch.
   public enum Carry: String, Sendable { case leave, bring }
@@ -47,9 +49,14 @@ public enum RepositoryRequest: Equatable, Sendable {
     case .graph(let project, _, _), .search(let project, _, _), .commit(let project, _), .bookmark(let project, _, _),
       .branches(let project), .create(let project, _, _), .switchBranch(let project, _, _, _), .compare(let project, _, _),
       .merge(let project, _), .rebase(let project, _), .operation(let project), .conflict(let project, _),
-      .resolve(let project, _, _, _, _), .step(let project, _, _):
+      .resolve(let project, _, _, _, _), .step(let project, _, _), .maintenance(let project, _):
       project
     }
+  }
+
+  /// An earlier computer serves `repository` without maintenance.
+  var capability: Capability {
+    if case .maintenance = self { .maintenance } else { .repository }
   }
 
   /// Reads may run beside each other; changes of one repository go one after another and are never done twice.
@@ -58,6 +65,7 @@ public enum RepositoryRequest: Equatable, Sendable {
     case .graph, .search, .commit, .branches, .compare, .operation, .conflict: .read
     case .bookmark: .write(lane: "repository:\(project)", keeps: false)
     case .create, .switchBranch, .merge, .rebase, .resolve, .step: .write(lane: "repository:\(project)", keeps: true)
+    case .maintenance(_, let request): request.effect(project: project)
     }
   }
 
@@ -108,6 +116,9 @@ public enum RepositoryRequest: Equatable, Sendable {
       }
     case .step(_, let token, let step):
       (object["action"], object["token"], object["step"]) = ("step", token, step.rawValue)
+    case .maintenance(_, let request):
+      object["action"] = "maintenance"
+      object.merge(request.fields) { current, _ in current }
     }
     return object
   }

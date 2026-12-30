@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use ws_remote::WorkAction;
 
 /// Runs `act` in the window that holds the conversation with this id.
-fn in_window<T>(
+pub(crate) fn in_window<T>(
   thread: &str,
   cx: &mut App,
   act: impl FnOnce(&mut Workspace, Entity<Chat>, &mut Window, &mut Context<Workspace>) -> Result<T, String>,

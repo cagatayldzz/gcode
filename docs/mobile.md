@@ -51,6 +51,29 @@ a desktop editor. Only a path with a conflict can be written, and not through a 
 200,000 bytes and binary files are resolved by taking a side. Deleting and renaming branches and resetting are not
 offered.
 
+## Maintenance and recovery
+
+**Maintenance and recovery** (the wrench on that screen) is the `maintenance` action of `repository`, with a `tool`
+(`ws-remote`, `maintenance.rs`, on the operations the desktop's tools use). A computer that serves it lists `maintenance` beside
+its methods; an earlier one is not offered it.
+
+| Tool | Does |
+| --- | --- |
+| `stashes`, `stash`, `apply_stash`, `drop_stash` | lists and shows stashes, restores one while keeping it, removes one |
+| `tags`, `create_tag`, `delete_tag` | local tags; nothing is pushed |
+| `export_patch`, `preview_patch`, `apply_patch` | the changes of tracked files or one commit as a file (at most 2 MB); a patch of the phone is [uploaded](#attaching-files), previewed with `git apply --check` and applied without committing |
+| `reflog`, `recovery`, `recover` | where HEAD has been, the commits a branch there would bring back, and making that branch without switching to it |
+| `bisect`, `bisect_start`, `bisect_mark`, `bisect_reset` | the search is Git's own, so one left unfinished goes on at the computer or on the phone |
+| `status`, `health` | submodules, LFS, signing and hooks with what is unavailable and why; the desktop's health checks |
+| `update_submodules`, `lfs_pull` | run as tasks, asked about with `git_task` |
+
+- The phone confirms every change. A change names what was shown (`state`, a name of HEAD, the index, the tracked changes, the
+  untracked names and the bisect record; a tag's object; a patch's `revision`; the stash's commit) and is refused when it moved.
+- What rewrites files is refused while a desktop editor holds unsaved text in the repository.
+- Git runs on the computer with the user's own credentials; addresses are sent without logins and the signing key is not sent.
+  Trust applies as on the computer: hooks of an untrusted project do not run and its submodules are not updated.
+- Changing signing, switching hooks, tracking files with LFS and repairing the object database stay on the computer.
+
 ## Staging and publishing
 
 **Commit and publish** on the **Git** tab works without an AI turn: the staged and unstaged files apart, their diffs, staging and
@@ -106,6 +129,37 @@ is queued when one fails, rather than sending it late.
 While the phone follows a terminal and **Fit to this screen** is on, the program has the phone's size and the pane on the computer
 leaves it alone. Typing in the pane takes the size back; so does the pane's next drawing after the connection has ended, which the
 computer notices within 15 seconds.
+
+## Continuing a conversation in a terminal
+
+A conversation can go on in a terminal with its program's own resume (`claude --resume`, `codex resume`), and come back. Only the
+provider's session moves: no transcript is replayed and nothing is asked of a model. There is **one writer**. While the terminal
+runs, the chat takes no message, from the phone or the computer, and no second process is started for the session.
+
+| `continuation` with `action` | Does |
+| --- | --- |
+| `look` with `thread` | `holder` (`chat` or `terminal`), the terminal, why it cannot change hands (`reason`) and the `revision` |
+| `to_terminal` with `revision` | ends the chat's process and starts a terminal that runs only the program, in the conversation's folder with its account, model, mode and allowed tool servers |
+| `to_chat` with `revision` | ends that program and closes its terminal |
+| `find` with `project`, `terminal` | the conversation the computer handed to this terminal |
+
+- Both moves need **Let paired phones type in terminals**. They carry an operation id, and asking again where it already is
+  changes nothing.
+- To a terminal: refused for a program without resume (only Claude Code and Codex have it) or without a session yet, for which
+  the phone offers a new conversation that refers to this one; while anything of it runs or waits; for an unlisted or untrusted
+  project; and when another conversation or process has the same session. The process check reads command lines and cannot find
+  a program that rewrites its own.
+- Back to the chat: only while the program says in its title that it rests. One that works, asks or says nothing (quit it there
+  instead) is left alone. Quitting the program ends its terminal, and the chat has the conversation again. No other terminal is
+  ever ended.
+- Only a conversation that started in the chat can be followed into a terminal and back. A terminal where someone started an
+  assistant by hand is not identified, and is said so.
+- The chat's transcript does not receive what is said in the terminal; a notice says so. The session the chat resumes is the one
+  it handed over, so a `/clear` or another resume typed in the terminal is not followed.
+- What is held is the app's memory: the terminal is the app's own process and ends with it. A second running app on the same
+  data folder does not see it.
+
+The rules are in `ws-remote` (`continuation.rs`); `ws_ui` (`remote_continuation.rs`) applies them to the windows.
 
 ## Editing files
 
@@ -189,6 +243,29 @@ the one in view, and `stop_action` stops it.
 
 None of this trusts a project. A new one is not trusted, and until it is on the computer, actions and conversations are refused
 (`ws_ui`, `remote_projects.rs`; the rules for folders and addresses are `ws-remote`, `projects.rs`).
+
+## Tool servers
+
+A project on the **Code** tab's list has **Tool servers**: those of its `.mcp.json` (and of the folders above it) and of the
+profile's `tool_servers.json`, with the approvals of `trust.json`, the same files and trust the desktop uses. Both methods are
+for listed projects (`ws-remote`, `tool_servers.rs`; `ws_ui`, `remote_tool_servers.rs`).
+
+- `tool_servers` answers with each server's name, file, address or command, whether it is allowed for the project, and whether
+  its program is installed. Nothing is started or contacted to find out, and it is read only when the screen is shown.
+- A definition is never sent as written. A word is shown only when it is of a kind that holds no credential or folder (an
+  option, a package name, a number, a `${NAME}` reference); everything else is `•••`, and so are logins, queries and token-like
+  parts of an address. This is an allow list, but it judges words by their shape, so it cannot promise that no secret looks
+  like one.
+- `change_tool_server` (`add`, `edit`, `remove`, `enable`, `disable`) needs Settings → Mobile → **Let paired phones manage tool
+  servers**, which is off until used (`tool_servers` in the identity file), and a trusted project. It names the revision of the
+  list, and is refused when a definition, an approval or the trust changed since.
+- A server with a masked part can be removed or switched off, but not switched on or edited: it is reviewed on the computer.
+- A phone writes only what can be shown back in full: an `https` address (or `http` to the computer itself), or a program by
+  name with options and package names; no shells, paths, variables or headers. It writes the profile's file or the project's
+  own, not one above it or behind a link.
+- A server a phone adds or edits is off until it is switched on in a second step. Nothing starts until an assistant next does.
+- Signing in (OAuth), keys and the servers set up inside an assistant's own configuration stay on the computer; the phone has
+  no method for them.
 
 ## Automations
 
@@ -334,6 +411,37 @@ when mobile access is switched off or renewed, and when the app quits.
 - A screenshot, marked up with a finger, is sent with `attach` to the picked conversation as a JPEG of at most 1,600 pixels on its
   longer side. The computer takes a JPEG or PNG of up to 2 MB and names the file itself (`picture.rs`).
 
+## Browser tabs of the computer
+
+The **Browser** tab of the phone shows and drives a tab of the desktop's built-in browser: the same page, never a second browser
+session. That browser is signed in to the user's accounts, so nothing is reachable until a tab is switched on under Settings →
+Mobile → **Shared browser tabs**, one tab at a time. Shares are kept in memory and end like those of development servers; a tab
+that is closed, or moved to or from a window of its own, is no longer shared. A share follows its tab to whatever page it goes.
+
+| Request | Effect |
+| --- | --- |
+| `browser_tabs` | the shared tabs: title, address without login, query or fragment, whether it is loading and on screen |
+| `browser` with `tab`, `action` | `select` puts it on the computer's screen; `back`, `forward`, `reload`, `close`, `open` (an `http` or `https` address without a login) |
+| `browser_frame` with `tab`, `max`, `quality` | a JPEG of the page with its `view` name, or `blocked` |
+| `browser_input` with `tab`, `view` | a `tap`, `scroll`, `text` or `key` (`enter`, `backspace`, `escape`) on that picture |
+
+- **Pictures** come from the system's picture of the app's own window, cut to the page (`ws-remote`, `browser.rs`; `ws-ui`,
+  `remote_browser.rs`), so nothing of another app is in them. Only a tab that is on screen can be pictured (`blocked` is `hidden`
+  otherwise), and a minimized window or a sleeping display has none. A picture is at most 1,600 pixels and 512 KB.
+- The phone asks for one picture at a time, only while the screen is shown and the app in front, asks for smaller ones when they
+  arrive late and less often while the page stands still. An unchanged picture costs a few bytes. The computer takes one picture
+  of a tab at a time and keeps none.
+- **Touches** name their picture. One is refused (`stale`) when a newer page was sent, the picture is over 5 seconds old, or the
+  document, address, viewport or (for a tap) scroll position changed. The phone drops what waits after a refusal or a lost
+  connection, and nothing is sent twice.
+- **Sensitive pages**: while a visible password, one-time code or payment card field is on the page, no picture is sent and nothing
+  is done (`sensitive`). Frames of other origins cannot be looked into: a card or sign-in form in one is in the picture, though the
+  phone cannot touch or type in it.
+- The page is driven by a fixed script (`browser/phone.js`), never one of the phone's, with events a page can tell from real ones.
+  JavaScript dialogs are not shown (the web view dismisses them), and file uploads and downloads stay on the computer. Cookies,
+  stored data and saved sign-ins are never sent.
+- A picture can be marked up and sent with `attach` to a conversation the user picks, as for a previewed server.
+
 ## Attaching files
 
 A message and a new conversation can carry pictures from the camera or the photo library, files from the Files app and files of
@@ -384,8 +492,8 @@ line; a subscription (below) has a connection of its own:
 ← {"id":2,"unchanged":true}            or {"id":2,"ok":{…},"revision":"…"}   or {"id":2,"error":"…"}
 ```
 
-Methods: `automations`, `save_automation`, `switch_automation`, `run_automation`, `overview`, `thread`, `watch`, `send`, `start`, `start_options`, `input`, `answer`, `reply`, `stop`, `folder`, `file`, `git`, `terminals`, `screen`, `previews`, `tunnel`, `attach`, `devices`, `device`, `frame`, `touch`, `language`, `apply_edit`, `search`, `replace_preview`, `replace`, `plan_change`, `change_file`, `threads`, `entries`, `tool_output`, `organize`, `find_threads`, `lineage`, `edit_queued`, `cancel_queued`, `regenerate`, `branch`, `repository`, `git_status`, `git_diff`, `git_stage`, `git_run`, `git_task`, `shells`, `open_shell`, `close_shell`, `shell_input`, `console`, `upload_begin`, `upload_chunk`, `upload_cancel`, `submit`, `repositories`, `issues`, `issue`, `create_issue`, `edit_issue`, `comment_issue`, `set_issue_state`, `push_register`, `push_revoke`, `push_event`, `usage`,
-`tasks`, `worktrees`, `task_review`, `task_merge`, `work`, `settings` (`crates/remote/src/protocol.rs`, and `apps/gcode-ios/Core` for the other end). The list of conversations is asked for
+Methods: `automations`, `save_automation`, `switch_automation`, `run_automation`, `overview`, `thread`, `watch`, `send`, `start`, `start_options`, `input`, `answer`, `reply`, `stop`, `folder`, `file`, `git`, `terminals`, `screen`, `previews`, `tunnel`, `attach`, `devices`, `device`, `frame`, `touch`, `browser_tabs`, `browser`, `browser_frame`, `browser_input`, `language`, `apply_edit`, `search`, `replace_preview`, `replace`, `plan_change`, `change_file`, `threads`, `entries`, `tool_output`, `organize`, `find_threads`, `lineage`, `edit_queued`, `cancel_queued`, `regenerate`, `branch`, `repository`, `git_status`, `git_diff`, `git_stage`, `git_run`, `git_task`, `shells`, `open_shell`, `close_shell`, `shell_input`, `console`, `upload_begin`, `upload_chunk`, `upload_cancel`, `submit`, `repositories`, `issues`, `issue`, `create_issue`, `edit_issue`, `comment_issue`, `set_issue_state`, `push_register`, `push_revoke`, `push_event`, `usage`,
+`tasks`, `worktrees`, `task_review`, `task_merge`, `work`, `tool_servers`, `change_tool_server`, `continuation`, `settings` (`crates/remote/src/protocol.rs`, and `apps/gcode-ios/Core` for the other end). The list of conversations is asked for
 again every three seconds while the app is in front; an
 unchanged answer costs a few bytes. Connections, line length, waiting times and requests in flight are limited (`server.rs`).
 
@@ -517,6 +625,23 @@ reply** puts the whole reply (its first 2,000 characters) above what is written.
 The message being written for a conversation is kept on the phone, apart per paired computer (`drafts/messages/`,
 `MessageDrafts.swift`), shortly after typing pauses. A send takes out only what the computer accepted; what was typed meanwhile
 stays. Unpairing removes the drafts.
+
+## Voice dictation
+
+Off until **Voice dictation** is switched on in the app's settings, which also picks the language. It adds a microphone beside the
+message field of a conversation and of a new one; the keyboard's own dictation works without it. iOS asks for the microphone and
+speech recognition at the first recording.
+
+Speech is recognised by the system on the phone only (`requiresOnDeviceRecognition`). A language the phone cannot recognise by
+itself is refused, and the user types instead; there is no route through the computer or a speech service. No audio is written to
+disk, sent or logged, no transcript is logged, and nothing about it uses the protocol, an assistant or tokens.
+
+The words collect in a sheet, where they can be paused, resumed, corrected or cancelled. **Insert** puts them over what was
+selected when the sheet opened (before iOS 18, at the end) and sends nothing. A draft that changed meanwhile loses nothing: the
+words go to the same place if the text before it is unchanged, and to the end otherwise. The microphone is turned off on pause,
+on leaving the sheet, in the background, at a call or another interruption, when the audio hardware changes, when the pairing
+changes and after five minutes. A result that arrives late is dropped (`Dictation` in `apps/gcode-ios/Core`; the microphone and
+recogniser are in `DictationRecorder.swift`).
 
 ## Parallel work
 
@@ -743,6 +868,7 @@ swift test --package-path apps/gcode-ios/Core
 | the tunnel: unshared ports, revocation, both directions; pictures that are kept | `tests/preview.rs` |
 | a stop answered while a read waits, operations done once across connections, cancelling, a new record after a restart | `tests/server.rs`; the phone's routing, order, lost answers and earlier computers in `ClientTests.swift` |
 | staging one of two hunks, committing and pushing to a test remote, stale selections and tasks | `ws-git`, `tests/reviewed.rs`; `tests/staging.rs`, `ChangesTests.swift`, `fixtures/git.json` |
+| stash restore, a patch round trip, a canceled recovery, a bisect finished with the desktop's operations | `tests/maintenance.rs`, `MaintenanceTests.swift`, `fixtures/maintenance.json` |
 | handshakes of old and new peers | `fixtures/handshake.json`, read by both sides |
 | language requests, a Unicode symbol resolved as on the computer, late problems, edits that are applied or refused | `tests/language.rs`, `LanguageTests.swift`, `fixtures/language.json`; trust in `ws-ui`, `tests/remote_language.rs` |
 

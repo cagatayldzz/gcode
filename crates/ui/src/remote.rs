@@ -84,6 +84,30 @@ pub(crate) fn set_remote_merge(on: bool, cx: &mut App) {
   cx.refresh_windows();
 }
 
+// What phones do with tool servers.
+impl RemoteAccess {
+  /// Whether the user lets phones add, change and switch on tool servers.
+  pub(crate) fn tool_servers_allowed(&self) -> bool {
+    self.identity.as_ref().is_some_and(|identity| identity.tool_servers)
+  }
+}
+
+/// Lets paired phones manage tool servers, or stops them, and saves the choice. The next request is judged by the new answer.
+pub(crate) fn set_remote_tool_servers(on: bool, cx: &mut App) {
+  if !cx.has_global::<RemoteAccess>() {
+    return;
+  }
+  let remote = cx.global_mut::<RemoteAccess>();
+  let Some(mut next) = remote.identity.clone() else { return };
+  next.tool_servers = on;
+  if let Err(error) = next.save(&remote.path) {
+    crate::failures::save_failed(tr("remoteTheSettings"), error, cx);
+    return;
+  }
+  remote.identity = Some(next);
+  cx.refresh_windows();
+}
+
 // What phones do with terminals.
 impl RemoteAccess {
   /// Whether the user lets phones type into terminals and open them.
@@ -198,6 +222,11 @@ pub fn enable_remote_access(cx: &mut App) {
           (method @ Method::Console { .. }, Some(changes)) => remote_terminals::follow(method, changes, cx),
           _ => {}
         }
+        // Shared browser tabs are read from the page on screen, which answers the call when it is done.
+        if crate::remote_browser::takes(&call.method) {
+          crate::remote_browser::answer(call.method, call.reply.clone(), cx);
+          return None;
+        }
         // A picture is written off the interface thread and delivered afterwards, which answers the call itself.
         if let Method::Attach { thread, text, image } = call.method {
           crate::remote_previews::attach(thread, text, image, call.reply.clone(), cx);
@@ -248,6 +277,11 @@ pub fn answer_remote(method: Method, cx: &mut App) -> Result<Value, String> {
   // Work that a connection would take off the interface thread is done at once, so that the caller has its answer.
   let writes_notes = remote_extensions::writes_notes(&method);
   let language = crate::remote_language::job(&method, &ws_remote::Cancel::default(), cx);
+  if crate::remote_browser::takes(&method) {
+    let (reply, answered) = std::sync::mpsc::channel();
+    crate::remote_browser::answer(method, reply, cx);
+    return answered.try_recv().unwrap_or_else(|_| Err(tr("remoteNoTab").to_string()));
+  }
   if let Method::Submit { place, text, uploads, references, choice } = method {
     return remote_uploads::submit_now(remote_uploads::Message { place, text, choice }, uploads, references, cx);
   }
@@ -322,6 +356,9 @@ fn restart(cx: &mut App) {
   let remote = cx.global_mut::<RemoteAccess>();
   // Switching off or renewing the secret also gives up the screens and recordings of phones.
   remote.devices = None;
+  // Browser tabs are shared anew each time the service starts.
+  crate::remote_browser::reset(cx);
+  let remote = cx.global_mut::<RemoteAccess>();
   let Some(identity) = remote.identity.clone().filter(|identity| identity.enabled) else { return };
   let calls = remote.calls.clone();
   match Server::start(&identity, ws_product::NAME.to_string(), move |call| {
@@ -481,8 +518,12 @@ fn run(method: Method, cx: &mut App) -> Result<Value, String> {
     Method::TaskMerge { thread, revision } => crate::remote_tasks::merge(&thread, &revision, cx),
     // Taken by `remote_views::job`, since both read the repository.
     Method::Worktrees { .. } | Method::TaskReview { .. } => Err(tr("remoteNoProject").to_string()),
+    Method::ToolServers { project } => crate::remote_tool_servers::list(&project, cx),
+    Method::ChangeToolServer { project, revision, change } => crate::remote_tool_servers::change(&project, &revision, &change, cx),
     // Taken by `remote_views::job`, since it reads the repository.
     Method::Work { .. } => Err(tr("remoteGone").to_string()),
+    // Taken by `remote_views::job`, since a look lists the system's processes.
+    Method::Continuation { .. } => Err(tr("remoteGone").to_string()),
     // Taken by `remote_views::job`, since it reads every transcript.
     Method::FindThreads { .. } => Err(tr("remoteGone").to_string()),
     Method::Stop { thread } => host::find(&thread, cx)?.0.update(cx, |chat, cx| chat.remote_stop(cx)).map(|()| done),
@@ -557,6 +598,8 @@ fn run(method: Method, cx: &mut App) -> Result<Value, String> {
     // Taken by `remote_views::job` as well, since the tools of a device take long.
     Method::Devices | Method::Device { .. } | Method::Frame { .. } | Method::Touch { .. } => Err(tr("remoteNoDevices").to_string()),
     method @ (Method::PushRegister { .. } | Method::PushRevoke { .. } | Method::PushEvent { .. }) => crate::remote_push::run(method, cx),
+    // Taken by `remote_browser` before this is reached.
+    Method::BrowserTabs | Method::Browser { .. } | Method::BrowserFrame { .. } | Method::BrowserInput { .. } => Err(tr("remoteNoTab").to_string()),
     // The server answers the first two itself and a picture is taken before this is reached.
     Method::Previews | Method::Tunnel { .. } | Method::Attach { .. } => Err(tr("remoteNoFile").to_string()),
     // Taken by `remote_uploads` before this is reached.

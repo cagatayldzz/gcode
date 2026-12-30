@@ -177,6 +177,44 @@ fn untrusted(opening: &Opening) -> Value {
   Value::Object(folders.iter().map(|folder| (folder.display().to_string(), json!({ "trust_level": "untrusted" }))).collect())
 }
 
+/// The options of a conversation as the program's terminal takes them: instructions and tool servers become settings, and
+/// the project's own configuration stays off, as it does for a conversation.
+pub(super) fn terminal_options(arguments: Vec<String>, opening: &Opening) -> Vec<String> {
+  let mut words = arguments.into_iter();
+  let mut options = Vec::new();
+  while let Some(word) = words.next() {
+    match word.as_str() {
+      INSTRUCTIONS_OPTION => {
+        if let Some(text) = words.next() {
+          options.extend(["-c".to_string(), format!("developer_instructions={}", toml(&text.into()))]);
+        }
+      }
+      SERVERS_OPTION => {
+        if let Some(servers) = words.next().and_then(|text| serde_json::from_str::<Value>(&text).ok()) {
+          options.extend(["-c".to_string(), format!("mcp_servers={}", toml(&servers))]);
+        }
+      }
+      _ => options.push(word),
+    }
+  }
+  options.extend(["-c".to_string(), format!("projects={}", toml(&untrusted(opening)))]);
+  options
+}
+
+/// A value written as TOML, which is what a setting on the command line is read as. JSON's strings are valid there; its
+/// objects are not, and TOML has no null.
+fn toml(value: &Value) -> String {
+  match value {
+    Value::Object(map) => {
+      let pairs: Vec<String> =
+        map.iter().filter(|(_, value)| !value.is_null()).map(|(key, value)| format!("{} = {}", Value::from(key.as_str()), toml(value))).collect();
+      format!("{{{}}}", pairs.join(", "))
+    }
+    Value::Array(values) => format!("[{}]", values.iter().filter(|value| !value.is_null()).map(toml).collect::<Vec<_>>().join(", ")),
+    value => value.to_string(),
+  }
+}
+
 /// The answer to a request of the server, which is matched by the id it came with.
 fn respond(request: &Request, result: Value) -> String {
   let id: Value = serde_json::from_str(&request.id).unwrap_or_else(|_| request.id.clone().into());

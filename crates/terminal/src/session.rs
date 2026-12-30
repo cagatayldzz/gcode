@@ -447,6 +447,19 @@ impl Session {
     }
   }
 
+  /// Whether the program last said in its title that it works, for a terminal that runs one program such as an assistant;
+  /// `None` while it has said nothing of the kind.
+  pub fn reported_work(&self) -> Option<bool> {
+    #[cfg(unix)]
+    {
+      self.foreground.as_ref()?.title_activity.lock().unwrap_or_else(|error| error.into_inner()).map(|(_, working)| working)
+    }
+    #[cfg(not(unix))]
+    {
+      None
+    }
+  }
+
   /// A background-safe read of the process group that has taken control of the shell's terminal, whether it works or waits.
   /// An idle shell owns the foreground process group itself.
   pub fn foreground_group_probe(&self) -> Option<impl Fn() -> Option<u32> + Clone + Send + 'static> {

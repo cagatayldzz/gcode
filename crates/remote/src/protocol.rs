@@ -126,16 +126,24 @@ pub const CAPABILITIES: &[&str] = &[
   "task_review",
   "task_merge",
   "work",
+  "continuation",
   "push_register",
   "push_revoke",
   "push_event",
+  "browser_tabs",
+  "browser",
+  "browser_frame",
+  "browser_input",
+  "tool_servers",
+  "change_tool_server",
 ];
 
 /// What this computer does beyond answering methods, listed to the phone with them.
 ///
 /// - `multiplex`: requests of one connection are answered as each is done, not in the order sent, and `cancel` is understood.
 /// - `operations`: a request with an `operation` id is carried out once, and `hello` names the `ledger` that remembers it.
-pub const FEATURES: &[&str] = &["multiplex", "operations"];
+/// - `maintenance`: the `repository` method takes the `maintenance` action.
+pub const FEATURES: &[&str] = &["multiplex", "operations", "maintenance"];
 
 /// Whose folder a look at files or the repository means: a listed project's, or the one a conversation works in.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
@@ -194,6 +202,47 @@ pub enum DeviceAction {
   Install {
     project: String,
     build: String,
+  },
+}
+
+/// What a phone does with a shared browser tab.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(tag = "action", rename_all = "lowercase")]
+pub enum BrowserAction {
+  /// Puts the tab on the computer's screen, which is where its pictures are taken.
+  Select,
+  Back,
+  Forward,
+  Reload,
+  Close,
+  /// Goes to a web address.
+  Open {
+    url: String,
+  },
+}
+
+/// What a phone does on the page of a shared tab. Places and distances are ten-thousandths of the picture.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum BrowserInput {
+  Tap {
+    x: u16,
+    y: u16,
+  },
+  /// Scrolls what is at the place by `dx` across and `dy` down.
+  Scroll {
+    x: u16,
+    y: u16,
+    dx: i16,
+    dy: i16,
+  },
+  /// Text for the field that has the focus.
+  Text {
+    text: String,
+  },
+  /// `enter`, `backspace` or `escape`.
+  Key {
+    key: String,
   },
 }
 
@@ -533,6 +582,26 @@ pub enum Method {
   Frame { device: String, max: u32, quality: u8 },
   /// A finger on a device's screen. `x` and `y` are ten-thousandths across and down the picture of `width` by `height` pixels.
   Touch { device: String, stroke: TouchStroke, x: u16, y: u16, width: u32, height: u32 },
+  /// The browser tabs the user shares with the phone.
+  #[serde(rename = "browser_tabs")]
+  BrowserTabs,
+  /// Navigates, selects or closes one of them.
+  Browser {
+    tab: String,
+    #[serde(flatten)]
+    action: BrowserAction,
+  },
+  /// The picture of a shared tab's page, its longer side at most `max` pixels.
+  #[serde(rename = "browser_frame")]
+  BrowserFrame { tab: String, max: u32, quality: u8 },
+  /// A touch or key on the picture named `view`.
+  #[serde(rename = "browser_input")]
+  BrowserInput {
+    tab: String,
+    view: String,
+    #[serde(flatten)]
+    input: BrowserInput,
+  },
   /// The development servers the user shared with the phone. The server answers this itself.
   Previews,
   /// Turns the connection into a pipe to one shared server. The server answers this itself.
@@ -857,6 +926,22 @@ pub enum Method {
     thread: String,
     #[serde(flatten)]
     action: crate::WorkAction,
+  },
+  /// Looks at or changes whether a conversation goes on in the chat or in a terminal.
+  Continuation {
+    #[serde(flatten)]
+    action: crate::ContinuationAction,
+  },
+  /// The tool servers a listed project's assistants would find, with what can be shown of each.
+  #[serde(rename = "tool_servers")]
+  ToolServers { project: String },
+  /// Adds, changes, removes or switches one of them, while the list is still at `revision`. Needs the switch on the computer.
+  #[serde(rename = "change_tool_server")]
+  ChangeToolServer {
+    project: String,
+    revision: String,
+    #[serde(flatten)]
+    change: crate::ToolChange,
   },
 }
 

@@ -16,6 +16,11 @@ impl Chat {
       cx.emit(ChatEvent::Elsewhere(message));
       return;
     }
+    // Nor may the chat write to a session that a terminal holds.
+    if crate::remote_continuation::held(&self.conversation.id, cx) {
+      cx.emit(ChatEvent::Elsewhere(message));
+      return;
+    }
     // A process of the program as it was before an update is replaced; the session goes on in the new one.
     if self.process.is_some() && self.program_version != self.updates_seen(cx) {
       self.generation += 1;

@@ -1,0 +1,5 @@
+{
+  "chat": { "holder": "chat", "assistant": "Claude Code", "revision": "REVISION" },
+  "terminal": { "holder": "terminal", "assistant": "Claude Code", "terminal": { "project": "/work", "id": "7" }, "revision": "REVISION" },
+  "refused": { "holder": "chat", "assistant": "OpenCode", "reason": { "code": "unsupported", "message": "Not here." } }
+}
