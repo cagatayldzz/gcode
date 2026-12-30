@@ -7,13 +7,13 @@ use serde_json::{Map, Value};
 use std::{
   collections::VecDeque,
   sync::{
-    mpsc::{Receiver, RecvTimeoutError},
+    mpsc::{Receiver, RecvTimeoutError, TryRecvError},
     Arc, Mutex, PoisonError,
   },
-  time::Duration,
+  time::{Duration, Instant},
 };
 
-/// The most operations remembered; the oldest gives way. Only one phone's taps and messages end up here, not its keystrokes.
+/// The most operations remembered; the oldest finished one gives way. Only one phone's taps and messages end up here, not its keystrokes.
 pub(crate) const KEPT: usize = 256;
 
 /// The answer of the application to a call, as it arrives.
@@ -34,6 +34,22 @@ struct Operation {
   /// What was asked, so that an id is not taken for a different request.
   content: String,
   state: Mutex<State>,
+}
+
+// Telling which may be forgotten.
+impl Operation {
+  /// Whether it has ended. One that is being waited for has not; an answer nobody has read yet is taken over here.
+  fn finished(&self) -> bool {
+    let Ok(mut state) = self.state.try_lock() else { return false };
+    if let State::Running(answered) = &*state {
+      match answered.try_recv() {
+        Ok(answer) => *state = State::Done(answer),
+        Err(TryRecvError::Empty) => {}
+        Err(TryRecvError::Disconnected) => *state = State::Lost,
+      }
+    }
+    matches!(*state, State::Done(_) | State::Lost)
+  }
 }
 
 /// What is known about a request that carries an operation id.
@@ -64,8 +80,10 @@ impl Ledger {
         None => {
           let operation = Arc::new(Operation { content: content.clone(), state: Mutex::new(State::New) });
           operations.push_back((id.to_string(), operation.clone()));
+          // Forgetting one that is still under way would have its next sending done again, so it goes last.
           while operations.len() > KEPT {
-            operations.pop_front();
+            let oldest = operations.iter().position(|(_, operation)| operation.finished()).unwrap_or(0);
+            operations.remove(oldest);
           }
           operation
         }
@@ -74,13 +92,15 @@ impl Ledger {
     if operation.content != content {
       return Outcome::Reused;
     }
+    // One deadline for the lock and the answer: a second sending waits behind the first and must not wait twice as long.
+    let until = Instant::now() + patience;
     let mut state = operation.state.lock().unwrap_or_else(PoisonError::into_inner);
     // Started under the lock, so that of two requests arriving together only one starts it.
     if matches!(*state, State::New) {
       *state = State::Running(start());
     }
     if let State::Running(answered) = &*state {
-      match answered.recv_timeout(patience) {
+      match answered.recv_timeout(until.saturating_duration_since(Instant::now())) {
         Ok(answer) => *state = State::Done(answer),
         // The answer is still wanted: it stays on its way for the next request.
         Err(RecvTimeoutError::Timeout) => {}

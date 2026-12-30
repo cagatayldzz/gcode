@@ -44,7 +44,7 @@ targets:
           - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
-        NSCameraUsageDescription: The camera scans the pairing code shown on your computer.
+        NSCameraUsageDescription: The camera scans the pairing code shown on your computer and takes photos you attach to messages.
         NSLocalNetworkUsageDescription: The app talks to your paired computer on the local network.
         CFBundleURLTypes:
           - CFBundleURLName: ${MOBILE_BUNDLE_ID}

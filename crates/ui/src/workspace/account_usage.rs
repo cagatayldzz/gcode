@@ -145,6 +145,10 @@ impl Workspace {
   /// conversations already held move with the next message the user sends in them.
   pub(crate) fn use_account(&mut self, agent: String, account: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
     self.choose_for_app(agent.clone(), account, cx);
+    // Choosing an account for the app is for the conversations already held too, also one that was started on its own.
+    for chat in self.chats.clone() {
+      chat.update(cx, |chat, cx| chat.release_choice(cx));
+    }
     if let Some(composer) = &mut self.composer {
       // An account picked in the box would otherwise stand over the choice made here.
       composer.account = None;

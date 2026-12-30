@@ -108,6 +108,10 @@ impl Chat {
       return None;
     }
     let (assistant, account) = chosen(preferences)?;
+    // One started on its own assistant stays there until the user chooses something else for the app.
+    if self.conversation.kept_from.as_ref().is_some_and(|(id, own)| *id == assistant.id && *own == account) {
+      return None;
+    }
     let talks = !assistant.chat.is_empty() && ws_conversation::provider(&assistant.id).and_then(|provider| provider.protocol()).is_some();
     let there = assistant.id == self.conversation.assistant && account == self.conversation.account;
     (talks && !there && !self.assistants_off.contains(&assistant.id)).then_some((assistant, account))
@@ -129,7 +133,16 @@ impl Chat {
     self._idle = None;
     self.commands.clear();
     self.conversation.hand_to(&assistant.id, account, mode, notice);
+    // It follows the app's choice from here on.
+    self.conversation.kept_from = None;
     self.changed(cx);
+  }
+
+  /// Lets a conversation that kept its own assistant and account follow the app's choice with its next message.
+  pub(crate) fn release_choice(&mut self, cx: &mut Context<Self>) {
+    if self.conversation.kept_from.take().is_some() {
+      self.changed(cx);
+    }
   }
 
   /// The mark under the message box that says the next message goes elsewhere, shown only when that changes. The words are in its
