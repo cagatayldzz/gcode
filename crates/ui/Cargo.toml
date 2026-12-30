@@ -31,7 +31,6 @@ ws-storage.workspace = true
 ws-index.workspace = true
 ws-terminal.workspace = true
 ws-git.workspace = true
-ws-disk.workspace = true
 ws-commitgen.workspace = true
 ws-conversation.workspace = true
 ws-remote.workspace = true

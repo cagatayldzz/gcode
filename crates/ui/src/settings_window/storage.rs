@@ -1,9 +1,8 @@
-//! The Storage page: what the data folder takes and what of it can go, then the build folders of the projects.
+//! The Storage page: what the data folder takes and what of it can go, and the button that frees it.
 
 use super::look::Mark;
 use super::{card, plain_row, row, section};
 use crate::components::{size_label, CenteredModal as _};
-use crate::disk_usage::DiskUsage;
 use crate::strings::{tr, trf};
 use crate::theme::colors;
 use gpui_kit::{
@@ -128,8 +127,6 @@ fn size_of(path: &Path) -> u64 {
 
 /// The content of the Storage page.
 pub(super) struct StoragePage {
-  /// The build folders of the projects, kept by the settings window so that a scan outlives a change of page.
-  projects: Entity<DiskUsage>,
   /// `None` while the folder is first measured.
   sizes: Option<Sizes>,
   /// Whether a cleaning runs, which disables the buttons.
@@ -140,8 +137,8 @@ pub(super) struct StoragePage {
 
 impl StoragePage {
   /// Measures the data folder off the interface thread.
-  pub(super) fn new(projects: Entity<DiskUsage>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-    let mut page = Self { projects, sizes: None, cleaning: false, job: None };
+  pub(super) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+    let mut page = Self { sizes: None, cleaning: false, job: None };
     page.run(Vec::new(), window, cx);
     page
   }
@@ -163,7 +160,7 @@ impl StoragePage {
         this.sizes = Some(sizes);
         this.cleaning = false;
         if cleaned {
-          window.push_notification(Notification::info(trf("diskUsageFreed", &[&size_label(before.saturating_sub(sizes.total))])), cx);
+          window.push_notification(Notification::info(trf("storageFreed", &[&size_label(before.saturating_sub(sizes.total))])), cx);
         }
         if !failed.is_empty() {
           window.push_notification(crate::failure(trf("storageCleanFailed", &[&(failed.join("; "))])), cx);
@@ -232,7 +229,7 @@ impl StoragePage {
       let button = Button::new(id)
         .small()
         .outline()
-        .label(trf("diskUsageClean", &[&size_label(size)]))
+        .label(trf("storageClean", &[&size_label(size)]))
         .disabled(self.cleaning || size == 0)
         .on_click(cx.listener(move |this, _, window, cx| this.confirm(vec![item], size, window, cx)));
       row(mark, tr(title), tr(hint), button, cx)
@@ -244,7 +241,7 @@ impl StoragePage {
         Button::new("storage-clean-all")
           .small()
           .primary()
-          .label(trf("diskUsageCleanAll", &[&size_label(bytes)]))
+          .label(trf("storageCleanAll", &[&size_label(bytes)]))
           .loading(self.cleaning)
           .disabled(self.cleaning)
           .on_click(cx.listener(move |this, _, window, cx| this.confirm(all.clone(), bytes, window, cx))),
@@ -255,16 +252,11 @@ impl StoragePage {
 }
 
 impl Render for StoragePage {
-  /// What the app takes, what of that can go, and the projects' build folders.
+  /// What the app takes and what of that can go.
   fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let Some(sizes) = self.sizes else { return v_flex().w_full().items_center().child(Spinner::new()) };
     let overview = self.overview(sizes, cx);
     let cleanup = self.cleanup(sizes, cx);
-    v_flex()
-      .w_full()
-      .gap_8()
-      .child(overview)
-      .child(section(tr("storageCleanup"), cleanup))
-      .child(section(tr("commonProjects"), self.projects.clone()))
+    v_flex().w_full().gap_8().child(overview).child(section(tr("storageCleanup"), cleanup))
   }
 }
