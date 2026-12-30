@@ -25,8 +25,16 @@ use ws_storage::ProjectAction;
 use ws_terminal::project_scripts::{group, Script};
 
 /// The icons an action can have, with the name each is offered under.
-pub(crate) const ACTION_ICONS: [(&str, &str); 6] =
-  [("play", "Play"), ("flask-conical", "Test"), ("list-checks", "Lint"), ("wrench", "Configure"), ("hammer", "Build"), ("bug", "Debug")];
+pub(crate) const ACTION_ICONS: [(&str, &str); 8] = [
+  ("play", "Play"),
+  ("flask-conical", "Test"),
+  ("list-checks", "Lint"),
+  ("wrench", "Configure"),
+  ("hammer", "Build"),
+  ("bug", "Debug"),
+  ("refresh-cw", "Update"),
+  ("smartphone", "Device"),
+];
 
 /// The asset path of an action's icon; an unknown name shows as the play mark.
 pub(crate) fn action_icon(name: &str) -> SharedString {
@@ -164,10 +172,11 @@ impl ActionForm {
           let form = form.clone();
           Button::new(SharedString::from(format!("action-icon-{icon}")))
             .ghost()
-            .h_16()
-            .w_20()
+            .h_12()
+            .w_16()
+            .px_0()
             .selected(chosen == icon || (chosen.is_empty() && icon == "play"))
-            .child(v_flex().items_center().gap_1().child(Icon::empty().path(action_icon(icon)).size_4()).child(Label::new(tr(label)).text_xs()))
+            .child(v_flex().items_center().gap_0p5().child(Icon::empty().path(action_icon(icon)).size_4()).child(Label::new(tr(label)).text_xs()))
             .on_click(move |_, _, cx| {
               form.update(cx, |form, cx| {
                 form.icon = icon.to_string();
@@ -176,7 +185,10 @@ impl ActionForm {
               })
             })
         });
-        h_flex().w_64().flex_wrap().gap_1().children(tiles)
+        // Two even rows of four, so the popover is only as wide as its tiles.
+        let mut tiles = tiles.into_iter();
+        let top: Vec<_> = tiles.by_ref().take(4).collect();
+        v_flex().gap_1().child(h_flex().gap_1().children(top)).child(h_flex().gap_1().children(tiles))
       })
   }
 }
