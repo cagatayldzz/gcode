@@ -124,7 +124,7 @@ fn rust_edition(file: &Path) -> Option<String> {
 }
 
 /// Finds an installed program on `PATH` or in the usual install folders.
-fn find_program(name: &str) -> Option<PathBuf> {
+pub fn find_program(name: &str) -> Option<PathBuf> {
   let home = std::env::var_os("HOME").map(PathBuf::from);
   let mut folders: Vec<PathBuf> = std::env::var_os("PATH").map(|path| std::env::split_paths(&path).collect()).unwrap_or_default();
   folders.extend(EXTRA_FOLDERS.iter().filter_map(|folder| match folder.strip_prefix("~/") {

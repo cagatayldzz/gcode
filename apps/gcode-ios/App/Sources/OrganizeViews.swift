@@ -13,6 +13,8 @@ enum ThreadSheet: Identifiable {
   case lineage
   /// Reviewing, approving, restoring and discarding the conversation's work.
   case work
+  /// Moving the conversation to a terminal or back.
+  case continuation
 
   var id: String {
     switch self {
@@ -21,6 +23,7 @@ enum ThreadSheet: Identifiable {
     case .branch: "branch"
     case .lineage: "lineage"
     case .work: "work"
+    case .continuation: "continuation"
     }
   }
 }
@@ -161,6 +164,9 @@ struct ThreadMenu: ToolbarContent {
         if session.supports(.work) {
           Button("Review work", systemImage: "checkmark.seal") { sheet = .work }
         }
+        if session.supports(.continuation) {
+          Button("Continue in terminal", systemImage: "terminal") { sheet = .continuation }
+        }
         if session.supports(.organize) {
           let archived = summary.archived == true
           if !archived {
@@ -279,6 +285,8 @@ struct ThreadSheetView: View {
   let sheet: ThreadSheet
   let thread: String
   let changed: () async -> Void
+  /// Replaces this sheet with the one that branches off the conversation.
+  var branch: () -> Void = {}
 
   @Environment(AppModel.self) private var model
   @Environment(Session.self) private var session
@@ -309,6 +317,8 @@ struct ThreadSheetView: View {
       LineageView(thread: thread)
     case .work:
       WorkSheet(thread: thread)
+    case .continuation:
+      ContinuationSheet(thread: thread, branch: branch)
     }
   }
 }

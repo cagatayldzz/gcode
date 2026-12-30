@@ -12,6 +12,13 @@ struct TerminalsView: View {
   @State private var problem: String?
   /// The terminal whose closing is being confirmed.
   @State private var closing: TerminalRef?
+  /// The saved connection that is about to be opened, so that its route is shown first.
+  @State private var connecting: SavedConnection?
+
+  private struct SavedConnection: Equatable {
+    let name: String
+    let project: String
+  }
 
   var body: some View {
     @Bindable var model = model
@@ -41,6 +48,17 @@ struct TerminalsView: View {
           await read()
           try? await Task.sleep(for: .seconds(3))
         }
+      }
+      .confirmationDialog(
+        "Open this SSH connection?", isPresented: Binding(get: { connecting != nil }, set: { if !$0 { connecting = nil } }),
+        titleVisibility: .visible, presenting: connecting
+      ) { saved in
+        Button("Connect to \(saved.name)") { open(.ssh(saved.name), in: saved.project) }
+      } message: { saved in
+        // Where it goes, before anything starts: the phone reaches only the computer, which makes the connection itself.
+        Text(
+          "Phone → \(model.catalog.current?.title ?? "your computer") → \(saved.name). The computer connects with its saved SSH "
+            + "settings and keys, in a new terminal there.")
       }
       .confirmationDialog(
         "Close this terminal? What runs in it is ended.", isPresented: Binding(get: { closing != nil }, set: { if !$0 { closing = nil } }),
@@ -83,7 +101,7 @@ struct TerminalsView: View {
         if let saved = list?.ssh, !saved.isEmpty {
           Menu("SSH connection") {
             ForEach(saved, id: \.self) { name in
-              Button(name) { open(.ssh(name), in: project) }
+              Button(name) { connecting = SavedConnection(name: name, project: project) }
             }
           }
         }
@@ -116,7 +134,8 @@ struct TerminalsView: View {
       do {
         let opened = try await session.read(.terminal(.open(project: project, request: request, start: start)), as: OpenedShell.self)
         await read()
-        if let opened { model.navigation.selections.terminal = TerminalRef(project: project, id: opened.value.terminal) }
+        // Another computer may have been chosen meanwhile, whose selection this terminal is not.
+        if let opened, model.session === session { model.navigation.selections.terminal = TerminalRef(project: project, id: opened.value.terminal) }
       } catch {
         session.failure = error.localizedDescription
       }
@@ -216,6 +235,8 @@ struct ConsoleView: View {
   /// Whether the program takes the phone's width while it is followed here.
   @State private var fit = true
   @State private var size: ConsoleSize?
+  /// Set while the user asks to continue this terminal's conversation in the chat.
+  @State private var toChat = false
 
   var body: some View {
     VStack(spacing: 0) {
@@ -229,7 +250,13 @@ struct ConsoleView: View {
     .navigationBarTitleDisplayMode(.inline)
     .toolbar {
       ToolbarItem(placement: .topBarTrailing) { options }
+      if session.supports(.continuation) {
+        ToolbarItem(placement: .topBarTrailing) {
+          Button("Continue in chat", systemImage: "bubble.left") { toChat = true }
+        }
+      }
     }
+    .modifier(TerminalContinuation(terminal: terminal, asked: $toChat))
     .safeAreaInset(edge: .top) {
       if let problem = keyboard.failure ?? feed.problem {
         Label(problem, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(.orange).padding(.horizontal)

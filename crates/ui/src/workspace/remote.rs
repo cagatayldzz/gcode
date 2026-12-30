@@ -58,6 +58,11 @@ impl Workspace {
     self.settings.read(cx).accounts.clone()
   }
 
+  /// The settings of the window's profile, whose trust and server files a phone's requests about tool servers follow.
+  pub(crate) fn remote_settings(&self) -> &Entity<crate::settings::SettingsModel> {
+    &self.settings
+  }
+
   /// The settings in force in this window. They are not all safe to send; the caller picks what is.
   pub(crate) fn remote_preferences<'a>(&self, cx: &'a App) -> &'a ws_storage::Preferences {
     &self.settings.read(cx).preferences
@@ -76,6 +81,11 @@ impl Workspace {
   /// The first of these files, by their real paths, that an editor of this window has unsaved changes to.
   pub(crate) fn remote_unsaved_among(&self, targets: &[PathBuf], cx: &App) -> Option<PathBuf> {
     self.editor_panels().find_map(|panel| panel.read(cx).unsaved_among(targets))
+  }
+
+  /// Whether an editor holds unsaved text of any file below `folder`.
+  pub(crate) fn remote_unsaved_within(&self, folder: &Path, cx: &App) -> bool {
+    self.editor_panels().any(|panel| panel.read(cx).unsaved_within(folder))
   }
 
   /// Where extensions keep the data of this window's profile.

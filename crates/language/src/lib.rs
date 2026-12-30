@@ -13,7 +13,7 @@ mod symbols;
 
 pub use discovery::{family_of, find_server, find_server_with, installed_program, language_id, Adapter, Server, ServerKey, ServerSettings, ADAPTERS};
 pub use edits::apply_text_edits;
-pub use formatter::{find_formatter, Formatter};
+pub use formatter::{find_formatter, find_program, Formatter};
 pub use rename::{parse_workspace_edit, preview, restore_written, stale_file, write_files, write_unchanged, Disk, FileEdits, Preview, StdDisk};
 mod uri;
 

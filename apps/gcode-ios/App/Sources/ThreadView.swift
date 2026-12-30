@@ -14,8 +14,12 @@ struct ThreadView: View {
   @State private var sheet: ThreadSheet?
   /// Set when the notification that led here asked about something that has been answered since.
   @State private var answeredAlready = false
+  /// Whether a terminal of the computer holds the conversation, so that nothing can be sent from here.
+  @State private var inTerminal = false
   /// Whether the end of the transcript is on screen, which is when new text is followed.
   @State private var atEnd = true
+  /// What is selected in the message field, which dictated words replace.
+  @State private var selection: Range<Int>?
 
   private static let end = "end"
 
@@ -69,7 +73,7 @@ struct ThreadView: View {
         ThreadMenu(detail: detail, sheet: $sheet) { await look() }
       }
     }
-    .sheet(item: $sheet) { ThreadSheetView(sheet: $0, thread: thread) { await look() } }
+    .sheet(item: $sheet) { ThreadSheetView(sheet: $0, thread: thread, changed: { await look() }, branch: { sheet = .branch }) }
     // The draft stays with the conversation. It is written shortly after typing pauses, and when the screen is left.
     .onAppear { adoptEarlierDraft() }
     .task(id: draft.text) {
@@ -167,7 +171,10 @@ struct ThreadView: View {
         UnsupportedNote("stop a turn")
       }
       AttachmentList(place: .thread(thread))
-      input
+      input.modifier(
+        ContinuationBar(thread: thread, entries: detail.map { $0.earlier + $0.items.count } ?? 0, held: $inTerminal) {
+          sheet = .continuation
+        })
     }
     .padding(.horizontal)
     .padding(.vertical, 8)
@@ -181,11 +188,16 @@ struct ThreadView: View {
         AttachButton(place: .thread(thread))
           .font(.title2)
       }
-      TextField(detail?.working == true ? "Message for after this turn" : "Message", text: $draft.text, axis: .vertical)
+      PromptField(title: detail?.working == true ? "Message for after this turn" : "Message", text: $draft.text, selection: $selection)
         .lineLimit(1...6)
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .background(.background.secondary, in: RoundedRectangle(cornerRadius: 18))
+      if session.supports(.send) {
+        DictationButton(text: $draft.text, selection: selection)
+          .font(.title2)
+          .labelStyle(.iconOnly)
+      }
       if detail?.working == true && session.supports(.stop) {
         Button("Stop", systemImage: "stop.circle.fill", role: .destructive) {
           Task {
@@ -202,7 +214,7 @@ struct ThreadView: View {
           .labelStyle(.iconOnly)
           .keyboardShortcut(.return, modifiers: .command)
           // Files go once all of them have arrived; with them the words may be left out.
-          .disabled(sending || detail == nil || !tray.ready || (tray.isEmpty && draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
+          .disabled(sending || inTerminal || detail == nil || !tray.ready || (tray.isEmpty && draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
       }
     }
   }

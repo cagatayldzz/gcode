@@ -872,6 +872,7 @@ swift test --package-path apps/gcode-ios/Core
 | a stop answered while a read waits, operations done once across connections, cancelling, a new record after a restart | `tests/server.rs`; the phone's routing, order, lost answers and earlier computers in `ClientTests.swift` |
 | staging one of two hunks, committing and pushing to a test remote, stale selections and tasks | `ws-git`, `tests/reviewed.rs`; `tests/staging.rs`, `ChangesTests.swift`, `fixtures/git.json` |
 | stash restore, a patch round trip, a canceled recovery, a bisect finished with the desktop's operations | `tests/maintenance.rs`, `MaintenanceTests.swift`, `fixtures/maintenance.json` |
+| two saved computers kept apart, probing and backoff, a slow link, a lost connection, a wrong certificate, the exported report | `HostTests.swift` |
 | handshakes of old and new peers | `fixtures/handshake.json`, read by both sides |
 | language requests, a Unicode symbol resolved as on the computer, late problems, edits that are applied or refused | `tests/language.rs`, `LanguageTests.swift`, `fixtures/language.json`; trust in `ws-ui`, `tests/remote_language.rs` |
 
