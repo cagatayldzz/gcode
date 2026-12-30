@@ -51,6 +51,17 @@ fn state(path: &Path, message: String) -> Result<Bisect, String> {
   Ok(Bisect { current: run(path, &["log", "-1", "--format=%h %s"])?, message })
 }
 
+/// The first bad commit a running search has found, as `[id] subject`. Read from the search's log, so it is still known after
+/// the program that found it was closed.
+pub fn bisect_found(path: &Path) -> Option<String> {
+  let log = std::fs::read_to_string(crate::git_directory(path)?.join("BISECT_LOG")).ok()?;
+  // Git 2.56 put quotes around the term, so both spellings are read.
+  log.lines().find_map(|line| {
+    let finding = line.strip_prefix("# first ")?;
+    finding.strip_prefix("bad commit: ").or_else(|| finding.strip_prefix("'bad' commit: ")).map(str::to_owned)
+  })
+}
+
 /// Whether a search is running, and if so where it is.
 pub fn bisect_state(path: &Path) -> Result<Option<Bisect>, String> {
   let repository = Repository::discover(path).map_err(|error| error.message().to_owned())?;

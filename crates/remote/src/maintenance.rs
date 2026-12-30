@@ -247,11 +247,8 @@ fn recovery(root: &Path, commit: &str) -> Result<Value, String> {
 /// Whether a bisect runs, with the state a step has to name. A finished one says which commit it found.
 fn bisect(root: &Path, said: Option<String>) -> Result<Value, String> {
   let running = ws_git::bisect_state(root)?;
-  // Git records the finding in the search's log, so it is still known after the phone or the app was closed.
-  let found = running.as_ref().and_then(|_| {
-    let log = bisect_log(root)?;
-    log.lines().find_map(|line| line.strip_prefix("# first bad commit: ").map(|commit| format!("First bad commit: {commit}")))
-  });
+  // Only while the search runs: the log of an ended one says nothing about the repository now.
+  let found = running.as_ref().and_then(|_| ws_git::bisect_found(root)).map(|commit| format!("First bad commit: {commit}"));
   let message = found.clone().or(said).or_else(|| running.as_ref().map(|bisect| bisect.message.clone()));
   Ok(json!({
     "running": running.is_some(),
@@ -260,11 +257,6 @@ fn bisect(root: &Path, said: Option<String>) -> Result<Value, String> {
     "message": message,
     "state": ws_git::worktree_state(root)?,
   }))
-}
-
-/// The record of the running bisect.
-fn bisect_log(root: &Path) -> Option<String> {
-  std::fs::read_to_string(ws_git::git_directory(root)?.join("BISECT_LOG")).ok()
 }
 
 /// Submodules, LFS, signing and hooks, with what cannot be done from the phone and why.

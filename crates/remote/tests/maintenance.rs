@@ -205,15 +205,15 @@ fn leaves_a_bisect_for_the_desktop_to_finish() {
 
   // The phone goes away here; the desktop reads the same search and goes on.
   assert!(ws_git::bisect_state(&root).unwrap().is_some());
-  let mut message = String::new();
   for _ in 0..5 {
     let mark = if bad(&root) { ws_git::Mark::Bad } else { ws_git::Mark::Good };
-    message = ws_git::bisect_mark(&root, mark).unwrap().message;
-    if message.contains("is the first bad commit") {
+    ws_git::bisect_mark(&root, mark).unwrap();
+    // Asked of the log, since the words Git prints differ between its versions.
+    if ws_git::bisect_found(&root).is_some() {
       break;
     }
   }
-  assert!(message.contains("is the first bad commit"), "{message}");
+  assert!(ws_git::bisect_found(&root).is_some());
 
   // A phone that comes back is told what was found and can end it.
   let found = done(&root, json!({ "tool": "bisect" }));

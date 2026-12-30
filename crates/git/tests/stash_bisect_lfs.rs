@@ -2,8 +2,8 @@
 
 use std::{fs, path::Path, process::Command};
 use ws_git::{
-  apply_stash, bisect_mark, bisect_reset, bisect_start, bisect_state, drop_stash, lfs_track, parse_lfs_files, parse_lfs_patterns, stash_patch,
-  stashes, with_cancel, CancelToken, Mark, CANCELLED,
+  apply_stash, bisect_found, bisect_mark, bisect_reset, bisect_start, bisect_state, drop_stash, lfs_track, parse_lfs_files, parse_lfs_patterns,
+  stash_patch, stashes, with_cancel, CancelToken, Mark, CANCELLED,
 };
 
 /// Run Git in the disposable repository and fail the test when it fails.
@@ -78,17 +78,33 @@ fn a_bisect_finds_the_first_bad_commit_and_goes_back() {
 
   let mut step = bisect_start(path, "HEAD", &good).unwrap();
   for _ in 0..8 {
-    if step.message.contains("is the first bad commit") {
+    if bisect_found(path).is_some() {
       break;
     }
     let broken = fs::read_to_string(path.join("a.txt")).unwrap().contains("broken");
     step = bisect_mark(path, if broken { Mark::Bad } else { Mark::Good }).unwrap();
   }
   assert!(step.message.contains("commit 6"), "{}", step.message);
+  assert!(bisect_found(path).unwrap().ends_with("] commit 6"));
   bisect_reset(path).unwrap();
   assert_eq!(bisect_state(path).unwrap(), None);
   assert_eq!(git(path, &["branch", "--show-current"]), "main");
   assert!(bisect_mark(path, Mark::Good).unwrap_err().contains("No bisect"));
+}
+
+/// The finding is read from the log as Git writes it before and since 2.56; a commit that only might be it is not a finding.
+#[test]
+fn a_bisect_finding_is_read_in_both_spellings() {
+  let dir = repository();
+  let path = dir.path();
+  for (line, found) in [
+    ("# first bad commit: [abc] broke it", Some("[abc] broke it")),
+    ("# first 'bad' commit: [abc] broke it", Some("[abc] broke it")),
+    ("# possible first 'bad' commit: [abc] broke it", None),
+  ] {
+    fs::write(path.join(".git/BISECT_LOG"), format!("git bisect start\n{line}\n")).unwrap();
+    assert_eq!(bisect_found(path).as_deref(), found, "{line}");
+  }
 }
 
 #[test]

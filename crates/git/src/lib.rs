@@ -41,7 +41,7 @@ mod search;
 pub use search::{search_commits, FoundCommit, SearchKind, SEARCH_LIMIT};
 // Narrowing down the commit that broke something.
 mod bisect;
-pub use bisect::{bisect_mark, bisect_reset, bisect_start, bisect_state, Bisect, Mark};
+pub use bisect::{bisect_found, bisect_mark, bisect_reset, bisect_start, bisect_state, Bisect, Mark};
 mod lfs;
 pub use lfs::{lfs, lfs_pull, lfs_track, parse_lfs_files, parse_lfs_patterns, Lfs, LfsFile};
 mod stash;
