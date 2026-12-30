@@ -10,6 +10,12 @@ use ws_conversation::{named_issues, solved_issues, Item};
 /// What is added under the prompt of every run.
 const NOTE: &str = include_str!("automation_claims.md");
 
+/// The first message of a conversation that solves one group of a run.
+const GROUP_PROMPT: &str = include_str!("automation_group.md");
+
+/// The start of the line that names a group of issues, in lower case.
+const GROUP: &str = "issue group:";
+
 /// The start of the line in which a reply names the issues it takes, as the note asks for it, in lower case.
 const CLAIM: &str = "claimed issues:";
 
@@ -54,10 +60,7 @@ pub fn given_title(items: &[Item]) -> Option<String> {
 
 /// The issues named in the lines of the replies that begin with `start`.
 fn listed_issues<'a>(items: &'a [Item], start: &'static str) -> impl Iterator<Item = u64> + 'a {
-  reply_lines(items)
-    .filter_map(move |line| after(line, start))
-    .flat_map(|listed| listed.split('#').skip(1))
-    .filter_map(|part| part.split(|c: char| !c.is_ascii_digit()).next()?.parse().ok())
+  reply_lines(items).filter_map(move |line| after(line, start)).flat_map(numbers)
 }
 
 /// The issues the replies of a run name as taken.
@@ -65,16 +68,69 @@ pub fn claimed_issues(items: &[Item]) -> impl Iterator<Item = u64> + '_ {
   listed_issues(items, CLAIM)
 }
 
-/// The issues a run holds: those it claimed and those it solved. A reply may leave out the claim and only report what it solved,
+/// Issues that a run found to belong together.
+#[derive(Debug, PartialEq, Eq)]
+pub struct IssueGroup {
+  /// The numbers of the issues.
+  pub numbers: Vec<u64>,
+  /// What they have in common, which names the conversation that solves them.
+  pub title: String,
+}
+
+/// How many conversations one run may open: one for each issue, where duplicates count as one.
+const GROUPS: usize = 5;
+
+/// How many duplicates of one issue a conversation may take.
+const GROUP_SIZE: usize = 5;
+
+/// The numbers written as `#N` in `listed`.
+fn numbers(listed: &str) -> impl Iterator<Item = u64> + '_ {
+  listed.split('#').skip(1).filter_map(|part| part.split(|c: char| !c.is_ascii_digit()).next()?.parse().ok())
+}
+
+/// The groups the latest answer names, held to the limits whatever the reply says.
+pub fn issue_groups(items: &[Item]) -> Vec<IssueGroup> {
+  // Only the turn after the last message counts, so that a follow-up does not bring back the groups of an earlier answer.
+  let start = items.iter().rposition(|item| matches!(item, Item::User { .. })).map_or(0, |at| at + 1);
+  let groups = reply_lines(&items[start..]).filter_map(|line| {
+    let listed = after(line, GROUP)?;
+    let (listed, title) = listed.split_once('—').or_else(|| listed.split_once(" - ")).unwrap_or((listed, ""));
+    let numbers: Vec<u64> = numbers(listed).take(GROUP_SIZE).collect();
+    let title = title.trim_matches(|c: char| c.is_whitespace() || "*_`\"'.".contains(c));
+    let title = match title {
+      "" => numbers.iter().map(|number| format!("#{number}")).collect::<Vec<_>>().join(", "),
+      title => title.chars().take(80).collect(),
+    };
+    (!numbers.is_empty()).then_some(IssueGroup { numbers, title })
+  });
+  groups.take(GROUPS).collect()
+}
+
+/// The first message of the conversation that solves the issues `group`.
+pub fn group_prompt(group: &[u64], title: &str) -> String {
+  let listed = group.iter().map(|number| format!("#{number}")).collect::<Vec<_>>().join(", ");
+  GROUP_PROMPT.trim_end().replace("{issues}", &listed).replace("{title}", title)
+}
+
+/// The issues a conversation was opened for by a run, read from the first line of its first message.
+fn group_of(items: &[Item]) -> impl Iterator<Item = u64> + '_ {
+  let first = items.iter().find_map(|item| match item {
+    Item::User { text, .. } => text.lines().next(),
+    _ => None,
+  });
+  first.and_then(|line| after(line, GROUP)).into_iter().flat_map(numbers)
+}
+
+/// The issues a run holds: those it was opened for, those it claimed and those it solved. A reply may leave out the claim and only report what it solved,
 /// and that work must not be done a second time either.
 pub fn held_issues(items: &[Item]) -> BTreeSet<u64> {
-  claimed_issues(items).chain(solved_issues(items)).collect()
+  group_of(items).chain(claimed_issues(items)).chain(solved_issues(items)).collect()
 }
 
 /// What became of the issues of a run: those its replies name as solved, and those it took and has not named so.
 pub fn run_issues(items: &[Item]) -> (BTreeSet<u64>, BTreeSet<u64>) {
   let solved = solved_issues(items);
-  let unsolved = claimed_issues(items).filter(|number| !solved.contains(number)).collect();
+  let unsolved = group_of(items).chain(claimed_issues(items)).filter(|number| !solved.contains(number)).collect();
   (solved, unsolved)
 }
 

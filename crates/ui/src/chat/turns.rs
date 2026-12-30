@@ -217,6 +217,8 @@ impl Chat {
         _ => {}
       }
     }
+    // The solved issues stand between the words of the answer and its actions.
+    answer.extend(self.render_solved_issues(start, end, cx));
     if let Some(answered) = answered.filter(|_| !working) {
       // Every reply of the turn is what copying and quoting take.
       let replies = move |chat: &Self| chat.replies(start, end);

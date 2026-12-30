@@ -1,7 +1,7 @@
 //! The Automations page of the rail: the profile's automations in a list and, beside it, the chosen one's runs or the editor that
 //! writes one, by hand or from a ready-made task.
 
-use crate::strings::{tr, translate, trf, Locale};
+use crate::strings::{tr, translate, trf, trn, Locale};
 use crate::time_periods::row_heading;
 use crate::{
   agent_settings::update_agents,
@@ -583,6 +583,8 @@ pub(crate) struct AutomationsPage {
   draft: Option<(Entity<AutomationForm>, Subscription)>,
   /// The draft takes the place of the chosen automation.
   writing: bool,
+  /// The conversation of the run whose group of conversations is unfolded.
+  unfolded: Option<String>,
   /// Keeps the keyboard on the page once the editor, which had it, is gone.
   focus: FocusHandle,
   /// Narrows the list to the automations whose name holds what is typed.
@@ -604,6 +606,7 @@ impl AutomationsPage {
       selected: None,
       draft: None,
       writing: false,
+      unfolded: None,
       focus: cx.focus_handle(),
       search,
       scroll: ScrollHandle::new(),
@@ -821,6 +824,16 @@ impl AutomationsPage {
   /// edge, so that they can be compared down the list. A line whose conversation is still there opens it.
   fn run_row(&self, at: usize, outcome: Option<&RunOutcome>, said: String, started: u64, conversation: &str, cx: &mut Context<Self>) -> AnyElement {
     let title = self.workspace.upgrade().and_then(|workspace| workspace.read(cx).conversation_title(conversation, cx));
+    // A run that opened conversations of its own says how many, and shows them under itself once clicked.
+    let group = self.workspace.upgrade().map(|workspace| workspace.read(cx).group_conversations(conversation, cx).len()).unwrap_or_default();
+    let group = (group > 0).then(|| {
+      let icon = if self.unfolded.as_deref() == Some(conversation) { "icons/chevron-down.svg" } else { "icons/chevron-right.svg" };
+      h_flex().gap_1().items_center().text_xs().text_color(cx.theme().muted_foreground).child(Icon::empty().path(icon).size_3p5()).child(trn(
+        group,
+        "automationsRunConversation",
+        "automationsRunConversations",
+      ))
+    });
     // The mark already tells running from succeeded, so only a failure or a further try is worth a second line.
     let plain = matches!(outcome, None | Some(RunOutcome::Running | RunOutcome::Succeeded));
     let (said, detail) = match title {
@@ -847,7 +860,8 @@ impl AutomationsPage {
           .min_w_0()
           .child(Label::new(said.clone()))
           .children(detail.map(|detail| div().text_xs().text_color(cx.theme().muted_foreground).child(detail)))
-          .children(issues.map(|issues| div().text_xs().text_color(cx.theme().muted_foreground).child(issues))),
+          .children(issues.map(|issues| div().text_xs().text_color(cx.theme().muted_foreground).child(issues)))
+          .children(group),
       )
       .child(div().flex_none().text_xs().text_color(cx.theme().muted_foreground).child(run_time_label(started)));
     // A run that could not start has no conversation, and a deleted one is gone.
@@ -867,8 +881,32 @@ impl AutomationsPage {
       .aria_label(said)
       .cursor_pointer()
       .hover(|row| row.bg(hover))
-      .on_click(cx.listener(move |this, _, window, cx| this.open_run(conversation.clone(), window, cx)))
+      .on_click(cx.listener(move |this, _, window, cx| {
+        let grouped = this.workspace.upgrade().is_some_and(|workspace| !workspace.read(cx).group_conversations(&conversation, cx).is_empty());
+        if grouped {
+          this.unfolded = (this.unfolded.as_deref() != Some(conversation.as_str())).then(|| conversation.clone());
+          cx.notify();
+        }
+        this.open_run(conversation.clone(), window, cx);
+      }))
       .into_any_element()
+  }
+
+  /// Adds the lines of the conversations the unfolded run in `root` opened, set in from the run's own line.
+  fn push_group_rows(&self, root: &str, rows: &mut Vec<AnyElement>, cx: &mut Context<Self>) {
+    if self.unfolded.as_deref() != Some(root) {
+      return;
+    }
+    let group = self.workspace.upgrade().map(|workspace| workspace.read(cx).group_conversations(root, cx)).unwrap_or_default();
+    for (conversation, started, outcome) in group {
+      let said = match &outcome {
+        RunOutcome::Running => tr("automationsPageRunning").to_string(),
+        RunOutcome::Succeeded => tr("commonSucceeded").to_string(),
+        RunOutcome::Failed(reason) => trf("autoReasonFailed", &[&reason]),
+      };
+      let row = self.run_row(rows.len(), Some(&outcome), said, started, &conversation, cx);
+      rows.push(div().pl_6().child(row).into_any_element());
+    }
   }
 
   /// Asks before an automation is deleted: it cannot be brought back.
@@ -1114,12 +1152,16 @@ impl AutomationsPage {
       };
       let attempt = if run.attempt > 1 { trf("automationsPageTry", &[&run.attempt]) } else { String::new() };
       runs.push(self.run_row(at, Some(&run.outcome), format!("{said}{attempt}"), run.started, &run.conversation, cx));
+      self.push_group_rows(&run.conversation, &mut runs, cx);
     }
     // Only the latest runs are remembered. The conversations of older ones are still there, so they are listed here as well.
     let older = self.workspace.upgrade().map(|workspace| workspace.read(cx).automation_conversations(&automation.id, cx)).unwrap_or_default();
     for (conversation, started) in older {
-      if !automation.runs.iter().any(|run| run.conversation == conversation) {
+      // A conversation of a group is shown under the run that opened it.
+      let grouped = self.workspace.upgrade().is_some_and(|workspace| workspace.read(cx).in_group(&conversation, cx));
+      if !grouped && !automation.runs.iter().any(|run| run.conversation == conversation) {
         runs.push(self.run_row(runs.len(), None, tr("autoEarlierRun").to_string(), started, &conversation, cx));
+        self.push_group_rows(&conversation, &mut runs, cx);
       }
     }
     // The runs share one bordered box, as the groups of the editor do; without a run it says so instead.

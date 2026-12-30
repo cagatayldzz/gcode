@@ -3,7 +3,9 @@
 use std::collections::BTreeSet;
 
 use ws_conversation::Item;
-use ws_ui::automation_claims::{claimed_issues, given_title, held_issues, prompt_with_claims, run_issues, started_from_issues};
+use ws_ui::automation_claims::{
+  claimed_issues, given_title, group_prompt, held_issues, issue_groups, prompt_with_claims, run_issues, started_from_issues, IssueGroup,
+};
 
 #[test]
 fn claims_are_read_from_replies_and_not_from_the_note_that_asks_for_them() {
@@ -52,4 +54,28 @@ fn a_run_tells_its_solved_issues_from_the_others_it_took() {
 fn a_solved_issue_is_held_even_without_a_claim() {
   let items = [Item::Reply { text: "Claimed issues: #2\nSolved issues: #3, #4".to_string(), at: 1 }];
   assert_eq!(held_issues(&items), BTreeSet::from([2, 3, 4]));
+}
+
+#[test]
+fn groups_are_read_from_the_latest_answer_and_held_to_the_limits() {
+  let reply = "Issue group: #1, #2, #3, #4, #5, #6 — Many\n**Issue group:** #7\nIssue group: #8 - Eight\nIssue group: #9 — Nine\nIssue group: #10 — Ten\nIssue group: #11 — Eleven";
+  let mut items = vec![Item::User { text: prompt_with_claims("Fix issues.", &BTreeSet::new()), at: 1 }];
+  assert!(issue_groups(&items).is_empty());
+  items.push(Item::Reply { text: reply.to_string(), at: 2 });
+  let group = |numbers: &[u64], title: &str| IssueGroup { numbers: numbers.to_vec(), title: title.to_string() };
+  assert_eq!(
+    issue_groups(&items),
+    [group(&[1, 2, 3, 4, 5], "Many"), group(&[7], "#7"), group(&[8], "Eight"), group(&[9], "Nine"), group(&[10], "Ten")]
+  );
+  items.push(Item::User { text: "Thanks".to_string(), at: 3 });
+  assert!(issue_groups(&items).is_empty());
+}
+
+#[test]
+fn a_group_conversation_holds_its_issues_from_the_start() {
+  let mut items = vec![Item::User { text: group_prompt(&[2, 3], "Fix two"), at: 1 }];
+  assert_eq!(held_issues(&items), BTreeSet::from([2, 3]));
+  assert_eq!(run_issues(&items), (BTreeSet::new(), BTreeSet::from([2, 3])));
+  items.push(Item::Reply { text: "Solved issues: #2".to_string(), at: 2 });
+  assert_eq!(run_issues(&items), (BTreeSet::from([2]), BTreeSet::from([3])));
 }

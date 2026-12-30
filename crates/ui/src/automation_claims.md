@@ -3,17 +3,13 @@ Name this conversation: once you know what this run is about, write one line on 
 in the language of the task, like this:
 Title: Fix the login redirect
 
-Several conversations may work on this repository at once, so no issue must be taken twice. This applies only if the task takes up issues.
+The rest applies only if the task asks to solve issues. Then do not solve them in this conversation and leave every file as it is,
+whatever the task says. Your part is to pick them: the app opens one conversation for each issue, and that one does the work.
 
-Issues already taken by other conversations: {taken}. Leave them out entirely: do not pick, group, change or work on them.
+Issues already taken by other conversations: {taken}. Leave them out entirely: do not pick them.
 
-Take at most one group in this run, of at most 5 issues that are very close: duplicates, one shared cause or the same request. Do so
-also when the task asks for every group, and leave the others for a later run.
-
-Before you start work on the issues you pick, write one line on its own in your reply, listing every one of them, like this:
-Claimed issues: #12, #15
-Write it again with the further numbers if you take up more later.
-
-When you finish, write one line on its own that lists the issues you solved and verified, or that turned out to be solved already, like this:
-Solved issues: #12
-Leave out the ones that are still open. Write no such line when you solved none.
+Pick at most 5 issues, the most pressing first and close to each other: a shared cause, area or kind of request. End your reply with
+one line per issue, on its own, with its number and a title of at most six words, like this:
+Issue group: #12 — Fix the login redirect
+Only issues that are duplicates of each other share a line, as in `Issue group: #12, #15 — Fix the login redirect`, so that the same
+fix is not made twice. Write no such line when there is no open issue to take.

@@ -73,6 +73,7 @@ use ws_storage::{ProcessKind, Profile, Project, ProjectList, WindowMode, WindowP
 mod account_usage;
 mod accounts;
 mod activity;
+mod automation_groups;
 mod automations;
 // Keeps track of bases that fell behind `origin` and of pull requests that conflict.
 mod base_state;

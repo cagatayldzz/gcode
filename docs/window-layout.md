@@ -51,14 +51,18 @@ from the conversations, so nothing more is stored; deleting the conversation bri
 
 **Automations** (`automations_page.rs`, `workspace/automations.rs`). A rail page over the whole main area, without the session list, shown while the Automations extension is on.
 Each run's prompt ends with a note (`automation_claims.md`) that lists the issues other conversations of the project are on and asks the run to name the ones it
-takes (`Claimed issues: #N`). A run takes one group of at most 5 very close issues. Claimed and solved issues are held until the conversation is archived, discarded or deleted, or its run failed. A time that comes while a repeating automation's run is still going is skipped, and the next run starts at a scheduled time. The note also asks for a name (`Title: …`), which replaces the automation's name as the conversation's title and names
-its line on the page. At the end a run names what it solved (`Solved issues: #N`), and its line lists those and the ones it took and has not solved. A run's claims hold until its conversation is archived or deleted, or the run failed.
+takes (`Claimed issues: #N`). A run of a task that solves issues changes nothing itself: it picks up to 5 close issues, one line each
+(`Issue group: #N — title`; only duplicates share a line), and the app opens one conversation per line (`workspace/automation_groups.rs`, `automation_group.md`).
+The run lasts until those have finished their turns, and its line lists the issues of all of them and, once clicked, their conversations. Issues are held until their conversation
+is archived, discarded or deleted. A time that comes while a repeating automation's run is still going is skipped, and the next run starts
+at a scheduled time. The note also asks for a name (`Title: …`), which replaces the automation's name as the conversation's title and names
+its line on the page. At the end a run names what it solved (`Solved issues: #N`), and its line lists those and the ones it took and has not solved.
 Beside the chosen one's facts, the usage meter of the message box shows the limits of the account its runs use; its popover chooses that account, and with it the agent. Until then they use the one new conversations use, and a run whose chosen account was removed fails.
 **Solved issues** (`ws-conversation`'s `solved_issues.rs`, `workspace/solved_issues.rs`). The numbers on a reply's `Solved issues:` line, in
 any conversation, are linked to it; claimed ones are not. Once its work is on `origin`'s default branch the app comments the commit under each and
 closes it through the hosting service's API, without asking an assistant. A push of the app's own, a merge it made, or a later move of that branch
 (a push from the Git panel or a terminal) triggers this; the first look at a conversation only notes where the branch is, so opening the app closes
-nothing. A strip over the message box shows each issue as waiting, closed or in error, with a button to close or retry. The state is saved in the
+nothing. A card under the latest answer that names them shows each issue as waiting, closed or in error, with a button to close or retry; it scrolls with the messages. The state is saved in the
 conversation (`solved`). A repeat writes no second comment that names the same commit, and an issue closed by someone else is left as it is.
 
 A run is claimed once per due time, never overlaps the run before it, is tried up to three times when its turn fails, and is kept in a short history. The page lists the profile's

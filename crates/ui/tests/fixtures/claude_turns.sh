@@ -3,7 +3,7 @@
 # in the folder. Each message it is given is noted, whole in `received` and its text alone in `sent.log`:
 # `long` answers with a tall reply, `snippet` with a code block, `longreply` with a taller one that goes on once `go` is there, `fail` ends in an error, `refuse`
 # and `gated` wait for `go` and then fail or complete, `describe` runs a command that says what it is for,
-# `nearlimit` reports an account close to its 5-hour limit and runs until stopped,
+# `listgroups` names two groups of issues, `nearlimit` reports an account close to its 5-hour limit and runs until stopped,
 # `behind` leaves a command running after its turn and, once `go` is there, begins a turn by itself that ends once `done` is there, `change` writes `notes.txt`, `permit` asks to run a command and notes the answer, `hold` and `holdon` run until stopped, `deaf` stops reading, and anything else
 # completes after a short wait, which leaves the test time to queue a message or to scroll. Asked for a title, it notes that in
 # `titles.log` and answers one.
@@ -59,6 +59,11 @@ while read -r line; do
       printf '%s\n' "$line" | sed 's/.*"content":"\([^"]*\)".*/\1/' >> sent.log
       echo '{"type":"system","subtype":"init","session_id":"s1","model":"m1"}'
       case "$line" in
+        # A run that groups issues: it names two groups.
+        *listgroups*)
+          reply 'Title: Group the issues\n\nIssue group: #2, #3 — Fix two\nIssue group: #5 — Fix the gated five'
+          result false
+          ;;
         *longreply*)
           paragraphs 60
           reply "$text"

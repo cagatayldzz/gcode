@@ -2125,6 +2125,13 @@ fn the_runs_of_an_automation_are_listed_on_its_page_and_among_the_threads(cx: &m
   conversation.automation = "nightly".into();
   conversation.items.push(ws_conversation::Item::User { text: "look around".to_string(), at: 5 });
   ws_conversation::save(&data.path().join("conversations"), &conversation).unwrap();
+  // The run opened a conversation for one of its issues.
+  let mut grouped = ws_conversation::Conversation::new(project.clone(), project.clone(), "claude");
+  grouped.id = "grouped".into();
+  grouped.automation = "nightly".into();
+  grouped.started_by = Some(conversation.id.clone());
+  grouped.items.push(ws_conversation::Item::User { text: "Issue group: #2".to_string(), at: 7 });
+  ws_conversation::save(&data.path().join("conversations"), &grouped).unwrap();
   // Switched off, so that the schedule starts nothing while the test runs.
   let automation =
     ws_storage::Automation { id: "nightly".into(), name: "Nightly".into(), project: project.clone(), enabled: false, ..Default::default() };
@@ -2164,10 +2171,16 @@ fn the_runs_of_an_automation_are_listed_on_its_page_and_among_the_threads(cx: &m
   draw_every_window(cx);
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
+    assert!(window.try_find("automation-run-row-grouped-7").is_none(), "the group is folded into its run");
     window.click(SharedString::from(format!("automation-run-row-{}-5", conversation.id)), cx);
   })
   .unwrap();
   draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("automation-run-row-grouped-7").is_some(), "the run shows its conversations");
+  })
+  .unwrap();
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
     assert!(window.try_find("automations-view").is_some(), "the page stays");

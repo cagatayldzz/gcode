@@ -13,7 +13,7 @@ use std::{
   sync::OnceLock,
   time::{Duration, SystemTime, UNIX_EPOCH},
 };
-use ws_conversation::{Conversation, Item, Limits};
+use ws_conversation::{Conversation, Limits};
 use ws_storage::Automation;
 
 /// The id of the extension in `extensions/automations` that switches this feature on.
@@ -23,7 +23,7 @@ const EXTENSION: &str = "automations";
 const TICK: Duration = Duration::from_secs(60);
 
 /// Seconds since the epoch.
-fn now() -> u64 {
+pub(super) fn now() -> u64 {
   SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |time| time.as_secs())
 }
 
@@ -77,6 +77,7 @@ impl Workspace {
         cx.notify();
       }
     });
+    self.finish_abandoned_group_runs(cx);
     for automation in due {
       // A run that cannot start is noted in its history and said on screen.
       let _ = self.run_automation(automation, false, window, cx);
@@ -99,21 +100,17 @@ impl Workspace {
     });
   }
 
-  /// Records how the run in the conversation of `chat` ended, if one was going. A turn that ends on a notice failed.
-  pub(super) fn end_automation_run(&mut self, chat: &Entity<Chat>, cx: &mut Context<Self>) {
+  /// Records how the run of the conversation of `chat` ended, if one was going. A run that named groups of issues first opens
+  /// their conversations and lasts until those have finished too. A turn that ends on a notice failed.
+  pub(super) fn end_automation_run(&mut self, chat: &Entity<Chat>, window: &mut Window, cx: &mut Context<Self>) {
     let conversation = &chat.read(cx).conversation;
-    let id = conversation.id.clone();
-    let failure = match conversation.items.last() {
-      Some(Item::Notice { text }) => Some(text.clone()),
-      _ => None,
-    };
-    let now = now();
-    self.settings.update(cx, |model, cx| {
-      let automations = &mut model.preferences.agents.automations;
-      if automations.iter_mut().any(|automation| automation.finish_run(now, &id, failure.clone())) {
-        cx.notify();
-      }
-    });
+    // The end of a group's conversation is a step towards the end of the run that opened it.
+    let opener = conversation.started_by.clone().filter(|_| !conversation.automation.is_empty());
+    let root = opener.clone().unwrap_or_else(|| conversation.id.clone());
+    if opener.is_none() {
+      self.open_group_conversations(chat, window, cx);
+    }
+    self.finish_group_run(&root, cx);
   }
 
   /// Changes the saved automation `id`, when it is one: a ready-made one run on the spot is not saved.
@@ -176,10 +173,22 @@ impl Workspace {
     Some(chat.read(cx).conversation.title.clone()).filter(|title| !title.is_empty())
   }
 
-  /// The issues the run in this conversation solved, and those it took and has not solved; none for one that is gone.
+  /// The issues the run in this conversation and the group conversations it opened solved, and those they took and have not
+  /// solved; none for conversations that are gone.
   pub(crate) fn conversation_issues(&self, id: &str, cx: &App) -> (std::collections::BTreeSet<u64>, std::collections::BTreeSet<u64>) {
-    let chat = self.chats.iter().find(|chat| chat.read(cx).conversation.id == id);
-    chat.map(|chat| crate::automation_claims::run_issues(&chat.read(cx).conversation.items)).unwrap_or_default()
+    let (mut solved, mut unsolved) = (std::collections::BTreeSet::new(), std::collections::BTreeSet::new());
+    let family = self
+      .chats
+      .iter()
+      .map(|chat| &chat.read(cx).conversation)
+      .filter(|conversation| conversation.id == id || (!conversation.automation.is_empty() && conversation.started_by.as_deref() == Some(id)));
+    for conversation in family {
+      let (done, open) = crate::automation_claims::run_issues(&conversation.items);
+      solved.extend(done);
+      unsolved.extend(open);
+    }
+    unsolved.retain(|number| !solved.contains(number));
+    (solved, unsolved)
   }
 
   /// Whether the conversation with this id can still be opened.
@@ -376,7 +385,7 @@ impl Workspace {
   /// The issues of `project` that conversations other than `own` are on. A run holds what it claimed until its conversation is
   /// archived or deleted, or the run failed, so that a retry can take them up again. A thread started from an issue holds it
   /// while it works or its issue is in progress or in review.
-  fn taken_issues(&self, project: &Path, own: Option<&str>, cx: &App) -> std::collections::BTreeSet<u64> {
+  pub(super) fn taken_issues(&self, project: &Path, own: Option<&str>, cx: &App) -> std::collections::BTreeSet<u64> {
     let automations = &self.settings.read(cx).preferences.agents.automations;
     let failed = |id: &str| {
       let last = automations.iter().flat_map(|automation| &automation.runs).rfind(|run| run.conversation == id);
@@ -416,7 +425,7 @@ impl Workspace {
   }
 
   /// Adds a conversation and sends its first message, leaving what is on screen as it is.
-  fn start_quietly(&mut self, conversation: Conversation, message: String, window: &mut Window, cx: &mut Context<Self>) -> Entity<Chat> {
+  pub(super) fn start_quietly(&mut self, conversation: Conversation, message: String, window: &mut Window, cx: &mut Context<Self>) -> Entity<Chat> {
     let chat = self.add_chat(conversation, window, cx);
     chat.update(cx, |chat, cx| chat.send(message, cx));
     cx.notify();

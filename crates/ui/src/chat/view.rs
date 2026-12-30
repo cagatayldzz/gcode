@@ -93,6 +93,8 @@ impl Chat {
 impl Render for Chat {
   fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     self.sync_list(cx);
+    // Read before the rows are built, which only look at what was read.
+    self.solved_numbers();
     let column = || v_flex().flex_none().w_full().max_w(rems(48.)).px_6();
     let at_end = self.distance_to_end() < rems(2.).to_pixels(FONT_SIZE);
     let to_end = (!at_end && !self.list.is_following_tail()).then(|| {
@@ -131,7 +133,6 @@ impl Render for Chat {
         .pt_2()
         .pb_6()
         .children(self.render_base_state(cx).into_iter().map(|strip| column().child(strip)))
-        .children(self.render_solved_issues(cx).map(|strip| column().child(strip)))
         .child(column().child(self.render_box(window, cx))),
     );
     // The header runs over the whole width.

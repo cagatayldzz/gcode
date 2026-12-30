@@ -159,7 +159,7 @@ impl Workspace {
           this.read_account_figures(cx);
         }
         this.name_automation_run(chat, cx);
-        this.end_automation_run(chat, cx);
+        this.end_automation_run(chat, window, cx);
         this.turn_ended(chat, window, cx);
       }
       ChatEvent::Stalled(step) => this.tell_stalled(chat, step, window, cx),
