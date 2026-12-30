@@ -3,7 +3,7 @@
     "name": "Solve similar issues",
     "icon": "icons/circle-dot.svg",
     "every": "week",
-    "prompt": "Scan all open issues of this repository on its hosting service, using what the project documents for reading issues or else the service's command line program (for GitHub, `gh issue list`). Read every one of them and group those that are duplicates, share a cause or ask for the same thing. Solve the groups one after another, the most pressing first: say which issues the group covers and why they belong together, fix it at its cause and verify the fix before starting the next. At the end, list what was solved, and the groups that are left because they need a decision. Do not close or comment on issues. When no open issues are similar, say so and change nothing."
+    "prompt": "Scan all open issues of this repository on its hosting service, using what the project documents for reading issues or else the service's command line program (for GitHub, `gh issue list`). Read every one of them and group those that are duplicates, share a cause or ask for the same thing. Take only the most pressing group, of at most 5 very close issues: say which issues it covers and why they belong together, fix it at its cause and verify the fix. At the end, say what was solved, and which groups are left because they need a decision. Do not close or comment on issues. When no open issues are similar, say so and change nothing."
   },
   {
     "name": "Update packages",

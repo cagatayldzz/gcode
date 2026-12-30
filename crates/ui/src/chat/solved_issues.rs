@@ -51,6 +51,25 @@ impl Chat {
     }
   }
 
+  /// The issues a commit would close now, from the numbers last read, since the menu asks on every frame.
+  pub(super) fn has_closable_issues(&self) -> bool {
+    let solved = self.solved_numbers.as_ref().map(|(_, _, numbers)| numbers.clone()).unwrap_or_default();
+    !self.conversation.closable_issues(&solved, false).is_empty()
+  }
+
+  /// The user committed, or pressed Commit with nothing left to commit: its issues are closed with `commit`. `committing` says
+  /// that code was committed just now. Returns whether there was an issue to close.
+  pub(crate) fn close_on_commit(&mut self, commit: &str, committing: bool, cx: &mut Context<Self>) -> bool {
+    let solved = self.solved_numbers();
+    let numbers = self.conversation.closable_issues(&solved, committing);
+    if numbers.is_empty() {
+      return false;
+    }
+    self.conversation.close_with_commit(&numbers, commit);
+    self.changed(cx);
+    true
+  }
+
   /// Takes in where the pushed default branch stands, and reports the issues when `commit` says the work is on it.
   pub(crate) fn note_push_look(&mut self, tip: String, commit: Option<String>, cx: &mut Context<Self>) {
     if let Some(commit) = commit {

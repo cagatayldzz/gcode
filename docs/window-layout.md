@@ -51,7 +51,7 @@ from the conversations, so nothing more is stored; deleting the conversation bri
 
 **Automations** (`automations_page.rs`, `workspace/automations.rs`). A rail page over the whole main area, without the session list, shown while the Automations extension is on.
 Each run's prompt ends with a note (`automation_claims.md`) that lists the issues other conversations of the project are on and asks the run to name the ones it
-takes (`Claimed issues: #N`). The note also asks for a name (`Title: …`), which replaces the automation's name as the conversation's title and names
+takes (`Claimed issues: #N`). A run takes one group of at most 5 very close issues. Claimed and solved issues are held until the conversation is archived, discarded or deleted, or its run failed. A time that comes while a repeating automation's run is still going is skipped, and the next run starts at a scheduled time. The note also asks for a name (`Title: …`), which replaces the automation's name as the conversation's title and names
 its line on the page. At the end a run names what it solved (`Solved issues: #N`), and its line lists those and the ones it took and has not solved. A run's claims hold until its conversation is archived or deleted, or the run failed.
 Beside the chosen one's facts, the usage meter of the message box shows the limits of the account its runs use; its popover chooses that account, and with it the agent. Until then they use the one new conversations use, and a run whose chosen account was removed fails.
 **Solved issues** (`ws-conversation`'s `solved_issues.rs`, `workspace/solved_issues.rs`). The numbers on a reply's `Solved issues:` line, in

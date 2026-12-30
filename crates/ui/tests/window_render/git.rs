@@ -1860,3 +1860,68 @@ fn solved_issues_of_an_earlier_push_wait_for_the_button(cx: &mut TestAppContext)
   let issues = issues.lock().unwrap();
   assert_eq!(issues.comments[&22], [format!("Verified as resolved in commit {commit}.\n\n> feat: first")]);
 }
+
+/// With nothing to commit, Commit in the Git menu closes the solved issues and leaves the repository as it is.
+#[cfg(target_os = "macos")]
+#[gpui_kit::test]
+fn commit_with_nothing_to_commit_closes_the_solved_issues(cx: &mut TestAppContext) {
+  let data = scratch_data_dir();
+  let (project, issues) = issue_project(&data);
+  let commit = run_git(&project, &["rev-parse", "HEAD"]);
+  let saved = serde_json::json!({
+    "id": "5", "project": project, "folder": project, "title": "Solve similar issues", "assistant": "claude", "coded": true,
+    "loose": [],
+    "items": [{ "kind": "user", "text": "Solve them", "at": 1 }, { "kind": "reply", "text": "Solved issues: #22, #82", "at": 2 }],
+  });
+  fs::write(data.path().join("conversations/5.json"), saved.to_string()).unwrap();
+  let _path = FixturePath::new();
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  draw_every_window(cx);
+  let handle = cx.windows()[0];
+  click(cx, handle, "activity-toggle");
+  open_thread(cx, handle);
+  cx.executor().advance_clock(std::time::Duration::from_millis(500));
+  draw_every_window(cx);
+  click(cx, handle, "footer-git");
+  press(cx, handle, &["down", "enter"]);
+  draw_until(cx, "the issues were not closed", |_| issues.lock().unwrap().closed.len() == 2);
+  assert_eq!(run_git(&project, &["rev-parse", "HEAD"]), commit);
+}
+
+/// Commit in the Git menu closes the solved issues at once, although nothing was pushed.
+#[cfg(target_os = "macos")]
+#[gpui_kit::test]
+fn commit_closes_the_solved_issues_without_a_push(cx: &mut TestAppContext) {
+  let data = scratch_data_dir();
+  let (project, issues) = issue_project(&data);
+  let pushed = run_git(&project, &["rev-parse", "origin/main"]);
+  fs::write(project.join("a.txt"), "two\n").unwrap();
+  let saved = serde_json::json!({
+    "id": "4", "project": project, "folder": project, "title": "Fix two", "assistant": "claude", "changed": true, "branch_name": "work", "branch_named": true,
+    "touched": [project.join("a.txt")], "loose": [project.join("a.txt")],
+    "items": [{ "kind": "user", "text": "Fix them", "at": 1 }, { "kind": "reply", "text": "Solved issues: #2", "at": 2 }],
+  });
+  fs::write(data.path().join("conversations/4.json"), saved.to_string()).unwrap();
+  let _path = FixturePath::new();
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  draw_every_window(cx);
+  let handle = cx.windows()[0];
+  click(cx, handle, "activity-toggle");
+  open_thread(cx, handle);
+  cx.executor().advance_clock(std::time::Duration::from_millis(500));
+  draw_every_window(cx);
+  click(cx, handle, "footer-git");
+  press(cx, handle, &["down", "enter"]);
+  draw_until(cx, "the issue was not closed", |_| issues.lock().unwrap().closed.contains(&2));
+  assert_eq!(run_git(&project, &["rev-parse", "origin/main"]), pushed);
+}

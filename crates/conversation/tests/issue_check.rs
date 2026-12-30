@@ -53,3 +53,17 @@ fn uncommitted_work_is_not_asked_about() {
   conversation.changed = false;
   assert!(conversation.issue_check_due("two"));
 }
+
+/// A commit closes the solved issues and the one the conversation was started from, each once.
+#[test]
+fn a_commit_closes_the_solved_and_the_started_issue_once() {
+  let mut conversation = Conversation::new("/tmp/p".into(), "/tmp/p".into(), "claude");
+  conversation.items.push(ws_conversation::Item::User { text: "Issue #5: https://example.com/a/b/issues/5".to_string(), at: 1 });
+  let solved = std::collections::BTreeSet::from([7]);
+  // Without a commit, the issue it was started from needs to be found resolved first.
+  assert_eq!(conversation.closable_issues(&solved, false), [7]);
+  assert_eq!(conversation.closable_issues(&solved, true), [5, 7]);
+  conversation.close_with_commit(&[5, 7], "abc");
+  assert!(conversation.closable_issues(&solved, true).is_empty());
+  assert_eq!(conversation.issue_stage, Some(ws_conversation::IssueStage::Done));
+}

@@ -94,10 +94,13 @@ fn a_due_time_is_run_once_and_runs_do_not_overlap() {
   assert!(automation.claim(4_600));
   assert!(!automation.claim(4_600));
   automation.begin_run(4_600, "a");
+  // The next time finds it going and is skipped, so its end starts nothing before the time after.
   assert!(!automation.claim(4_600 + 3_600));
+  assert_eq!(automation.next_run(), 4_600 + 2 * 3_600);
   assert!(automation.finish_run(9_000, "a", None));
   assert_eq!(automation.runs[0].outcome, RunOutcome::Succeeded);
-  assert!(automation.claim(9_000));
+  assert!(!automation.claim(9_000));
+  assert!(automation.claim(4_600 + 2 * 3_600));
 }
 
 /// A failed run is tried again twice, later each time, and then given up until the next due time.

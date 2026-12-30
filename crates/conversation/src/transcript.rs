@@ -1,6 +1,6 @@
 //! What a conversation holds. It is kept in one JSON file per conversation (see `store`).
 
-use crate::{Event, Items, Limits, Request, Unreadable};
+use crate::{Event, IssueReport, Items, Limits, Request, Unreadable};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::{
@@ -775,6 +775,11 @@ impl Conversation {
     if !self.names_issue() {
       return None;
     }
+    // Closed by a commit that is still on its branch: opening a request or writing on must not move the closed issue.
+    let closed = self.named_issue().is_some_and(|number| self.solved.reports.contains_key(&number));
+    if self.issue_stage == Some(IssueStage::Done) && closed && self.open_branch().is_some() {
+      return None;
+    }
     let status = self.board_status();
     let next = match (self.issue_stage, status) {
       // Only a turn at work starts the tracking, so that opening the app moves no issue of an old conversation. A follow-up to
@@ -797,6 +802,25 @@ impl Conversation {
   pub fn unreported_issues(&self, solved: &BTreeSet<u64>) -> Vec<u64> {
     let tracked = self.issue_stage.and_then(|_| self.named_issue());
     solved.iter().copied().filter(|number| Some(*number) != tracked && !self.solved.reports.contains_key(number)).collect()
+  }
+
+  /// The issues a commit of the user closes: those the replies name as solved, and the one it was started from when its work is
+  /// being committed or was found resolved already. Those closed or being closed are left out.
+  pub fn closable_issues(&self, solved: &BTreeSet<u64>, committing: bool) -> Vec<u64> {
+    let named = self.named_issue().filter(|_| committing || self.issue_check.resolved.is_some());
+    // The stage Done says the issue was closed by its own tracking.
+    let named = named.filter(|_| self.issue_stage != Some(IssueStage::Done));
+    let mut numbers: BTreeSet<u64> = solved.iter().copied().chain(named).collect();
+    numbers.retain(|number| matches!(self.solved.reports.get(number), None | Some(IssueReport::Failed { .. })));
+    numbers.into_iter().collect()
+  }
+
+  /// Closes `numbers` with `commit`. The issue it was started from is then done, whatever its work does next.
+  pub fn close_with_commit(&mut self, numbers: &[u64], commit: &str) {
+    if self.named_issue().is_some_and(|named| numbers.contains(&named)) {
+      self.issue_stage = Some(IssueStage::Done);
+    }
+    self.solved.arm(numbers.iter().copied(), commit, true);
   }
 
   /// Whether nothing runs, asks or waits to reach the base, so that what it calls solved is what the folder holds.

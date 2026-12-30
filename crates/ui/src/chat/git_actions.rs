@@ -84,8 +84,9 @@ impl Chat {
   /// The button that opens all the steps, with the menu right under it.
   fn git_menu(&self, step: &GitStep, cx: &mut Context<Self>) -> impl IntoElement + use<> {
     let chat = cx.entity().downgrade();
-    // A commit needs changes of this conversation that are not on a branch yet, and nothing else at work on them.
-    let can_commit = self.conversation.changed && !self.conversation.working && !self.conversation.pushing;
+    // A commit needs changes of this conversation that are not on a branch yet, or solved issues it can still close without any,
+    // and nothing else at work on them.
+    let can_commit = (self.conversation.changed || self.has_closable_issues()) && !self.conversation.working && !self.conversation.pushing;
     let can_push = step.ready && self.conversation.board_status() == Status::Changed;
     // Any branch can receive what is committed, while nothing is changing it.
     let can_push_to = self.conversation.open_branch().is_some() && !self.conversation.working && !self.conversation.pushing;

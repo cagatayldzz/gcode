@@ -374,6 +374,12 @@ impl Automation {
 
   /// Takes the run that is due at `now`, so that nothing else starts it: the schedule moves on and the retry is used up.
   pub fn claim(&mut self, now: u64) -> bool {
+    // A repeating one whose run is still going lets this time pass, so that the next run starts at a scheduled time and not the
+    // moment the long one ends. A single run has no later time, so it waits.
+    if !self.once && self.running(now) && self.scheduled(now) {
+      self.advance(now);
+      return false;
+    }
     if !self.due(now) {
       return false;
     }

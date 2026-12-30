@@ -66,10 +66,12 @@ impl Workspace {
       let mut changed = model.preferences.agents.automations.len() != held;
       for automation in &mut model.preferences.agents.automations {
         changed |= automation.interrupt_runs(since);
+        // A skipped time moves the schedule without a run, which has to be saved all the same.
+        let last = automation.last_run;
         if automation.claim(now) {
           due.push(automation.clone());
-          changed = true;
         }
+        changed |= automation.last_run != last || due.last().is_some_and(|claimed| claimed.id == automation.id);
       }
       if changed {
         cx.notify();
@@ -383,12 +385,13 @@ impl Workspace {
     let mut taken = std::collections::BTreeSet::new();
     for chat in &self.chats {
       let conversation = &chat.read(cx).conversation;
-      if conversation.archived || conversation.project != project || own == Some(conversation.id.as_str()) {
+      // Discarded work is gone from the folder, so its issues are free again.
+      if conversation.archived || conversation.discarded || conversation.project != project || own == Some(conversation.id.as_str()) {
         continue;
       }
       if !conversation.automation.is_empty() {
         if !failed(&conversation.id) {
-          taken.extend(crate::automation_claims::claimed_issues(&conversation.items));
+          taken.extend(crate::automation_claims::held_issues(&conversation.items));
         }
       } else if conversation.working
         || !conversation.waiting.is_empty()

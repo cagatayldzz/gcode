@@ -850,15 +850,15 @@ impl Workspace {
         if ws_git::checked_out_branch(&folder).as_deref() == Some(branch.as_str()) {
           let (summary, description) = writer.write(&store, &ws_git::diff_files(&folder, &whole)?);
           let outcome = ws_git::commit(&folder, &whole, &summary, &description)?;
-          return Ok(outcome.warning);
+          return Ok((outcome.warning, ws_git::branch_tip(&folder, &branch)));
         }
         // The files are read first, so that edits made while the message is written are not committed under it.
         let commit = ws_git::prepare_work_commit(&folder, &branch, &parts, &whole)?.commit.ok_or(tr("branchesChangesBranch"))?;
         let (summary, description) = writer.write(&store, &commit.diff);
         commit.publish(&folder, &summary, &description)?;
-        Ok(None)
+        Ok((None, ws_git::branch_tip(&folder, &branch)))
       },
-      move |this, warning: Option<String>, window, cx| {
+      move |this, (warning, tip): (Option<String>, Option<String>), window, cx| {
         if let Some(warning) = warning {
           this.tell_chat(&chat.read(cx).conversation.id.clone(), gpui_kit::component::notification::NotificationType::Error, warning, window, cx);
         }
@@ -867,6 +867,10 @@ impl Workspace {
           // The checked-out branch never becomes the conversation's own: discarding its work must not delete or rewind that branch.
           if after != After::Direct {
             chat.set_branch(target.clone(), cx);
+          }
+          // A commit the user asked for closes its issues; with a push they wait until the work is on the remote.
+          if let Some(tip) = tip.as_deref().filter(|_| after == After::Wait) {
+            chat.close_on_commit(tip, true, cx);
           }
         });
         this.refresh_job_status(&project, cx);
@@ -889,11 +893,19 @@ impl Workspace {
     if !self.can_change_branch(&chat, window, cx) {
       return;
     }
+    // Nothing waits to be committed, so Commit only closes what was solved.
+    if !chat.read(cx).conversation.changed {
+      self.close_without_commit(chat, window, cx);
+      return;
+    }
     self.plan_work(
       chat,
       false,
       |this, chat, plan, window, cx| {
         if plan.offers.is_empty() {
+          if this.close_without_commit(chat.clone(), window, cx) {
+            return;
+          }
           this.tell_chat(
             &chat.read(cx).conversation.id.clone(),
             gpui_kit::component::notification::NotificationType::Info,
@@ -910,6 +922,27 @@ impl Workspace {
       window,
       cx,
     );
+  }
+
+  /// Closes the solved issues of a conversation that has nothing to commit, naming the commit its folder is at. Returns whether
+  /// there was any to close.
+  fn close_without_commit(&mut self, chat: Entity<Chat>, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    let solved = chat.update(cx, |chat, _| chat.solved_numbers());
+    let conversation = &chat.read(cx).conversation;
+    if conversation.closable_issues(&solved, false).is_empty() {
+      return false;
+    }
+    let (folder, delivered) = (conversation.folder.clone(), conversation.delivered.clone());
+    let work = cx
+      .background_executor()
+      .spawn(async move { delivered.or_else(|| ws_git::checked_out_branch(&folder).and_then(|branch| ws_git::branch_tip(&folder, &branch))) });
+    cx.spawn_in(window, async move |_, cx| {
+      if let Some(commit) = work.await {
+        let _ = chat.update(cx, |chat, cx| chat.close_on_commit(&commit, false, cx));
+      }
+    })
+    .detach();
+    true
   }
 
   /// Commit and push as picked in the Git menu. A conversation with a branch goes the way of an approval. One without sends its

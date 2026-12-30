@@ -65,6 +65,12 @@ pub fn claimed_issues(items: &[Item]) -> impl Iterator<Item = u64> + '_ {
   listed_issues(items, CLAIM)
 }
 
+/// The issues a run holds: those it claimed and those it solved. A reply may leave out the claim and only report what it solved,
+/// and that work must not be done a second time either.
+pub fn held_issues(items: &[Item]) -> BTreeSet<u64> {
+  claimed_issues(items).chain(solved_issues(items)).collect()
+}
+
 /// What became of the issues of a run: those its replies name as solved, and those it took and has not named so.
 pub fn run_issues(items: &[Item]) -> (BTreeSet<u64>, BTreeSet<u64>) {
   let solved = solved_issues(items);

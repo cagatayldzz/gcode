@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use ws_conversation::Item;
-use ws_ui::automation_claims::{claimed_issues, given_title, prompt_with_claims, run_issues, started_from_issues};
+use ws_ui::automation_claims::{claimed_issues, given_title, held_issues, prompt_with_claims, run_issues, started_from_issues};
 
 #[test]
 fn claims_are_read_from_replies_and_not_from_the_note_that_asks_for_them() {
@@ -46,4 +46,10 @@ fn a_run_tells_its_solved_issues_from_the_others_it_took() {
   assert_eq!(run_issues(&items), (BTreeSet::new(), BTreeSet::from([9, 10, 18])));
   items.push(Item::Reply { text: "**Solved issues:** #9, #10".to_string(), at: 3 });
   assert_eq!(run_issues(&items), (BTreeSet::from([9, 10]), BTreeSet::from([18])));
+}
+
+#[test]
+fn a_solved_issue_is_held_even_without_a_claim() {
+  let items = [Item::Reply { text: "Claimed issues: #2\nSolved issues: #3, #4".to_string(), at: 1 }];
+  assert_eq!(held_issues(&items), BTreeSet::from([2, 3, 4]));
 }
