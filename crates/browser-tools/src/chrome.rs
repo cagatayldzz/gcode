@@ -25,11 +25,15 @@ pub const EXTENSION_ORIGIN: &str = "chrome-extension://pikinenefgjflblbcomdkhlek
 
 /// Starts Chrome without bringing it to the front; a running one is left as it is. A failure shows as a profile that never
 /// connects, which the tool reports.
+///
+/// The switch hides the bar Chrome shows while an extension uses its debugger, which would otherwise cover the top of every page
+/// the assistant works with. Chrome reads it only when it starts, so one the user opened still shows the bar, and it hides the
+/// bar for every extension with the debugger permission, not only this one.
 #[cfg(unix)]
 fn open_chrome() {
   // Only macOS is offered these tools.
   #[cfg(target_os = "macos")]
-  let _ = std::process::Command::new("/usr/bin/open").args(["-g", "-b", "com.google.Chrome"]).status();
+  let _ = std::process::Command::new("/usr/bin/open").args(["-g", "-b", "com.google.Chrome", "--args", "--silent-debugger-extension-api"]).status();
 }
 
 /// Runs as the Chrome tool server or as the extension's host when the arguments ask for one; returns whether they did. `folder`

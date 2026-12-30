@@ -26,8 +26,10 @@ Ask the assistant to open a page; if Chrome is not running, it is opened. Once t
 these tools instead of the app's built-in browser. Its tabs are in a tab group of their own, and it can list and use the tabs of that group only. To
 hand it a tab of yours, drag the tab into the group.
 
-While it works with a tab, Chrome shows a bar saying that the extension is debugging the browser. To take a tab back, drag it out of
-the group; **Cancel** on the bar ends everything. Chrome's own pages
+While it works with a tab, Chrome shows a bar saying that the extension is debugging the browser. The app hides it when it is the
+one that starts Chrome, with `--silent-debugger-extension-api`; this hides the bar for every extension that uses the debugger. A
+Chrome you started yourself shows it unless it was given the same switch. To take a tab back, drag it out of the group;
+**Cancel** on the bar, when shown, ends everything. Chrome's own pages
 (`chrome://…`) and the Web Store refuse the debugger.
 
 The tools are `open`, `tabs`, `snapshot`, `read`, `links`, `click`, `type`, `press`, `scroll`, `history`, `wait`, `evaluate` and
