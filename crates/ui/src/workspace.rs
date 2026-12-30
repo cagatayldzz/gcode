@@ -172,6 +172,8 @@ mod pull_request_work;
 mod push_work;
 mod quick_open;
 mod remote;
+// The start of a conversation from a paired phone, with what it can be started with.
+mod remote_start;
 mod resume_card;
 pub(crate) use remote::RemoteUsage;
 // The terminals a paired phone looks at.

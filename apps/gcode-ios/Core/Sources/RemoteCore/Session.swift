@@ -8,6 +8,8 @@ import Observation
 public final class Session: Identifiable {
   public let pairing: Pairing
   public private(set) var overview: Overview?
+  /// The conversations below those of the overview, as far as they were loaded.
+  public internal(set) var older = OlderThreads()
   /// Why the last look failed; nil while the computer answers.
   public private(set) var problem: String?
   /// Whether that was because the two apps do not fit, which is not a matter of the network.
@@ -18,6 +20,17 @@ public final class Session: Identifiable {
   public private(set) var host: HostInfo?
   /// Why the last thing the user did failed.
   public var failure: String?
+
+  /// The files of the messages being written, by where each goes. They last as long as the pairing and are not kept on disk.
+  @ObservationIgnored private var trays: [Place: AttachmentTray] = [:]
+
+  /// The files of the message for this conversation, or for a new one in this project.
+  public func tray(for place: Place) -> AttachmentTray {
+    if let tray = trays[place] { return tray }
+    let tray = AttachmentTray()
+    trays[place] = tray
+    return tray
+  }
 
   private let client: any RemoteCalling
   private var overviewRevision: String?
@@ -61,6 +74,7 @@ public final class Session: Identifiable {
       // The pairing may have changed while the computer answered; the same is checked after every wait below.
       guard !closed else { return }
       if case .value(let value, let revision) = answer {
+        older.follow(overview, value)
         overview = value
         overviewRevision = revision
       }
@@ -182,10 +196,10 @@ public final class Session: Identifiable {
   }
 
   /// Starts a conversation and returns its id, which the caller opens.
-  public func start(project: String, text: String) async -> String? {
+  public func start(project: String, text: String, choice: StartChoice? = nil) async -> String? {
     guard !closed else { return nil }
     do {
-      let answer = try await client.call(.start(project: project, text: text), as: Started.self, known: nil)
+      let answer = try await client.call(.start(project: project, text: text, choice: choice), as: Started.self, known: nil)
       guard !closed, case .value(let started, _) = answer else { return nil }
       await refresh()
       return closed ? nil : started.thread
