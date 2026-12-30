@@ -1248,6 +1248,7 @@ fn save_a_ready_made_automation(cx: &mut TestAppContext, trusted: bool) -> (Scra
     window.render_frame(cx);
     assert!(window.try_find("automation-save").is_none(), "the filled form was saved and closed");
     assert!(window.try_find("automation-run").is_some(), "the saved automation is shown");
+    assert!(window.try_find("automation-info-panel").is_some(), "its facts and actions are in the panel beside it");
   })
   .unwrap();
   (data, handle)
