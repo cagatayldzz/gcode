@@ -12,7 +12,7 @@ use gpui_kit::{
     h_flex,
     notification::Notification,
     spinner::Spinner,
-    v_flex, Disableable as _, Icon, Sizable as _, WindowExt as _,
+    v_flex, Disableable as _, Icon, Selectable as _, Sizable as _, WindowExt as _,
   },
   *,
 };
@@ -46,6 +46,15 @@ const STRENGTHS: [f32; PARTS.len() + 1] = [1., 0.84, 0.7, 0.56, 0.44, 0.33, 0.2]
 /// How old an unused attachment has to be before this page offers it: a newer one may belong to a message still being written.
 const ATTACHMENT_AGE: Duration = Duration::from_secs(24 * 60 * 60);
 
+/// The ages in days that old session logs can be removed from, each with the words of its button.
+const LOG_AGES: [(u64, &str, &str); 3] =
+  [(1, "storage-logs-1", "storageOneDay"), (7, "storage-logs-7", "storageSevenDays"), (30, "storage-logs-30", "storageThirtyDays")];
+
+/// The time that `days` days take.
+fn days_old(days: u64) -> Duration {
+  Duration::from_secs(days * 24 * 60 * 60)
+}
+
 /// Something this page can remove.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Item {
@@ -55,6 +64,8 @@ enum Item {
   Attachments,
   /// Files the app makes or downloads again.
   Leftover(Leftover),
+  /// The agents' session logs that are older than this many days. It loses something, so it is not among [`Item::ALL`].
+  SessionLogs(u64),
 }
 
 impl Item {
@@ -77,6 +88,7 @@ impl Item {
       Self::Leftover(Leftover::CrashReports) => {
         ("storage-clean-crashes", "storageCrashReports", "storageCrashReportsHint", "icons/triangle-alert.svg")
       }
+      Self::SessionLogs(_) => ("storage-clean-logs", "storageSessionLogs", "storageSessionLogsHint", "icons/shield.svg"),
     }
   }
 
@@ -90,6 +102,7 @@ impl Item {
         Vec::new()
       }),
       Self::Leftover(kind) => kind.find(data),
+      Self::SessionLogs(days) => ws_storage::old_session_logs(data, days_old(days)),
     };
     paths.iter().map(|path| size_of(path)).sum()
   }
@@ -100,6 +113,7 @@ impl Item {
       Self::RunOutput => ws_conversation::remove_finished_runs(&data.join("relays")),
       Self::Attachments => ws_storage::remove_old_attachments(data, ATTACHMENT_AGE, saved_in(data)).map(drop),
       Self::Leftover(kind) => kind.remove(data),
+      Self::SessionLogs(days) => ws_storage::remove_session_logs(data, days_old(days)),
     }
   }
 }
@@ -118,13 +132,20 @@ struct Sizes {
   parts: [u64; PARTS.len()],
   /// Each of [`Item::ALL`].
   items: [u64; Item::ALL.len()],
+  /// The session logs older than each of [`LOG_AGES`].
+  logs: [u64; LOG_AGES.len()],
 }
 
 impl Sizes {
   /// Walks the data folder; slow, so never on the interface thread.
   fn measure() -> Self {
     let data = ws_storage::data_dir();
-    Self { total: size_of(&data), parts: PARTS.map(|(folder, ..)| size_of(&data.join(folder))), items: Item::ALL.map(|item| item.size(&data)) }
+    Self {
+      total: size_of(&data),
+      parts: PARTS.map(|(folder, ..)| size_of(&data.join(folder))),
+      items: Item::ALL.map(|item| item.size(&data)),
+      logs: LOG_AGES.map(|(days, ..)| Item::SessionLogs(days).size(&data)),
+    }
   }
 }
 
@@ -143,6 +164,8 @@ pub(super) struct StoragePage {
   sizes: Option<Sizes>,
   /// Whether a cleaning runs, which disables the buttons.
   cleaning: bool,
+  /// Which of [`LOG_AGES`] is chosen.
+  log_age: usize,
   /// The running measurement or cleaning.
   job: Option<Task<()>>,
 }
@@ -150,7 +173,7 @@ pub(super) struct StoragePage {
 impl StoragePage {
   /// Measures the data folder off the interface thread.
   pub(super) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-    let mut page = Self { sizes: None, cleaning: false, job: None };
+    let mut page = Self { sizes: None, cleaning: false, log_age: 1, job: None };
     page.run(Vec::new(), window, cx);
     page
   }
@@ -185,7 +208,11 @@ impl StoragePage {
   /// Asks before removing `items`, naming what goes.
   fn confirm(&mut self, items: Vec<Item>, bytes: u64, window: &mut Window, cx: &mut Context<Self>) {
     let title = SharedString::from(trf("storageCleanQuestion", &[&size_label(bytes)]));
-    let names = SharedString::from(items.iter().map(|item| tr(item.look().1)).collect::<Vec<_>>().join(", "));
+    // Session logs are the one thing that is missed afterwards, so their question says what goes with them.
+    let names = SharedString::from(match items.as_slice() {
+      [Item::SessionLogs(_)] => tr("storageSessionLogsWarning").to_string(),
+      items => items.iter().map(|item| tr(item.look().1)).collect::<Vec<_>>().join(", "),
+    });
     let page = cx.entity();
     window.open_alert_dialog(cx, move |alert, _, _| {
       let (page, items) = (page.clone(), items.clone());
@@ -313,12 +340,50 @@ impl StoragePage {
   }
 }
 
+// The part about the agents' session logs.
+impl StoragePage {
+  /// The session logs with the age to remove them from, and beside them the conversation database, which is only shown.
+  fn session_logs(&self, sizes: Sizes, cx: &mut Context<Self>) -> Div {
+    let palette = colors(cx);
+    let (days, size) = (LOG_AGES[self.log_age].0, sizes.logs[self.log_age]);
+    let item = Item::SessionLogs(days);
+    let (id, title, hint, mark) = item.look();
+    let control = if size == 0 {
+      div().text_color(palette.text_secondary).child(tr("storageNothingToClean")).into_any_element()
+    } else {
+      Button::new(id)
+        .small()
+        .outline()
+        .label(trf("storageClean", &[&size_label(size)]))
+        .disabled(self.cleaning)
+        .on_click(cx.listener(move |this, _, window, cx| this.confirm(vec![item], size, window, cx)))
+        .into_any_element()
+    };
+    let ages = h_flex().gap_1().children(LOG_AGES.iter().enumerate().map(|(choice, &(_, id, label))| {
+      Button::new(id).small().outline().label(tr(label)).selected(choice == self.log_age).on_click(cx.listener(move |this, _, _, cx| {
+        // Every age was measured already, so choosing one only redraws.
+        this.log_age = choice;
+        cx.notify();
+      }))
+    }));
+    // The first of the parts is the folder of the conversations.
+    let database = div().text_color(palette.text_secondary).child(size_label(sizes.parts[0]));
+    let rows = vec![
+      row(mark, tr(title), tr(hint), control, cx),
+      row("icons/clock.svg", tr("storageLogsAge"), tr("storageLogsAgeHint"), ages, cx),
+      row("icons/message-square.svg", tr("storageDatabase"), tr("storageDatabaseHint"), database, cx),
+    ];
+    v_flex().gap_2().child(section_title(tr("storageSessionLogs"))).child(card(&palette, rows))
+  }
+}
+
 impl Render for StoragePage {
   /// What the app takes and what of that can go.
   fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let Some(sizes) = self.sizes else { return v_flex().w_full().items_center().child(Spinner::new()) };
     let overview = self.overview(sizes, cx);
     let cleanup = self.cleanup(sizes, cx);
-    v_flex().w_full().gap_8().child(overview).child(cleanup)
+    let logs = self.session_logs(sizes, cx);
+    v_flex().w_full().gap_8().child(overview).child(cleanup).child(logs)
   }
 }

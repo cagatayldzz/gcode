@@ -30,6 +30,7 @@ mod recent;
 mod recovery;
 mod restore_points;
 mod retired_sessions;
+mod session_logs;
 mod ssh_profiles;
 mod templates;
 mod temporary_file;
@@ -95,6 +96,7 @@ pub use schema::{
   document_version, migrate, migrate_document, read_document, stamped, write_document, Migration, Schema, ACCOUNTS, COMMIT, ENVIRONMENTS, EXTENSIONS,
   KEYBINDINGS, NOTIFICATIONS, PREFERENCES, PROFILES, PROJECTS, RECENT, SCHEMAS, SSH_PROFILES, TERMINAL_LAYOUTS, TRUST, VERSION_KEY, WINDOW,
 };
+pub use session_logs::{old_session_logs, remove_session_logs};
 pub use shapes::{carry_unknown, Shape};
 pub use ssh_profiles::{SshProfile, SshProfiles, DEFAULT_PORT};
 pub use templates::{create_from_template, Template, Templates, MAX_TEMPLATE_BYTES, MAX_TEMPLATE_FILES};

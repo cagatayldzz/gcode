@@ -393,7 +393,12 @@ assistants' own folders only the sessions of conversations (`past_sessions` and 
 
 **Cleanup.** Settings → Storage removes, after a confirmation, only what nothing is lost with: the run folders of finished relays
 (not of a conversation that is attached, busy or handed over), unused attachments older than a day, the downloads of the emulator
-setup, thumbnails and crash reports. Agent accounts (the agents' own session logs) and worktrees are only measured.
+setup, thumbnails and crash reports. Worktrees are only measured.
+
+**Session logs.** The same page removes, separately and after its own confirmation, the session logs under `agent-accounts/` that
+nothing was written to for 1, 7 or 30 days: Claude's `projects/*/<session>.jsonl` with the session's folder, and Codex's
+`sessions/**/rollout-*.jsonl`. Memory, settings and sign-ins stay. The conversations stay in the database; continuing one whose log
+is gone starts a new session.
 
 The attachment cleanup cannot search the database files, so the saved text is handed to it (`visit_saved_texts`) one row at a time,
 read over one connection in one transaction. A row that cannot be read fails the cleanup, which then removes nothing.
