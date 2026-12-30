@@ -24,7 +24,7 @@ repository/
 │   ├── process/           ws-process: how every external program is run and stopped (one invocation, one stop request, bounded output)
 │   ├── devices/           ws-devices: the screen of an iOS simulator or Android emulator as pictures, touches, look, text size and power (the window draws it), how an Android virtual device is started and stopped, and how devices are created and configured and runtimes and system images are managed (`manage.rs`)
 │   ├── terminal/          PTY + emulator
-│   ├── browser-tools/     ws-browser-tools: the tool servers an assistant drives the built-in browser and opens conversations through, and their socket to the app
+│   ├── browser-tools/     ws-browser-tools: the tool servers an assistant drives the built-in browser, the user's Chrome (through `apps/*-chrome`) and opens conversations through, and their socket to the app
 │   ├── runtime/           ws-runtime: terminals held by a process of their own, with its protocol, client and the ws-session-host executable shipped in the macOS app bundle (see session-host.md)
 │   ├── git/               libgit2 reads, git-program network & merge operations
 │   ├── storage/           files gCode owns

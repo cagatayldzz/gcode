@@ -25,7 +25,8 @@ const INSTRUCTIONS: &str = "These tools open conversations of their own in the a
   run on their own; look at them with `list_threads` and `read_thread`.";
 
 /// The server of the conversation tools.
-pub(crate) const THREADS: Server = Server { name: THREADS_SERVER_NAME, instructions: INSTRUCTIONS, tools: thread_definitions };
+pub(crate) const THREADS: Server =
+  Server { name: THREADS_SERVER_NAME, instructions: INSTRUCTIONS, tools: thread_definitions, content: crate::protocol::text_content };
 
 /// Every tool of the conversation server.
 pub fn thread_definitions() -> Vec<Value> {

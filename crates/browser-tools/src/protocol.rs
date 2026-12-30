@@ -15,10 +15,17 @@ pub(crate) struct Server {
   pub name: &'static str,
   pub instructions: &'static str,
   pub tools: fn() -> Vec<Value>,
+  // What a tool's text becomes in the reply: most are the text itself.
+  pub content: fn(tool: &str, text: String) -> Value,
 }
 
 /// The server of the built-in browser.
-pub(crate) const BUILT_IN: Server = Server { name: crate::SERVER_NAME, instructions: INSTRUCTIONS, tools: definitions };
+pub(crate) const BUILT_IN: Server = Server { name: crate::SERVER_NAME, instructions: INSTRUCTIONS, tools: definitions, content: text_content };
+
+/// A result that is read as it is.
+pub(crate) fn text_content(_: &str, text: String) -> Value {
+  json!({ "type": "text", "text": text })
+}
 
 /// One tool: its name, what it does, its inputs and which of them must be given.
 pub(crate) fn tool(name: &str, description: &str, properties: Value, required: &[&str]) -> Value {
@@ -104,11 +111,11 @@ fn answer_as(server: &Server, message: &Value, send: impl FnOnce(&str, &Value) -
       let name = params.get("name").and_then(Value::as_str).unwrap_or_default();
       let input = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
       // A tool that fails is a result the assistant reads, not an error of the protocol.
-      let (text, failed) = match send(name, &input) {
-        Ok(text) => (text, false),
-        Err(error) => (error, true),
+      let (content, failed) = match send(name, &input) {
+        Ok(text) => ((server.content)(name, text), false),
+        Err(error) => (text_content(name, error), true),
       };
-      json!({ "content": [{ "type": "text", "text": text }], "isError": failed })
+      json!({ "content": [content], "isError": failed })
     }
     _ => return Some(json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32601, "message": "Unknown method" } })),
   };

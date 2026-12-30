@@ -59,6 +59,24 @@ fn a_call_reaches_the_named_profile() {
   answering.join().expect("answered");
 }
 
+/// A picture reaches the assistant as a picture, and closing a tab goes to the named profile alone.
+#[test]
+fn a_screenshot_is_a_picture() {
+  let folder = tempfile::tempdir().expect("a folder");
+  let mut home = extension(&folder.path().join("1.sock"), "home");
+  let answering = std::thread::spawn(move || {
+    let request = receive(&mut home);
+    send(&mut home, json!({ "type": "result", "id": request["id"], "ok": "aGVsbG8=" }));
+    home
+  });
+  let message = "{\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"screenshot\"}}\n";
+  let mut output = Vec::new();
+  ws_browser_tools::tool_server(folder.path(), message.as_bytes(), &mut output).expect("served");
+  let reply: Value = serde_json::from_slice(&output).expect("JSON");
+  assert_eq!(reply["result"]["content"][0], json!({ "type": "image", "data": "aGVsbG8=", "mimeType": "image/jpeg" }));
+  answering.join().expect("answered");
+}
+
 /// With several profiles and none named there is no guessing; with none connected the reason is told.
 #[test]
 fn a_call_needs_one_profile() {
@@ -70,9 +88,9 @@ fn a_call_needs_one_profile() {
   assert!(error.contains("home, work"), "{error}");
 }
 
-/// The server answers under its own name and offers only tools that read.
+/// The server answers under its own name and offers the tools that manage and use tabs.
 #[test]
-fn the_server_offers_reading_tools() {
+fn the_server_offers_tab_tools() {
   let folder = tempfile::tempdir().expect("a folder");
   let messages = "{\"id\":1,\"method\":\"initialize\"}\n{\"id\":2,\"method\":\"tools/list\"}\n";
   let mut output = Vec::new();
@@ -80,7 +98,7 @@ fn the_server_offers_reading_tools() {
   let replies: Vec<Value> = String::from_utf8(output).expect("text").lines().map(|line| serde_json::from_str(line).expect("JSON")).collect();
   assert_eq!(replies[0]["result"]["serverInfo"]["name"], ws_browser_tools::CHROME_SERVER_NAME);
   let names: Vec<_> = replies[1]["result"]["tools"].as_array().expect("tools").iter().filter_map(|tool| tool["name"].as_str()).collect();
-  assert_eq!(names, ["tabs", "read", "links"]);
+  assert_eq!(names, ["open", "tabs", "snapshot", "read", "links", "click", "type", "press", "scroll", "history", "wait", "evaluate", "screenshot"]);
 }
 
 /// The script that registers the host allows the extension the executable recognizes, and its manifest key gives that id.

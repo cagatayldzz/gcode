@@ -1,7 +1,7 @@
 # Chrome extension
 
-Lets the desktop app's assistants read tabs of the user's own Chrome, in as many profiles as it is installed in. It is read only: the
-assistant cannot click, type or navigate.
+Lets the desktop app's assistants work in the user's own Chrome, in as many profiles as it is installed in: they open tabs, read
+them, click, type and take screenshots through Chrome's debugger.
 
 ## Install
 
@@ -18,8 +18,18 @@ folder to a `chrome-v*` GitHub release. Nothing is sent to the Chrome Web Store.
 
 ## Use
 
-Open a page, click the extension's button and choose **Share this tab**. Chrome ends the access when the tab closes or moves to
-another site; share it again then.
+Ask the assistant to open a page. Its tabs are in a tab group of their own, and it can list and use the tabs of that group only. To
+hand it a tab of yours, click the extension's button and choose **Give the assistant this tab**, or drag the tab into the group.
+
+While it works with a tab, Chrome shows a bar saying that the extension is debugging the browser. To take a tab back, drag it out of
+the group or use the button; **Cancel** on the bar, or **Take all tabs back**, ends everything. Chrome's own pages
+(`chrome://…`) and the Web Store refuse the debugger.
+
+The tools are `open`, `tabs`, `snapshot`, `read`, `links`, `click`, `type`, `press`, `scroll`, `history`, `wait`, `evaluate` and
+`screenshot`.
+
+After updating the extension's files, press its reload button on `chrome://extensions`, and use a build of the app that is at least
+as new.
 
 ## How it works
 
@@ -30,6 +40,19 @@ assistant ── MCP ──► app executable `--chrome-tools <data>/chrome`
                      app executable started by Chrome (native messaging) ── stdio ──► this extension
 ```
 
-No network port is opened. Chrome starts the host only for this extension's id (fixed by `key` in `manifest.json`). The desktop app
-does not have to hold the tabs, and gives assistants the tools only after the host was registered. Page text is untrusted input to
-the assistant: share only pages whose content you accept it reading.
+No network port is opened, and Chrome needs no debugging port or separate profile: the extension uses `chrome.debugger`. Chrome
+starts the host only for this extension's id (fixed by `key` in `manifest.json`). The desktop app does not have to hold the tabs,
+and gives assistants the tools only after the host was registered.
+
+In its tabs the assistant acts with your sign-ins. Page text is untrusted input to it, and a page can try to talk it into acting:
+hand over only tabs you accept that for, and keep an eye on what it does on sites that matter. Any program running as your user can
+reach the host's socket while Chrome is open.
+
+| File | Holds |
+| --- | --- |
+| `background.js` | the connection to the host and the popup's requests |
+| `tools.js` | what each tool does |
+| `tabs.js` | the tab groups that say which tabs are the assistant's |
+| `debug.js` | the debugger connection, dialogs and scripts |
+| `page.js` | the part that runs inside a page |
+| `keys.js` | key names to debugger events |

@@ -1,6 +1,6 @@
-//! Lets an assistant read tabs of the user's own Chrome through the extension. Chrome starts the application's executable as the
+//! Lets an assistant work with tabs of the user's own Chrome through the extension. Chrome starts the application's executable as the
 //! extension's native messaging host, one per profile, and each listens on its own socket. The assistant's tool server is the
-//! executable too: it asks every socket in the folder. Everything is read only.
+//! executable too: it asks every socket in the folder.
 
 #[cfg(unix)]
 mod host;

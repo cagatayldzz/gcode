@@ -36,7 +36,7 @@ chmod 700 "$sockets"
 cat > "$folder/$host.json" <<JSON
 {
   "name": "$host",
-  "description": "$name assistant tab reader",
+  "description": "$name assistant browser control",
   "path": "$executable",
   "type": "stdio",
   "allowed_origins": ["chrome-extension://$extension/"]
