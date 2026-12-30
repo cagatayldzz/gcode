@@ -94,7 +94,7 @@ and you can enter the secrets again.
 | `backup_state.json` | no | when the last backup was made; never a password |
 | `backup_settings.json` | no | the schedule and options of this machine |
 | `r2.json` | no | the bucket this machine copies its backups to; the secret access key is in the credential store |
-| `r2-download` | no | a backup fetched from the bucket to be restored |
+| `r2-download` | no | a backup fetched from the bucket to be restored; removed when its review is closed or its restore ends |
 | `retired_sessions.json` | no | which session logs of this machine belonged to deleted conversations |
 | `profile_usage.json` | no | the figures of the Profile page, counted again from the logs |
 | `agent-accounts/` | no | sign-ins of coding agents on this machine |

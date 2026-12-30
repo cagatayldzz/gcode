@@ -5,13 +5,13 @@
 use super::*;
 use crate::strings::{tr, trf};
 use gpui_kit::component::input::InputState;
-use std::{cell::RefCell, collections::HashSet, rc::Rc};
+use std::{cell::RefCell, collections::HashSet, rc::Rc, sync::Arc};
 use ws_hosting::{
   backup::{self, Environment, OnConflict, RestoreArgs, Restored},
   r2::{self, R2Config, RemoteBackup, SECRET_KEY},
   secrets_backup::{points_store, schedule_store, secrets_store},
 };
-use ws_storage::{Archive, SECRETS_SECTION};
+use ws_storage::{Archive, TemporaryFile, SECRETS_SECTION};
 
 /// The most rows a list in these dialogs shows before it says how many more there are.
 const LISTED: usize = 8;
@@ -55,7 +55,7 @@ impl Workspace {
     cx.spawn_in(window, async move |this, cx| {
       let Ok(Ok(Some(paths))) = picked.await else { return };
       let Some(file) = paths.into_iter().next() else { return };
-      let _ = this.update_in(cx, |this, window, cx| this.open_backup(file, window, cx));
+      let _ = this.update_in(cx, |this, window, cx| this.open_backup(file, None, window, cx));
     })
     .detach();
   }
@@ -127,15 +127,17 @@ impl Workspace {
     cx.spawn_in(window, async move |this, cx| {
       let result = fetched.await;
       let _ = this.update_in(cx, |this, window, cx| match result {
-        Ok(file) => this.open_backup(file, window, cx),
+        // The download is the app's own copy, so it is removed once the review and the restore are done with it.
+        Ok(file) => this.open_backup(file.clone(), Some(Arc::new(TemporaryFile::new(file))), window, cx),
         Err(message) => window.push_notification(crate::failure(message), cx),
       });
     })
     .detach();
   }
 
-  /// Reads a backup file in the background and opens the review of it.
-  fn open_backup(&mut self, file: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+  /// Reads a backup file in the background and opens the review of it. `download` owns the file when the app fetched it, and is
+  /// `None` for a file the person picked, which is never removed.
+  fn open_backup(&mut self, file: PathBuf, download: Option<Arc<TemporaryFile>>, window: &mut Window, cx: &mut Context<Self>) {
     cx.spawn_in(window, async move |this, cx| {
       let path = file.clone();
       // The dry run is the report of the real run; it writes nothing.
@@ -147,7 +149,7 @@ impl Workspace {
         })
         .await;
       let _ = this.update_in(cx, |this, window, cx| match reviewed {
-        Ok((preview, has_secrets)) => this.review_restore(file, preview, has_secrets, window, cx),
+        Ok((preview, has_secrets)) => this.review_restore(file, download, preview, has_secrets, window, cx),
         Err(message) => window.push_notification(crate::failure(message), cx),
       });
     })
@@ -156,7 +158,15 @@ impl Workspace {
 
   /// Shows what the backup would change, with a tick for each section, the choice to merge, the password of the secrets and the
   /// buttons. The choice lives outside the dialog, which is drawn again after each click.
-  fn review_restore(&mut self, file: PathBuf, preview: Restored, has_secrets: bool, window: &mut Window, cx: &mut Context<Self>) {
+  fn review_restore(
+    &mut self,
+    file: PathBuf,
+    download: Option<Arc<TemporaryFile>>,
+    preview: Restored,
+    has_secrets: bool,
+    window: &mut Window,
+    cx: &mut Context<Self>,
+  ) {
     let choice: Rc<RefCell<Choice>> = Rc::default();
     let password = cx.new(|cx| InputState::new(window, cx).masked(true).placeholder(tr("restorePasswordOr")));
     let workspace = cx.entity();
@@ -199,6 +209,8 @@ impl Workspace {
       let merge_on = choice.borrow().merge;
       let (send, close) = (workspace.clone(), choice.clone());
       let (file, field, secrets_on) = (file.clone(), password.clone(), has_secrets);
+      // The dialog keeps the download alive; closing it by any way lets go, unless the restore took a share first.
+      let download = download.clone();
       dialog.text_size(crate::theme::FONT_SIZE).centered_modal().title(tr("restoreRestoreBackup")).p_5().child(
         v_flex()
           .gap_3()
@@ -231,7 +243,8 @@ impl Workspace {
                   }
                   window.close_dialog(cx);
                   let (file, typed) = (file.clone(), typed);
-                  send.update(cx, |this, cx| this.run_restore(file, sections, merge, typed, window, cx));
+                  let download = download.clone();
+                  send.update(cx, |this, cx| this.run_restore(file, download, sections, merge, typed, window, cx));
                 }
               })),
           ),
@@ -240,7 +253,16 @@ impl Workspace {
   }
 
   /// Restores the chosen sections in the background and then shows the checklist.
-  fn run_restore(&mut self, file: PathBuf, sections: Vec<String>, merge: bool, password: String, window: &mut Window, cx: &mut Context<Self>) {
+  fn run_restore(
+    &mut self,
+    file: PathBuf,
+    download: Option<Arc<TemporaryFile>>,
+    sections: Vec<String>,
+    merge: bool,
+    password: String,
+    window: &mut Window,
+    cx: &mut Context<Self>,
+  ) {
     if sections.is_empty() {
       window.push_notification(Notification::info(tr("restoreNoSectionTicked")), cx);
       return;
@@ -256,7 +278,10 @@ impl Workspace {
             ..RestoreArgs::default()
           };
           let password = (!password.is_empty()).then_some(password);
-          run_engine(|env| backup::restore(env, &file, &args, password.as_deref()))
+          let done = run_engine(|env| backup::restore(env, &file, &args, password.as_deref()));
+          // Held until the engine has read the file.
+          drop(download);
+          done
         })
         .await;
       let _ = this.update_in(cx, |this, window, cx| match done {

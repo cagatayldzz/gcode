@@ -31,6 +31,7 @@ mod restore_points;
 mod retired_sessions;
 mod ssh_profiles;
 mod templates;
+mod temporary_file;
 mod terminal_layouts;
 mod theme_colors;
 mod workspace_export;
@@ -95,6 +96,7 @@ pub use schema::{
 pub use shapes::{carry_unknown, Shape};
 pub use ssh_profiles::{SshProfile, SshProfiles, DEFAULT_PORT};
 pub use templates::{create_from_template, Template, Templates, MAX_TEMPLATE_BYTES, MAX_TEMPLATE_FILES};
+pub use temporary_file::TemporaryFile;
 pub use terminal_layouts::{Cut as LayoutCut, SavedLayout, SavedNode, TerminalLayouts, MAX_DEPTH as MAX_LAYOUT_DEPTH, MAX_PANES, MAX_TABS};
 pub use theme_colors::{export_theme, import_theme, is_color, ThemeColors, THEME_TOKENS};
 pub use tool_servers::{project_tool_servers, set_tool_server, tool_servers_in, ToolServer, PROJECT_TOOL_FILE};

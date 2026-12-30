@@ -85,6 +85,14 @@ fn lists_only_known_methods() {
   fields.as_object_mut().unwrap().extend(managed.as_object().unwrap().clone());
   let found = json!({ "query": "a", "replacement": "b", "files": [], "change": { "kind": "delete", "path": "c" } });
   fields.as_object_mut().unwrap().extend(found.as_object().unwrap().clone());
+  // Older pages name what the phone holds and where they end.
+  let paged = json!({ "before": 1, "at": 1, "mark": "a", "limit": 1, "position": 1, "offset": 0 });
+  fields.as_object_mut().unwrap().extend(paged.as_object().unwrap().clone());
+  // An upload is named by the phone and sent in pieces.
+  let uploaded = json!({ "upload": "a", "size": 1, "data": "b" });
+  fields.as_object_mut().unwrap().extend(uploaded.as_object().unwrap().clone());
+  // A queued message is named apart from the request's own `id`.
+  fields["message"] = json!("a");
   for capability in CAPABILITIES {
     let mut request = fields.clone();
     request["method"] = json!(capability);
@@ -105,6 +113,9 @@ fn lists_only_known_methods() {
     if *capability == "save" {
       request["encoding"] = json!("utf-8");
       request["eol"] = json!("lf");
+    }
+    if *capability == "threads" {
+      request["before"] = json!("1:a");
     }
     request["saved"] = json!(1);
     request["plan"] = json!("p");
@@ -398,6 +409,44 @@ fn does_an_operation_once_across_connections() {
   let other = client.ask(json!({ "id": 2, "method": "start", "project": "/p", "text": "something else", "operation": "a" }));
   assert!(other["error"].is_string());
   assert_eq!(asked.load(Ordering::SeqCst), 2);
+}
+
+/// A full record forgets what has ended, not the operation that is still under way, so that its next sending is not done again.
+#[test]
+fn keeps_a_running_operation_when_the_record_is_full() {
+  let identity = Identity::generate(0).unwrap();
+  let asked = Arc::new(AtomicUsize::new(0));
+  let waiting = Arc::new(Mutex::new(None));
+  let (counted, kept) = (asked.clone(), waiting.clone());
+  let server = Server::start(&identity, "Test".into(), move |call| {
+    counted.fetch_add(1, Ordering::SeqCst);
+    match call.method {
+      Method::Start { .. } => *kept.lock().unwrap() = Some(call.reply),
+      _ => {
+        let _ = call.reply.send(Ok(json!({})));
+      }
+    }
+  })
+  .unwrap();
+  let start = json!({ "id": 2, "method": "start", "project": "/p", "text": "go", "operation": "running" });
+  let (mut first, _) = greeted(&server, &identity);
+  first.send(start.clone());
+  let reply = loop {
+    if let Some(reply) = waiting.lock().unwrap().take() {
+      break reply;
+    }
+    std::thread::sleep(std::time::Duration::from_millis(5));
+  };
+  // More than the record holds.
+  let (mut other, _) = greeted(&server, &identity);
+  for number in 0..300 {
+    other.ask(json!({ "id": 3, "method": "stop", "thread": "t", "operation": format!("stop-{number}") }));
+  }
+  let (mut again, _) = greeted(&server, &identity);
+  again.send(start);
+  reply.send(Ok(json!({ "thread": "new" }))).unwrap();
+  assert_eq!(again.read()["ok"]["thread"], "new");
+  assert_eq!(asked.load(Ordering::SeqCst), 301);
 }
 
 /// Cancelling a request on an open connection tells the work, and the request is still answered.
