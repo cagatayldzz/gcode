@@ -107,11 +107,13 @@ impl ProfilePage {
     }
     let data = ws_storage::data_dir();
     // A small file of a year of days: read here so that the first frame already has the figures.
-    let figures = std::fs::read(data.join(FILE)).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok());
+    let figures = std::fs::read(ws_storage::data_file(&data, FILE)).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok());
     let cache = cx.default_global::<ReadLogs>().0.clone();
     let work = cx.background_executor().spawn(async move {
       let figures = count(&accounts, &data, &mut cache.lock().unwrap_or_else(|poisoned| poisoned.into_inner()));
-      let written = serde_json::to_vec(&figures).map_err(std::io::Error::from).and_then(|bytes| ws_storage::write_atomic(&data.join(FILE), &bytes));
+      let written = serde_json::to_vec(&figures)
+        .map_err(std::io::Error::from)
+        .and_then(|bytes| ws_storage::write_atomic(&ws_storage::data_file(&data, FILE), &bytes));
       if let Err(error) = written {
         ws_activity::error("usage", || format!("the figures of the profile page were not kept: {error}"));
       }

@@ -162,9 +162,10 @@ pub fn write_json(path: &Path, value: &Value) -> io::Result<()> {
     fs::create_dir_all(parent)?;
   }
   let text = serde_json::to_string_pretty(value)?;
-  if path.is_file() {
-    // The backup is best effort: a failed copy must not stop the save.
-    let _ = fs::copy(path, sibling(path, ".bak"));
+  if let Ok(previous) = fs::read(path) {
+    // Keep recovery copies private and publish atomically, even when two saves overlap.
+    let backup = crate::layout::recovery_file(path, ".bak");
+    let _ = backup.parent().map_or(Ok(()), fs::create_dir_all).and_then(|()| write_private(&backup, &previous));
   }
   write_atomic(path, text.as_bytes())
 }
@@ -172,7 +173,7 @@ pub fn write_json(path: &Path, value: &Value) -> io::Result<()> {
 /// Reads a JSON file. A file that is not valid JSON is kept as `<name>.corrupt` and the last backup is read instead; a
 /// missing file gives `None` unless a previous read quarantined a damaged copy.
 pub fn read_json(path: &Path) -> Option<Value> {
-  let corrupt = sibling(path, ".corrupt");
+  let corrupt = crate::layout::recovery_file(path, ".corrupt");
   let text = match fs::read_to_string(path) {
     Ok(text) => text,
     // A read can quarantine the original before the next save repairs the primary document.
@@ -182,7 +183,8 @@ pub fn read_json(path: &Path) -> Option<Value> {
   match serde_json::from_str(&text) {
     Ok(value) => Some(value),
     Err(_) => {
-      let _ = fs::rename(path, corrupt);
+      // The first corrupt read can be the first recovery file for this document.
+      let _ = corrupt.parent().map_or(Ok(()), fs::create_dir_all).and_then(|()| fs::rename(path, corrupt));
       read_json_backup(path)
     }
   }
@@ -190,7 +192,7 @@ pub fn read_json(path: &Path) -> Option<Value> {
 
 /// Read the last saved backup without moving it, so another interrupted recovery can retry.
 pub(crate) fn read_json_backup(path: &Path) -> Option<Value> {
-  serde_json::from_str(&fs::read_to_string(sibling(path, ".bak")).ok()?).ok()
+  serde_json::from_str(&fs::read_to_string(crate::layout::recovery_file(path, ".bak")).ok()?).ok()
 }
 
 /// Build a path beside the destination by appending a suffix to its filename.

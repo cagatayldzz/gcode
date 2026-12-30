@@ -7,8 +7,7 @@ use std::{
   path::{Path, PathBuf},
 };
 
-/// The id of the profile that exists from the start. Its data stays directly in the data directory, where it was before profiles
-/// existed, so that nothing has to be moved.
+/// The id of the profile that exists from the start.
 pub const DEFAULT_PROFILE: &str = "default";
 
 /// A separate set of projects, settings and connected accounts, like a browser profile.
@@ -30,13 +29,9 @@ impl Profile {
     self.id == DEFAULT_PROFILE
   }
 
-  /// The folder of the profile's files: the data directory itself for the default profile, else `profiles/<id>`.
+  /// The folder of the profile's files in the current data layout.
   pub fn dir(&self) -> PathBuf {
-    if self.is_default() {
-      data_dir()
-    } else {
-      data_dir().join("profiles").join(&self.id)
-    }
+    crate::layout::profile_dir(&data_dir(), &self.id)
   }
 
   /// Locate the project list owned by this profile.
@@ -84,7 +79,7 @@ impl Default for ProfileList {
 impl ProfileList {
   /// Locate the profile registry shared by the application's windows.
   pub fn default_path() -> PathBuf {
-    data_dir().join("profiles.json")
+    crate::data_file(&data_dir(), "profiles.json")
   }
 
   /// Reads the list; a missing or damaged file gives the default profile alone. The default profile is always in the list.
@@ -192,13 +187,18 @@ pub(crate) fn valid_id(id: &str) -> bool {
   !id.is_empty() && id.chars().all(|character| character.is_ascii_alphanumeric() || character == '-' || character == '_')
 }
 
-/// Deletes the files of a removed profile (never the default profile's, which share the data directory).
+/// Deletes the files of a removed profile (never the default profile's).
 pub fn delete_profile_files(profile: &Profile) -> io::Result<()> {
   if profile.is_default() || !valid_id(&profile.id) {
     return Ok(());
   }
-  match fs::remove_dir_all(profile.dir()) {
-    Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
-    _ => Ok(()),
+  // Recovery copies used to live in the profile itself. Delete both locations so reusing an id starts clean.
+  for folder in [profile.dir(), crate::layout::profile_recovery_dir(&data_dir(), &profile.id)] {
+    if let Err(error) = fs::remove_dir_all(folder) {
+      if error.kind() != io::ErrorKind::NotFound {
+        return Err(error);
+      }
+    }
   }
+  Ok(())
 }

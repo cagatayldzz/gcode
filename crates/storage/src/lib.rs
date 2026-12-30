@@ -18,6 +18,7 @@ mod leftovers;
 mod environments;
 mod inbox;
 mod keybindings;
+mod layout;
 mod local_history;
 mod notifications;
 mod paths;
@@ -71,6 +72,7 @@ pub use keybindings::{conflicts, normalize_keys, KeyEntry, KeyOverrides, Overrid
 pub use launch_guard::{
   begin_launch, begin_launch_in, finish_launch, finish_launch_in, launch_marker, safe_start_pending, take_safe_start, LaunchOutcome,
 };
+pub use layout::{data_file, organize_data_dir};
 pub use leftovers::Leftover;
 pub use local_history::{LocalHistory, Version, KEPT_VERSIONS, LARGEST_VERSIONED};
 pub use notifications::{Notice, NotificationHistory, KEPT_NOTIFICATIONS, LONGEST_MESSAGE};

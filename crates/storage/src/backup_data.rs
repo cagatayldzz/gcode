@@ -7,7 +7,7 @@
 use crate::{
   backup::{Archive, ProfileEntry},
   workspace_export::{clean_url, portable},
-  Profile, ProfileList, Schema, DEFAULT_PROFILE,
+  Profile, ProfileList, Schema,
 };
 use serde_json::{json, Map, Value};
 use std::{
@@ -97,7 +97,8 @@ pub fn uncovered(data_dir: &Path) -> Vec<String> {
       let name = entry.file_name().to_string_lossy().into_owned();
       let known = documents.contains(name.as_str())
         || is_leftover(&name)
-        || (top && name == "profiles")
+        || (top && matches!(name.as_str(), "profiles" | "config" | "state"))
+        || (prefix == "config/" && name == "remote")
         || EXCLUDED.iter().any(|(excluded, _)| *excluded == name);
       if !known {
         found.push(format!("{prefix}{name}"));
@@ -105,6 +106,10 @@ pub fn uncovered(data_dir: &Path) -> Vec<String> {
     }
   };
   check(data_dir, "", true);
+  // Check known document locations without descending into recovery copies.
+  for folder in ["config", "config/remote", "state/ui", "state/activity"] {
+    check(&data_dir.join(folder), &format!("{folder}/"), false);
+  }
   if let Ok(entries) = fs::read_dir(data_dir.join("profiles")) {
     for entry in entries.filter_map(Result::ok).filter(|entry| entry.path().is_dir()) {
       let id = entry.file_name().to_string_lossy().into_owned();
@@ -117,11 +122,7 @@ pub fn uncovered(data_dir: &Path) -> Vec<String> {
 
 /// The folder of a profile's files inside `data_dir`.
 pub(crate) fn profile_dir(data_dir: &Path, id: &str) -> PathBuf {
-  if id == DEFAULT_PROFILE {
-    data_dir.to_path_buf()
-  } else {
-    data_dir.join("profiles").join(id)
-  }
+  crate::layout::profile_dir(data_dir, id)
 }
 
 /// Reads a document as an object, migrated by its schema, without the keys the schema retired.
@@ -255,7 +256,7 @@ pub struct Created {
 /// Collects the settings, projects, accounts and trust of the data folder into an archive. `only` names the profiles to include (all
 /// when empty); `home` is the home folder written as `~`. The sealed secrets are added by the caller.
 pub fn create(data_dir: &Path, home: &Path, only: &[String], app_version: &str, created: u64) -> Result<Created, String> {
-  let list = ProfileList::load(&data_dir.join(PROFILES_FILE));
+  let list = ProfileList::load(&crate::data_file(data_dir, PROFILES_FILE));
   for id in only {
     if list.get(id).is_none() {
       return Err(format!("There is no profile {id}."));
@@ -267,7 +268,7 @@ pub fn create(data_dir: &Path, home: &Path, only: &[String], app_version: &str, 
   let mut warnings = Vec::new();
   let to_archive = |text: &str| portable(Path::new(text), home);
   // The profile list.
-  let profiles = read_object(&data_dir.join(PROFILES_FILE), Some(&crate::PROFILES)).unwrap_or_else(|| {
+  let profiles = read_object(&crate::data_file(data_dir, PROFILES_FILE), Some(&crate::PROFILES)).unwrap_or_else(|| {
     let items: Vec<Value> = list.profiles.iter().map(|profile| json!({ "id": profile.id, "name": profile.name })).collect();
     Map::from_iter([("profiles".to_owned(), Value::Array(items)), ("last".to_owned(), list.last.clone().into())])
   });
@@ -275,7 +276,7 @@ pub fn create(data_dir: &Path, home: &Path, only: &[String], app_version: &str, 
   // The documents every profile shares.
   let mut shared = Map::new();
   for document in &SHARED {
-    let Some(mut contents) = read_object(&data_dir.join(document.file), document.schema) else { continue };
+    let Some(mut contents) = read_object(&crate::data_file(data_dir, document.file), document.schema) else { continue };
     if document.file == "environments.json" {
       warnings.extend(withhold_credentials(&mut contents, home));
     }

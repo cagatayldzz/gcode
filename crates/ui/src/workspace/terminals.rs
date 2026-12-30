@@ -34,10 +34,15 @@ impl Workspace {
     // The grants are read from the file at every start: a grant or a revocation made outside the app (the file is plain text) applies
     // to the next process without restarting the app.
     let trust = self.settings.read(cx).trust_from_disk();
-    ws_hosting::granted_secret_environment(&ws_storage::data_dir().join("secrets.json"), &trust, &Self::trust_key(&launch.project), launch.kind)
-      .into_iter()
-      .map(|entry| (entry.name, entry.value))
-      .collect()
+    ws_hosting::granted_secret_environment(
+      &ws_storage::data_file(&ws_storage::data_dir(), "secrets.json"),
+      &trust,
+      &Self::trust_key(&launch.project),
+      launch.kind,
+    )
+    .into_iter()
+    .map(|entry| (entry.name, entry.value))
+    .collect()
   }
 
   /// The folder whose terminals are in use: the home folder for the computer's own terminal, else the open project.

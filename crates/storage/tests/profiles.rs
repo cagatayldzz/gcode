@@ -69,11 +69,14 @@ fn renaming_changes_the_name_but_not_the_id() {
   assert_eq!(list.get(&work.id).unwrap().name, "Safebit");
 }
 
+/// Additional profiles always have their own directory, including on a machine with the earlier flat layout.
 #[test]
-fn only_the_default_profile_uses_the_data_directory_itself() {
+fn profile_directories_keep_their_keychain_namespaces() {
   let default = Profile::default_profile();
   let other = Profile { id: "work".into(), name: "Work".into() };
-  assert_eq!(other.dir(), default.dir().join("profiles").join("work"));
+  let root = ws_storage::data_dir();
+  assert_eq!(other.dir(), root.join("profiles/work"));
+  assert!(default.dir() == root || default.dir() == root.join("profiles/default"));
   assert_eq!(default.keychain_namespace(), None);
   assert_eq!(other.keychain_namespace().as_deref(), Some("work"));
 }

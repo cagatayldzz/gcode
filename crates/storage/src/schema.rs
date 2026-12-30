@@ -238,18 +238,18 @@ pub fn migrate(path: &Path, schema: &Schema, document: Map<String, Value>) -> Ma
   for step in &schema.migrations[from as usize..] {
     step(&mut migrated);
   }
-  let backup = crate::files::sibling(path, &format!(".v{from}.bak"));
+  let backup = crate::layout::recovery_file(path, &format!(".v{from}.bak"));
   // Skip staging when a previous read already saved the original.
   if migrated != document && !backup.exists() {
     // Verify the bytes belong to this migration. Recovery may have read the backup or another writer may have saved the primary.
-    let original = [path.to_path_buf(), crate::files::sibling(path, ".bak")].into_iter().find_map(|source| {
+    let original = [path.to_path_buf(), crate::layout::recovery_file(path, ".bak")].into_iter().find_map(|source| {
       let bytes = std::fs::read(source).ok()?;
       let contents = serde_json::from_slice::<Map<String, Value>>(&bytes).ok()?;
       (contents == document).then_some(bytes)
     });
     if let Some(bytes) = original {
       // Publish once without following links or replacing a backup created by a concurrent reader.
-      let _ = crate::files::write_new_with_visibility(&backup, &bytes, false);
+      let _ = backup.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| crate::files::write_new_with_visibility(&backup, &bytes, false));
     }
   }
   migrated.insert(VERSION_KEY.to_owned(), schema.version().into());
@@ -292,7 +292,7 @@ pub fn stamped(path: &Path, schema: &Schema, value: Value) -> Value {
   let existing = match std::fs::read(path) {
     Ok(bytes) => serde_json::from_slice(&bytes).ok(),
     // After quarantine, the backup is the source of fields the current build does not know.
-    Err(error) if error.kind() == io::ErrorKind::NotFound && crate::files::sibling(path, ".corrupt").is_file() => {
+    Err(error) if error.kind() == io::ErrorKind::NotFound && crate::layout::recovery_file(path, ".corrupt").is_file() => {
       crate::files::read_json_backup(path)
     }
     Err(_) => None,
