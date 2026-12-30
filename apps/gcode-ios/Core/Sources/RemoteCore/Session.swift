@@ -24,6 +24,9 @@ public final class Session: Identifiable {
   /// The files of the messages being written, by where each goes. They last as long as the pairing and are not kept on disk.
   @ObservationIgnored private var trays: [Place: AttachmentTray] = [:]
 
+  /// Staging and publishing of each place (`Changes.swift`), with the message being written.
+  @ObservationIgnored var changePanels: [Place: ChangesPanel] = [:]
+
   /// The files of the message for this conversation, or for a new one in this project.
   public func tray(for place: Place) -> AttachmentTray {
     if let tray = trays[place] { return tray }

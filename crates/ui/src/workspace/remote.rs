@@ -29,6 +29,11 @@ impl Workspace {
     listed.map(|project| (project.path.to_string_lossy().into_owned(), self.remote_project_name(&project.path))).collect()
   }
 
+  /// The commits the user starred in this project.
+  pub(crate) fn remote_bookmarks(&self, project: &Path) -> Vec<String> {
+    self.projects.bookmarks(project).to_vec()
+  }
+
   /// Asks the assistants for their limits and reads whose each account is, as opening the Usage page does.
   pub(crate) fn remote_ask_usage(&mut self, cx: &mut Context<Self>) {
     self.read_account_names(cx);
