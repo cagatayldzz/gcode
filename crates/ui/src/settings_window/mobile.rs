@@ -1,7 +1,7 @@
 //! The cards of the Mobile page: the switch for mobile access and, while it is on, the code a phone is paired with.
 
 use super::{card, row, SettingsWindow};
-use crate::remote::{renew_remote_pairing, set_remote_enabled, set_remote_merge, set_remote_terminals, RemoteAccess};
+use crate::remote::{renew_remote_pairing, set_remote_enabled, set_remote_merge, set_remote_terminals, set_remote_tool_servers, RemoteAccess};
 use crate::strings::{tr, trf};
 use crate::theme::{colors, FONT_SIZE_SM};
 use gpui_kit::{
@@ -63,7 +63,14 @@ impl SettingsWindow {
     let merging =
       Switch::new("mobile-merge").accessibility_label(tr("mobileMergeAllow")).checked(merge).on_click(|value, _, cx| set_remote_merge(*value, cx));
     let terminals = row(None, tr("mobileTerminalsAllow"), tr("mobileTerminalsHint"), switch, cx);
-    card(&palette, vec![terminals, row(None, tr("mobileMergeAllow"), tr("mobileMergeHint"), merging, cx)])
+    // Tool servers start programs for assistants, so they have a switch of their own as well.
+    let servers = cx.try_global::<RemoteAccess>().is_some_and(RemoteAccess::tool_servers_allowed);
+    let managing = Switch::new("mobile-tool-servers")
+      .accessibility_label(tr("mobileToolServersAllow"))
+      .checked(servers)
+      .on_click(|value, _, cx| set_remote_tool_servers(*value, cx));
+    let merging = row(None, tr("mobileMergeAllow"), tr("mobileMergeHint"), merging, cx);
+    card(&palette, vec![terminals, merging, row(None, tr("mobileToolServersAllow"), tr("mobileToolServersHint"), managing, cx)])
   }
 
   /// The folders in which a paired phone may add projects. Without one, it can add none.

@@ -362,7 +362,7 @@ private struct DiagnosticsView: View {
 }
 
 /// Draws on a screenshot and sends it to a conversation.
-private struct AnnotationView: View {
+struct AnnotationView: View {
   let image: UIImage
   let address: String
 

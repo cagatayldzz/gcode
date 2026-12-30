@@ -13,8 +13,8 @@ not list the methods it needs. Each tab is a split view, so a wide window shows 
 conversation opens in Code, read from the folder the conversation works in; going back to Activity leads to the same conversation,
 draft and place.
 
-The project is picked from the folder button. The app keeps, for one pairing and on the phone only, the open tab and conversation,
-drafts, the line each file was left at and, per project, the folder, file and terminal. Unpairing removes it. ⌘ and a number change the
+The project is picked from the folder button. The app keeps, for each [saved computer](./mobile-connections.md) and on the phone only, the open tab and conversation,
+drafts, the line each file was left at and, per project, the folder, file and terminal. Removing the computer removes it. ⌘ and a number change the
 tab, ⌘N starts a conversation, ⌘R reads again and ⌘↩ sends.
 
 A link leads to a place; it never sends or answers anything:
@@ -177,8 +177,8 @@ history (`history`, `version`), and the desktop's editor reloads the file when i
 [looking](#looking-at-files-git-and-terminals) apply to writing.
 
 **Drafts** are the phone's: every change is kept in the app's Application Support folder (`drafts/`, one file per file, apart per
-paired computer) until the computer has it, so it survives the app closing and the computer being away. Code lists them. Unpairing
-removes them; pairing the same computer again keeps them. When the computer's file or its unsaved text moved on meanwhile, the
+paired computer) until the computer has it, so it survives the app closing and the computer being away. Code lists them. Removing
+the computer removes them; pairing the same computer again keeps them. When the computer's file or its unsaved text moved on meanwhile, the
 phone shows a conflict and the user merges the two line by line (places both changed are marked), keeps either side or discards
 their own. The editor's logic is in `RemoteCore` (`FileEditor.swift`, `Drafts.swift`, `Merge.swift`).
 
@@ -473,11 +473,12 @@ Settings → Mobile switches access on and shows a QR code. The phone's camera (
 | `token` | the pairing secret, 256 random bits |
 | `pin` | SHA-256 of the computer's certificate |
 
-The phone keeps the pairing in its Keychain, for that device only, readable while the phone is unlocked (from the first unlock on
+The phone keeps the pairing, with those of its [other computers](./mobile-connections.md), in its Keychain, for that device only, readable while the phone is unlocked (from the first unlock on
 with notifications on, see below). **Unpair all phones** makes a new secret and closes every
 connection.
 
-In the app, everything known through a pairing belongs to its `Session` (`apps/gcode-ios/Core`). Pairing again or unpairing closes
+In the app, everything known through a pairing belongs to its `Session` (`apps/gcode-ios/Core`). Pairing, switching to another
+computer or removing the one in use closes
 that session and its connection and rebuilds the screens, so a late answer of the old computer changes nothing.
 
 ## The connection
@@ -521,8 +522,9 @@ still under way is not done a second time.
 - When the answer is lost, the phone reconnects and sends the same request under the same id.
 - When that fails too, or the computer is still at work (`"code":"uncertain"`), the user is told that it is not confirmed. For what
   would do harm twice (messages, pictures, new conversations, runs, saves, pull requests and the like) the phone keeps the id for
-  ten minutes, so that sending the same again settles the first one. It is written to `operations.json` before the request is
-  sent (a digest of what was asked, not its text), so that it is still known after iOS ended the app; unpairing removes it.
+  ten minutes, so that sending the same again settles the first one. It is written to `operations/<pin>.json` before the request is
+  sent (a digest of what was asked, not its text), so that it is still known after iOS ended the app; removing the computer
+  removes it.
 - The same such change asked again while the first is under way takes the first one's outcome.
 - When the computer's app restarted meanwhile (another `ledger`), the ten minutes are over, or the computer has no `operations`,
   nothing is sent again by itself: the phone says that it cannot tell whether it happened, for the user to look first.
@@ -725,7 +727,7 @@ pinned connection and reports what is new (`Notifier` and `AlertLedger` in `apps
 - A notification has no buttons. Tapping it opens the conversation of that computer, reads it again and says when the request was
   already answered; approving works as always, on what is on screen.
 - A refused permission leaves the switch off. A refused secret (unpaired on the computer) takes back every notification and ends
-  the looks; unpairing on the phone does the same.
+  the looks; removing the computer in use on the phone does the same.
 
 Trade-offs:
 
@@ -780,7 +782,7 @@ one person or team, not for the public.
 
 A lease lasts a day and is renewed every six hours while the app runs; a phone not heard of for 14 days is dropped. A new token
 replaces the old lease, and a token put under a new lease ends the earlier one, so a computer that was away when the phone paired
-anew cannot keep sending. A deleted lease cannot be put again. Switching push off or unpairing on the phone gives the token back
+anew cannot keep sending. A deleted lease cannot be put again. Switching push off or removing the computer in use gives the token back
 to iOS (which works with the computer away) and revokes it on the computer. **Unpair all phones** and switching mobile access off
 drop every registration. Revocations are sent to the sender as soon as it can be reached; if the computer's app quits first, at
 its next start.
@@ -838,7 +840,8 @@ conversation gets a second process. Switching mobile access off closes every con
 Quitting ends the service.
 
 The phone tells an unreachable computer (asleep, offline, app quit or access off; the pairing is kept) from a refused secret
-(`unpaired`), which only pairing again repairs.
+(`unpaired`), which only pairing again repairs, from versions that do not fit and from
+[another certificate answering](./mobile-connections.md#telling-failures-apart).
 
 ## Limits
 

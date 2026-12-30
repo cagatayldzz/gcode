@@ -22,10 +22,12 @@ struct RootView: View {
     }
     .failureAlert()
     // The list of conversations and projects, which every area needs, while the app is in front.
-    .task(id: phase) {
+    // A change of the phone's network starts over at once, however long an absent computer was being left alone.
+    .task(id: Looking(phase: phase, network: model.network.generation)) {
       while phase == .active && !Task.isCancelled {
         await session.refresh()
-        try? await Task.sleep(for: .seconds(3))
+        model.observe(session)
+        try? await Task.sleep(for: session.pause)
       }
     }
     .onChange(of: session.overview, initial: true) { arrive() }
@@ -40,6 +42,11 @@ struct RootView: View {
     .onChange(of: model.route, initial: true) { follow(model.route) }
   }
 
+  private struct Looking: Equatable {
+    let phase: ScenePhase
+    let network: Int
+  }
+
   private func offered(_ destination: Destination) -> Bool {
     session.offers(destination)
   }
@@ -52,6 +59,7 @@ struct RootView: View {
     case .git: GitView()
     case .terminal: TerminalsView()
     case .preview: PreviewView()
+    case .browser: BrowserTabsView()
     case .notes: NotesView()
     case .devices: DevicesView()
     case .automations: AutomationsView()
@@ -78,6 +86,8 @@ struct RootView: View {
   private func follow(_ route: AlertRoute?) {
     guard let route else { return }
     guard route.computer == session.pairing.pin else {
+      // A notification of another saved computer switches to it, which then follows the route.
+      guard model.catalog[route.computer] == nil else { return model.open(route) }
       model.route = nil
       session.failure = "That notification is from a computer this phone is no longer paired with."
       return
@@ -95,6 +105,7 @@ extension Destination {
     case .git: "Git"
     case .terminal: "Terminal"
     case .preview: "Preview"
+    case .browser: "Browser"
     case .notes: "Notes"
     case .devices: "Devices"
     case .automations: "Automations"
@@ -108,6 +119,7 @@ extension Destination {
     case .git: "arrow.triangle.branch"
     case .terminal: "terminal"
     case .preview: "globe"
+    case .browser: "macwindow"
     case .notes: "note.text"
     case .devices: "iphone"
     case .automations: "calendar.badge.clock"

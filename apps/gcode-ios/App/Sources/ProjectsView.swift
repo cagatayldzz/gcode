@@ -133,6 +133,11 @@ private struct ProjectDetail: View {
         } footer: {
           Text(project.path)
         }
+        if session.supports(.toolServers) {
+          Section {
+            NavigationLink("Tool servers") { ToolServersScreen(project: project.path) }
+          }
+        }
         Section {
           ForEach(list.actions) { action in
             ActionRow(project: project.path, action: action, trusted: list.trusted)

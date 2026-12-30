@@ -134,6 +134,9 @@ func appliesTheChangeTheComputerSends(newer: Bool) throws {
     .automations, .saveAutomation(id: "1", draft: draft), .switchAutomation(id: "1", enabled: false), .runAutomation(id: "1"),
     .devices, .device("android:Pixel_9", .start), .frame(device: "android:Pixel_9", max: 1280, quality: 70),
     .touch(device: "android:Pixel_9", stroke: .down, place: TouchPlace(x: 5_000, y: 2_500), width: 720, height: 1600),
+    .browser(.tabs), .browser(.act(tab: "4294967298", .open("https://example.com/"))),
+    .browser(.frame(tab: "4294967298", max: 1280, quality: 70)),
+    .browser(.input(tab: "4294967298", view: "0f1e2d3c4b5a6978", .tap(TouchPlace(x: 5_000, y: 2_500)))),
     .hosted(.pulls(project: "/sample")), .hosted(.pullDraft(project: "/sample")),
     .hosted(.openPull(project: "/sample", title: "Fix", body: "Why", source: "topic", target: "main", draft: false)),
     .hosted(.pull(project: "/sample", number: 7)), .hosted(.pullDiff(project: "/sample", number: 7)),
@@ -178,6 +181,16 @@ func appliesTheChangeTheComputerSends(newer: Bool) throws {
     .tasks(.list(before: nil)), .tasks(.list(before: "1700000000:thread-1")), .tasks(.worktrees(project: "/sample")),
     .tasks(.review(thread: "thread-1", file: nil)), .tasks(.review(thread: "thread-1", file: "README.md")),
     .tasks(.merge(thread: "thread-1", revision: "0123456789abcdef0123456789abcdef01234567")),
+    .toolServers(.list(project: "/work/app")),
+    .toolServers(
+      .change(project: "/work/app", revision: "abc", .add(source: .profile, name: "docs", draft: .http(url: "https://example.com/mcp")))),
+    .toolServers(
+      .change(
+        project: "/work/app", revision: "abc",
+        .edit(server: "s1", draft: .command(program: "npx", arguments: ["-y", "@scope/server"])))),
+    .toolServers(.change(project: "/work/app", revision: "abc", .remove(server: "s1"))),
+    .toolServers(.change(project: "/work/app", revision: "abc", .enable(server: "s1"))),
+    .toolServers(.change(project: "/work/app", revision: "abc", .disable(server: "s1"))),
     .work(.review(thread: "thread-1", branch: nil, file: nil)), .work(.review(thread: "thread-1", branch: "topic", file: "README.md")),
     .work(.approve(thread: "thread-1", revision: "abc", branch: nil, files: ["README.md"])),
     .work(.approve(thread: "thread-1", revision: "abc", branch: "topic", files: [])),
@@ -185,6 +198,8 @@ func appliesTheChangeTheComputerSends(newer: Bool) throws {
     .work(.recover(thread: "thread-1", recovery: "refs/x")), .work(.discardPreview(thread: "thread-1")),
     .work(.discard(thread: "thread-1", revision: "abc", deleteBranch: nil, closeRequest: nil)),
     .work(.discard(thread: "thread-1", revision: "abc", deleteBranch: "topic", closeRequest: 4)),
+    .continuation(.look(thread: "thread-1")), .continuation(.find(TerminalRef(project: "/sample", id: "1"))),
+    .continuation(.toTerminal(thread: "thread-1", revision: "abc")), .continuation(.toChat(thread: "thread-1", revision: "abc")),
   ]
   let expected = try #require(try fixtures()["requests"] as? [[String: Any]])
   #expect(requests.count == expected.count)
@@ -195,7 +210,7 @@ func appliesTheChangeTheComputerSends(newer: Bool) throws {
   // Every capability has its line above, or one among the project requests, which have a fixture of their own.
   let covered = requests + projectRequests.map(Request.managed) + findRequests.map(Request.find)
   // Those of the connection itself are no requests.
-  #expect(Set(covered.compactMap(\.capability)) == Set(Capability.allCases).subtracting([.multiplex, .operations]))
+  #expect(Set(covered.compactMap(\.capability)) == Set(Capability.allCases).subtracting([.multiplex, .operations, .maintenance]))
 }
 
 @Test func refusesMalformedAnswers() throws {

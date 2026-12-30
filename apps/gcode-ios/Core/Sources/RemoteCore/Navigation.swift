@@ -2,7 +2,7 @@ import Foundation
 
 /// A main area of the app, as the desktop's rail has them.
 public enum Destination: String, Codable, CaseIterable, Sendable {
-  case activity, code, git, terminal, preview, notes, devices, automations
+  case activity, code, git, terminal, preview, browser, notes, devices, automations
 
   /// What the computer has to be able to do for the area to be offered.
   public var needs: [Capability] {
@@ -12,6 +12,7 @@ public enum Destination: String, Codable, CaseIterable, Sendable {
     case .git: [.git, .file]
     case .terminal: [.terminals, .screen]
     case .preview: [.previews, .tunnel]
+    case .browser: [.browserTabs, .browser, .browserFrame, .browserInput]
     case .notes: [.notes, .note]
     case .devices: [.devices, .device, .frame, .touch]
     case .automations: [.automations, .saveAutomation, .switchAutomation, .runAutomation]
@@ -67,6 +68,8 @@ public struct Navigation: Codable, Equatable, Sendable {
   public var thread: String?
   /// The port of the shared server that is shown.
   public var preview: Int?
+  /// The shared browser tab of the computer that is shown.
+  public var browserTab: String?
   /// The simulator or emulator that is shown.
   public var device: String?
   /// The automation that is shown.
