@@ -334,14 +334,28 @@ impl Workspace {
       unpushed: sync.ahead,
       published: sync.upstream,
       suggested_title: ws_git::head_summary(&root).unwrap_or_else(|| git.branch.clone()),
+      suggested_description: String::new(),
+      base: None,
+      work_item: None,
     };
+    self.open_pull_request_dialog(target, |_, opened, _, cx| cx.open_url(&opened.url), window, cx);
+  }
+
+  /// Shows the form that confirms a pull request; `opened` runs once the service has opened it.
+  pub(super) fn open_pull_request_dialog(
+    &mut self,
+    target: PullRequestTarget,
+    opened: impl Fn(&mut Self, &ws_hosting::PullRequest, &mut Window, &mut Context<Self>) + 'static,
+    window: &mut Window,
+    cx: &mut Context<Self>,
+  ) {
     let accounts = self.settings.read(cx).accounts.clone();
     let form = cx.new(|cx| PullRequestForm::new(accounts, target, window, cx));
-    self._dialog_subscription = Some(cx.subscribe_in(&form, window, |this, form, event: &PullRequestEvent, window, cx| match event {
-      PullRequestEvent::Opened(opened) => {
+    self._dialog_subscription = Some(cx.subscribe_in(&form, window, move |this, form, event: &PullRequestEvent, window, cx| match event {
+      PullRequestEvent::Opened(request) => {
         window.close_dialog(cx);
-        window.push_notification(Notification::info(trf("gitOpenedPullRequest", &[&opened.number, &opened.title])), cx);
-        cx.open_url(&opened.url);
+        window.push_notification(Notification::info(trf("gitOpenedPullRequest", &[&request.number, &request.title])), cx);
+        opened(this, request, window, cx);
       }
       PullRequestEvent::Refused => {
         let url = form.read(cx).remote_url().to_string();

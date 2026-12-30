@@ -44,6 +44,9 @@ pub struct NewPullRequest {
   /// The branch they should go into.
   pub target: String,
   pub draft: bool,
+  /// The issue (work item on Azure DevOps) to link to the request. Azure DevOps links it by itself; GitHub and GitLab read a
+  /// line of the description, and close the issue once the request is merged.
+  pub work_item: Option<u64>,
 }
 
 const AZURE_VERSION: &str = "7.1";
@@ -630,29 +633,41 @@ pub fn pull_requests(connection: &Connection, repository: &RepoRef) -> Result<Ve
 pub fn create_pull_request(connection: &Connection, repository: &RepoRef, new: &NewPullRequest) -> Result<PullRequest, HostingError> {
   let api = connection.api();
   let provider = connection.account.provider;
-  let (url, body) = match provider {
+  // Only Azure DevOps takes a link as data. The others read it from the description, where it is written once.
+  let mut description = new.description.clone();
+  if let Some(number) = new.work_item.filter(|_| provider != Provider::AzureDevOps) {
+    let line = format!("Closes #{number}");
+    if !description.lines().any(|written| written.trim() == line) {
+      description = format!("{description}\n\n{line}").trim().to_string();
+    }
+  }
+  let (url, mut body) = match provider {
     Provider::GitHub => (
       format!("{api}/repos/{}/{}/pulls", repository.namespace, repository.name),
-      json!({"title": new.title, "body": new.description, "head": new.source, "base": new.target, "draft": new.draft}),
+      json!({"title": new.title, "body": description, "head": new.source, "base": new.target, "draft": new.draft}),
     ),
     Provider::GitLab => {
       let title = if new.draft && !new.title.starts_with("Draft:") { format!("Draft: {}", new.title) } else { new.title.clone() };
       (
         format!("{api}/projects/{}/merge_requests", encode(&repository.full_name())),
-        json!({"title": title, "description": new.description, "source_branch": new.source, "target_branch": new.target}),
+        json!({"title": title, "description": description, "source_branch": new.source, "target_branch": new.target}),
       )
     }
     Provider::AzureDevOps => (
       format!("{}/pullrequests?api-version={AZURE_VERSION}", azure_repository_path(&api, repository)),
       json!({
         "title": new.title,
-        "description": new.description,
+        "description": description,
         "sourceRefName": format!("refs/heads/{}", new.source),
         "targetRefName": format!("refs/heads/{}", new.target),
         "isDraft": new.draft,
       }),
     ),
   };
+  // A work item may belong to another project than the repository; its id is enough within the organization.
+  if let Some(number) = new.work_item.filter(|_| provider == Provider::AzureDevOps) {
+    body["workItemRefs"] = json!([{"id": number.to_string()}]);
+  }
   let item = connection.request("POST", &url, Some(body))?;
   let base = format!("{}/{}", connection.account.base_url(), connection.account.organization.as_deref().unwrap_or_default());
   Ok(parse_request(provider, &item, repository, &base))

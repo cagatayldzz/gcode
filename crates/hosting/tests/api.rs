@@ -114,7 +114,14 @@ fn github_verifies_lists_and_opens_pull_requests() {
   let created = create_pull_request(
     &github,
     &github_repo(),
-    &NewPullRequest { title: "New".into(), description: "Body".into(), source: "feature".into(), target: "main".into(), draft: false },
+    &NewPullRequest {
+      title: "New".into(),
+      description: "Body".into(),
+      source: "feature".into(),
+      target: "main".into(),
+      draft: false,
+      work_item: Some(5),
+    },
   )
   .unwrap();
   assert_eq!((created.number, created.url.as_str()), (8, "https://h/octo/app/pull/8"));
@@ -124,6 +131,8 @@ fn github_verifies_lists_and_opens_pull_requests() {
     (body["head"].as_str(), body["base"].as_str(), body["title"].as_str(), body["draft"].as_bool()),
     (Some("feature"), Some("main"), Some("New"), Some(false))
   );
+  // GitHub links the issue through the description.
+  assert_eq!(body["body"], "Body\n\nCloses #5");
 }
 
 #[test]
@@ -154,7 +163,7 @@ fn gitlab_names_the_project_by_its_encoded_path_and_marks_drafts() {
   let created = create_pull_request(
     &gitlab,
     &repository,
-    &NewPullRequest { title: "Work".into(), description: String::new(), source: "w".into(), target: "main".into(), draft: true },
+    &NewPullRequest { title: "Work".into(), description: String::new(), source: "w".into(), target: "main".into(), draft: true, work_item: None },
   )
   .unwrap();
   assert_eq!(created.number, 3);
@@ -193,7 +202,14 @@ fn azure_devops_signs_in_with_a_basic_header_and_builds_pull_request_links() {
   let created = create_pull_request(
     &azure,
     &repository,
-    &NewPullRequest { title: "T".into(), description: String::new(), source: "f".into(), target: "main".into(), draft: false },
+    &NewPullRequest {
+      title: "T".into(),
+      description: String::new(),
+      source: "f".into(),
+      target: "main".into(),
+      draft: false,
+      work_item: Some(11287),
+    },
   )
   .unwrap();
   assert_eq!((created.number, created.source.as_str(), created.target.as_str()), (12, "f", "main"));
@@ -201,6 +217,8 @@ fn azure_devops_signs_in_with_a_basic_header_and_builds_pull_request_links() {
   let post = std::iter::from_fn(|| requests.try_recv().ok()).find(|request| request.method == "POST").unwrap();
   let body: serde_json::Value = serde_json::from_str(&post.body).unwrap();
   assert_eq!((body["sourceRefName"].as_str(), body["targetRefName"].as_str()), (Some("refs/heads/f"), Some("refs/heads/main")));
+  // The work item is linked by the request itself, not by words in its description.
+  assert_eq!((body["workItemRefs"][0]["id"].as_str(), body["description"].as_str()), (Some("11287"), Some("")));
 }
 
 #[test]
@@ -271,7 +289,7 @@ fn a_refused_request_names_the_permission_the_service_needs() {
   let error = create_pull_request(
     &connection(Provider::AzureDevOps, &base, Some("contoso")),
     &RepoRef { provider: Provider::AzureDevOps, namespace: "contoso".into(), name: "r".into(), project: Some("p".into()) },
-    &NewPullRequest { title: "t".into(), description: String::new(), source: "a".into(), target: "b".into(), draft: false },
+    &NewPullRequest { title: "t".into(), description: String::new(), source: "a".into(), target: "b".into(), draft: false, work_item: None },
   )
   .unwrap_err();
   assert!(error.message.contains("Code: Read & write"), "{error}");

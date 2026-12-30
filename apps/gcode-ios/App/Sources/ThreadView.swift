@@ -148,6 +148,10 @@ struct ThreadView: View {
     if !detail.changes.isEmpty {
       ChangesView(changes: detail.changes, branch: detail.branch, open: opener(detail))
     }
+    // The same place as the menu's entry, next to what there is to approve.
+    if session.supports(.work) && !detail.working && (!detail.changes.isEmpty || detail.branch != nil) {
+      Button("Review work", systemImage: "checkmark.seal") { sheet = .work }.font(.footnote)
+    }
     ForEach(detail.requests) { request in
       RequestCard(thread: thread, request: request) { await look() }
     }

@@ -11,6 +11,8 @@ enum ThreadSheet: Identifiable {
   case branch
   /// Where the conversation came from and what was branched off it.
   case lineage
+  /// Reviewing, approving, restoring and discarding the conversation's work.
+  case work
 
   var id: String {
     switch self {
@@ -18,6 +20,7 @@ enum ThreadSheet: Identifiable {
     case .queued(let message): "queued-\(message.id)"
     case .branch: "branch"
     case .lineage: "lineage"
+    case .work: "work"
     }
   }
 }
@@ -155,6 +158,9 @@ struct ThreadMenu: ToolbarContent {
     ToolbarItem(placement: .topBarTrailing) {
       Menu("Conversation actions", systemImage: "ellipsis.circle") {
         let summary = detail.summary
+        if session.supports(.work) {
+          Button("Review work", systemImage: "checkmark.seal") { sheet = .work }
+        }
         if session.supports(.organize) {
           let archived = summary.archived == true
           if !archived {
@@ -301,6 +307,8 @@ struct ThreadSheetView: View {
       }
     case .lineage:
       LineageView(thread: thread)
+    case .work:
+      WorkSheet(thread: thread)
     }
   }
 }

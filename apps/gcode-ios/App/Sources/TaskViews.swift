@@ -214,11 +214,13 @@ private struct TaskDetailView: View {
         } else {
           UnsupportedNote("show this review")
         }
-      } else if line.changed {
+      }
+      if session.supports(.work) {
         Section {
-          Text("It has changes that are not committed. Review them under Git, and commit them on the computer.")
-            .font(.footnote).foregroundStyle(.secondary)
+          NavigationLink("Review work") { WorkView(thread: line.id) }
         }
+      } else if line.changed {
+        UnsupportedNote("approve this work")
       }
     }
     .navigationTitle(line.summary.title.isEmpty ? "New conversation" : line.summary.title)
@@ -236,7 +238,7 @@ private struct TaskDetailView: View {
 }
 
 /// What the branch holds at one commit, and the merge of exactly that commit.
-private struct TaskReviewView: View {
+struct TaskReviewView: View {
   let thread: String
 
   @Environment(Session.self) private var session

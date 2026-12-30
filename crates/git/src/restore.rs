@@ -14,6 +14,10 @@ use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+// What a restore would do, for agreeing to it before it is done.
+mod preview;
+pub use preview::{content_name, preview_restore, restore_reviewed, RestorePatch, RestorePreview};
+
 /// What a completed restore did.
 #[derive(Debug)]
 pub struct Restored {
