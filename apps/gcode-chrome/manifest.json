@@ -6,7 +6,12 @@
   "description": "Lets the assistants of the desktop app open and work with tabs of their own tab group.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAvyg62ldbMnDWD4PSm79lWiseG7NeTkh6TF2sIlJpjr6bhsxs/D3WeZlcxLVs5aBZyWulWmEo0dxrSP35/RXbb/91q2Knwlz5xCWvS7gRure9OW2ApCCx/+HnfPPkjV7OrKFj9XaXrlbQf92wmFPAmYZ+DqDx9Yl8fe1xOXPqqjOp+HtVCCO5W8jrKxKnuHZOiWDFaXJ/kcJRG5urmyCrZZJkDIyLT3btegZfbNwSV/4xTP3Z92LM16+8qkxEeaiGD974DFODrys5G61M3l4948Z/QQ6i3rHWwkUAN6pBC7mnBUUvSWCH0y0XWcVVXi7qu58IU+97ZzIIJGwfkK4DAwIDAQAB",
   "minimum_chrome_version": "125",
+  "icons": { "16": "icons/16.png", "32": "icons/32.png", "48": "icons/48.png", "128": "icons/128.png" },
   "permissions": ["debugger", "tabs", "tabGroups", "nativeMessaging", "storage", "alarms"],
   "background": { "service_worker": "background.js", "type": "module" },
-  "action": { "default_title": "Tabs the assistant works with", "default_popup": "popup.html" }
+  "action": {
+    "default_title": "Tabs the assistant works with",
+    "default_popup": "popup.html",
+    "default_icon": { "16": "icons/16.png", "32": "icons/32.png", "48": "icons/48.png", "128": "icons/128.png" }
+  }
 }
