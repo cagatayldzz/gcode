@@ -159,7 +159,8 @@ impl Workspace {
       .rounded_md()
       .cursor_pointer()
       .when(self.feed_open, |button| button.bg(palette.explorer_selected))
-      .child(Icon::empty().path("icons/inbox.svg").size_4().text_color(cx.theme().muted_foreground).flex_none())
+      // Set as the icon, not as a child: a child gets a text button's side padding, which cuts the sides off the glyph in this square.
+      .icon(Icon::empty().path("icons/inbox.svg").size_4().text_color(cx.theme().muted_foreground))
       .tooltip(tr("feedTitle"))
       .accessibility_label(tr("feedTitle"));
     let workspace = cx.entity();
