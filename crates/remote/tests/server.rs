@@ -114,8 +114,35 @@ fn lists_only_known_methods() {
       request["encoding"] = json!("utf-8");
       request["eol"] = json!("lf");
     }
-    if *capability == "threads" {
+    // Both lists page by a cursor of words.
+    if *capability == "threads" || *capability == "tasks" {
       request["before"] = json!("1:a");
+    }
+    // The repository is asked about one thing at a time, named by its action.
+    if *capability == "repository" {
+      request["action"] = json!("branches");
+    }
+    // Git changes name a side, what was reviewed and, for a task, its kind.
+    if capability.starts_with("git_") {
+      request["side"] = json!("staged");
+      request["revision"] = json!("r");
+      request["task"] = json!("t");
+      request["kind"] = json!("fetch");
+      request["remote"] = json!("origin");
+    }
+    // Issues are listed by state, and a change of one names its number, the words or whether it is to be open.
+    if capability.contains("issue") {
+      request["state"] = json!("open");
+      request["seen"] = json!("s");
+      request["open"] = json!(true);
+    }
+    // A registration for push names the phone, Apple's token and the pairing's tag; a tap names an event.
+    if capability.starts_with("push_") {
+      request["device"] = json!("d");
+      request["token"] = json!("ab");
+      request["environment"] = json!("sandbox");
+      request["tag"] = json!("t");
+      request["event"] = json!("e");
     }
     request["saved"] = json!(1);
     request["plan"] = json!("p");
