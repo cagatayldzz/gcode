@@ -112,6 +112,8 @@ pub enum Event {
   Commands(Vec<Command>),
   /// A turn began, under the name the program gives it.
   Turn(String),
+  /// The turn was cut off before it could complete; its end follows.
+  Interrupted,
   /// The size of the model's context, when the program says it apart from the end of a turn.
   Window(u64),
   /// A tool waits for permission.

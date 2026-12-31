@@ -1147,6 +1147,8 @@ impl Conversation {
       Event::Background(_) => return,
       // Only the process that reads it needs the name of the running turn.
       Event::Turn(_) => return,
+      // Says how the end that follows is to be read; the end itself is what the transcript keeps.
+      Event::Interrupted => return,
       // Answered by whoever keeps the line for the files.
       Event::EditRequest { .. } => return,
       // Turned into the end of the turn by whoever wrote the line, who can say it in the user's words.

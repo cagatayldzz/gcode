@@ -355,9 +355,13 @@ fn told(method: &str, params: &Value) -> Vec<Event> {
     "serverRequest/resolved" => params.get("requestId").map(|id| Event::Withdrawn(id.to_string())).into_iter().collect(),
     "turn/completed" => {
       let turn = params.get("turn").unwrap_or(&null);
-      let failed = text(turn, "status") == "failed";
+      let status = text(turn, "status");
+      let failed = status == "failed";
       let error = failed.then(|| turn.pointer("/error/message").and_then(Value::as_str).unwrap_or("The turn failed.").to_string());
-      vec![Event::Finished { milliseconds: turn.get("durationMs").and_then(Value::as_u64).unwrap_or_default(), window: None, error, cost: None }]
+      let milliseconds = turn.get("durationMs").and_then(Value::as_u64).unwrap_or_default();
+      // An interrupted turn carries no error, so it is named apart, or it would pass for a completed one.
+      let interrupted = (status == "interrupted").then_some(Event::Interrupted);
+      interrupted.into_iter().chain([Event::Finished { milliseconds, window: None, error, cost: None }]).collect()
     }
     _ => Vec::new(),
   }

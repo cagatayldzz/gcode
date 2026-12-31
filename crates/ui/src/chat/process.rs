@@ -271,9 +271,18 @@ impl Chat {
     // A process that closes between turns ends none.
     let turn_ended = (matches!(event, Event::Finished { .. }) || ended) && self.conversation.working;
     // A program that could not open its session never takes the message that waits for it.
-    if !self.ready && matches!(event, Event::Finished { error: Some(_), .. }) {
+    let refused = !self.ready && matches!(event, Event::Finished { error: Some(_), .. });
+    // The turn of a message that never left ends with its process. Kept, the message would reach the assistant later, along with
+    // the next one, although the user was told that it failed.
+    if refused || ended {
       self.queued.clear();
+    }
+    if refused {
       self.end_process();
+    }
+    // A turn cut off without being asked to is stopped like one the user stopped: the queue waits for them.
+    if matches!(event, Event::Interrupted) && self.stop == Stop::No {
+      self.stop = Stop::ByUser;
     }
     let started = matches!(event, Event::Started { .. });
     // Before the event is applied, so that what follows belongs to a running turn.

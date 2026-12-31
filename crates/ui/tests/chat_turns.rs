@@ -320,6 +320,83 @@ fn a_stop_before_the_turn_has_a_name_follows_it(cx: &mut TestAppContext) {
   wait_for_the_turn_to_end(cx, handle);
 }
 
+/// Stopping after the files were saved, while the session is still being opened, sends nothing at all.
+#[gpui_kit::test]
+fn a_stop_after_the_checkpoint_sends_no_turn(cx: &mut TestAppContext) {
+  let (data, handle) = open_conversation_with(cx, "codex", "codex_slow_start.sh");
+  git(&data.project(), &["init", "--quiet"]);
+  say(cx, handle, "first");
+  wait(cx, "the checkpoint", |_| !git(&data.project(), &["for-each-ref", "refs/"]).is_empty());
+  settle(cx);
+  wait(cx, "the session to be asked for", |_| !called(&data, "thread/start").is_empty());
+  cx.simulate_keystrokes(handle, "escape");
+  draw(cx);
+  fs::write(data.project().join("begin"), "").unwrap();
+  fs::write(data.project().join("open"), "").unwrap();
+  wait(cx, "the session to open", |_| data.project().join("opened").exists());
+  settle(cx);
+  assert!(called(&data, "turn/start").is_empty());
+}
+
+/// A message whose assistant ended before opening its session is not delivered along with a later one.
+#[gpui_kit::test]
+fn a_message_is_not_sent_late_after_the_assistant_ended_unready(cx: &mut TestAppContext) {
+  let (data, handle) = open_conversation_with(cx, "codex", "codex_slow_start.sh");
+  fs::write(data.project().join("die"), "").unwrap();
+  fs::write(data.project().join("begin"), "").unwrap();
+  say(cx, handle, "first");
+  wait(cx, "the session to be asked for", |_| !called(&data, "thread/start").is_empty());
+  fs::write(data.project().join("open"), "").unwrap();
+  wait_for_the_turn_to_end(cx, handle);
+  say(cx, handle, "second");
+  wait(cx, "the next message", |_| !called(&data, "turn/start").is_empty());
+  settle(cx);
+  let turns = called(&data, "turn/start");
+  assert_eq!(turns.len(), 1, "{turns:?}");
+  assert!(turns[0].contains("second") && !turns[0].contains("first"), "{turns:?}");
+}
+
+/// A turn whose acceptance is never confirmed is not sent again, and what is queued behind it waits for the user.
+#[gpui_kit::test]
+fn a_turn_without_an_answer_is_never_sent_again_by_itself(cx: &mut TestAppContext) {
+  let (data, handle) = open_conversation_with(cx, "codex", "codex_slow_start.sh");
+  for file in ["open", "begin", "lose"] {
+    fs::write(data.project().join(file), "").unwrap();
+  }
+  say(cx, handle, "first");
+  // A second press finds the box empty.
+  cx.simulate_keystrokes(handle, "enter");
+  draw(cx);
+  wait(cx, "the turn to be given", |_| !called(&data, "turn/start").is_empty());
+  say(cx, handle, "second");
+  fs::write(data.project().join("drop"), "").unwrap();
+  wait(cx, "the follow-up to be held", |cx| shows(cx, handle, "chat-send-held"));
+  settle(cx);
+  assert_eq!(called(&data, "turn/start").len(), 1);
+  // Only the user's own choice starts another turn, and it carries the follow-up alone.
+  cx.update_window(handle, |_, window, cx| window.click(("chat-send-held", 0_usize), cx)).unwrap();
+  wait(cx, "the held message", |_| called(&data, "turn/start").len() == 2);
+  let turns = called(&data, "turn/start");
+  assert!(turns[1].contains("second") && !turns[1].contains("first"), "{turns:?}");
+}
+
+/// A turn the assistant reports as interrupted did not complete, so the queue waits.
+#[gpui_kit::test]
+fn an_interrupted_turn_holds_the_queue(cx: &mut TestAppContext) {
+  let (data, handle) = open_conversation_with(cx, "codex", "codex_slow_start.sh");
+  for file in ["open", "begin"] {
+    fs::write(data.project().join(file), "").unwrap();
+  }
+  say(cx, handle, "cutoff");
+  wait(cx, "the turn to be given", |_| !called(&data, "turn/start").is_empty());
+  say(cx, handle, "second");
+  fs::write(data.project().join("cut"), "").unwrap();
+  wait_for_the_turn_to_end(cx, handle);
+  settle(cx);
+  assert!(shows(cx, handle, "chat-send-held"));
+  assert_eq!(called(&data, "turn/start").len(), 1);
+}
+
 /// A write that fails ends the turn like any other failure: what waited for it is kept back.
 #[gpui_kit::test]
 fn a_turn_ends_when_the_assistant_cannot_be_reached(cx: &mut TestAppContext) {

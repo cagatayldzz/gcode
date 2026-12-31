@@ -208,6 +208,11 @@ fn app_server_lines_are_read_as_events() {
   assert_eq!(parse(usage), [Event::Context(5), Event::Window(9)]);
   let done = r#"{"method":"turn/completed","params":{"turn":{"status":"failed","durationMs":3,"error":{"message":"no"}}}}"#;
   assert_eq!(parse(done), [Event::Finished { milliseconds: 3, window: None, error: Some("no".into()), cost: None }]);
+  // An interrupted turn has no error, so it is told apart from a completed one before its end.
+  let ended = |status: &str| parse(&format!(r#"{{"method":"turn/completed","params":{{"turn":{{"status":"{status}"}}}}}}"#));
+  let finished = Event::Finished { milliseconds: 0, window: None, error: None, cost: None };
+  assert_eq!(ended("completed"), std::slice::from_ref(&finished));
+  assert_eq!(ended("interrupted"), [Event::Interrupted, finished]);
   let lost = parse(r#"{"id":"thread","error":{"code":-32600,"message":"no rollout found for thread id abc"}}"#);
   assert!(matches!(lost.as_slice(), [Event::Finished { error: Some(error), .. }] if AppServerProtocol.session_lost(error)));
 }
