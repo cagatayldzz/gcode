@@ -129,8 +129,19 @@ fn source_of(root: &Path, folder: &str) -> String {
   text
 }
 
-// Dependencies that are meant to have no mention in the source, with why (a feature switch, a platform shim). None today.
-const SILENT: &[(&str, &str)] = &[];
+// Dependencies that are meant to have no mention in the source, with why (a feature switch, a platform shim, a version pin).
+// The database engine's own crates are listed only so that they stay on the same pre-release as `turso`.
+const PINNED_WITH_TURSO: &str = "pins the version of a crate that `turso` depends on";
+const SILENT: &[(&str, &str)] = &[
+  ("turso_ast", PINNED_WITH_TURSO),
+  ("turso_core", PINNED_WITH_TURSO),
+  ("turso_ext", PINNED_WITH_TURSO),
+  ("turso_macros", PINNED_WITH_TURSO),
+  ("turso_parser", PINNED_WITH_TURSO),
+  ("turso_sdk_kit", PINNED_WITH_TURSO),
+  ("turso_sdk_kit_macros", PINNED_WITH_TURSO),
+  ("turso_sqlite", PINNED_WITH_TURSO),
+];
 
 #[test]
 fn every_dependency_is_used_by_the_package_that_lists_it() {
