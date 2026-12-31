@@ -264,6 +264,15 @@ impl Render for PullRequestReview {
       ),
       None => (Vec::new(), Vec::new()),
     };
+    // Checks that could not all be read are said to be missing, also where none was read and "no checks" would be wrong.
+    let incomplete = self.status.as_ref().is_some_and(|status| status.checks_incomplete);
+    let partial =
+      (incomplete && !checks.is_empty()).then(|| Label::new(tr("reviewChecksIncomplete")).text_size(FONT_SIZE_SM).text_color(palette.text_secondary));
+    let no_checks = match (self.busy, incomplete) {
+      (true, _) => tr("commonLoading"),
+      (false, true) => tr("reviewChecksIncomplete"),
+      (false, false) => tr("reviewNoChecks"),
+    };
     // A verdict the service would refuse cannot be sent; the message above the buttons says why.
     let ready = self.status.is_some() && !self.busy && self.refused.is_none();
     let section = |title: &'static str, lines: Vec<String>, empty: &'static str| {
@@ -281,7 +290,8 @@ impl Render for PullRequestReview {
         crate::components::feedback(kind, notice, cx)
       }))
       .child(section(tr("reviewReviews"), reviews, if self.busy { tr("commonLoading") } else { tr("reviewNoReviewsYet") }))
-      .child(section(tr("reviewChecks"), checks, if self.busy { tr("commonLoading") } else { tr("reviewNoChecks") }))
+      .child(section(tr("reviewChecks"), checks, no_checks))
+      .children(partial)
       .children(diff)
       .child(soft_input(&self.message, cx))
       .child(section(

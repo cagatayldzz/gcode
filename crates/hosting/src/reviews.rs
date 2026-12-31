@@ -234,11 +234,31 @@ pub fn review_status(connection: &Connection, repository: &RepoRef, number: u64)
     cursor = Some(next);
   }
 
+  let (mut checks, mut checks_incomplete) = check_runs(connection, &base, &head)?;
+  // Services outside GitHub's apps report to the commit's statuses. A token may be refused them alone, which leaves the list of
+  // checks short rather than the whole pull request unreadable.
+  match connection.get(&format!("{base}/commits/{head}/status?per_page={PAGE_SIZE}")) {
+    Ok(combined) => {
+      let statuses = combined["statuses"].as_array().map(Vec::as_slice).unwrap_or_default();
+      checks_incomplete |= combined["total_count"].as_u64().is_some_and(|total| total > statuses.len() as u64);
+      checks.extend(statuses.iter().filter_map(status_check));
+    }
+    Err(_) => checks_incomplete = true,
+  }
+  let merge = MergeCheck::read(pull["mergeable"].as_bool(), pull["mergeable_state"].as_str().unwrap_or_default());
+  Ok(ReviewStatus { head, reviews: latest, checks, checks_incomplete, merge })
+}
+
+// Every check run of one commit, page by page, and whether some could not be read. A first page that cannot be read is an error.
+// After it, what was read is kept, because a failure already seen still counts, and the list is marked as short.
+fn check_runs(connection: &Connection, base: &str, head: &str) -> Result<(Vec<Check>, bool), HostingError> {
+  let first = format!("{base}/commits/{head}/check-runs?per_page={PAGE_SIZE}");
   let mut checks = Vec::new();
   let mut cursor = None;
+  // The largest count any page gave: runs may be added while the pages are read.
+  let mut total = 0;
   loop {
-    let first = format!("{base}/commits/{head}/check-runs?per_page={PAGE_SIZE}");
-    let page = listing_page(connection, first, cursor.as_ref(), false, Some("check_runs"), |run| {
+    let page = listing_page(connection, first.clone(), cursor.as_ref(), false, Some("check_runs"), |run| {
       Some(Check {
         name: run["name"].as_str()?.to_owned(),
         status: run["status"].as_str()?.to_owned(),
@@ -246,24 +266,20 @@ pub fn review_status(connection: &Connection, repository: &RepoRef, number: u64)
         url: run["html_url"].as_str().map(str::to_owned),
         app: run["app"]["name"].as_str().unwrap_or_default().to_owned(),
       })
-    })?;
+    });
+    let page = match page {
+      Ok(page) => page,
+      Err(_) if cursor.is_some() => return Ok((checks, true)),
+      Err(error) => return Err(error),
+    };
+    total = total.max(page.total.unwrap_or_default());
     checks.extend(page.items);
     let Some(next) = page.next else { break };
     cursor = Some(next);
   }
-  // Services outside GitHub's apps report to the commit's statuses. A token may be refused them alone, which leaves the list of
-  // checks short rather than the whole pull request unreadable.
-  let checks_incomplete;
-  match connection.get(&format!("{base}/commits/{head}/status?per_page={PAGE_SIZE}")) {
-    Ok(combined) => {
-      let statuses = combined["statuses"].as_array().map(Vec::as_slice).unwrap_or_default();
-      checks_incomplete = combined["total_count"].as_u64().is_some_and(|total| total > statuses.len() as u64);
-      checks.extend(statuses.iter().filter_map(status_check));
-    }
-    Err(_) => checks_incomplete = true,
-  }
-  let merge = MergeCheck::read(pull["mergeable"].as_bool(), pull["mergeable_state"].as_str().unwrap_or_default());
-  Ok(ReviewStatus { head, reviews: latest, checks, checks_incomplete, merge })
+  // A listing that ends before the count it announced was cut off on the way.
+  let short = total > checks.len() as u64;
+  Ok((checks, short))
 }
 
 // A commit status in the shape of a check.

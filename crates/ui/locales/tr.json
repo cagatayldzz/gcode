@@ -1071,6 +1071,7 @@
   "reviewNoReviewsYet": "Henüz inceleme yok.",
   "reviewChecks": "Denetimler",
   "reviewNoChecks": "Denetim yok.",
+  "reviewChecksIncomplete": "Denetimlerin tümü okunamadı; burada eksik olanlar olabilir.",
   "reviewLineComments": "Satır yorumları",
   "reviewNoneAdded": "Eklenmedi.",
   "commonAdd": "Ekle",

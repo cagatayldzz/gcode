@@ -1071,6 +1071,7 @@
   "reviewNoReviewsYet": "No reviews yet.",
   "reviewChecks": "Checks",
   "reviewNoChecks": "No checks.",
+  "reviewChecksIncomplete": "Not every check could be read, so some may be missing here.",
   "reviewLineComments": "Line comments",
   "reviewNoneAdded": "None added.",
   "commonAdd": "Add",

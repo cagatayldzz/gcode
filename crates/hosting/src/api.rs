@@ -414,6 +414,8 @@ pub struct ListingPage<T> {
   pub items: Vec<T>,
   pub next: Option<PageCursor>,
   pub status: Option<String>,
+  /// How many entries the whole listing has, for the services that say so next to the list.
+  pub total: Option<u64>,
 }
 
 /// Extract the next target from a GitHub or GitLab Link response header.
@@ -487,7 +489,7 @@ pub(crate) fn listing_page<T>(
     return Err("The hosting service repeated a pagination link. Refresh the list and try again.".into());
   }
   let items = values.iter().filter_map(parse).collect();
-  Ok(ListingPage { items, status, next: next.map(|url| PageCursor { first, url, offset, visited }) })
+  Ok(ListingPage { items, status, total: answer["total_count"].as_u64(), next: next.map(|url| PageCursor { first, url, offset, visited }) })
 }
 
 /// Follow every page for callers that need the complete listing, rejecting cyclic provider links.

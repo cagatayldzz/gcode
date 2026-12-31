@@ -59,7 +59,8 @@ pub(super) struct Detail {
   part: Part,
   talk: Option<Result<Talk, String>>,
   changes: Option<Result<Changes, String>>,
-  checks: Option<Result<Vec<Check>, String>>,
+  /// The checks, and whether some of them could not be read.
+  checks: Option<Result<(Vec<Check>, bool), String>>,
   sending: bool,
   _talk: Option<Task<()>>,
   _part: Option<Task<()>>,
@@ -151,7 +152,7 @@ impl InboxPage {
         let work = cx.background_executor().spawn(async move {
           let signed = &entry.source.signed;
           ws_hosting::review_status(&signed.connection, &signed.repository, number)
-            .map(|status| status.checks)
+            .map(|status| (status.checks, status.checks_incomplete))
             .map_err(|error| error.user_message().to_string())
         });
         self.detail._part = Some(cx.spawn(async move |this, cx| {
@@ -431,11 +432,12 @@ impl InboxPage {
     if entry.source.provider() != Provider::GitHub {
       return note(tr("inboxOnlyGithub"), cx).p_4().into_any_element();
     }
-    let checks = match &self.detail.checks {
+    let (checks, incomplete) = match &self.detail.checks {
       None => return div().p_4().child(Spinner::new().small()).into_any_element(),
       Some(Err(error)) => return note(error.clone(), cx).p_4().into_any_element(),
-      Some(Ok(checks)) if checks.is_empty() => return note(tr("reviewNoChecks"), cx).p_4().into_any_element(),
-      Some(Ok(checks)) => checks,
+      // An empty list that is short does not say that the pull request has no checks.
+      Some(Ok((checks, false))) if checks.is_empty() => return note(tr("reviewNoChecks"), cx).p_4().into_any_element(),
+      Some(Ok((checks, incomplete))) => (checks, *incomplete),
     };
     let palette = colors(cx);
     let theme = cx.theme();
@@ -472,6 +474,8 @@ impl InboxPage {
         .child(div().text_color(color).child(words))
         .children(details)
     });
-    div().size_full().overflow_y_scrollbar().child(v_flex().w_full().children(rows)).into_any_element()
+    // Said above the rows, where it is seen before the list is taken for the whole of it.
+    let partial = incomplete.then(|| note(tr("reviewChecksIncomplete"), cx).px_4().py_2());
+    div().size_full().overflow_y_scrollbar().child(v_flex().w_full().children(partial).children(rows)).into_any_element()
   }
 }
