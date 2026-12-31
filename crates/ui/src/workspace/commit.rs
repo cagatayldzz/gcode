@@ -122,6 +122,8 @@ impl Workspace {
         cx.notify();
       });
       window.close_dialog(cx);
+      // Issue moves that waited for this account can go now.
+      this.retry_issue_moves(window, cx);
       if !warnings.is_empty() {
         window.push_notification(Notification::warning(trf("commitConnectedDescribedBut", &[&described, &(warnings.join(" "))])), cx);
       } else if let Some(note) = unchecked {

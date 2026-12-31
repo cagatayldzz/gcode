@@ -80,15 +80,20 @@ impl Chat {
     }
   }
 
-  /// Remembers the stage its issue was moved to.
-  pub fn set_issue_stage(&mut self, stage: ws_conversation::IssueStage, cx: &mut Context<Self>) {
-    self.conversation.issue_stage = Some(stage);
-    // Work that goes on again has to reach the base anew before its issue is closed a second time.
-    if stage == ws_conversation::IssueStage::InProgress {
-      self.conversation.delivered = None;
-      self.conversation.issue_check.resolved = None;
-    }
+  /// Remembers the stage its issue is to be moved to, before the service has confirmed it.
+  pub fn want_issue_stage(&mut self, stage: ws_conversation::IssueStage, cx: &mut Context<Self>) {
+    self.conversation.want_issue_stage(stage);
     self.changed(cx);
+  }
+
+  /// Takes in what became of a request to move its issue.
+  pub fn answer_issue_stage(&mut self, sent: ws_conversation::IssueStage, outcome: ws_conversation::IssueOutcome, cx: &mut Context<Self>) {
+    let before = self.conversation.issue_sync;
+    self.conversation.answer_issue_stage(sent, outcome);
+    // A failure changes nothing that is saved, and saving anyway would only ask the workspace to look again.
+    if self.conversation.issue_sync != before {
+      self.changed(cx);
+    }
   }
 
   /// Asks the assistant whether `tip`, the pushed `branch`, resolves the issue, when a push since the last look calls for it.

@@ -98,6 +98,10 @@ impl Chat {
 
   /// Takes in how the report of an issue went.
   pub(crate) fn record_issue_report(&mut self, number: u64, commit: String, error: Option<String>, cx: &mut Context<Self>) {
+    // Closing the issue it was started from confirms its last stage, whichever way the report was asked for.
+    if error.is_none() && self.conversation.named_issue() == Some(number) && self.conversation.issue_stage.is_some() {
+      self.conversation.answer_issue_stage(ws_conversation::IssueStage::Done, ws_conversation::IssueOutcome::Moved);
+    }
     self.conversation.solved.record(number, commit, error);
     self.changed(cx);
   }

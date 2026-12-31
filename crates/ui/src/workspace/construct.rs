@@ -299,6 +299,7 @@ impl Workspace {
       commit_generation: None,
       branch_jobs: HashMap::new(),
       issue_jobs: HashMap::new(),
+      issue_holds: HashMap::new(),
       returning_work: HashSet::new(),
       combining: None,
       folder_claims: HashMap::new(),
@@ -563,6 +564,8 @@ impl Workspace {
           this.sync_projects(window, cx);
           // A pushed branch may have been merged in the browser meanwhile.
           this.check_merged(true, cx);
+          // An issue move that gave up while the connection was away gets another try.
+          this.wake_issue_moves(window, cx);
           // What the services say may have changed while another window was in front.
           this.refresh_panels(cx);
         }

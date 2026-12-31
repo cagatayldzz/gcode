@@ -5,6 +5,8 @@ mod draft;
 mod edits;
 mod history;
 mod issue_check;
+// Moving an issue with its work: what was asked for, what was confirmed and when to retry.
+mod issue_sync;
 // The first message of a conversation about an issue or a pull request.
 mod item_task;
 mod items;
@@ -35,6 +37,7 @@ pub use history::{
   Line, Reading, Report, Sum, Tokens,
 };
 pub use issue_check::IssueCheck;
+pub use issue_sync::{IssueFollowUp, IssueOutcome, IssueRetry, IssueSync, ISSUE_RETRY_DELAYS};
 pub use item_task::item_task;
 pub use items::Items;
 pub use observer::{Changes, Observer};

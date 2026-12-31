@@ -2858,6 +2858,7 @@
   "solvedIssuesClose": "Issue'ları kapat",
   "solvedIssuesNotPushed": "Önce çalışmayı commit edip varsayılan dala gönderin; issue'lar ondan sonra kapatılabilir.",
   "issueStagesNotMoved": "#{issue} numaralı issue {status} durumuna taşınamadı: {error}",
+  "issueStagesNoAccount": "#{issue} numaralı issue {status} durumuna taşınmadı: bu depoya bağlı bir hesap yok.",
   "issueStagesNotClosed": "#{issue} numaralı issue kapatılamadı: {error}",
   "issueStagesNotLinked": "{branch} dalı #{issue} numaralı issue'ya bağlanamadı: {error}",
   "terminalInputRefused": "Girilenlerin bir kısmı iletilmedi",

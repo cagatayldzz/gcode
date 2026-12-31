@@ -220,6 +220,8 @@ impl Workspace {
         match result {
           Ok((problems, true, repository)) if problems.is_empty() => {
             this.set_account_issue(&key, None, cx);
+            // Issue moves the account was refused can go now.
+            this.retry_issue_moves(window, cx);
             window.push_notification(Notification::info(trf("accountsLabelNo", &[&label, &repository])), cx);
           }
           Ok((problems, _, _)) if !problems.is_empty() => {

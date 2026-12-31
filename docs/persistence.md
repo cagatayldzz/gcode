@@ -457,7 +457,11 @@ opened from it ends with `Closes #N`. On GitHub the issue follows the work (`wor
 first turn starts and again when new code waits, *In review* once the pull request is open, *Done* once a commit brought the work to
 the base, through a merged pull request or a direct push (`delivered` keeps that commit). The issue is then closed, on GitHub and
 GitLab, and with `comment_on_issues` a comment names the commit; no tokens are spent. The row under the message box shows the issue
-(`#N`). The stage last sent is kept in the conversation (`issue_stage`). Before the branch is first pushed it is created as a branch linked to the issue. Once a branch the app made is merged it is deleted locally; a branch the user named is kept.
+(`#N`). The stage asked for is kept in the conversation (`issue_stage`), and `issue_sync` says whether it still has to be sent and
+which stage the service confirmed; only a confirmed request counts. One request per conversation is on its way at a time, and a
+newer stage replaces one not sent yet. A request that did not get through is retried after 5 s, 30 s, 2 min and 10 min, then when
+the window is come back to; a refusal or a missing account waits until an account is connected or checked, the user presses
+**Try again**, or the app starts again. The first failure is told, later ones are quiet. Before the branch is first pushed it is created as a branch linked to the issue. Once a branch the app made is merged it is deleted locally; a branch the user named is kept.
 
 *Commit* in the Git menu also closes the issues the replies name as solved, and the issue the conversation was started from,
 without waiting for a push. With nothing left to commit the item stays enabled while there is such an issue, and only closes it.

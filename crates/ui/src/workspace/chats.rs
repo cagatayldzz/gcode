@@ -68,6 +68,8 @@ impl Workspace {
           this.add_chat(conversation, window, cx);
         }
         this.watch_chats(observer, window, cx);
+        // Stages the service never confirmed are sent again after a restart.
+        this.send_pending_issue_moves(window, cx);
         this.check_bases(cx);
         // The saved conversations are listed: one of the reads the startup benchmark waits for.
         crate::startup::mark("chats");
@@ -548,6 +550,8 @@ impl Workspace {
       self.show_new_thread(window, cx);
     }
     self.chat_notices.forget(&id);
+    // Dropping the entry also cancels its scheduled retry.
+    self.issue_holds.remove(&id);
     self.drop_side(&super::side_panel::SideOwner::Chat(id), cx);
     self.chats.retain(|other| other != chat);
     self.run_panel.take_if(|panel| panel == chat);

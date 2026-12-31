@@ -414,8 +414,11 @@ pub struct Conversation {
   pub turn_changes: BTreeMap<u64, crate::TurnChanges>,
   /// Its files (absolute) with changes that are not on its branch yet. `None` before anybody kept count: then it is all of them.
   pub loose: Option<Vec<PathBuf>>,
-  /// The stage its issue was last moved to; `None` until its work on an issue began.
+  /// The stage its issue belongs in; `None` until its work on an issue began. `issue_sync` says whether the service has it.
   pub issue_stage: Option<IssueStage>,
+  /// Whether that stage still has to be sent, and which one the service confirmed.
+  #[serde(skip_serializing_if = "crate::IssueSync::is_empty")]
+  pub issue_sync: crate::IssueSync,
   /// The commit that brought its work to the base on the remote. Set when a push or a merge did, and cleared once its issue is in
   /// progress again; work that only stopped waiting has none.
   pub delivered: Option<String>,
@@ -633,6 +636,8 @@ impl Conversation {
     self.changed = false;
     self.touched.clear();
     self.loose = Some(Vec::new());
+    // Discarded work must not move its issue later.
+    self.issue_sync.pending = false;
     self.items.push(Item::event(NoticeEvent::Discarded, notice));
     (self.discarded, self.updated) = (true, now());
   }
@@ -735,6 +740,8 @@ impl Conversation {
     (self.branch, self.branch_name, self.adopted_at) = (None, None, None);
     (self.branch_named, self.branch_renamed, self.changed) = (false, false, false);
     (self.delivered, self.issue_stage, self.issue_check) = (None, None, crate::IssueCheck::default());
+    // A move still waiting belongs to the old repository.
+    self.issue_sync = Default::default();
     self.solved = Default::default();
     // A restore or a list of changes from the old folder must never be applied to the new one.
     self.checkpoints.clear();
@@ -880,6 +887,8 @@ impl Conversation {
   pub fn close_with_commit(&mut self, numbers: &[u64], commit: &str) {
     if self.named_issue().is_some_and(|named| numbers.contains(&named)) {
       self.issue_stage = Some(IssueStage::Done);
+      // The report of the commit closes it; an earlier stage that still waits must not be sent after that.
+      self.issue_sync.pending = false;
     }
     self.solved.arm(numbers.iter().copied(), commit, true);
   }

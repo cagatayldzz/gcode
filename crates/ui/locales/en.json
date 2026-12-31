@@ -2858,6 +2858,7 @@
   "solvedIssuesClose": "Close issues",
   "solvedIssuesNotPushed": "Commit and push the work to the default branch first; its issues can be closed then.",
   "issueStagesNotMoved": "Could not move issue #{issue} to {status}: {error}",
+  "issueStagesNoAccount": "Issue #{issue} was not moved to {status}: no connected account serves this repository.",
   "issueStagesNotClosed": "Could not close issue #{issue}: {error}",
   "issueStagesNotLinked": "Branch {branch} was not linked to issue #{issue}: {error}",
   "terminalInputRefused": "Some input was not delivered",

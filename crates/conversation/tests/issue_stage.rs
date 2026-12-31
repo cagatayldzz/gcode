@@ -1,7 +1,8 @@
 //! The issue a conversation was started from follows the conversation's work.
 
 use std::path::PathBuf;
-use ws_conversation::{named_issues, Conversation, IssueStage, WorkBranch};
+use std::time::Duration;
+use ws_conversation::{named_issues, Conversation, IssueOutcome, IssueRetry, IssueStage, WorkBranch, ISSUE_RETRY_DELAYS};
 
 /// A conversation whose first message names an issue and whose turn is at work.
 fn started() -> Conversation {
@@ -110,4 +111,99 @@ fn an_item_names_its_conversation() {
   let mut written = Conversation::default();
   written.said("Look at this\n\nIssue #7: https://example.com/owner/name/issues/7\nA title");
   assert_eq!(written.title, "Look at this");
+}
+
+/// Takes the next stage as asked for and returns what is to be sent, the way the app does.
+fn asked(conversation: &mut Conversation) -> Option<IssueStage> {
+  if let Some(stage) = conversation.next_issue_stage() {
+    conversation.want_issue_stage(stage);
+  }
+  conversation.pending_issue_stage()
+}
+
+#[test]
+fn a_failed_request_is_not_recorded_and_is_sent_again_after_recovery() {
+  let mut conversation = started();
+  let mut retry = IssueRetry::default();
+  assert_eq!(asked(&mut conversation), Some(IssueStage::InProgress));
+  let unreached = IssueOutcome::Unreached(None);
+  let next = retry.failed(IssueStage::InProgress, unreached);
+  conversation.answer_issue_stage(IssueStage::InProgress, unreached);
+  assert_eq!((next.retry_in, next.tell), (Some(ISSUE_RETRY_DELAYS[0]), true));
+  assert_eq!((conversation.issue_sync.acknowledged, asked(&mut conversation)), (None, Some(IssueStage::InProgress)));
+  // A change of the conversation does not ask again before the wait is over.
+  assert!(!retry.may_send(IssueStage::InProgress));
+  retry.release();
+  assert!(retry.may_send(IssueStage::InProgress));
+  conversation.answer_issue_stage(IssueStage::InProgress, IssueOutcome::Moved);
+  assert_eq!((conversation.issue_sync.acknowledged, asked(&mut conversation)), (Some(IssueStage::InProgress), None));
+}
+
+#[test]
+fn retries_are_bounded_told_once_and_woken_one_at_a_time() {
+  let mut retry = IssueRetry::default();
+  let fail = |retry: &mut IssueRetry| retry.failed(IssueStage::InReview, IssueOutcome::Unreached(None));
+  let waits: Vec<_> = (0..=ISSUE_RETRY_DELAYS.len()).map(|_| fail(&mut retry)).collect();
+  assert_eq!(waits.iter().filter(|next| next.tell).count(), 1);
+  assert_eq!(waits.iter().filter_map(|next| next.retry_in).collect::<Vec<_>>(), ISSUE_RETRY_DELAYS);
+  assert!(!retry.may_send(IssueStage::InReview));
+  assert!(retry.wake() && retry.may_send(IssueStage::InReview));
+  assert_eq!(fail(&mut retry).retry_in, None);
+}
+
+#[test]
+fn a_wait_the_service_asked_for_holds_every_stage() {
+  let mut retry = IssueRetry::default();
+  let hour = Duration::from_secs(3600);
+  assert_eq!(retry.failed(IssueStage::InProgress, IssueOutcome::Unreached(Some(hour))).retry_in, Some(hour));
+  retry.renew();
+  assert!(!retry.may_send(IssueStage::InReview));
+}
+
+#[test]
+fn a_missing_account_keeps_the_stage_until_it_is_connected() {
+  let mut conversation = started();
+  let mut retry = IssueRetry::default();
+  assert_eq!(asked(&mut conversation), Some(IssueStage::InProgress));
+  let next = retry.failed(IssueStage::InProgress, IssueOutcome::NoAccount);
+  conversation.answer_issue_stage(IssueStage::InProgress, IssueOutcome::NoAccount);
+  assert_eq!((next.retry_in, next.tell), (None, true));
+  assert_eq!((conversation.issue_sync.acknowledged, conversation.pending_issue_stage()), (None, Some(IssueStage::InProgress)));
+  assert!(!retry.may_send(IssueStage::InProgress) && !retry.wake());
+  retry.renew();
+  assert!(retry.may_send(IssueStage::InProgress));
+}
+
+#[test]
+fn a_stage_still_to_be_sent_survives_a_restart() {
+  let mut conversation = started();
+  asked(&mut conversation);
+  let saved = serde_json::to_string(&conversation).unwrap();
+  let read: Conversation = serde_json::from_str(&saved).unwrap();
+  assert_eq!(read.pending_issue_stage(), Some(IssueStage::InProgress));
+  // One saved before confirmations were kept is taken as sent.
+  let old: Conversation = serde_json::from_str(r#"{"issue_stage":"InReview"}"#).unwrap();
+  assert_eq!(old.pending_issue_stage(), None);
+}
+
+#[test]
+fn a_newer_stage_chosen_while_a_request_is_on_its_way_is_sent_after_it() {
+  let mut conversation = started();
+  assert_eq!(asked(&mut conversation), Some(IssueStage::InProgress));
+  (conversation.working, conversation.branch) = (false, branch(true, Some(3), false));
+  assert_eq!(asked(&mut conversation), Some(IssueStage::InReview));
+  conversation.answer_issue_stage(IssueStage::InProgress, IssueOutcome::Moved);
+  assert_eq!(conversation.issue_sync.acknowledged, Some(IssueStage::InProgress));
+  assert_eq!(conversation.pending_issue_stage(), Some(IssueStage::InReview));
+}
+
+#[test]
+fn skipped_requests_are_not_recorded_as_moves() {
+  for (outcome, waits) in [(IssueOutcome::NotApplicable, None), (IssueOutcome::Unmerged, Some(IssueStage::InProgress))] {
+    let mut conversation = started();
+    asked(&mut conversation);
+    conversation.answer_issue_stage(IssueStage::InProgress, outcome);
+    assert_eq!((conversation.issue_sync.acknowledged, conversation.pending_issue_stage()), (None, waits));
+  }
+  assert!(!IssueRetry::default().failed(IssueStage::Done, IssueOutcome::Unmerged).tell);
 }
