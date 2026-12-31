@@ -27,7 +27,7 @@ fn organized(name: &str) -> PathBuf {
     | "r2.json" => "config",
     "remote.json" | "remote-dev.json" | "remote-folders.json" | "push.json" => "config/remote",
     "recent.json" | "window.json" | "terminal_layouts.json" => "state/ui",
-    "notifications.json" | "retired_sessions.json" | "profile_usage.json" => "state/activity",
+    "notifications.json" | "retired_sessions.json" | "profile_usage.json" | "helper_calls.jsonl" => "state/activity",
     "models.json" | "backup_state.json" | "push-devices.json" => "state",
     "editor-recovery" | "extension-data" | "local-history" => "profiles/default",
     name if DEFAULT_FILES.contains(&name) => "profiles/default",

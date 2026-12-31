@@ -251,7 +251,9 @@ impl AutomationForm {
     let (name, instructions) = (self.written(Field::Name, cx), self.written(Field::Instructions, cx));
     let (Some(request), None) = (automation_writer::request(field, &name, &instructions), &self.generating) else { return };
     let run = chat_agents(&self.store, cx).into_iter().find(|assistant| assistant.id == self.agent).zip(self.workspace.upgrade()).map(
-      |(assistant, workspace)| workspace.read(cx).writing_run(&self.project, &assistant, automation_writer::SYSTEM, None, "Write an automation", cx),
+      |(assistant, workspace)| {
+        workspace.read(cx).writing_run(&self.project, &assistant, automation_writer::SYSTEM, None, ws_conversation::Purpose::Automation, cx)
+      },
     );
     let run = match run.unwrap_or_else(|| Err("The AI agent cannot be started.".into())) {
       Ok(run) => run,

@@ -1,7 +1,7 @@
 //! The adapter of the assistant that is talked to through an app server; `app_server_protocol.rs` reads and writes its lines.
 
 use super::{account_folder, app_server_protocol::SERVERS_OPTION, usable_only, AppServerProtocol, Found, Logs, Opening, Protocol, Provider};
-use crate::{history::codex_line, read_codex, Usage};
+use crate::{history::codex_line, read_codex, Observation, Reply, Usage};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use serde::Deserialize;
 use serde_json::Value;
@@ -82,6 +82,8 @@ impl Provider for AppServer {
       "shell_tool",
       "--color",
       "never",
+      // The answer comes as one event per line, which also says what the request used.
+      "--json",
     ];
     let mut words = words.map(str::to_owned).to_vec();
     // The settings are left out, so without this option the program's built-in default writes.
@@ -95,6 +97,45 @@ impl Provider for AppServer {
   fn writing_input(&self, system: &str, request: &str) -> String {
     // There is no option for the rules, so they stand in front of the request.
     format!("{system}\n\n{request}")
+  }
+
+  fn reply(&self, output: &str) -> Reply {
+    let events: Vec<Value> = output.lines().filter_map(|line| serde_json::from_str(line).ok()).collect();
+    let kind = |event: &Value| event.get("type").and_then(Value::as_str).map(str::to_owned);
+    if !events.iter().any(|event| kind(event).is_some_and(|kind| kind == "thread.started" || kind.starts_with("turn."))) {
+      return Reply::plain(output);
+    }
+    let mut reply = Reply::default();
+    for event in &events {
+      let text = |path: &str| event.pointer(path).and_then(Value::as_str).map(str::to_owned);
+      match kind(event).as_deref() {
+        Some("thread.started") => reply.request = text("/thread_id"),
+        Some("item.completed") if text("/item/type").as_deref() == Some("agent_message") => reply.text = text("/item/text").unwrap_or_default(),
+        Some("turn.failed" | "error") => {
+          reply.failed = true;
+          reply.text = text("/error/message").or_else(|| text("/message")).unwrap_or_default();
+        }
+        Some("turn.completed") => {
+          let Some(usage) = event.get("usage") else { continue };
+          let [input, cached, written, output, thinking] =
+            ["input_tokens", "cached_input_tokens", "cache_write_input_tokens", "output_tokens", "reasoning_output_tokens"]
+              .map(|name| usage.get(name).and_then(Value::as_u64));
+          // What was cached is counted inside the input. The events do not name the model.
+          let (cached, written) = (cached.unwrap_or(0), written.unwrap_or(0));
+          reply.used.push(Observation {
+            input: input.unwrap_or(0).saturating_sub(cached + written),
+            cache_read: cached,
+            cache_write: written,
+            output: output.unwrap_or(0),
+            thinking: thinking.unwrap_or(0),
+            incomplete: input.is_none() || output.is_none(),
+            ..Observation::default()
+          });
+        }
+        _ => {}
+      }
+    }
+    reply
   }
 
   // Its terminal resumes by a subcommand and takes some of a conversation's options as settings.

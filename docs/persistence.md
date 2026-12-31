@@ -392,6 +392,14 @@ left as it is and reported in a notification. Fields a newer build added are kep
 assistants' own folders only the sessions of conversations (`past_sessions` and `session`) and of deleted ones
 (`retired_sessions.json`). The last figures are kept in `profile_usage.json`.
 
+**Usage accounting.** Totals come from the session logs and from `state/activity/helper_calls.jsonl`, the app's record of the model
+requests that keep no log: titles, commit messages (agent or chat API) and written automations. A request is written down before
+it is sent and again with what it used, so one that never answered stays counted with unknown usage. The record holds ids, names
+and token counts, never text, and is cut to the newest 3,000 requests once it passes 2 MB. A request whose session also has a log
+is taken from the log only. A Codex record is identified by the session the log names, its time and its running total, so a
+copied or renamed log in any account folder is counted once. A count a log leaves out is unknown rather than zero: a partial
+Codex total is measured by the next full one, and until then the figures are shown as a lower bound.
+
 **Cleanup.** Settings → Storage removes, after a confirmation, only what nothing is lost with: the run folders of finished relays
 (not of a conversation that is attached, busy or handed over), unused attachments older than a day, the downloads of the emulator
 setup, thumbnails and crash reports. Worktrees are only measured.

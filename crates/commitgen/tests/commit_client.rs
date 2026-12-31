@@ -6,7 +6,7 @@ use std::{
   sync::mpsc,
   thread,
 };
-use ws_commitgen::{generate, generate_with_agent, Config, Source};
+use ws_commitgen::{generate, generate_metered, generate_with_agent, ApiCall, ApiUsage, Config, Source};
 
 /// Answers each connection with the next `(status, body)` and reports the request text it received.
 fn serve(answers: Vec<(u16, String)>) -> (String, mpsc::Receiver<String>) {
@@ -198,4 +198,30 @@ fn an_agent_needs_no_key_and_gets_the_rules_and_the_hidden_diff() {
   assert_eq!(message.summary, "feat: add a setting");
   assert!(!truncated);
   assert!(!seen.contains("Zq8vN2xLr5TfW9pK"), "{seen}");
+}
+
+#[test]
+fn every_request_sent_is_told_with_what_it_used() {
+  let used = serde_json::json!({ "id": "resp-1", "model": "served-model", "choices": [{ "message": { "content": "feat: greet" } }],
+    "usage": { "prompt_tokens": 100, "completion_tokens": 9, "prompt_tokens_details": { "cached_tokens": 60 } } });
+  // A rejected attempt is retried, and each of the two is told apart.
+  let (url, _) = serve(vec![(429, r#"{"error":{"message":"try again in 1ms"}}"#.into()), (200, used.to_string())]);
+  let mut told = Vec::new();
+  generate_metered(&config(&url), "", DIFF, || false, |call| told.push(call)).unwrap();
+  let usage = ApiUsage { input: Some(100), cached: Some(60), output: Some(9), reasoning: None };
+  let answered = ApiCall::Answered { id: Some("resp-1".into()), model: Some("served-model".into()), usage };
+  assert_eq!(told, [ApiCall::Sent, ApiCall::Rejected, ApiCall::Sent, answered]);
+}
+
+#[test]
+fn a_request_without_reported_usage_is_unknown_not_zero() {
+  let (url, _) = serve(vec![answer("feat: greet")]);
+  let mut told = Vec::new();
+  generate_metered(&config(&url), "", DIFF, || false, |call| told.push(call)).unwrap();
+  assert_eq!(told, [ApiCall::Sent, ApiCall::Answered { id: None, model: None, usage: ApiUsage::default() }]);
+  // A server error leaves open whether a model ran, so nothing more is told.
+  let (url, _) = serve(vec![(500, "{}".into())]);
+  let mut told = Vec::new();
+  assert!(generate_metered(&config(&url), "", DIFF, || false, |call| told.push(call)).is_err());
+  assert_eq!(told, [ApiCall::Sent]);
 }

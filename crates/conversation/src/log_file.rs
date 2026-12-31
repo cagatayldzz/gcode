@@ -91,7 +91,10 @@ impl LogFile {
     let tail = self.tail.entry.as_ref();
     let replaced = tail.and_then(|entry| entry.key.as_ref()).and_then(|key| self.reading.places.get(key).copied());
     let added = tail.filter(|_| replaced.is_none());
-    self.reading.entries.iter().enumerate().map(move |(at, entry)| tail.filter(|_| replaced == Some(at)).unwrap_or(entry)).chain(added)
+    // A partly written total counts as unknown until the last line, or a later one, covers it.
+    let pending = self.tail.pending.as_ref().or_else(|| self.reading.pending.as_ref().filter(|_| self.tail.total.is_none()));
+    let read = self.reading.entries.iter().enumerate().map(move |(at, entry)| tail.filter(|_| replaced == Some(at)).unwrap_or(entry));
+    read.chain(added).chain(pending)
   }
 }
 

@@ -79,13 +79,18 @@ fn count(accounts: &[(ws_conversation::Agent, std::path::PathBuf)], data: &Path,
   own.extend(ws_conversation::load_all(&data.join("conversations")).iter().flat_map(|conversation| conversation.sessions().cloned()));
   let mut entries = ws_conversation::scan(accounts, since, cache);
   entries.extend(ws_conversation::scan_sessions(&crate::usage_window::own_homes(), since, cache, &own));
+  // The app's background requests are its own use too and are in no log.
+  ws_conversation::add_calls(&mut entries, &ws_conversation::Ledger::in_folder(data).calls(), since);
   let zone = jiff::tz::TimeZone::system();
   let mut figures = Figures { today: day_number(now, &zone).unwrap_or_default(), ..Figures::default() };
   let (mut sessions, mut models) = (HashSet::new(), BTreeMap::<String, u64>::new());
   for entry in &entries {
     let tokens = entry.tokens.total();
     figures.tokens += tokens;
-    sessions.insert(entry.session.as_str());
+    // A background request is no session.
+    if entry.helper.is_none() {
+      sessions.insert(entry.session.as_str());
+    }
     *models.entry(entry.model.clone()).or_default() += tokens;
     if let Some(day) = day_number(entry.at, &zone) {
       *figures.days.entry(day).or_default() += tokens;

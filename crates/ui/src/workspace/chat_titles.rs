@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::chat::Chat;
-use ws_conversation::{Start, ISSUE_ASK, PULL_REQUEST_ASK};
+use ws_conversation::{HelperRequest, Ledger, Purpose, Start, ISSUE_ASK, PULL_REQUEST_ASK};
 
 /// What is asked, in front of the message.
 const ASK: &str = "Write a title of at most six words for a conversation that begins with the message below. Use the language of the \
@@ -44,9 +44,8 @@ impl Workspace {
     }
     let asked: String = message.chars().take(MESSAGE_LIMIT).collect();
     let question = format!("{ASK}\n\n<message>\n{asked}\n</message>");
-    let Some(arguments) = ws_conversation::provider(&assistant.id).and_then(|provider| provider.question_arguments(&question, SYSTEM)) else {
-      return;
-    };
+    let Some(provider) = ws_conversation::provider(&assistant.id) else { return };
+    let Some(arguments) = provider.question_arguments(&question, SYSTEM) else { return };
     let program = Start::login_shell(&assistant.program, &arguments);
     let launch = Launch { project, kind: ProcessKind::Agent };
     let (Some((program, words)), mut environment) = self.launch_parts(Some(program), &launch, cx) else { return };
@@ -56,12 +55,24 @@ impl Workspace {
       let Some(account) = agents.account(account) else { return };
       environment.push((commands.variable.clone(), account.folder().to_string_lossy().into_owned()));
     }
+    let (agent, conversation) = (assistant.id.clone(), chat.read(cx).conversation.id.to_string());
     let work = cx.background_executor().spawn(async move {
       let invocation = environment.into_iter().fold(
         ws_process::Invocation::new(program).args(words).current_dir(folder).timeout(PATIENCE).label("Name a conversation"),
         |invocation, (name, value)| invocation.env(name, value),
       );
-      ws_process::run(&invocation, None).ok().filter(|output| output.success).and_then(|output| title_in(&output.stdout))
+      // Written down before the run, so that a title that never arrives stays in the accounting.
+      let call = Ledger::in_folder(&ws_storage::data_dir()).start(HelperRequest {
+        purpose: Purpose::Title,
+        agent: &agent,
+        account: account.as_deref(),
+        model: provider.default_writing_model().unwrap_or_default(),
+        conversation: Some(&conversation),
+      });
+      let output = ws_process::run(&invocation, None).ok()?;
+      let reply = provider.reply(&output.stdout);
+      call.finish(&reply);
+      (output.success && !reply.failed).then(|| title_in(&reply.text))?
     });
     let chat = chat.clone();
     cx.spawn(async move |this, cx| {

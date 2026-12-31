@@ -25,7 +25,7 @@ use std::{
   rc::Rc,
   sync::{Arc, Mutex},
 };
-use ws_conversation::{Agent, Cache, Entry, Report, Sum, Usage, PROVIDERS};
+use ws_conversation::{Agent, Cache, Entry, Ledger, Purpose, Report, Sum, Usage, PROVIDERS};
 
 /// The longest period that can be chosen; the logs are read once for it, so that choosing another is instant.
 pub(crate) const DAYS: [usize; 4] = [1, 7, 30, 90];
@@ -128,7 +128,10 @@ impl UsageView {
     let since = now().saturating_sub(DAYS[DAYS.len() - 1] as u64 * 86_400);
     let work = cx.background_executor().spawn(async move {
       let mut cache = logs.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-      ws_conversation::scan(&homes, since, &mut cache)
+      let mut entries = ws_conversation::scan(&homes, since, &mut cache);
+      // Background requests keep no log; the app's own record of them completes the totals.
+      ws_conversation::add_calls(&mut entries, &Ledger::in_folder(&ws_storage::data_dir()).calls(), since);
+      entries
     });
     self._reading = cx.spawn(async move |this, cx| {
       let entries = work.await;
@@ -151,7 +154,9 @@ impl UsageView {
     // The colors follow the order of the adapters and repeat when there are more.
     let colors = [cx.theme().primary, cx.theme().success, cx.theme().warning, cx.theme().info];
     let color = colors[PROVIDERS.iter().position(|provider| provider.id() == agent.0).unwrap_or(0) % colors.len()];
-    let fallback = || (SharedString::from(agent.0), SharedString::from("icons/sparkles.svg"));
+    // The commit message service is no assistant and has its own name.
+    let other = if agent.0 == "api" { tr("usageWindowCommitService") } else { agent.0 };
+    let fallback = || (SharedString::from(other), SharedString::from("icons/sparkles.svg"));
     let (name, icon) =
       self.assistants.iter().find(|assistant| assistant.agent == agent).map_or_else(fallback, |found| (found.name.clone(), found.icon.clone()));
     (name, icon, color)
@@ -332,12 +337,33 @@ impl UsageView {
     if total.unpriced > 0 {
       note.push_str(&trf("usageWindowTokensModels", &[&short(total.unpriced)]));
     }
+    if total.unknown > 0 {
+      note.push_str(&trf("usageWindowUnknownUsage", &[&total.unknown]));
+    }
+    // What the app asked for by itself, by purpose, so that none of it goes unnoticed inside the totals.
+    let background = report.calls.iter().map(|(purpose, calls)| {
+      let name = match purpose {
+        Purpose::Title => tr("usageWindowTitles"),
+        Purpose::CommitMessage => tr("usageWindowCommitMessages"),
+        Purpose::Automation => tr("usageWindowAutomations"),
+      };
+      let mut told = trf("usageWindowCalls", &[&name, &calls.made, &short(calls.tokens)]);
+      if calls.unknown > 0 {
+        told.push_str(&trf("usageWindowCallsUnknown", &[&calls.unknown]));
+      }
+      div().child(told)
+    });
+    let background = (!report.calls.is_empty()).then(|| {
+      let head = div().font_weight(FontWeight::SEMIBOLD).child(tr("usageWindowBackgroundCalls"));
+      v_flex().id("usage-background").test_support().gap_1().child(head).children(background)
+    });
     v_flex()
       .gap_4()
       .child(stats)
       .child(self.chart(&self.report, money_page, cx))
       .child(self.kinds(cx))
       .child(self.table(cx))
+      .children(background)
       .child(div().text_size(FONT_SIZE_SM).text_color(muted).child(note))
       .into_any_element()
   }
@@ -479,8 +505,15 @@ impl UsageView {
         })
         .collect()
     } else {
-      let mut models: Vec<(SharedString, Option<Agent>, Sum)> =
-        report.models.iter().map(|((agent, model), sum)| (SharedString::from(model.clone()), Some(*agent), sum.clone())).collect();
+      let mut models: Vec<(SharedString, Option<Agent>, Sum)> = report
+        .models
+        .iter()
+        .map(|((agent, model), sum)| {
+          // Some programs do not say which model answered a background request.
+          let name = if model.is_empty() { SharedString::from(tr("usageWindowModelUnknown")) } else { SharedString::from(model.clone()) };
+          (name, Some(*agent), sum.clone())
+        })
+        .collect();
       models.sort_by(|first, second| weight(&second.2).total_cmp(&weight(&first.2)));
       models
     };

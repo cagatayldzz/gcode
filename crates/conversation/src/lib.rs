@@ -10,6 +10,7 @@ mod issue_sync;
 // The first message of a conversation about an issue or a pull request.
 mod item_task;
 mod items;
+mod ledger;
 mod log_file;
 mod observer;
 mod process;
@@ -33,13 +34,14 @@ pub use database::rows_read;
 pub use draft::{load_drafts, save_draft, TaskContext, ThreadDraft};
 pub use edits::{EditLocks, Turn};
 pub use history::{
-  claude_entries, codex_entries, cost, parse_time, period_report, period_start, report, scan, scan_homes, scan_sessions, Agent, Cache, Cost, Entry,
-  Line, Reading, Report, Sum, Tokens,
+  claude_entries, codex_entries, cost, parse_time, period_report, period_start, report, scan, scan_homes, scan_sessions, Agent, Cache, Calls, Cost,
+  Entry, Line, Reading, Report, Sum, Tokens,
 };
 pub use issue_check::IssueCheck;
 pub use issue_sync::{IssueFollowUp, IssueOutcome, IssueRetry, IssueSync, ISSUE_RETRY_DELAYS};
 pub use item_task::item_task;
 pub use items::Items;
+pub use ledger::{add_calls, Call, Helper, Ledger, Observation, Open, Purpose, Reply, Request as HelperRequest, KEPT_CALLS};
 pub use observer::{Changes, Observer};
 pub use process::{Handoff, Process, Relayed, Start};
 pub use protocol::{

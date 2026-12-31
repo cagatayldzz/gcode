@@ -210,7 +210,7 @@ fn a_reply_repeated_in_another_account_stays_counted_once_as_the_logs_grow() {
 /// A reply of one token at this time.
 fn reply_at(at: u64) -> Entry {
   let tokens = Tokens { input: 1, ..Tokens::default() };
-  Entry { at, agent: Agent("claude"), model: "unknown".into(), session: "session".into(), tokens, key: None }
+  Entry { at, agent: Agent("claude"), model: "unknown".into(), session: "session".into(), tokens, key: None, incomplete: false, helper: None }
 }
 
 /// One day is the last 24 hours; a longer period starts at midnight of its first day, so that it holds whole calendar days.

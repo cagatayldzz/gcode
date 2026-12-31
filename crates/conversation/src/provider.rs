@@ -5,7 +5,7 @@ mod app_server;
 mod app_server_protocol;
 mod stream_json;
 
-use crate::{Event, Line, Reading, Request, Usage};
+use crate::{Event, Line, Reading, Reply, Request, Usage};
 use serde::{Deserialize, Serialize};
 use std::{
   ffi::OsString,
@@ -164,6 +164,12 @@ pub trait Provider: Sync {
   /// What is written to the input of a program started with [`Self::writing_arguments`].
   fn writing_input(&self, _system: &str, request: &str) -> String {
     request.to_string()
+  }
+
+  /// Takes apart what a program started with [`Self::question_arguments`] or [`Self::writing_arguments`] printed. Output in
+  /// another form is all words, with unknown usage.
+  fn reply(&self, output: &str) -> Reply {
+    Reply::plain(output)
   }
 
   /// Whether the program loads the project's own file of tool servers; one that does not is given the allowed ones of it.

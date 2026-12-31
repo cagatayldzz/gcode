@@ -3,7 +3,7 @@
 use super::{account_folder, usable_only, Found, Logs, Opening, Protocol, Provider};
 use crate::{
   allow_always_line, allow_line, answers_line, deny_line, history::claude_line, initialize_line, interrupt_line, is_heartbeat, parse, proceed_line,
-  read_claude, reread_line, user_line, Event, Request, Usage, CLAUDE_ARGUMENTS,
+  read_claude, reread_line, user_line, Event, Observation, Reply, Request, Usage, CLAUDE_ARGUMENTS,
 };
 use serde::Deserialize;
 use serde_json::Value;
@@ -21,6 +21,21 @@ const SESSION_LOST: &str = "No conversation found with session ID";
 
 /// The assistant.
 pub(super) struct StreamJson;
+
+/// Reads the counts of one model from the result of a one-off request, by the names that result uses for them.
+fn observation(model: &str, usage: &Value, names: [&str; 6]) -> Observation {
+  let [input, output, written, read, long, thinking] = names.map(|name| usage.pointer(name).and_then(Value::as_u64));
+  Observation {
+    model: model.to_string(),
+    input: input.unwrap_or(0),
+    output: output.unwrap_or(0),
+    cache_write: written.unwrap_or(0),
+    cache_read: read.unwrap_or(0),
+    cache_write_long: long.unwrap_or(0),
+    thinking: thinking.unwrap_or(0),
+    incomplete: input.is_none() || output.is_none(),
+  }
+}
 
 /// Its JSON line protocol, which `protocol.rs` reads and writes.
 #[derive(Debug)]
@@ -139,8 +154,9 @@ impl Provider for StreamJson {
   fn question_arguments(&self, question: &str, system: &str) -> Option<Vec<String>> {
     // The small model answers quickly and costs little. The question stands right after `-p`: `--tools` takes every word that
     // follows it. No tool servers either; the settings stay, since a sign-in may depend on them (a proxy or an API key helper).
-    let words = ["-p", question, "--model", "haiku", "--no-session-persistence", "--system-prompt", system, "--strict-mcp-config", "--tools", ""];
-    Some(words.map(str::to_owned).to_vec())
+    // The answer comes as JSON, which also says what the request used.
+    let words = ["-p", question, "--model", "haiku", "--no-session-persistence", "--output-format", "json", "--system-prompt", system];
+    Some(words.into_iter().chain(["--strict-mcp-config", "--tools", ""]).map(str::to_owned).collect())
   }
 
   fn default_writing_model(&self) -> Option<&'static str> {
@@ -151,8 +167,46 @@ impl Provider for StreamJson {
   fn writing_arguments(&self, system: &str, model: Option<&str>) -> Option<Vec<String>> {
     // The same limits as a question; the request comes on the input, since a diff is too long for an argument.
     let model = model.or(self.default_writing_model())?;
-    let words = ["-p", "--model", model, "--no-session-persistence", "--system-prompt", system, "--strict-mcp-config", "--tools", ""];
-    Some(words.map(str::to_owned).to_vec())
+    let words = ["-p", "--model", model, "--no-session-persistence", "--output-format", "json", "--system-prompt", system];
+    Some(words.into_iter().chain(["--strict-mcp-config", "--tools", ""]).map(str::to_owned).collect())
+  }
+
+  fn reply(&self, output: &str) -> Reply {
+    let result = output
+      .lines()
+      .rev()
+      .find_map(|line| serde_json::from_str::<Value>(line).ok().filter(|value| value.get("type").and_then(Value::as_str) == Some("result")));
+    let Some(result) = result else { return Reply::plain(output) };
+    let failed = result.get("is_error").and_then(Value::as_bool).unwrap_or(false);
+    // The count per model names the models in full; the plain count stands in when it is missing.
+    let models = result.get("modelUsage").and_then(Value::as_object).filter(|models| !models.is_empty());
+    let mut used: Vec<Observation> = match models {
+      Some(models) => models
+        .iter()
+        .map(|(model, usage)| {
+          let names = ["/inputTokens", "/outputTokens", "/cacheCreationInputTokens", "/cacheReadInputTokens"];
+          let [input, output, written, read] = names;
+          observation(model, usage, [input, output, written, read, "/cacheCreationEphemeral1hInputTokens", "/thinkingTokens"])
+        })
+        .collect(),
+      None => result
+        .get("usage")
+        .map(|usage| {
+          let names = ["/input_tokens", "/output_tokens", "/cache_creation_input_tokens", "/cache_read_input_tokens"];
+          let [input, output, written, read] = names;
+          let long = "/cache_creation/ephemeral_1h_input_tokens";
+          observation("", usage, [input, output, written, read, long, "/output_tokens_details/thinking_tokens"])
+        })
+        .into_iter()
+        .collect(),
+    };
+    // A failed request that counts nothing may have failed before the count was made.
+    if failed && used.iter().all(|used| used.input + used.output + used.cache_write + used.cache_read == 0) {
+      used.clear();
+    }
+    let text = result.get("result").and_then(Value::as_str).unwrap_or_default().to_string();
+    let request = result.get("session_id").and_then(Value::as_str).map(str::to_owned);
+    Reply { text, failed, request, used }
   }
 
   fn reads_project_servers(&self) -> bool {

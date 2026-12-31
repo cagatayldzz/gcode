@@ -97,6 +97,7 @@ and you can enter the secrets again.
 | `r2-download` | no | a backup fetched from the bucket to be restored; removed when its review is closed or its restore ends |
 | `retired_sessions.json` | no | which session logs of this machine belonged to deleted conversations |
 | `profile_usage.json` | no | the figures of the Profile page, counted again from the logs |
+| `helper_calls.jsonl` | no | what this machine's background model requests used |
 | `agent-accounts/` | no | sign-ins of coding agents on this machine |
 
 A test compares this table with the files a backup carries and the exclusion list, so a new file cannot be added to one and forgotten in the other.

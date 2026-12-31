@@ -52,7 +52,7 @@ const SECRETS_FILE: &str = "secrets.json";
 
 /// Entries of the data folder that a backup leaves out on purpose, with the reason. A new file must be listed here or be carried by
 /// a section, which a test checks.
-pub const EXCLUDED: [(&str, &str); 21] = [
+pub const EXCLUDED: [(&str, &str); 22] = [
   ("index", "a cache that is rebuilt"),
   ("agent-accounts", "sign-ins of coding agents on this machine"),
   ("logs", "crash reports of this machine"),
@@ -73,6 +73,7 @@ pub const EXCLUDED: [(&str, &str); 21] = [
   ("r2.json", "the bucket this machine copies its backups to"),
   ("retired_sessions.json", "which session logs of this machine belonged to deleted conversations"),
   ("profile_usage.json", "the figures of the Profile page, counted again from the logs"),
+  ("helper_calls.jsonl", "what this machine's background model requests used"),
   ("r2-download", "a backup fetched from the bucket to be restored"),
 ];
 

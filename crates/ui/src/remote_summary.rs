@@ -99,7 +99,11 @@ pub(crate) fn usage(profile: Option<&str>, days: u32, cx: &mut App) -> Result<Jo
       let mut cache = logs.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
       ws_conversation::scan_homes(&folders, since, &mut cache)
     };
-    let report = ws_conversation::period_report(&scanned.concat(), days_shown, to, &zone);
+    // The app's background requests keep no log; its own record adds them, as on the desktop's page.
+    let calls = ws_conversation::Ledger::in_folder(&ws_storage::data_dir()).calls();
+    let mut all = scanned.concat();
+    ws_conversation::add_calls(&mut all, &calls, since);
+    let report = ws_conversation::period_report(&all, days_shown, to, &zone);
     let assistants = report.agents.iter().map(|(agent, sum)| {
       let named = accounts.iter().find(|((of, _), _)| of == agent).map(|(_, account)| account.assistant.clone());
       AssistantTotals { name: named.unwrap_or_else(|| agent.0.to_string()), totals: Totals::from(sum) }
@@ -109,7 +113,10 @@ pub(crate) fn usage(profile: Option<&str>, days: u32, cx: &mut App) -> Result<Jo
       let of = |home: &&(ws_conversation::Agent, Option<String>, PathBuf)| home.0 == agent && home.1 == id;
       // Without the folder there are no logs to add up, which is not the same as nothing used.
       account.totals = homes.iter().position(|home| of(&home) && home.2.is_dir()).map(|at| {
-        let own = ws_conversation::period_report(&scanned[at], days_shown, to, &zone);
+        let mut entries = scanned[at].clone();
+        let mine: Vec<_> = calls.iter().filter(|call| call.agent == agent.0 && call.account == id).cloned().collect();
+        ws_conversation::add_calls(&mut entries, &mine, since);
+        let own = ws_conversation::period_report(&entries, days_shown, to, &zone);
         Totals::from(&own.total)
       });
       account

@@ -93,6 +93,32 @@ impl Budget {
   }
 }
 
+/// What one request to the chat API used, as its answer says. A count the service leaves out is unknown, not zero.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ApiUsage {
+  pub input: Option<u64>,
+  /// A part of `input`.
+  pub cached: Option<u64>,
+  pub output: Option<u64>,
+  /// A part of `output`.
+  pub reasoning: Option<u64>,
+}
+
+/// What a caller is told about each request that goes to the chat API, so that none is missing from its accounting.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ApiCall {
+  /// A prompt is about to be sent. Without an answer later, what it used is unknown.
+  Sent,
+  Answered {
+    /// The service's own name for the response.
+    id: Option<String>,
+    model: Option<String>,
+    usage: ApiUsage,
+  },
+  /// The service turned the request away before running it, so it used nothing.
+  Rejected,
+}
+
 /// Why a request failed, and whether the service said when to try again.
 struct Failure {
   message: String,
@@ -130,13 +156,20 @@ pub(crate) fn asked_wait(header: Option<&str>, detail: &str) -> Option<Duration>
 
 /// One request to the chat API; the answer's text. A request the service turns away for a moment is sent again after the time it asks
 /// for (a little longer each time when it names none), so a busy minute does not end in an error.
-fn complete(config: &Config, system: &str, user: &str, budget: &mut Budget, cancelled: &impl Fn() -> bool) -> Result<String, String> {
+fn complete(
+  config: &Config,
+  system: &str,
+  user: &str,
+  budget: &mut Budget,
+  cancelled: &impl Fn() -> bool,
+  meter: &mut dyn FnMut(ApiCall),
+) -> Result<String, String> {
   let mut attempt = 0;
   loop {
     // Check cancellation before retrying and give it priority over a late result.
     check_cancelled(cancelled)?;
     attempt += 1;
-    match complete_once(config, system, user, budget, cancelled) {
+    match complete_once(config, system, user, budget, cancelled, meter) {
       Ok(text) => {
         check_cancelled(cancelled)?;
         return Ok(text);
@@ -155,11 +188,18 @@ fn complete(config: &Config, system: &str, user: &str, budget: &mut Budget, canc
 }
 
 /// Time one provider attempt and log its status and text lengths.
-fn complete_once(config: &Config, system: &str, user: &str, budget: &mut Budget, cancelled: &impl Fn() -> bool) -> Result<String, Failure> {
+fn complete_once(
+  config: &Config,
+  system: &str,
+  user: &str,
+  budget: &mut Budget,
+  cancelled: &impl Fn() -> bool,
+  meter: &mut dyn FnMut(ApiCall),
+) -> Result<String, Failure> {
   ws_activity::timed(
     "http",
     || format!("POST {} model={} prompt={} chars", endpoint(config), config.model, system.len() + user.len()),
-    || complete_untimed(config, system, user, budget, cancelled),
+    || complete_untimed(config, system, user, budget, cancelled, meter),
     |result| match result {
       Ok(text) => format!("ok, answer {} chars", text.len()),
       Err(error) => format!("failed: {}", error.message),
@@ -168,7 +208,14 @@ fn complete_once(config: &Config, system: &str, user: &str, budget: &mut Budget,
 }
 
 /// Send the request, decode the provider's answer, and report retry timing for transient failures.
-fn complete_untimed(config: &Config, system: &str, user: &str, budget: &mut Budget, cancelled: &impl Fn() -> bool) -> Result<String, Failure> {
+fn complete_untimed(
+  config: &Config,
+  system: &str,
+  user: &str,
+  budget: &mut Budget,
+  cancelled: &impl Fn() -> bool,
+  meter: &mut dyn FnMut(ApiCall),
+) -> Result<String, Failure> {
   let agent = ws_hosting::transport::agent(Duration::from_secs(90));
   let body = json!({
     "model": config.model,
@@ -180,15 +227,39 @@ fn complete_untimed(config: &Config, system: &str, user: &str, budget: &mut Budg
   }
   // The diff and the key go only over https (or to this computer), and a redirect never carries them to another host.
   // A retry or same-origin redirect consumes another request from the same job budget.
+  // A redirect repeats the prompt to the same service; it is still one request to the model.
+  let mut sent = false;
   let mut response = ws_hosting::transport::send_with_budget(&agent, "POST", &endpoint(config), &headers, Some(&body), |has_prompt| {
     check_cancelled(cancelled)?;
-    budget.charge(if has_prompt { system.len() + user.len() } else { 0 })
+    budget.charge(if has_prompt { system.len() + user.len() } else { 0 })?;
+    if has_prompt && !sent {
+      sent = true;
+      meter(ApiCall::Sent);
+    }
+    Ok(())
   })
   .map_err(|error| Failure::plain(format!("Could not reach the commit message service: {error}")))?;
   let status = response.status().as_u16();
   let retry_after = response.headers().get("retry-after").and_then(|value| value.to_str().ok()).map(str::to_owned);
   let text = response.body_mut().read_to_string().map_err(|error| Failure::plain(format!("Could not read the answer: {error}")))?;
   let value: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+  // A client error says that no model ran; a server error leaves that open.
+  if (400..500).contains(&status) {
+    meter(ApiCall::Rejected);
+  }
+  if status == 200 {
+    let count = |path: &str| value.pointer(path).and_then(Value::as_u64);
+    meter(ApiCall::Answered {
+      id: value["id"].as_str().map(str::to_owned),
+      model: value["model"].as_str().map(str::to_owned),
+      usage: ApiUsage {
+        input: count("/usage/prompt_tokens"),
+        cached: count("/usage/prompt_tokens_details/cached_tokens"),
+        output: count("/usage/completion_tokens"),
+        reasoning: count("/usage/completion_tokens_details/reasoning_tokens"),
+      },
+    });
+  }
   if status != 200 {
     let detail = value["error"]["message"].as_str().unwrap_or("");
     let wait = matches!(status, 429 | 502 | 503 | 504).then(|| asked_wait(retry_after.as_deref(), detail).unwrap_or_default());
@@ -218,6 +289,17 @@ pub fn generate(config: &Config, instructions: &str, diff: &str) -> Result<Messa
 /// Generate a message with cooperative cancellation and report whether any prompt content was omitted.
 /// An in-flight blocking HTTP call ends on its response or transport timeout.
 pub fn generate_with_status(config: &Config, instructions: &str, diff: &str, cancelled: impl Fn() -> bool) -> Result<(Message, bool), String> {
+  generate_metered(config, instructions, diff, cancelled, |_| {})
+}
+
+/// Like [`generate_with_status`], and tells `meter` about every request sent, its retries included.
+pub fn generate_metered(
+  config: &Config,
+  instructions: &str,
+  diff: &str,
+  cancelled: impl Fn() -> bool,
+  mut meter: impl FnMut(ApiCall),
+) -> Result<(Message, bool), String> {
   check_cancelled(&cancelled)?;
   if config.needs_api_key() && !diff.trim().is_empty() {
     return Err("Add your API key in the commit message settings first.".into());
@@ -226,7 +308,7 @@ pub fn generate_with_status(config: &Config, instructions: &str, diff: &str, can
   ws_hosting::transport::check_endpoint(&endpoint(config)).map_err(|error| format!("The commit message service address is not allowed. {error}"))?;
   // Every request of one job, retries included, is charged to the same budget.
   let mut budget = Budget { requests: REQUEST_LIMIT, bytes: INPUT_LIMIT };
-  write_message(config, instructions, diff, &cancelled, |system, user| complete(config, system, user, &mut budget, &cancelled))
+  write_message(config, instructions, diff, &cancelled, |system, user| complete(config, system, user, &mut budget, &cancelled, &mut meter))
 }
 
 /// Like [`generate_with_status`], but every request goes to `ask`, which gets the rules and the request and returns the answer of

@@ -1,7 +1,7 @@
 //! What the assistants have used, read from the session logs they keep on this computer: tokens per reply, and what they would cost
 //! at list prices. Nothing is sent anywhere, and no message text is kept.
 
-use crate::{log_file::LogFile, provider};
+use crate::{log_file::LogFile, provider, Helper, Purpose};
 use serde::Deserialize;
 use serde_json::Value;
 use std::{
@@ -58,6 +58,10 @@ pub struct Entry {
   pub tokens: Tokens,
   /// What names this reply in every log that repeats it, so that a resumed session is not counted twice.
   pub key: Option<String>,
+  /// The record left out part of its usage, so `tokens` is only what is known and never a verified total.
+  pub incomplete: bool,
+  /// Set for a request the app made in the background, which comes from its own ledger rather than a session log.
+  pub helper: Option<Helper>,
 }
 
 /// One line of the price list. The `long_` prices apply to a prompt over `long_over` tokens.
@@ -168,8 +172,12 @@ pub struct Reading {
   pub(crate) places: HashMap<String, usize>,
   /// The model the latest turn named, for a program that does not name it with the count.
   model: String,
-  /// The latest running total, for a program that tells totals instead of replies.
-  total: [u64; 5],
+  /// The latest running total, for a program that tells totals instead of replies. A count never reported stays unknown.
+  total: [Option<u64>; 5],
+  /// The session the log names itself, which stays with it when the file is copied or renamed.
+  id: Option<String>,
+  /// A running total that could not be read in full and that no later one has covered yet.
+  pub(crate) pending: Option<Entry>,
 }
 
 /// What one line of a log says. It is kept apart from [`Reading`] so that a line still being written can be looked at
@@ -178,7 +186,9 @@ pub struct Reading {
 pub struct Line {
   pub(crate) entry: Option<Entry>,
   model: Option<String>,
-  total: Option<[u64; 5]>,
+  pub(crate) total: Option<[Option<u64>; 5]>,
+  id: Option<String>,
+  pub(crate) pending: Option<Entry>,
 }
 
 /// Taking lines in, one at a time, so that a log that grew is gone on with instead of read again.
@@ -188,11 +198,22 @@ impl Reading {
     if let Some(model) = line.model {
       self.model = model;
     }
+    // The first name is the log's own; a later one is history it took over from another session.
+    if self.id.is_none() {
+      self.id = line.id;
+    }
+    // A complete total grew by everything since the last complete one, so it covers any that was only partly written.
     if let Some(total) = line.total {
       self.total = total;
+      self.pending = None;
+    }
+    if line.pending.is_some() {
+      self.pending = line.pending;
     }
     let Some(entry) = line.entry else { return };
     match entry.key.as_ref().and_then(|key| self.places.get(key).copied()) {
+      // A line that says less than the one already read does not take its place.
+      Some(at) if entry.incomplete && !self.entries[at].incomplete => {}
       Some(at) => self.entries[at] = entry,
       None => {
         if let Some(key) = &entry.key {
@@ -211,6 +232,7 @@ fn entries(lines: impl Iterator<Item = String>, session: &str, read: fn(&str, &s
     let line = read(&line, session, &reading);
     reading.apply(line);
   }
+  reading.entries.extend(reading.pending);
   reading.entries
 }
 
@@ -229,6 +251,8 @@ pub(crate) fn claude_line(line: &str, _session: &str, _before: &Reading) -> Line
   let Some(usage) = row.pointer("/message/usage") else { return Line::default() };
   let text = |path: &str| row.pointer(path).and_then(Value::as_str);
   let (Some(model), Some(at)) = (text("/message/model"), text("/timestamp").and_then(parse_time)) else { return Line::default() };
+  // Every reply reports both of these; without one of them the rest is not the whole usage.
+  let incomplete = ["/input_tokens", "/output_tokens"].iter().any(|path| usage.pointer(path).and_then(Value::as_u64).is_none());
   let tokens = Tokens {
     input: count(usage, "/input_tokens"),
     cache_write: count(usage, "/cache_creation_input_tokens"),
@@ -238,11 +262,16 @@ pub(crate) fn claude_line(line: &str, _session: &str, _before: &Reading) -> Line
     thinking: count(usage, "/output_tokens_details/thinking_tokens"),
   };
   // A message the program wrote itself names no model and used nothing.
-  if tokens.total() == 0 {
+  if tokens.total() == 0 && !incomplete {
     return Line::default();
   }
-  let key = text("/message/id").map(|id| format!("{id}/{}", text("/requestId").unwrap_or_default()));
-  let entry = Entry { at, agent: Agent("claude"), model: model.into(), session: text("/sessionId").unwrap_or_default().into(), tokens, key };
+  // The message names a reply; a record without it is still known by the request that made it.
+  let key = match (text("/message/id"), text("/requestId")) {
+    (Some(id), request) => Some(format!("{id}/{}", request.unwrap_or_default())),
+    (None, request) => request.map(|request| format!("/{request}")),
+  };
+  let session = text("/sessionId").unwrap_or_default().into();
+  let entry = Entry { at, agent: Agent("claude"), model: model.into(), session, tokens, key, incomplete, helper: None };
   Line { entry: Some(entry), ..Line::default() }
 }
 
@@ -253,28 +282,50 @@ pub fn codex_entries(lines: impl Iterator<Item = String>, session: &str) -> Vec<
 
 /// One line of a Codex log, read against the model and the total before it.
 pub(crate) fn codex_line(line: &str, session: &str, before: &Reading) -> Line {
-  if !line.contains("token_count") && !line.contains("turn_context") {
+  if !line.contains("token_count") && !line.contains("turn_context") && !line.contains("session_meta") {
     return Line::default();
   }
   let Ok(row) = serde_json::from_str::<Value>(line) else { return Line::default() };
-  let kind = row.pointer("/type").and_then(Value::as_str);
-  if kind == Some("turn_context") {
-    let model = row.pointer("/payload/model").and_then(Value::as_str).map(str::to_owned);
-    return Line { model, ..Line::default() };
+  let text = |path: &str| row.pointer(path).and_then(Value::as_str);
+  match text("/type") {
+    Some("turn_context") => return Line { model: text("/payload/model").map(str::to_owned), ..Line::default() },
+    Some("session_meta") => return Line { id: text("/payload/id").or_else(|| text("/payload/session_id")).map(str::to_owned), ..Line::default() },
+    _ => {}
   }
   let Some(total) = row.pointer("/payload/info/total_token_usage") else { return Line::default() };
-  let Some(at) = row.pointer("/timestamp").and_then(Value::as_str).and_then(parse_time) else { return Line::default() };
+  let Some((stamp, at)) = text("/timestamp").and_then(|stamp| Some((stamp, parse_time(stamp)?))) else { return Line::default() };
   let now = ["/input_tokens", "/cached_input_tokens", "/cache_write_input_tokens", "/output_tokens", "/reasoning_output_tokens"]
-    .map(|path| count(total, path));
+    .map(|path| total.pointer(path).and_then(Value::as_u64));
+  // A copied or rotated log repeats its records word for word, so the session, time and totals name one in any home.
+  let id = before.id.as_deref().unwrap_or(session);
+  let entry = |tokens: Tokens, key: String, incomplete: bool| Entry {
+    at,
+    agent: Agent("codex"),
+    model: before.model.clone(),
+    session: session.into(),
+    tokens,
+    key: Some(key),
+    incomplete,
+    helper: None,
+  };
+  // An omitted count is unknown, not zero: taking it for zero would look like a reset and count the session again. The last
+  // complete total stays the one to measure from, so the next complete record counts exactly what this one left out.
+  let required = |index: usize| index == 0 || index == 3 || before.total[index].is_some();
+  if (0..now.len()).any(|index| required(index) && now[index].is_none()) {
+    let pending = entry(Tokens::default(), format!("codex/{id}/{stamp}/partial"), true);
+    return Line { pending: Some(pending), ..Line::default() };
+  }
   // A total that went down starts over.
-  let from = if now.iter().zip(before.total).any(|(now, before)| *now < before) { [0; 5] } else { before.total };
-  let [input, cached, written, output, thinking] = std::array::from_fn(|index| now[index] - from[index]);
+  let reset = now.iter().zip(before.total).any(|(now, before)| now.zip(before).is_some_and(|(now, before)| now < before));
+  let [input, cached, written, output, thinking] = std::array::from_fn(|index| {
+    let from = if reset { 0 } else { before.total[index].unwrap_or(0) };
+    now[index].unwrap_or(0).saturating_sub(from)
+  });
   // Codex counts what was cached inside the input.
   let tokens =
     Tokens { input: input.saturating_sub(cached + written), cache_write: written, cache_write_long: 0, cache_read: cached, output, thinking };
-  let entry =
-    (tokens.total() > 0).then(|| Entry { at, agent: Agent("codex"), model: before.model.clone(), session: session.into(), tokens, key: None });
-  Line { entry, model: None, total: Some(now) }
+  let entry = (tokens.total() > 0).then(|| entry(tokens, format!("codex/{id}/{stamp}/{now:?}"), false));
+  Line { entry, total: Some(now), ..Line::default() }
 }
 
 /// The logs already read, so that reading again only reads what was added to them.
@@ -332,13 +383,14 @@ pub fn scan_sessions(homes: &[(Agent, PathBuf)], since: u64, cache: &mut Cache, 
 
 /// The replies of the logs that `wanted` picks by their path.
 fn scan_logs(homes: &[(Agent, PathBuf)], since: u64, cache: &mut Cache, wanted: impl Fn(&Path) -> bool) -> Vec<Vec<Entry>> {
-  let mut scanned = Vec::new();
-  let mut counted = HashSet::new();
+  let mut scanned: Vec<Vec<Entry>> = Vec::new();
+  // Where the reply with a key was put: the home and the place in its list.
+  let mut counted: HashMap<String, (usize, usize)> = HashMap::new();
   let mut present = HashSet::new();
   for (agent, home) in homes {
     // Each home has its own list, also an empty one, so that the lists stay in step with the homes.
     scanned.push(Vec::new());
-    let Some(entries) = scanned.last_mut() else { continue };
+    let at_home = scanned.len() - 1;
     let Some(source) = provider(agent.0).and_then(|provider| provider.logs()) else { continue };
     let mut files = Vec::new();
     for folder in source.folders {
@@ -359,7 +411,19 @@ fn scan_logs(homes: &[(Agent, PathBuf)], since: u64, cache: &mut Cache, wanted: 
           }
         }
       }
-      entries.extend(log.entries().filter(|entry| entry.at >= since && entry.key.as_ref().is_none_or(|key| counted.insert(key.clone()))).cloned());
+      for entry in log.entries().filter(|entry| entry.at >= since) {
+        if let Some(key) = &entry.key {
+          if let Some((home, place)) = counted.get(key).copied() {
+            // A copy that says all of a reply stands in for one that only said part of it.
+            if scanned[home][place].incomplete && !entry.incomplete {
+              scanned[home][place] = entry.clone();
+            }
+            continue;
+          }
+          counted.insert(key.clone(), (at_home, scanned[at_home].len()));
+        }
+        scanned[at_home].push(entry.clone());
+      }
     }
   }
   // A log that was deleted or moved away is forgotten. One this scan only left out, by its age or session, is kept.
@@ -374,6 +438,8 @@ pub struct Sum {
   pub cost: Cost,
   /// The tokens of models without a price, which `cost` leaves out.
   pub unpriced: u64,
+  /// The replies and calls whose usage is not fully known, which makes the figures a lower bound.
+  pub unknown: u64,
   sessions: HashSet<String>,
 }
 
@@ -385,7 +451,11 @@ impl Sum {
       Some(cost) => self.cost.add(&cost),
       None => self.unpriced += entry.tokens.total(),
     }
-    self.sessions.insert(entry.session.clone());
+    self.unknown += u64::from(entry.incomplete);
+    // A background request keeps no session, so it is not counted as one.
+    if entry.helper.is_none() {
+      self.sessions.insert(entry.session.clone());
+    }
   }
 
   /// Takes another sum in.
@@ -393,6 +463,7 @@ impl Sum {
     self.tokens.add(&other.tokens);
     self.cost.add(&other.cost);
     self.unpriced += other.unpriced;
+    self.unknown += other.unknown;
     self.sessions.extend(other.sessions.iter().cloned());
   }
 
@@ -410,6 +481,17 @@ pub struct Report {
   pub models: BTreeMap<(Agent, String), Sum>,
   /// One per hour or day of the period, oldest first.
   pub buckets: Vec<BTreeMap<Agent, Sum>>,
+  /// The app's background requests by what they were for.
+  pub calls: BTreeMap<Purpose, Calls>,
+}
+
+/// How many background requests of one purpose were made, and what they used.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Calls {
+  pub made: u64,
+  /// Those that did not report their usage in full.
+  pub unknown: u64,
+  pub tokens: u64,
 }
 
 /// Adds up the replies that fall in one of `count` buckets; `bucket` says which, and leaves out those outside the period.
@@ -418,6 +500,17 @@ pub fn report(entries: &[Entry], count: usize, bucket: impl Fn(u64) -> Option<us
   for entry in entries {
     let Some(at) = bucket(entry.at).filter(|at| *at < count) else { continue };
     report.total.add(entry);
+    if let Some(helper) = entry.helper {
+      let calls = report.calls.entry(helper.purpose).or_default();
+      // A request answered by several models has an entry for each and is still one request.
+      calls.made += u64::from(helper.first);
+      calls.unknown += u64::from(entry.incomplete);
+      calls.tokens += entry.tokens.total();
+    }
+    // What used nothing that is known has no share to show.
+    if entry.tokens.total() == 0 {
+      continue;
+    }
     report.agents.entry(entry.agent).or_default().add(entry);
     report.models.entry((entry.agent, entry.model.clone())).or_default().add(entry);
     report.buckets[at].entry(entry.agent).or_default().add(entry);
