@@ -1,7 +1,7 @@
 //! Defines profile preferences and the defaults used when stored values are missing or invalid.
 
 use crate::DeletedAutomation;
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 use std::{
   collections::BTreeMap,
   io,
@@ -395,9 +395,16 @@ impl Preferences {
 
   /// Reads the settings; a missing or damaged file gives the defaults.
   pub fn load(path: &Path) -> Self {
-    let Some(root) = crate::read_document(path, &crate::PREFERENCES) else {
-      return Self::default();
-    };
+    Self::read(path).unwrap_or_default()
+  }
+
+  /// The settings saved at `path`, or `None` when there is no file that can be read.
+  pub(crate) fn read(path: &Path) -> Option<Self> {
+    crate::read_document(path, &crate::PREFERENCES).map(|root| Self::from_document(&root))
+  }
+
+  /// The settings a saved document holds; what it lacks has its default.
+  pub(crate) fn from_document(root: &Map<String, Value>) -> Self {
     let mut preferences = Self {
       theme: root.get("theme").and_then(Value::as_str).map(ThemeChoice::from_name).unwrap_or_default(),
       palette: root.get("palette").and_then(Value::as_str).map(PaletteChoice::from_name).unwrap_or_default(),
@@ -471,7 +478,12 @@ impl Preferences {
     // Another copy of the app may have deleted an automation since these settings were read.
     let mut current = self.clone();
     current.adopt_deleted_automations(path);
-    let value = json!({
+    crate::write_document(path, &crate::PREFERENCES, current.document())
+  }
+
+  /// The settings as they are written to the file.
+  pub(crate) fn document(&self) -> Value {
+    json!({
       "theme": self.theme.name(),
       "palette": self.palette.name(),
       "font": self.font.name(),
@@ -509,7 +521,7 @@ impl Preferences {
       "theme_colors": self.theme_colors,
       "sidebar_hidden": self.sidebar_hidden,
       "terminal_dock": self.terminal_dock.name(),
-      "agents": current.agents,
+      "agents": self.agents,
       "enabled_language_servers": self.enabled_language_servers,
       "offered_language_servers": self.offered_language_servers,
       "language_server_programs": self
@@ -517,8 +529,7 @@ impl Preferences {
         .iter()
         .map(|(family, program)| (family.clone(), Value::from(program.to_string_lossy().into_owned())))
         .collect::<serde_json::Map<_, _>>(),
-    });
-    crate::write_document(path, &crate::PREFERENCES, value)
+    })
   }
 }
 

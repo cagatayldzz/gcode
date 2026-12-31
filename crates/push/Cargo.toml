@@ -19,7 +19,7 @@ doctest = false
 [dependencies]
 base64 = "0.23.1"
 # Apple's push service speaks HTTP/2 only; only the sender uses this.
-reqwest = { version = "0.12.28", default-features = false, features = ["blocking", "http2", "rustls-tls-native-roots"] }
+reqwest = { version = "0.13.6", default-features = false, features = ["blocking", "http2", "rustls"] }
 ring = "0.17.14"
 serde = { version = "1", features = ["derive"] }
 serde_json.workspace = true

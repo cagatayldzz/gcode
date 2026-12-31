@@ -423,6 +423,11 @@ impl Workspace {
         cx.observe_in(&settings, window, |this, settings, window, cx| {
           this.announce_update(window, cx);
           this.report_rail_update(window, cx);
+          // Saved first: the save takes in what another running copy of the app changed, which is then applied below.
+          let saved = settings.update(cx, |model, _| model.file.save(&mut model.preferences));
+          if let Err(error) = saved {
+            crate::failures::save_failed(tr("constructTheSettings"), error, cx);
+          }
           let preferences = settings.read(cx).preferences.clone();
           // An account may have been added, removed or signed in while a new conversation is being written.
           if this.composer.is_some() {
@@ -437,9 +442,6 @@ impl Workspace {
             for editor in this.editor_panels() {
               editor.update(cx, |editor, cx| editor.keep_preview_when_disabled(cx));
             }
-          }
-          if let Err(error) = preferences.save(&settings.read(cx).profile.preferences_path()) {
-            crate::failures::save_failed(tr("constructTheSettings"), error, cx);
           }
           // The theme, colors, fonts, opacity, agents and their accounts are the same in every profile.
           crate::settings::share_across_profiles(&settings, cx);

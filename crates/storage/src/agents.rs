@@ -427,8 +427,15 @@ impl Automation {
 
   /// Ends the runs that were going before `since`, when the app started: nothing is left to report on them.
   pub fn interrupt_runs(&mut self, since: u64) -> bool {
+    self.interrupt_runs_except(since, |_| false)
+  }
+
+  /// Like `interrupt_runs`, but leaves alone the runs whose conversation is `alive`: a copy of the app that takes over the
+  /// schedule later must not end the runs it started itself before that.
+  pub fn interrupt_runs_except(&mut self, since: u64, alive: impl Fn(&str) -> bool) -> bool {
     let mut any = false;
-    for run in self.runs.iter_mut().filter(|run| run.outcome == RunOutcome::Running && run.started < since) {
+    let ended = self.runs.iter_mut().filter(|run| run.outcome == RunOutcome::Running && run.started < since);
+    for run in ended.filter(|run| !alive(&run.conversation)) {
       // Nobody saw it end, so no end is noted.
       run.outcome = RunOutcome::Failed("The app closed during the run.".into());
       any = true;

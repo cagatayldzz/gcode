@@ -38,8 +38,10 @@ mod terminal_layouts;
 mod theme_colors;
 mod workspace_export;
 // Versions and migrations of the persisted documents.
+mod scheduler_lock;
 mod schema;
 mod shapes;
+mod shared_preferences;
 mod tool_servers;
 mod trust;
 mod window;
@@ -92,12 +94,14 @@ pub use restore_points::{
   rollback as rollback_restore_point, undo as undo_restore, PointState, RestorePoint, KEPT_RESTORE_POINTS,
 };
 pub use retired_sessions::{retire_sessions, retired_sessions};
+pub use scheduler_lock::SchedulerLock;
 pub use schema::{
   document_version, migrate, migrate_document, read_document, stamped, write_document, Migration, Schema, ACCOUNTS, COMMIT, ENVIRONMENTS, EXTENSIONS,
   KEYBINDINGS, NOTIFICATIONS, PREFERENCES, PROFILES, PROJECTS, RECENT, SCHEMAS, SSH_PROFILES, TERMINAL_LAYOUTS, TRUST, VERSION_KEY, WINDOW,
 };
 pub use session_logs::{old_session_logs, remove_session_logs};
 pub use shapes::{carry_unknown, Shape};
+pub use shared_preferences::PreferencesFile;
 pub use ssh_profiles::{SshProfile, SshProfiles, DEFAULT_PORT};
 pub use templates::{create_from_template, Template, Templates, MAX_TEMPLATE_BYTES, MAX_TEMPLATE_FILES};
 pub use temporary_file::TemporaryFile;

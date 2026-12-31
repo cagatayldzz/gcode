@@ -15,7 +15,8 @@ state/
 ├── ui/                            window placement, recent items and terminal layouts
 ├── activity/                      notifications, usage figures and retired session references
 ├── recovery/                      JSON backups and corrupt copies, grouped by document path
-└── *.json                         model catalog, backup status and registered push devices
+├── *.json                         model catalog, backup status and registered push devices
+└── automations-<profile>.lock     held by the running copy of the app that starts scheduled automations
 conversations/, attachments/, drafts/, agent-accounts/, worktrees/
 relays/, runtime/, edits/, browser.sock, browser-dev.sock
 chrome/                             sockets of the Chrome extension's hosts and the `connected` marker
@@ -138,6 +139,11 @@ file; `ProjectIndex::open` uses the saved one while nothing changed, else walks 
 | `editor-recovery/<path-hash>.json` | Unsaved text, file path and original disk version | background checkpoints about every 500 ms while changes are pending, and before normal quit |
 
 `preferences.json` also keeps `enabled_language_servers` (the families whose server the user turned on; none by default), `offered_language_servers` (the families offered once) and `language_server_programs` (see editor) and `agent_environment`, the names of inherited credential-like variables that agent sessions may keep (see terminal). Also: `shell_integration`, `command_finished_notice` (announce a long terminal command that ended while the user was elsewhere; on by default), `favorite_commands`, `theme_colors` (changed colors as `light.text: "#rrggbb"`), `sidebar_hidden`, `terminal_dock` (`right`, `bottom` or `full`) and `experiments` (the names of the experimental features turned on in Settings → Experimental; none by default). It no longer keeps approvals of language servers: the `language_projects` list of older versions is moved into the trusted projects of `trust.json` at start, and emptied once that is saved.
+
+Copies of the app that run at the same time, such as a release and a development build, share these files. Each one looks at
+`preferences.json` every two seconds and merges what another wrote with what it changed itself (`PreferencesFile`); if both
+changed the same setting, the one saving later wins. Only the copy holding `state/automations-<profile>.lock` starts scheduled
+automations. The other documents are not merged: the last copy to save one wins.
 
 ## The config folder of a project
 

@@ -6,7 +6,7 @@ use gpui_kit::{component::resizable::ResizableState, *};
 use std::collections::HashMap;
 use ws_commitgen::Config;
 use ws_hosting::Accounts;
-use ws_storage::{Preferences, Profile, ProfileList};
+use ws_storage::{Preferences, PreferencesFile, Profile, ProfileList, SchedulerLock};
 
 /// The settings of one profile, shared by every window that shows it. Changing `preferences` and notifying makes each of those
 /// windows save them and redraw.
@@ -15,6 +15,12 @@ pub(crate) struct SettingsModel {
   pub profile: Profile,
   /// Read the current settings from the profile that owns the view.
   pub preferences: Preferences,
+  /// The settings file as last seen, against which this copy's changes are told apart from another's.
+  pub file: PreferencesFile,
+  /// Held while this copy of the app is the one that runs the profile's scheduled automations, with the time it was taken.
+  pub scheduler: Option<(SchedulerLock, u64)>,
+  /// Looks for settings written by another running copy of the app; ends with the model.
+  _watch: Task<()>,
   /// The commit message settings (`commit.json`) that commit message generation uses.
   pub commitgen: Config,
   /// The connected hosting accounts (`accounts.json`); their tokens are in the Keychain.
@@ -28,6 +34,9 @@ pub(crate) struct SettingsModel {
   /// The accounts whose permissions are being checked, by key.
   pub rechecking: Vec<String>,
 }
+
+/// How often the settings file is checked for changes made by another copy of the app.
+const SETTINGS_CHECK: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// Initial sidebar width before the user drags the divider.
 pub(crate) const SIDEBAR_WIDTH: Pixels = px(280.);
@@ -110,7 +119,7 @@ pub(crate) fn settings_for(profile: &Profile, cx: &mut App) -> Entity<SettingsMo
   if let Err(error) = ws_storage::migrate_language_approvals(&profile.preferences_path(), &profile.trust_path()) {
     crate::failures::report(trf("settingsMoveLanguageFailed", &[&error]), cx);
   }
-  let mut preferences = Preferences::load(&profile.preferences_path());
+  let (file, mut preferences) = PreferencesFile::open(profile.preferences_path());
   // The appearance and the agents are the same in every profile: a profile other than the default takes them from the default one,
   // which keeps them.
   if !profile.is_default() {
@@ -123,9 +132,23 @@ pub(crate) fn settings_for(profile: &Profile, cx: &mut App) -> Entity<SettingsMo
     preferences.adopt_appearance(&shared);
     preferences.agents.adopt_shared(&shared.agents);
   }
-  let model = cx.new(|_| SettingsModel {
+  let model = cx.new(|cx| SettingsModel {
     profile: profile.clone(),
     preferences,
+    file,
+    scheduler: None,
+    // A release and a development build may be open at once, so what one changes has to reach the other.
+    _watch: cx.spawn(async move |this, cx| loop {
+      cx.background_executor().timer(SETTINGS_CHECK).await;
+      let refreshed = this.update(cx, |model: &mut SettingsModel, cx| {
+        if model.file.refresh(&mut model.preferences) {
+          cx.notify();
+        }
+      });
+      if refreshed.is_err() {
+        return;
+      }
+    }),
     commitgen: if simulated { Config::default() } else { Config::load_or_import(&ws_hosting::KeychainStore::new(None)) },
     accounts: Accounts::load_in(&profile.accounts_path(), keychain_namespace),
     trust: ws_storage::Trust::load(&profile.trust_path()),

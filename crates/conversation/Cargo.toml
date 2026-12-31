@@ -23,6 +23,16 @@ jiff.workspace = true
 serde = { version = "1", features = ["derive"] }
 serde_json.workspace = true
 turso = { version = "=0.9.0-pre.10", default-features = false }
+# Not used directly: `turso` accepts newer pre-releases of its own crates, so they are
+# pinned with it to keep `cargo update` from mixing engine versions.
+turso_ast = { version = "=0.9.0-pre.10", default-features = false }
+turso_core = { version = "=0.9.0-pre.10", default-features = false }
+turso_ext = { version = "=0.9.0-pre.10", default-features = false }
+turso_macros = { version = "=0.9.0-pre.10", default-features = false }
+turso_parser = { version = "=0.9.0-pre.10", default-features = false }
+turso_sdk_kit = { version = "=0.9.0-pre.10", default-features = false }
+turso_sdk_kit_macros = { version = "=0.9.0-pre.10", default-features = false }
+turso_sqlite = { version = "=0.9.0-pre.10", default-features = false }
 
 # A relay and the app wait for each other's files. kqueue reports writes to a file that stays open, which FSEvents does not.
 [target.'cfg(target_os = "macos")'.dependencies]

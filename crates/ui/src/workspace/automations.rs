@@ -7,6 +7,7 @@ use crate::{
   assistants::{default_mode, enabled, named, unrestricted},
   automations_page::AutomationsPage,
   chat::Chat,
+  settings::SettingsModel,
   trust_gate::Permission,
 };
 use std::{
@@ -14,7 +15,7 @@ use std::{
   time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use ws_conversation::{Conversation, Limits};
-use ws_storage::Automation;
+use ws_storage::{Automation, SchedulerLock};
 
 /// The id of the extension in `extensions/automations` that switches this feature on.
 const EXTENSION: &str = "automations";
@@ -33,15 +34,34 @@ fn started_at() -> u64 {
   *STARTED.get_or_init(now)
 }
 
+/// Takes the right to run the schedule of the model's profile, unless another copy of the app holds it. Returns the time before
+/// which running runs have nobody left to report on them, or `None` when the other copy looks after the schedule.
+fn hold_schedule(model: &mut SettingsModel) -> Option<u64> {
+  if model.scheduler.is_none() {
+    // Taken at the first look, this is when the app started; taken over later, the previous holder's runs ended just now.
+    let first = started_at();
+    let since = if now().saturating_sub(first) < TICK.as_secs() { first } else { now() };
+    match SchedulerLock::try_take(&ws_storage::data_dir(), &model.profile.id) {
+      Ok(lock) => model.scheduler = lock.map(|lock| (lock, since)),
+      Err(error) => ws_activity::error("automations", || format!("the schedule could not be locked: {error}")),
+    }
+  }
+  model.scheduler.as_ref().map(|(_, since)| *since)
+}
+
 impl Workspace {
   /// Looks at the schedule every minute for as long as the window is open.
   pub(super) fn watch_automations(window: &mut Window, cx: &mut Context<Self>) -> Task<()> {
     // Noted before any window can start a run.
     started_at();
-    cx.spawn_in(window, async move |this, cx| loop {
-      cx.background_executor().timer(TICK).await;
-      if this.update_in(cx, |this, window, cx| this.run_due_automations(window, cx)).is_err() {
-        return;
+    cx.spawn_in(window, async move |this, cx| {
+      // Asked for at once, so that the copy of the app that was opened first is the one that runs the schedule.
+      let _ = this.update(cx, |this, cx| this.settings.update(cx, |model, _| hold_schedule(model)));
+      loop {
+        cx.background_executor().timer(TICK).await;
+        if this.update_in(cx, |this, window, cx| this.run_due_automations(window, cx)).is_err() {
+          return;
+        }
       }
     })
   }
@@ -53,7 +73,22 @@ impl Workspace {
       return;
     }
     let now = now();
-    let since = started_at();
+    // Only one running copy of the app starts them; the others only show what it does.
+    let Some(since) = self.settings.update(cx, |model, _| hold_schedule(model)) else { return };
+    // What the other copies changed is read before anything is claimed, so that their runs and edits count.
+    self.settings.update(cx, |model, cx| {
+      if model.file.refresh(&mut model.preferences) {
+        cx.notify();
+      }
+    });
+    // Conversations at work here, whose runs must not be taken for ones a closed app left behind.
+    let open: std::collections::HashSet<String> = self
+      .chats
+      .iter()
+      .map(|chat| &chat.read(cx).conversation)
+      .filter(|conversation| conversation.working || !conversation.waiting.is_empty())
+      .map(|conversation| conversation.id.clone())
+      .collect();
     let mut due = Vec::new();
     let path = self.settings.read(cx).profile.preferences_path();
     // The windows of a profile share one model and take turns on one thread, so a time claimed here is claimed for all of them.
@@ -65,7 +100,8 @@ impl Workspace {
       }
       let mut changed = model.preferences.agents.automations.len() != held;
       for automation in &mut model.preferences.agents.automations {
-        changed |= automation.interrupt_runs(since);
+        // A run whose conversation is open here is still going, whenever it started.
+        changed |= automation.interrupt_runs_except(since, |conversation| open.contains(conversation));
         // A skipped time moves the schedule without a run, which has to be saved all the same.
         let last = automation.last_run;
         if automation.claim(now) {
