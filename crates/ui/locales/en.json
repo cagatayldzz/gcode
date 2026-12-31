@@ -42,6 +42,7 @@
   "summaryPushTo": "Push to branch…",
   "usageWindowStartNew": "Start new conversations with this account",
   "accountReadingUsage": "Reading usage…",
+  "accountSessionEnded": "The session has ended. Sign in again.",
   "commonRefresh": "Refresh",
   "accountAddAccount": "Add account…",
   "accountNoAccounts": "No accounts",

@@ -181,10 +181,13 @@ impl AgentAccountsPage {
     let key: Key = (assistant.id.clone(), account.as_ref().map(|account| account.id.clone()));
     let chosen = agents.selected_account(&assistant.id).map(|selected| selected.id.clone()) == key.1;
     let status = self.statuses.get(&key);
+    // The service's refusal wins over the agent's own word, which only tells that a sign-in is kept on disk.
+    let expired = self.usage.get(&key).and_then(Option::as_ref).is_some_and(|usage| usage.signed_out);
+    let signed_in = status.is_some_and(|status| status.signed_in) && !expired;
     let who = match status {
       None => tr("commonChecking").to_string(),
       Some(status) if !status.email.is_empty() => status.email.clone(),
-      Some(status) if status.signed_in => tr("agentAccountsSignedIn").to_string(),
+      Some(_) if signed_in => tr("agentAccountsSignedIn").to_string(),
       Some(_) => tr("accountNotSigned").to_string(),
     };
     let kind = account.as_ref().map_or_else(|| tr("commonBuiltIn").to_string(), |account| account.name.clone());
@@ -211,7 +214,6 @@ impl AgentAccountsPage {
     // A line in place of the bars while the answer is awaited, so that the card does not look finished without them.
     let waiting = meters.is_empty() && asked.is_none() && ws_conversation::provider(&assistant.id).is_some();
     let page = cx.entity();
-    let signed_in = status.is_some_and(|status| status.signed_in);
     let menu_id = format!("account-menu-{}-{}", assistant.id, key.1.as_deref().unwrap_or("builtin"));
     let menu = {
       let (assistant, account) = (assistant.clone(), account.clone());
@@ -232,6 +234,23 @@ impl AgentAccountsPage {
         },
       )
     };
+    // An ended session says so on the card, with the way back in beside it.
+    let ended = expired.then(|| {
+      let (assistant, account) = (assistant.clone(), account.clone());
+      let id = SharedString::from(format!("account-again-{}-{}", assistant.id, key.1.as_deref().unwrap_or("builtin")));
+      h_flex()
+        .gap_3()
+        .items_center()
+        .justify_between()
+        .child(div().text_size(FONT_SIZE_SM).text_color(palette.text_secondary).child(tr("accountSessionEnded")))
+        .child(
+          Button::new(id)
+            .small()
+            .outline()
+            .label(tr("agentAccountsSignIn"))
+            .on_click(cx.listener(move |this, _, window, cx| this.sign(&assistant, account.as_ref(), true, window, cx))),
+        )
+    });
     let initial: String = who.chars().next().into_iter().flat_map(char::to_uppercase).collect();
     let use_id = SharedString::from(format!("account-use-{}-{}", assistant.id, key.1.as_deref().unwrap_or("builtin")));
     let (use_store, use_agent, use_account) = (self.store.clone(), assistant.id.clone(), key.1.clone());
@@ -259,7 +278,7 @@ impl AgentAccountsPage {
           .child(Label::new(detail).text_size(FONT_SIZE_SM).text_color(palette.text_secondary)),
       )
       // A dot says at a glance whether the account is signed in.
-      .children(status.map(|status| badge(if status.signed_in { tr("agentAccountsSignedIn") } else { tr("accountNotSigned") }, cx)))
+      .children(status.map(|_| badge(if signed_in { tr("agentAccountsSignedIn") } else { tr("accountNotSigned") }, cx)))
       // The account new conversations use says so; each other one offers to become it.
       .child(if chosen {
         h_flex()
@@ -293,6 +312,7 @@ impl AgentAccountsPage {
       .border_color(palette.border)
       .bg(palette.surface)
       .child(head)
+      .children(ended)
       .children((!meters.is_empty()).then(|| h_flex().gap_6().items_start().children(meters)))
       .children(waiting.then(|| div().text_size(FONT_SIZE_SM).text_color(palette.text_secondary).child(tr("accountReadingUsage"))))
   }

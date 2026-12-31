@@ -104,6 +104,8 @@ pub struct Usage {
   pub week_resets: Option<String>,
   /// When the agent answered, in seconds since 1970; 0 when it was never asked.
   pub read_at: u64,
+  /// The agent's service refused the sign-in, though the agent may still call itself signed in from what it keeps on disk.
+  pub signed_out: bool,
 }
 
 impl Usage {
@@ -157,6 +159,11 @@ pub fn parse_codex(line: &str) -> Option<Usage> {
   let value: Value = serde_json::from_str(line).ok()?;
   if value.get("id").and_then(Value::as_u64) != Some(2) {
     return None;
+  }
+  // A revoked or missing sign-in is an answer too: waiting for figures would end in silence.
+  if let Some(message) = value.pointer("/error/message").and_then(Value::as_str) {
+    let refused = message.contains("401 Unauthorized") || message.contains("authentication required");
+    return refused.then(|| Usage { signed_out: true, ..Usage::default() });
   }
   let limits = value.pointer("/result/rateLimits")?;
   let window = |name: &str| {

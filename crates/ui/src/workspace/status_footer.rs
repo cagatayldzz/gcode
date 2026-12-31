@@ -320,8 +320,14 @@ impl Workspace {
       let agent_matches = assistant.name.to_lowercase().contains(&query);
       let found = labels.into_iter().filter(|(_, label)| agent_matches || label.to_lowercase().contains(&query));
       // The agents' accounts follow each other without headings: the icon before each name says whose it is.
-      rows.extend(found.map(|(account, label)| {
+      rows.extend(found.filter_map(|(account, label)| {
         let key: Key = (assistant.id.clone(), account.clone());
+        let ticked = current.as_ref() == Some(&key);
+        // An account whose session ended is left out; only the one in use stays, to say why it has no figures.
+        let signed_out = self.known_usage(&key, cx).signed_out;
+        if signed_out && !ticked {
+          return None;
+        }
         // Figures say enough once they are there; only the wait for them is named.
         let checking = matches!(answers.get(&key), Some(Answer::Waiting));
         let meters = windows(&self.known_usage(&key, cx)).into_iter().zip([tr("usageButton5h"), tr("usageButton1w")]).map(|(window, title)| {
@@ -332,10 +338,9 @@ impl Workspace {
             .child(h_flex().justify_between().text_color(muted).child(when).child(window.percent()))
             .child(h_flex().child(window.bar(METER_BAR, cx)))
         });
-        let ticked = current.as_ref() == Some(&key);
         let agent = assistant.id.clone();
         let automation = automation.map(str::to_string);
-        v_flex()
+        let row = v_flex()
           .id(SharedString::from(format!("footer-account-{}-{}", assistant.id, account.as_deref().unwrap_or("builtin"))))
           .flex_none()
           .gap_1p5()
@@ -351,7 +356,8 @@ impl Workspace {
               .items_center()
               .child(crate::model_card::agent_icon(assistant.icon.as_deref(), cx).size_3p5().flex_none())
               .child(div().flex_1().min_w_0().truncate().font_weight(FontWeight::SEMIBOLD).child(label))
-              .children(checking.then(|| div().text_color(muted).child(tr("commonChecking")))),
+              .children(checking.then(|| div().text_color(muted).child(tr("commonChecking"))))
+              .children(signed_out.then(|| div().text_color(muted).child(tr("accountNotSigned")))),
           )
           // The meters start under the name, past the width of the icon and the gap after it.
           .child(h_flex().gap_3().pl(rems(1.375)).children(meters))
@@ -359,7 +365,8 @@ impl Workspace {
           .on_click(cx.listener(move |this, _, window, cx| match &automation {
             Some(id) => this.use_automation_account(id, agent.clone(), account.clone(), cx),
             None => this.use_account(agent.clone(), account.clone(), window, cx),
-          }))
+          }));
+        Some(row)
       }));
     }
     let manage = Button::new("footer-account-manage")

@@ -48,3 +48,12 @@ fn reports_of_conversations_complete_an_answer() {
   // A window that has started over says nothing any more.
   assert_eq!(answered.with_reported(Limits::default(), 0, 400).limits, Limits::default());
 }
+
+/// Codex keeps calling itself signed in after its token is revoked; the refused question is what tells.
+#[test]
+fn a_refused_codex_question_says_the_session_ended() {
+  let line = r#"{"error":{"code":-32603,"message":"failed to fetch codex rate limits: 401 Unauthorized; token_revoked"},"id":2}"#;
+  assert!(parse_codex(line).unwrap().signed_out);
+  let other = r#"{"error":{"code":-32603,"message":"failed to fetch codex rate limits: connection timed out"},"id":2}"#;
+  assert!(parse_codex(other).is_none());
+}
