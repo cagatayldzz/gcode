@@ -103,20 +103,20 @@ impl MessageWriter {
     Self { generator }
   }
 
-  /// The summary and description for these changes. Without a key, or when the service or agent fails, they are made from the
-  /// changed files, since a commit nobody waits for should not depend on either.
-  pub(super) fn write(self, store: &impl ws_hosting::TokenStore, diff: &str) -> (String, String) {
-    // This reads the key or runs the agent, so it belongs off the interface thread.
-    let generated = (!self.generator.needs_api_key()).then(|| self.generator.generate(store, diff, &Default::default()));
-    let message = match generated {
-      Some(Ok((message, _))) => message,
-      Some(Err(error)) => {
-        ws_activity::error("git", || format!("no commit message was generated, the changed files are named: {error}"));
-        ws_commitgen::fallback_message(diff)
-      }
-      None => ws_commitgen::fallback_message(diff),
+  /// The summary and description for these changes. Without a key, or when the service or agent fails, there is no message and
+  /// the caller commits nothing: a stand-in such as a list of files must never reach the history.
+  pub(super) fn write(self, store: &impl ws_hosting::TokenStore, diff: &str) -> Result<(String, String), String> {
+    // Say what is missing before anything is asked, so that the user knows where to fix it.
+    let generated = match self.generator.needs_api_key() {
+      true => Err(tr("commitBoxAddApiKey").to_string()),
+      // This reads the key or runs the agent, so it belongs off the interface thread.
+      false => self.generator.generate(store, diff, &Default::default()),
     };
-    (message.summary, message.description)
+    match generated {
+      Ok((message, _)) => Ok((message.summary, message.description)),
+      // The reason goes to the user with what it means for their work.
+      Err(error) => Err(trf("branchesNoMessage", &[&error])),
+    }
   }
 }
 
@@ -799,7 +799,7 @@ impl Workspace {
   /// The dialog before work is committed to a branch, and with `After::Push` also pushed.
   fn confirm_branch(&mut self, chat: Entity<Chat>, plan: BranchPlan, after: After, window: &mut Window, cx: &mut Context<Self>) {
     let BranchPlan { branch, base, offers, commits, files: asked, parts, root } = plan;
-    let sent = if self.settings.read(cx).commitgen.needs_api_key() { tr("branchesMessageNames") } else { tr("branchesGeneratedMessage") };
+    let sent = tr("branchesGeneratedMessage");
     let (title, description, action) = match after {
       After::Wait | After::Stay | After::Merge => {
         (trf("branchesCommitWork", &[&branch]), trf("branchesTickedFiles", &[&branch, &sent, &base]), tr("branchesCommitBranch"))
@@ -902,7 +902,7 @@ impl Workspace {
       move || {
         // The branch the folder shows takes an ordinary commit, which also keeps the folder in step with it.
         if ws_git::checked_out_branch(&folder).as_deref() == Some(branch.as_str()) {
-          let (summary, description) = writer.write(&store, &ws_git::diff_files(&folder, &whole)?);
+          let (summary, description) = writer.write(&store, &ws_git::diff_files(&folder, &whole)?)?;
           // An ordinary commit reads the files as it is made, so this is asked after the message, which takes long.
           verify.map_or(Ok(()), |verify| verify())?;
           let outcome = ws_git::commit(&folder, &whole, &summary, &description)?;
@@ -911,7 +911,7 @@ impl Workspace {
         // The files are read first, so that edits made while the message is written are not committed under it.
         let commit = ws_git::prepare_work_commit(&folder, &branch, &parts, &whole)?.commit.ok_or(tr("branchesChangesBranch"))?;
         verify.map_or(Ok(()), |verify| verify())?;
-        let (summary, description) = writer.write(&store, &commit.diff);
+        let (summary, description) = writer.write(&store, &commit.diff)?;
         commit.publish(&folder, &summary, &description)?;
         Ok((None, ws_git::branch_tip(&folder, &branch)))
       },
@@ -1227,7 +1227,8 @@ impl Workspace {
           return Err(tr("remoteMergeMoved").to_string());
         }
         // A service that does not require its checks would merge over failed ones, so they are looked at first. Only GitHub
-        // reports them; elsewhere, and when they cannot be read, the service decides.
+        // reports them; elsewhere, and when they cannot be read, the service decides. Of a list only partly read, every failure
+        // that was returned still stops the merge.
         if let Ok(status) = ws_hosting::review_status(&connection, &repository, number) {
           let failed = ws_hosting::failed_checks(&status.checks);
           if !failed.is_empty() {

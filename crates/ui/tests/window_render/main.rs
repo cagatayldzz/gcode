@@ -11,6 +11,8 @@ use std::{
 use ws_storage::Profile;
 
 mod build_profile;
+#[path = "../common/commit_service.rs"]
+mod commit_service;
 mod editor;
 mod git;
 mod idle_profile;
@@ -43,6 +45,8 @@ fn scratch_data_dir() -> Scratch {
   std::env::set_var(ws_product::env_name("DATA_DIR"), dir.path());
   // The welcome dialog is for a first launch; the tests that are about something else start as someone who has seen it.
   ws_storage::Preferences { welcome_shown: true, ..Default::default() }.save(&dir.path().join("preferences.json")).unwrap();
+  // Tests that commit need a message, which must not come from whatever the machine has set up.
+  commit_service::use_stand_in();
   Scratch { dir, _turn: turn }
 }
 

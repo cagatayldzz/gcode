@@ -197,7 +197,7 @@ impl Workspace {
         let typed = message.unwrap_or_default();
         // With nothing typed the message is written from the changes.
         let (summary, description) = match typed.is_empty() {
-          true => writer.write(&store, &ws_git::diff_files(&root, &files)?),
+          true => writer.write(&store, &ws_git::diff_files(&root, &files)?)?,
           false => (typed, String::new()),
         };
         if generating {

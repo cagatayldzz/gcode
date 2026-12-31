@@ -2,6 +2,10 @@
 //! queued messages are sent, that a turn that began also ends, when an idle assistant is ended and how a base behind `origin` is
 //! brought forward. The messages and files of a test steer the stand-in.
 
+// The stand-in for the service that writes commit messages.
+#[path = "common/commit_service.rs"]
+mod commit_service;
+
 use gpui_kit::test::{TestEventExt as _, TestQueryExt as _, TestWindowExt as _};
 use gpui_kit::{AnyWindowHandle, AppContext, TestAppContext};
 use std::{
@@ -583,6 +587,8 @@ impl Desk {
     preferences.agents.providers.insert("claude".into(), claude);
     preferences.agents.providers.insert("codex".into(), ws_storage::AgentProvider { disabled: true, ..Default::default() });
     preferences.save(&data.path().join("preferences.json")).unwrap();
+    // A finished turn is committed, so a message is needed, which must not come from whatever the machine has set up.
+    commit_service::use_stand_in();
     Self { data, project, handle: None, _turn: turn }
   }
 

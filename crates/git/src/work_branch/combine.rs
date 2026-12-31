@@ -232,8 +232,9 @@ impl Combination {
   }
 
   /// Commits the work to the target and deletes the branches it came from. Refused, changing nothing, while a file still has markers
-  /// or when a branch moved since it was read. Returns what needs the user afterwards, if anything.
-  pub fn publish(&self, path: &Path, fallback: &str) -> Result<Option<String>, String> {
+  /// or when a branch moved since it was read. `written` is the message for work that brings none of its own. Returns what needs the user
+  /// afterwards, if anything.
+  pub fn publish(&self, path: &Path, written: &str) -> Result<Option<String>, String> {
     let repository = Repository::discover(path).map_err(message)?;
     let workdir = repository.workdir().ok_or("The repository has no working folder.")?;
     crate::operation::require_idle(&repository)?;
@@ -267,7 +268,7 @@ impl Combination {
     let id = updated(&repository, &tree, resolved.iter().map(|(file, version)| (file.as_path(), *version)))?;
     let parent = repository.find_commit(self.parent).map_err(message)?;
     let before = self.local.map_or_else(|| NO_COMMIT.to_owned(), |local| local.to_string());
-    let text = if self.message.is_empty() { fallback } else { &self.message };
+    let text = if self.message.is_empty() { written } else { &self.message };
     // Work that is on the target already needs no commit; a branch that is behind `origin` or new still has to move.
     let tip = if id == parent.tree_id() { self.parent } else { commit_tree(&repository, path, id, &[self.parent], text)? };
     // Threads without any work make no branch.

@@ -398,13 +398,21 @@ impl Workspace {
     let (folder, combination) = (pending.folder.clone(), pending.combination.clone());
     let (base, empty) = (pending.request.base.clone(), pending.empty_branches.clone());
     let about = id.clone();
+    // Commits that move bring their own message; only work without one needs a message written.
+    let writer = combination.message.is_empty().then(|| {
+      let project = pending.request.keep.read(cx).conversation.project.clone();
+      (super::work_branches::MessageWriter::new(self.commit_generator(&project, cx)), super::commit_box::commit_key_store(cx))
+    });
     self.run_branch_job(
       id,
       move || {
-        let fallback = ws_git::diff_files(&folder, &combination.files).map(|diff| ws_commitgen::fallback_message(&diff).summary);
-        let fallback = fallback.unwrap_or_else(|_| tr("combineThreadsUpdateFiles").to_string());
-        // A refusal leaves everything as it was, so it is told and the move goes on waiting.
-        let warning = match combination.publish(&folder, &fallback) {
+        // A refusal leaves everything as it was, so it is told and the move goes on waiting. A message that could not be written
+        // is such a refusal: nothing is committed under a stand-in.
+        let written = writer.map_or(Ok(String::new()), |(writer, store)| {
+          let diff = ws_git::diff_files(&folder, &combination.files)?;
+          writer.write(&store, &diff).map(|(summary, description)| format!("{summary}\n\n{description}").trim_end().to_owned())
+        });
+        let warning = match written.and_then(|written| combination.publish(&folder, &written)) {
           Ok(warning) => warning,
           Err(error) => return Ok(Err(error)),
         };

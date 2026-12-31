@@ -16,6 +16,10 @@ The sparkle button beside the commit description writes a message from the diff 
  fills the Summary and Description fields (only if the project is still the same one)
 ```
 
+## When no message can be written
+
+Every commit the app writes a message for (a turn's work, **Commit & push**, an empty commit box, a phone's approval, moving work between threads) is refused when the source gives none: a missing key, a revoked sign-in, a service error. Nothing is committed or pushed, the files stay as they are and a notification gives the reason. There is no stand-in message.
+
 ## Who writes
 
 **Write with** in the settings chooses between the two sources (`source` in `commit.json`):
