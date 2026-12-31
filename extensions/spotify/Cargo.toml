@@ -21,7 +21,7 @@ ws-extensions.workspace = true
 ws-product.workspace = true
 base64 = "0.23.1"
 futures.workspace = true
-getrandom = "0.3"
+getrandom = "0.4"
 gpui-kit.workspace = true
 serde = { version = "1", features = ["derive"] }
 serde_json.workspace = true
