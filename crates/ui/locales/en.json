@@ -1609,6 +1609,7 @@
   "checkpointsFilesNot": "The files were not restored: {error}",
   "checkpointsFilesLeft": "The restore stopped: {error}. These files are still changed: {files}. What they held before is saved as {reference}.",
   "checkpointsRecover": "Recover files",
+  "checkpointsFilesKept": "Left as they are, because the checkpoint does not cover them: {}.",
   "combineThreadsUntitledThread": "Untitled thread",
   "combineThreadsStillWorking": "\"{}\" is still working. Wait until it has finished.",
   "commonOpenGit": "Open a Git repository with a branch checked out first.",

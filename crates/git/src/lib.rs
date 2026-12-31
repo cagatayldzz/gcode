@@ -6,6 +6,7 @@ pub use guard::set_trusted_projects;
 
 // Snapshots of the working tree that can be put back.
 mod checkpoint;
+mod coverage;
 pub use checkpoint::{drop_checkpoints, take_checkpoint};
 
 // Putting files back from a snapshot, and recovering what that replaced.

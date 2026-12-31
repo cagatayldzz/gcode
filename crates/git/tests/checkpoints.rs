@@ -72,8 +72,7 @@ fn two_changed_files() -> (tempfile::TempDir, std::path::PathBuf, Vec<std::path:
   (folder, root, files)
 }
 
-/// The checkpoint of the tests that make a restore fail.
-#[cfg(unix)]
+/// The checkpoint of the tests that need only one.
 const CHECKPOINT: &str = "refs/test/checkpoints/a/0";
 
 /// Lets a folder be written to, or not, which makes replacing a file in it fail.
@@ -172,6 +171,112 @@ fn recovery_gives_back_exactly_what_a_restore_replaced() {
   ws_git::recover_files(&root, &recovery).unwrap();
   assert_eq!(fs::read(root.join("kind/inside")).unwrap(), b"mixed\r\nendings\n");
   assert_eq!(fs::read_to_string(root.join("ignored")).unwrap(), "only copy\n");
+}
+
+/// A repository with a committed `tracked.log` although `*.log` is ignored, and ignored files that no checkpoint saves.
+fn with_ignored_files() -> (tempfile::TempDir, std::path::PathBuf) {
+  let folder = tempfile::tempdir().unwrap();
+  let root = folder.path().canonicalize().unwrap();
+  git(&root, &["init"]);
+  common::trust(&root);
+  fs::write(root.join(".gitignore"), "local.txt\n*.log\nbuild/\n").unwrap();
+  fs::write(root.join("tracked.log"), "committed\n").unwrap();
+  git(&root, &["add", ".gitignore"]);
+  git(&root, &["add", "--force", "tracked.log"]);
+  git(&root, &["commit", "-m", "First"]);
+  fs::create_dir_all(root.join("build")).unwrap();
+  fs::create_dir_all(root.join("logs")).unwrap();
+  for name in ["local.txt", "build/output", "logs/old.log"] {
+    fs::write(root.join(name), "local\n").unwrap();
+  }
+  (folder, root)
+}
+
+/// Restoring and undoing leave ignored files alone and name them, while tracked and newly created files still revert.
+#[test]
+fn files_the_checkpoint_did_not_save_are_kept_through_restore_and_undo() {
+  let (_folder, root) = with_ignored_files();
+  ws_git::take_checkpoint(&root, CHECKPOINT).unwrap();
+  assert_eq!(git(&root, &["ls-tree", "-r", "--name-only", CHECKPOINT]), ".gitignore\ntracked.log");
+
+  let kept = ["local.txt", "build/output", "build/later", "logs/old.log"];
+  // `logs` holds only ignored files without being ignored itself, so what is new in it is still known to be new.
+  let reverted = ["tracked.log", "added", "logs/added", "later.log"];
+  for name in kept.iter().chain(&reverted) {
+    fs::write(root.join(name), "after the turn\n").unwrap();
+  }
+  // The turn also stops ignoring the file, which must not make it look new.
+  fs::write(root.join(".gitignore"), "build/\n").unwrap();
+  let files: Vec<_> = kept.iter().chain(&reverted).map(|name| root.join(name)).collect();
+
+  let preview = ws_git::preview_restore(&root, CHECKPOINT, &files).unwrap();
+  assert_eq!(preview.skipped, ["build/later", "build/output", "local.txt", "logs/old.log"].map(std::path::PathBuf::from));
+  assert_eq!(preview.files.len(), reverted.len());
+
+  let restored = ws_git::restore_checkpoint(&root, CHECKPOINT, &files).unwrap();
+  assert_eq!(restored.skipped, files[..4]);
+  assert_eq!(restored.changed, files[4..]);
+  assert_eq!(fs::read_to_string(root.join("tracked.log")).unwrap(), "committed\n");
+  assert!(["added", "logs/added", "later.log"].iter().all(|name| !root.join(name).exists()));
+  assert!(kept.iter().all(|name| fs::read_to_string(root.join(name)).unwrap() == "after the turn\n"));
+
+  ws_git::recover_files(&root, &restored.recovery.unwrap()).unwrap();
+  for name in kept.iter().chain(&reverted) {
+    assert_eq!(fs::read_to_string(root.join(name)).unwrap(), "after the turn\n", "{name}");
+  }
+}
+
+/// Git's own files, the files of a repository inside this one and files outside it are never removed.
+#[test]
+fn paths_outside_the_snapshot_are_not_removed() {
+  let (_folder, root) = with_ignored_files();
+  let inner = root.join("inner");
+  fs::create_dir(&inner).unwrap();
+  git(&inner, &["init"]);
+  fs::write(inner.join("file"), "inner\n").unwrap();
+  git(&inner, &["add", "file"]);
+  git(&inner, &["commit", "-m", "Inner"]);
+  ws_git::take_checkpoint(&root, CHECKPOINT).unwrap();
+
+  let outside = tempfile::NamedTempFile::new().unwrap();
+  let mut files = vec![root.join(".git/config"), inner.join("file"), outside.path().to_path_buf()];
+  // Where the file system takes another spelling for the same file, the file is not removed under that spelling either.
+  if root.join("TRACKED.LOG").exists() {
+    files.push(root.join("TRACKED.LOG"));
+  }
+  let restored = ws_git::restore_checkpoint(&root, CHECKPOINT, &files).unwrap();
+  assert!(restored.changed.is_empty(), "{:?}", restored.changed);
+  assert_eq!(restored.skipped.len(), files.len());
+  assert!(files.iter().all(|file| file.exists()));
+}
+
+/// A checkpoint that recorded nothing about what it left out does not authorize removing anything.
+#[test]
+fn a_checkpoint_without_a_record_removes_nothing() {
+  let (_folder, root) = with_ignored_files();
+  git(&root, &["update-ref", CHECKPOINT, "HEAD"]);
+  fs::write(root.join("tracked.log"), "after the turn\n").unwrap();
+  fs::write(root.join("added"), "after the turn\n").unwrap();
+  let files = [root.join("local.txt"), root.join("added"), root.join("tracked.log")];
+  let restored = ws_git::restore_checkpoint(&root, CHECKPOINT, &files).unwrap();
+  assert_eq!(restored.changed, files[2..]);
+  assert_eq!(restored.skipped, files[..2]);
+  assert!(root.join("local.txt").exists() && root.join("added").exists());
+}
+
+/// A tree of the checkpoint that cannot be read stops the restore instead of counting as a missing file.
+#[test]
+fn a_damaged_checkpoint_removes_nothing() {
+  let (_folder, root) = with_ignored_files();
+  fs::create_dir(root.join("folder")).unwrap();
+  fs::write(root.join("folder/file"), "before the turn\n").unwrap();
+  ws_git::take_checkpoint(&root, CHECKPOINT).unwrap();
+  let tree = git(&root, &["rev-parse", &format!("{CHECKPOINT}:folder")]);
+  fs::remove_file(root.join(".git/objects").join(&tree[..2]).join(&tree[2..])).unwrap();
+  let files = [root.join("folder/file")];
+  assert!(ws_git::restore_checkpoint(&root, CHECKPOINT, &files).is_err());
+  assert!(ws_git::preview_restore(&root, CHECKPOINT, &files).is_err());
+  assert_eq!(fs::read_to_string(&files[0]).unwrap(), "before the turn\n");
 }
 
 /// A branch is removed once the base on the remote has its work, and not before.

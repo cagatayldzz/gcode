@@ -14,6 +14,13 @@ struct Restored;
 /// The kind of the notification after a restore that failed, which holds the way to recover.
 struct Unfinished;
 
+/// The first files by their names inside `folder`, and how many more there are.
+fn named(folder: &Path, files: &[PathBuf]) -> (String, String) {
+  let first = files.iter().take(NAMED).map(|file| file.strip_prefix(folder).unwrap_or(file).display().to_string()).collect::<Vec<_>>();
+  let more = if files.len() > NAMED { trf("commonAndMore", &[&(files.len() - NAMED)]) } else { String::new() };
+  (first.join(", "), more)
+}
+
 /// Where the files of a restore come from.
 #[derive(Clone)]
 enum Source {
@@ -34,9 +41,10 @@ impl Workspace {
     }
     let folder = conversation.folder.clone();
     let reference = format!("{}{at}", checkpoint_prefix(&conversation.id));
-    let named = files.iter().take(NAMED).map(|file| file.strip_prefix(&folder).unwrap_or(file).display().to_string()).collect::<Vec<_>>();
-    let more = if files.len() > NAMED { trf("commonAndMore", &[&(files.len() - NAMED)]) } else { String::new() };
-    let asked: SharedString = trf("checkpointsFilesGoBack", &[&(named.join(", ")), &more]).into();
+    let asked: SharedString = {
+      let (names, more) = named(&folder, &files);
+      trf("checkpointsFilesGoBack", &[&names, &more]).into()
+    };
     let workspace = cx.entity();
     window.open_alert_dialog(cx, move |alert, _, _| {
       let (workspace, folder, reference, files) = (workspace.clone(), folder.clone(), reference.clone(), files.clone());
@@ -70,8 +78,15 @@ impl Workspace {
       let _ = this.update_in(cx, |this, window, cx| {
         match restored {
           Ok(restored) => {
-            let said = trf("checkpointsFilesRestored", &[&restored.changed.len()]);
-            let mut notification = Notification::info(said);
+            let mut said = trf("checkpointsFilesRestored", &[&restored.changed.len()]);
+            // Files the checkpoint does not cover are named, and the notice stays until it was read.
+            let mut notification = if restored.skipped.is_empty() {
+              Notification::info(said)
+            } else {
+              let (names, more) = named(&folder, &restored.skipped);
+              said = format!("{said} {}", trf("checkpointsFilesKept", &[&format!("{names}{more}")]));
+              Notification::warning(said).autohide(false)
+            };
             // Keyed by the recovery point, so that a later restore does not take this Undo away.
             if let (Source::Checkpoint(..), Some(recovery)) = (&source, restored.recovery) {
               notification = notification.id1::<Restored>(SharedString::from(recovery.clone()));

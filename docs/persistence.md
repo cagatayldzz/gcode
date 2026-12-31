@@ -436,8 +436,12 @@ so that the interface never waits for a program that is itself waiting to be rea
 
 Before a message is written to the assistant, the working tree (every file Git does not ignore) is saved as a commit under
 `refs/<name>/checkpoints/<conversation>/<message>` of the project's repository (`ws-git` `checkpoint.rs`), built with a copy of the
-index so that neither the index nor HEAD changes. The message waits until it is saved. *Restore files* on a message puts back the
-files the conversation changed since then, after asking (`ws-git` `restore.rs`). Before writing, the raw content of each file it is
+index so that neither the index nor HEAD changes. The names of the ignored files and folders, without their content, are kept in a
+second commit that is the checkpoint's last parent (`coverage.rs`). The message waits until it is saved. *Restore files* on a message puts back the
+files the conversation changed since then, after asking (`ws-git` `restore.rs`). A file is removed only when the checkpoint shows
+there was none: ignored paths, Git's own folder, submodules, repositories inside the project, other spellings of a name, files
+outside the repository and, in checkpoints without the record, every path the snapshot lacks are left as they are and named. A
+checkpoint that cannot be read stops the restore. Before writing, the raw content of each file it is
 about to replace, also an ignored one, is saved under a new `…/<message>-recovery-<time>-<n>` reference, which is never written
 over; Undo gives it back. A restore that would remove a file it was not asked for is refused. When a step fails, the earlier ones
 are rolled back; a file that cannot be is named in a notification that stays, with a button to recover. Recovering saves its own

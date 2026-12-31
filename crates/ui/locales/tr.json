@@ -1609,6 +1609,7 @@
   "checkpointsFilesNot": "Dosyalar geri yüklenmedi: {error}",
   "checkpointsFilesLeft": "Geri yükleme yarıda kaldı: {error}. Şu dosyalar değişmiş durumda: {files}. Önceki içerikleri {reference} olarak saklandı.",
   "checkpointsRecover": "Dosyaları kurtar",
+  "checkpointsFilesKept": "Kontrol noktasının kapsamında olmadığı için olduğu gibi bırakıldı: {}.",
   "combineThreadsUntitledThread": "Başlıksız konu",
   "combineThreadsStillWorking": "\"{}\" hâlâ çalışıyor. Bitmesini bekleyin.",
   "commonOpenGit": "Önce bir dalı çalışma kopyasında olan bir Git deposu açın.",

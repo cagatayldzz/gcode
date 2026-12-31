@@ -39,10 +39,18 @@ fn shown(folder: &Path, files: &[(PathBuf, String)]) -> Vec<Value> {
   files.iter().map(|(file, why)| json!({ "path": file.strip_prefix(folder).unwrap_or(file), "why": why })).collect()
 }
 
+/// Files relative to the conversation's folder.
+fn relative<'a>(folder: &Path, files: &'a [PathBuf]) -> Vec<&'a Path> {
+  files.iter().map(|file| file.strip_prefix(folder).unwrap_or(file)).collect()
+}
+
 /// How a restore ended. A failed one says what is left changed and how to get the earlier files back.
 fn restored(folder: &Path, result: Result<ws_git::Restored, ws_git::RestoreFailure>) -> Value {
   match result {
-    Ok(restored) => json!({ "ok": true, "changed": restored.changed.len(), "left": [], "recovery": restored.recovery }),
+    Ok(restored) => {
+      let (changed, skipped) = (restored.changed.len(), relative(folder, &restored.skipped));
+      json!({ "ok": true, "changed": changed, "skipped": skipped, "left": [], "recovery": restored.recovery })
+    }
     Err(failure) => {
       let left = shown(folder, &failure.left);
       json!({ "ok": false, "changed": 0, "message": failure.reason, "left": left, "recovery": failure.recovery })
@@ -94,7 +102,7 @@ fn restore(this: &Workspace, chat: &Entity<Chat>, at: usize, revision: Option<St
       // A restore that cannot be read in full is not agreed to from a phone.
       let whole = preview.files.len() <= ws_remote::REVIEW_FILES;
       let revision = (whole && !preview.files.is_empty()).then_some(preview.revision);
-      Ok(json!({ "files": listed, "total": preview.files.len(), "revision": revision }))
+      Ok(json!({ "files": listed, "total": preview.files.len(), "skipped": preview.skipped, "revision": revision }))
     }
   }))
 }

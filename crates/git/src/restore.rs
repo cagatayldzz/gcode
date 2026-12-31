@@ -5,6 +5,7 @@
 //! A recovery point is a commit whose tree holds the raw bytes of each file under `files/`, and in `absent` the names that had no
 //! file. Raw, because line ending settings and filters must not change what is given back.
 
+use crate::coverage::{Coverage, Saved};
 use crate::guard::git_command;
 use git2::build::TreeUpdateBuilder;
 use git2::{FileMode, Oid, Repository, Signature, Tree, TreeWalkMode, TreeWalkResult};
@@ -23,6 +24,8 @@ pub use preview::{content_name, preview_restore, restore_reviewed, RestorePatch,
 pub struct Restored {
   /// The files that differed and were changed.
   pub changed: Vec<PathBuf>,
+  /// The files that were left as they are, because the checkpoint does not tell what they held.
+  pub skipped: Vec<PathBuf>,
   /// The reference that gives the files as they were before, when any changed.
   pub recovery: Option<String>,
 }
@@ -329,7 +332,7 @@ fn roll_back(root: &Path, before: &[(&Step, Option<State>)]) -> Vec<(PathBuf, St
 /// Saves, applies and, when a step fails, rolls back. Removals come first, to make room for folders and files.
 fn run(repository: &Repository, root: &Path, reference: &str, mut steps: Vec<Step>) -> Result<Restored, RestoreFailure> {
   if steps.is_empty() {
-    return Ok(Restored { changed: Vec::new(), recovery: None });
+    return Ok(Restored { changed: Vec::new(), skipped: Vec::new(), recovery: None });
   }
   preflight(root, &steps)?;
   let changed = steps.iter().map(|step| step.reported.clone()).collect();
@@ -342,7 +345,7 @@ fn run(repository: &Repository, root: &Path, reference: &str, mut steps: Vec<Ste
       return Err(RestoreFailure { reason, left: roll_back(root, &before), recovery: Some(recovery) });
     }
   }
-  Ok(Restored { changed, recovery: Some(recovery) })
+  Ok(Restored { changed, skipped: Vec::new(), recovery: Some(recovery) })
 }
 
 /// The name of `file` (absolute) inside the working folder, when it is inside.
@@ -359,28 +362,33 @@ fn name_in(root: &Path, settled: &Path, file: &Path) -> Option<String> {
   (!name.is_empty()).then_some(name)
 }
 
-/// Puts `files` (absolute) back to how the checkpoint at `reference` has them; one it does not have is removed. Files outside
-/// the repository are left alone.
+/// Puts `files` (absolute) back to how the checkpoint at `reference` has them; one that was not there then is removed. Files
+/// outside the repository or outside what the checkpoint covers are left alone and named.
 pub fn restore_checkpoint(path: &Path, reference: &str, files: &[PathBuf]) -> Result<Restored, RestoreFailure> {
   let (repository, root) = open(path)?;
   let settled = root.canonicalize().map_err(disk)?;
   let (commit, tree) = tree_at(&repository, reference)?;
+  let coverage = Coverage::read(&repository, commit)?;
   let mut seen = HashSet::new();
   let mut steps = Vec::new();
+  let mut skipped = Vec::new();
   for file in files {
-    let Some(name) = name_in(&root, &settled, file) else { continue };
+    let Some(name) = name_in(&root, &settled, file) else {
+      skipped.push(file.clone());
+      continue;
+    };
     if !seen.insert(name.clone()) {
       continue;
     }
     let current = read_state(&root, &name)?;
-    let wanted = match tree.get_path(Path::new(&name)) {
-      Ok(entry) if entry.kind() == Some(git2::ObjectType::Blob) => {
+    let wanted = match coverage.lookup(&repository, &tree, &root, &name)? {
+      Saved::File { id, mode } => {
         // Read now, so that a damaged checkpoint stops the restore before it writes.
-        let blob = repository.find_blob(entry.id()).map_err(message)?;
+        let blob = repository.find_blob(id).map_err(message)?;
         let same = match &current {
-          Some(state) if entry.filemode() == i32::from(FileMode::Link) => state.kind == Kind::Link && state.bytes == blob.content(),
+          Some(state) if mode == i32::from(FileMode::Link) => state.kind == Kind::Link && state.bytes == blob.content(),
           // Compared as Git would store it, so that line ending settings do not count as a change.
-          Some(state) => state.kind != Kind::Link && repository.blob_path(&root.join(&name)).is_ok_and(|id| id == entry.id()),
+          Some(state) => state.kind != Kind::Link && repository.blob_path(&root.join(&name)).is_ok_and(|found| found == id),
           None => false,
         };
         if same {
@@ -388,15 +396,18 @@ pub fn restore_checkpoint(path: &Path, reference: &str, files: &[PathBuf]) -> Re
         }
         Wanted::Committed(commit)
       }
-      // A submodule is not a file of this repository.
-      Ok(entry) if entry.kind() == Some(git2::ObjectType::Commit) => continue,
-      // Missing, or a folder then: there was no file.
-      _ if current.is_some() => Wanted::Nothing,
-      _ => continue,
+      // What may have been there without being saved is neither removed nor replaced.
+      Saved::Outside => {
+        skipped.push(file.clone());
+        continue;
+      }
+      Saved::Absent if current.is_some() => Wanted::Nothing,
+      Saved::Absent => continue,
     };
     steps.push(Step { name, reported: file.clone(), wanted });
   }
-  run(&repository, &root, reference, steps)
+  let restored = run(&repository, &root, reference, steps)?;
+  Ok(Restored { skipped, ..restored })
 }
 
 /// Gives back the files saved at `recovery` before a restore. It keeps a recovery point of its own, and `recovery` stays.

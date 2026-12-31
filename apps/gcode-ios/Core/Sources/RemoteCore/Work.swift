@@ -153,6 +153,8 @@ public struct RestoreFile: Decodable, Equatable, Sendable, Identifiable {
 public struct RestorePreview: Decodable, Equatable, Sendable {
   public let files: [RestoreFile]
   public let total: Int
+  /// The files the restore leaves as they are, because the checkpoint does not cover them.
+  public let skipped: [String]?
   /// Nil when nothing would change, or when the change is too large to be read here and so agreed to.
   public let revision: String?
 }
@@ -168,6 +170,8 @@ public struct LeftFile: Decodable, Equatable, Sendable, Identifiable {
 public struct RestoreOutcome: Decodable, Equatable, Sendable {
   public let ok: Bool
   public let changed: Int
+  /// The files left as they are, because the checkpoint does not cover them; absent after a failure.
+  public let skipped: [String]?
   /// Why it failed.
   public let message: String?
   /// What is left changed after a failure; empty when everything is as before.

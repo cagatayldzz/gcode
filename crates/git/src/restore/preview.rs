@@ -22,6 +22,9 @@ pub struct RestorePatch {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RestorePreview {
   pub files: Vec<RestorePatch>,
+  /// The files the restore would leave as they are, because the checkpoint does not tell what they held. Relative to the
+  /// repository; one outside it is given as named.
+  pub skipped: Vec<PathBuf>,
   /// Names the checkpoint and the present content of every file that would change.
   pub revision: String,
 }
@@ -31,27 +34,39 @@ pub fn preview_restore(path: &Path, reference: &str, files: &[PathBuf]) -> Resul
   let (repository, root) = open(path)?;
   let settled = root.canonicalize().map_err(disk)?;
   let (commit, tree) = tree_at(&repository, reference)?;
-  let mut names: Vec<String> = files.iter().filter_map(|file| name_in(&root, &settled, file)).collect();
+  let coverage = Coverage::read(&repository, commit)?;
+  // Files outside the repository are never restored, so they are among the skipped from the start.
+  let mut skipped = Vec::new();
+  let mut names = Vec::new();
+  for file in files {
+    match name_in(&root, &settled, file) {
+      Some(name) => names.push(name),
+      None => skipped.push(file.clone()),
+    }
+  }
   names.sort();
   names.dedup();
   let mut seen = commit.to_string().into_bytes();
   let mut changed = Vec::new();
   for name in names {
     let current = read_state(&root, &name)?;
-    let entry = tree.get_path(Path::new(&name)).ok();
-    // A submodule is not a file of this repository, as in the restore itself.
-    if entry.as_ref().is_some_and(|entry| entry.kind() == Some(ObjectType::Commit)) {
-      continue;
-    }
-    let wanted = entry.filter(|entry| entry.kind() == Some(ObjectType::Blob));
-    let blob = wanted.as_ref().map(|entry| repository.find_blob(entry.id()).map_err(message)).transpose()?;
+    // The same lookup as the restore's, so that both leave the same files alone.
+    let wanted = match coverage.lookup(&repository, &tree, &root, &name)? {
+      Saved::File { id, mode } => Some((id, mode)),
+      Saved::Absent => None,
+      Saved::Outside => {
+        skipped.push(PathBuf::from(name));
+        continue;
+      }
+    };
+    let blob = wanted.map(|(id, _)| repository.find_blob(id).map_err(message)).transpose()?;
     // Compared as the restore compares, so that the preview lists what the restore writes and nothing else.
-    let same = match (&current, &wanted) {
+    let same = match (&current, wanted) {
       (None, None) => true,
-      (Some(state), Some(entry)) if entry.filemode() == i32::from(FileMode::Link) => {
+      (Some(state), Some((_, mode))) if mode == i32::from(FileMode::Link) => {
         state.kind == Kind::Link && blob.as_ref().is_some_and(|blob| state.bytes == blob.content())
       }
-      (Some(state), Some(entry)) => state.kind != Kind::Link && repository.blob_path(&root.join(&name)).is_ok_and(|id| id == entry.id()),
+      (Some(state), Some((saved, _))) => state.kind != Kind::Link && repository.blob_path(&root.join(&name)).is_ok_and(|id| id == saved),
       _ => false,
     };
     if same {
@@ -70,7 +85,7 @@ pub fn preview_restore(path: &Path, reference: &str, files: &[PathBuf]) -> Resul
     seen.extend_from_slice(format!("\0{name}\0{present}").as_bytes());
     changed.push(RestorePatch { path: PathBuf::from(name), patch: text });
   }
-  Ok(RestorePreview { files: changed, revision: content_name(&seen)? })
+  Ok(RestorePreview { files: changed, skipped, revision: content_name(&seen)? })
 }
 
 /// Restores as [`restore_checkpoint`] does, only while the preview with this `revision` still describes what would happen.

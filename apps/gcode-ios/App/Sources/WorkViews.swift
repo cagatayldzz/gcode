@@ -359,6 +359,7 @@ private struct RestoreView: View {
         }
       }
     }
+    kept(preview.skipped)
     if preview.total > preview.files.count {
       Text("Too many files to review here. Restore them on the computer.").font(.footnote).foregroundStyle(.secondary)
     }
@@ -372,6 +373,7 @@ private struct RestoreView: View {
   private func ended(_ outcome: RestoreOutcome) -> some View {
     if outcome.ok {
       Label("\(outcome.changed) files restored.", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+      kept(outcome.skipped)
     } else {
       Section("The restore failed") {
         Text(outcome.message ?? "")
@@ -395,6 +397,18 @@ private struct RestoreView: View {
         send(.recover(thread: thread, recovery: recovery))
       }
       .disabled(sending)
+    }
+  }
+
+  /// The files a restore does not touch, because the checkpoint does not cover them.
+  @ViewBuilder
+  private func kept(_ files: [String]?) -> some View {
+    if let files, !files.isEmpty {
+      Section("Left as they are: not covered by the checkpoint") {
+        ForEach(files, id: \.self) { path in
+          Text(path).font(.footnote.monospaced())
+        }
+      }
     }
   }
 
