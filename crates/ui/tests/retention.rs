@@ -188,7 +188,10 @@ fn make_project(parent: &Path, name: &str) -> PathBuf {
   for number in 0..COMMITS {
     fs::write(root.join("history.txt"), format!("change {number}\n")).unwrap();
     let mut index = repository.index().unwrap();
-    index.add_path(Path::new("large.rs")).unwrap();
+    // The large file never changes, so the index keeps it from the first commit; adding it again would hash it for every commit.
+    if number == 0 {
+      index.add_path(Path::new("large.rs")).unwrap();
+    }
     index.add_path(Path::new("history.txt")).unwrap();
     index.write().unwrap();
     let tree = repository.find_tree(index.write_tree().unwrap()).unwrap();
@@ -394,7 +397,8 @@ fn closing_projects_and_windows_releases_what_they_own(cx: &mut TestAppContext) 
   let data = tempfile::tempdir().expect("a data directory");
   std::env::set_var(ws_product::env_name("DATA_DIR"), data.path());
   // Nothing may leave the machine or depend on it while resources are counted.
-  ws_storage::Preferences { welcome_shown: true, check_updates: false, ..Default::default() }.save(&data.path().join("preferences.json")).unwrap();
+  let preferences = ws_storage::Preferences { welcome_shown: true, check_updates: false, ..Default::default() };
+  preferences.save(&data.path().join("preferences.json")).unwrap();
   let hosting = Hosting::start(data.path());
 
   let home = make_project(data.path(), "home");
@@ -425,6 +429,10 @@ fn closing_projects_and_windows_releases_what_they_own(cx: &mut TestAppContext) 
   let resting = children();
 
   let second = Profile { id: "second".into(), name: "Second".into() };
+  // A profile reads its own settings for what it starts by itself. Without these, each of its windows would run the assistant
+  // programs installed on this machine to ask for their usage, and wait for their answers.
+  fs::create_dir_all(second.dir()).unwrap();
+  preferences.save(&second.preferences_path()).unwrap();
   let cycle = |cx: &mut TestAppContext, number: usize| {
     choose_project(cx, handle, &closed[number]);
     work_in(cx, handle, &closed[number]);

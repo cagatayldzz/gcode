@@ -269,7 +269,7 @@ impl Session {
       leave_running: AtomicBool::new(false),
       // The host starts the login shell the way a terminal of this process does, through `login` on macOS.
       #[cfg(target_os = "macos")]
-      starts_through_login: true,
+      login_shell_id: Some(Default::default()),
       notify: notify.clone(),
       directory_refresh: Arc::new(Mutex::new(DirectoryRefresh::default())),
     };

@@ -320,8 +320,10 @@ pub struct Session {
   pub(crate) child_id: u32,
   #[cfg(unix)]
   pub(crate) foreground: Option<Arc<ForegroundActivity>>,
+  /// Present for a shell started through `login`, and filled with the shell's own process id once it is found. All probes share
+  /// it, because finding the id starts system programs.
   #[cfg(target_os = "macos")]
-  pub(crate) starts_through_login: bool,
+  pub(crate) login_shell_id: Option<Arc<OnceLock<u32>>>,
   // Only read by the directory tracking, which exists where the shell's directory can be asked for.
   #[cfg(unix)]
   pub(crate) notify: Notify,
@@ -409,8 +411,9 @@ impl Session {
       child_id,
       #[cfg(unix)]
       foreground,
+      // A shell without a program of its own is started through `login`.
       #[cfg(target_os = "macos")]
-      starts_through_login,
+      login_shell_id: starts_through_login.then(Arc::default),
       #[cfg(unix)]
       leave_running: Default::default(),
       #[cfg(unix)]
@@ -468,7 +471,7 @@ impl Session {
       let foreground = self.foreground.clone()?;
       let child_id = self.child_id;
       #[cfg(target_os = "macos")]
-      let login_shell_id = self.starts_through_login.then(|| Arc::new(OnceLock::new()));
+      let login_shell_id = self.login_shell_id.clone();
       Some(move || {
         let group_id = foreground.group_id()?;
         if group_id == child_id {
