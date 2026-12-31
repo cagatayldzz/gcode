@@ -111,6 +111,8 @@ impl EditorPanel {
     cx: &mut Context<Self>,
   ) -> (AnyElement, AnyElement) {
     let shown = self.markdown_preview.contains(&path);
+    // Filled only by a frame that draws the text: a closed or too large preview leaves it empty, which releases the copy.
+    let mut drawn = None;
     let preview = self.files.get(&path).filter(|_| shown).map(|file| {
       let text = file.state.read(cx).text();
       if text.len() > markdown_safety::PREVIEW_LIMIT {
@@ -119,6 +121,7 @@ impl EditorPanel {
       }
       // Copied only when the buffer changed: a redraw or a scroll hands the renderer the same string again.
       let text = PreviewText::read(&mut cached, text);
+      drawn = cached.take();
       let folder = path.parent().map(Path::to_path_buf).unwrap_or_default();
       let opened = self.markdown_previews_opened;
       TextView::markdown(SharedString::from(format!("markdown-preview-{}", path.display())), text)
@@ -135,7 +138,7 @@ impl EditorPanel {
         })
         .into_any_element()
     });
-    self.markdown_text = cached;
+    self.markdown_text = drawn;
     let toggle =
       Button::new("toggle-markdown-preview").ghost().small().label(if shown { tr("viewHidePreview") } else { tr("commonPreview") }).on_click(
         cx.listener(move |this, _, _, cx| {

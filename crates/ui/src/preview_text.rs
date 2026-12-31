@@ -22,6 +22,11 @@ impl PreviewText {
     *slot = Some(Self { source: buffer.clone(), text: text.clone() });
     text
   }
+
+  /// How many bytes of text the copy holds.
+  pub fn byte_len(&self) -> usize {
+    self.text.len()
+  }
 }
 
 /// Whether two ropes are made of the very same pieces of memory. An edit gives the parts it touches new memory, so this answers

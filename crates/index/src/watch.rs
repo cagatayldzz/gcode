@@ -18,6 +18,18 @@ pub struct Batch {
   pub rescan: bool,
 }
 
+/// What a batch of events touched, so that only that is read again. Ordered from the least to the most to read.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Touched {
+  /// Nothing a person sees: build output below an ignored folder, Git's object and lock files.
+  #[default]
+  Nothing,
+  /// Only what the folder tree lists: an empty folder, or an ignored entry. Git's status cannot differ.
+  Tree,
+  /// A file Git may report, or Git's own state: the status has to be read again.
+  Repository,
+}
+
 /// Watches one project and owns its index.
 pub struct ProjectWatcher {
   /// The project folder as the system names it in events.
@@ -47,8 +59,8 @@ impl ProjectWatcher {
     &self.index
   }
 
-  /// Handle everything that arrived since the last call. Returns whether the files or the repository changed.
-  pub fn drain(&mut self) -> bool {
+  /// Handle everything that arrived since the last call. Returns what it touched.
+  pub fn drain(&mut self) -> Touched {
     let mut batch = Batch::default();
     while let Ok(event) = self.events.try_recv() {
       match event {
@@ -63,13 +75,15 @@ impl ProjectWatcher {
     self.apply(batch)
   }
 
-  /// Bring the index up to date with a batch. Changes of ignored files, such as a build writing its output, report nothing.
-  pub fn apply(&mut self, batch: Batch) -> bool {
+  /// Bring the index up to date with a batch. Changes below ignored folders, such as a build writing its output, report nothing.
+  pub fn apply(&mut self, batch: Batch) -> Touched {
     let mut rescan = batch.rescan;
     let mut repository = false;
     let mut folders = BTreeSet::new();
     // The first folder below a listed one that an event names: either new, or ignored.
     let mut unlisted = BTreeSet::new();
+    // An event named a listed file. Its size and time may be as before (its permissions changed), but Git can still see it.
+    let mut listed = false;
     for path in &batch.paths {
       let Ok(relative) = path.strip_prefix(&self.real).or_else(|_| path.strip_prefix(self.index.root())) else { continue };
       let mut parts = relative.components().map(|part| part.as_os_str());
@@ -92,35 +106,46 @@ impl ProjectWatcher {
       if let Some(below) = relative.strip_prefix(&folder).ok().filter(|_| folder != parent).and_then(|rest| rest.components().next()) {
         unlisted.insert(folder.join(below));
       }
+      listed |= self.index.lists(relative);
       folders.insert(folder);
     }
     let measured = std::env::var_os("WS_PERF_PROJECT").is_some() && !batch.paths.is_empty();
     let started = measured.then(std::time::Instant::now);
-    let changed = if rescan {
+    // A folder that appears, goes or gains an ignored entry changes the tree even when no listed file does.
+    let touched_folders = !folders.is_empty();
+    let read = if rescan {
       // The rules may be different now.
       self.ignored.clear();
       let fresh = ProjectIndex::scan(self.index.root());
-      let changed = fresh != self.index;
+      let read = if fresh == self.index { Touched::Nothing } else { Touched::Repository };
       self.index = fresh;
-      changed
+      read
     } else {
       // Every folder is read, also after one already reported a change.
-      let changed = folders.iter().fold(false, |changed, folder| self.index.reread(folder) | changed);
+      let read = folders.iter().fold(Touched::Nothing, |read, folder| self.index.reread(folder).max(read));
       // A folder that is still not listed after its parent was read is ignored.
       for folder in unlisted {
         if self.index.known_folder(&folder).as_ref() != Some(&folder) && self.index.root().join(&folder).is_dir() {
           self.ignored.insert(folder);
         }
       }
-      changed
+      read
     };
-    if changed {
+    if read != Touched::Nothing {
       // The index is only a cache: a failed save means the next opening walks the tree.
       let _ = self.index.save(&self.cache);
     }
     if let Some(started) = started {
       eprintln!("WATCH paths={} folders={} rescan={rescan} work_us={}", batch.paths.len(), folders.len(), started.elapsed().as_micros());
     }
-    changed || repository || batch.rescan
+    // A new ignore rule or lost events can change the status of files the index does not list.
+    // Git does not track folders, so a change of the listed ones alone leaves the status as it was.
+    if rescan || repository || listed || read == Touched::Repository {
+      Touched::Repository
+    } else if touched_folders {
+      Touched::Tree
+    } else {
+      Touched::Nothing
+    }
   }
 }

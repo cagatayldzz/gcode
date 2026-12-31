@@ -167,6 +167,10 @@ The **Preview** button above a `.md` or `.markdown` file shows the formatted tex
 Documents over 512 KB are not formatted. Only `http`, `https` and `mailto` links open, and images load only from the document's own
 folder (`ws_ui::markdown_safety`), so showing a document contacts no server.
 
+Each editor group keeps one copy of the text its preview draws (`ws_ui::preview_text`), at most 512 KB, and makes it again only
+when the buffer changes, so a redraw or a scroll hands the renderer the same string. A frame that draws no preview text (closed,
+another tab, too large) releases the copy; `ResourceCensus::markdown_preview_bytes` counts it.
+
 ## Structured viewers
 
 A `.json` file has a **Tree** button and a `.csv` or `.tsv` file a **Table** button, which show the view beside the source; it follows
@@ -216,6 +220,11 @@ Search and replace across a project (`ws_index::search`, `workspace/search.rs`) 
 whole-word, regular-expression and preserve-case switches. It skips what the Git ignore rules skip. A replacement is planned before any
 file is written, and one that is too large is refused. The iPhone app uses the same engine. See the
 [user guide](../apps/gcode-web/guide/search.md).
+
+Memory does not grow with the number of matches. Up to 10,000 matches are shown, the first in path order, while all are counted:
+workers hand their previews over in batches and the surplus is dropped while the search runs (`PREVIEW_BATCH`). A replacement
+plan holds at most 64 MiB of old and new text across all folders of a window; going over it stops the reading and gives no plan,
+and so does changing or closing the search. Both searches and plans check for a stop between lines and matches.
 
 ## Large files
 

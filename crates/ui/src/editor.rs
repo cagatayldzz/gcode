@@ -648,6 +648,11 @@ impl EditorPanel {
     (self.files.len(), self.saved.len())
   }
 
+  /// Bytes of text kept for the Markdown preview this group draws.
+  pub(crate) fn preview_bytes(&self) -> usize {
+    self.markdown_text.as_ref().map_or(0, crate::preview_text::PreviewText::byte_len)
+  }
+
   /// Whether a file inside `root` has unsaved changes.
   pub fn has_unsaved_under(&self, root: &Path) -> bool {
     self.files.iter().any(|(path, file)| file.dirty && path.starts_with(root))

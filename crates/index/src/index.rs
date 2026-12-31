@@ -4,6 +4,7 @@
 //! ignore file: a folder's time of change moves when something in it is created, deleted or renamed. If nothing moved, the saved
 //! index is used as it is, without walking the tree; if something did, the tree is walked again in parallel and saved.
 
+use crate::Touched;
 use ignore::{WalkBuilder, WalkState};
 use std::{
   fs, io,
@@ -120,18 +121,23 @@ impl ProjectIndex {
     Opened { index, from_cache: false }
   }
 
+  /// Whether `relative` is one of the listed files.
+  pub(crate) fn lists(&self, relative: &Path) -> bool {
+    self.files.binary_search_by(|file| file.path.as_path().cmp(relative)).is_ok()
+  }
+
   /// The nearest folder at or above `relative` that the index lists, which is where a change below it shows.
   pub(crate) fn known_folder(&self, relative: &Path) -> Option<PathBuf> {
     relative.ancestors().find(|folder| self.stamps.binary_search_by(|(path, _)| path.as_path().cmp(folder)).is_ok()).map(Path::to_path_buf)
   }
 
   /// Read one listed folder again: its own files, folders that are new (with all they hold) and folders that are gone. Returns
-  /// whether the index changed. Ignored files and folders are left out as in a full walk.
-  pub(crate) fn reread(&mut self, folder: &Path) -> bool {
+  /// what changed: the files, only the listed folders, or nothing. Ignored files and folders are left out as in a full walk.
+  pub(crate) fn reread(&mut self, folder: &Path) -> Touched {
     let directory = self.root.join(folder);
     if !directory.is_dir() {
       // Its parent reports it as gone.
-      return folder.parent().is_some_and(|parent| self.reread(parent));
+      return folder.parent().map_or(Touched::Nothing, |parent| self.reread(parent));
     }
     let before = (self.files.clone(), self.stamps.clone());
     let mut present = std::collections::BTreeSet::new();
@@ -175,7 +181,13 @@ impl ProjectIndex {
     self.files.extend(files);
     self.files.sort_unstable_by(|left, right| left.path.cmp(&right.path));
     // A folder's time of change alone is not a change of what is listed.
-    before.0 != self.files || !before.1.iter().map(|(path, _)| path).eq(self.stamps.iter().map(|(path, _)| path))
+    if before.0 != self.files {
+      Touched::Repository
+    } else if !before.1.iter().map(|(path, _)| path).eq(self.stamps.iter().map(|(path, _)| path)) {
+      Touched::Tree
+    } else {
+      Touched::Nothing
+    }
   }
 
   /// Record a folder's or ignore file's time of change, keeping the list in order.

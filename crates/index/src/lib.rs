@@ -24,4 +24,4 @@ pub mod test_explorer;
 mod watch;
 
 pub use index::{FileEntry, IndexInfo, Opened, ProjectIndex};
-pub use watch::{Batch, ProjectWatcher};
+pub use watch::{Batch, ProjectWatcher, Touched};

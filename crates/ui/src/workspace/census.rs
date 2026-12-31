@@ -14,6 +14,8 @@ pub struct ResourceCensus {
   pub editor_buffers: usize,
   /// Projects that are not shown whose tabs the editor groups remember.
   pub editor_projects: usize,
+  /// Bytes of text the editor groups keep for their Markdown previews.
+  pub markdown_preview_bytes: usize,
   /// Projects that are not shown whose view the window remembers.
   pub retained_views: usize,
   /// Listed conversations.
@@ -60,6 +62,7 @@ impl Workspace {
       let (buffers, projects) = panel.read(cx).held();
       census.editor_buffers += buffers;
       census.editor_projects += projects;
+      census.markdown_preview_bytes += panel.read(cx).preview_bytes();
     }
     census
   }
