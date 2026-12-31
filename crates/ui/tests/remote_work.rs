@@ -3,6 +3,10 @@
 //! without a second commit, and unrelated local edits survive every step. No hosting account is connected, so the pull request
 //! itself fails, which has to be told after the push that did happen.
 
+// The stand-in for the service that writes commit messages.
+#[path = "common/commit_service.rs"]
+mod commit_service;
+
 use gpui_kit::{AppContext, TestAppContext};
 use serde_json::{json, Value};
 use std::{
@@ -78,6 +82,8 @@ fn a_phone_approves_restores_and_discards_reviewed_work(cx: &mut TestAppContext)
   let dir = tempfile::tempdir().expect("create a data directory");
   let root = dir.path().canonicalize().unwrap();
   std::env::set_var(ws_product::env_name("DATA_DIR"), &root);
+  // An approval commits, so a message is needed, which must not come from whatever the machine has set up.
+  commit_service::use_stand_in();
   let project = root.join("project");
   let origin = root.join("origin.git");
   fs::create_dir(&project).unwrap();
