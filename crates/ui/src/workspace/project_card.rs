@@ -77,6 +77,8 @@ struct Counting {
   recorded: Vec<TurnChanges>,
   /// Its branch and base, while its work is out of the folder.
   aside: Option<(String, String)>,
+  /// The repository read this is counted after, where file events report every change of the folder.
+  read: Option<u64>,
 }
 
 /// A conversation and the lines added and removed by its work; `None` when there are none to show.
@@ -87,7 +89,7 @@ fn count_lines(waiting: Vec<Counting>) -> Vec<Counted> {
   let mut folders: HashMap<PathBuf, Option<FolderLines>> = HashMap::new();
   waiting
     .into_iter()
-    .map(|Counting { chat, folder, own, recorded, aside }| {
+    .map(|Counting { chat, folder, own, recorded, aside, .. }| {
       let totals = match aside {
         Some((branch, base)) => branch_lines(&folder, &branch, &base),
         None if own.is_empty() => None,
@@ -247,44 +249,54 @@ impl Workspace {
   /// Keeps the lines added and removed on the rows of the sessions list up to date, for the conversations that have work which
   /// was not merged. The one on screen is left to [`Workspace::watch_card_changes`]. The folders are read off the interface thread.
   pub(super) fn watch_list_changes(cx: &mut Context<Self>) -> Task<()> {
-    cx.spawn(async move |this, cx| loop {
-      cx.background_executor().timer(LINE_COUNTS_INTERVAL).await;
-      let waiting = this.read_with(cx, |this, cx| {
-        let listed = this.chats.iter().filter(|chat| this.shown_chat.as_ref() != Some(*chat));
-        listed
-          .filter_map(|entity| {
-            let chat = entity.read(cx);
-            let conversation = &chat.conversation;
-            // One that still shows numbers is counted once more, so that they go when its work is gone.
-            if conversation.archived || !(conversation.unmerged() || chat.changed_lines.is_some()) {
-              return None;
-            }
-            let aside = conversation.open_branch().filter(|branch| branch.aside).map(|branch| (branch.name.clone(), branch.base.clone()));
-            let (folder, own) = (conversation.folder.clone(), conversation.own_files());
-            let recorded = conversation.turn_changes.values().cloned().collect();
-            Some(Counting { chat: entity.downgrade(), folder, own, recorded, aside })
-          })
-          .collect::<Vec<_>>()
-      });
-      let Ok(waiting) = waiting else { return };
-      if waiting.is_empty() {
-        continue;
-      }
-      let counted = cx.background_executor().spawn(async move { count_lines(waiting) }).await;
-      let told = this.update(cx, |_, cx| {
-        for (chat, totals) in counted {
-          let _ = chat.update(cx, |chat, cx| {
-            if chat.changed_lines != totals {
-              chat.changed_lines = totals;
-              cx.notify();
-              // The list is drawn by the window, which a conversation off screen does not draw again by itself.
-              cx.emit(crate::chat::ChatEvent::Changed);
-            }
-          });
+    cx.spawn(async move |this, cx| {
+      // What each row's numbers were last counted from, so that an unchanged folder is not walked again every few seconds.
+      let mut counted_after = HashMap::new();
+      loop {
+        cx.background_executor().timer(LINE_COUNTS_INTERVAL).await;
+        let waiting = this.read_with(cx, |this, cx| {
+          let listed = this.chats.iter().filter(|chat| this.shown_chat.as_ref() != Some(*chat));
+          listed
+            .filter_map(|entity| {
+              let chat = entity.read(cx);
+              let conversation = &chat.conversation;
+              // One that still shows numbers is counted once more, so that they go when its work is gone.
+              if conversation.archived || !(conversation.unmerged() || chat.changed_lines.is_some()) {
+                return None;
+              }
+              let aside = conversation.open_branch().filter(|branch| branch.aside).map(|branch| (branch.name.clone(), branch.base.clone()));
+              let (folder, own) = (conversation.folder.clone(), conversation.own_files());
+              let recorded = conversation.turn_changes.values().cloned().collect();
+              let read = (this.watched && this.projects.active.as_ref() == Some(&folder)).then_some(this.refresh_shown);
+              Some(Counting { chat: entity.downgrade(), folder, own, recorded, aside, read })
+            })
+            .collect::<Vec<_>>()
+        });
+        let Ok(mut waiting) = waiting else { return };
+        // The same rule as for the card: a watched folder is counted again only after a new read or a change of the conversation.
+        waiting.retain(|row| {
+          let counting = (row.read, row.own.clone(), row.recorded.clone(), row.aside.clone());
+          row.read.is_none() || counted_after.insert(row.chat.entity_id(), counting.clone()) != Some(counting)
+        });
+        if waiting.is_empty() {
+          continue;
         }
-      });
-      if told.is_err() {
-        return;
+        let counted = cx.background_executor().spawn(async move { count_lines(waiting) }).await;
+        let told = this.update(cx, |_, cx| {
+          for (chat, totals) in counted {
+            let _ = chat.update(cx, |chat, cx| {
+              if chat.changed_lines != totals {
+                chat.changed_lines = totals;
+                cx.notify();
+                // The list is drawn by the window, which a conversation off screen does not draw again by itself.
+                cx.emit(crate::chat::ChatEvent::Changed);
+              }
+            });
+          }
+        });
+        if told.is_err() {
+          return;
+        }
       }
     })
   }

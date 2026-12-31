@@ -32,25 +32,37 @@ impl Workspace {
       crate::startup::mark("index");
       let Ok((mut watcher, covers)) = built else { return };
       // Only the project's own folder is watched: with folders added beside it the window keeps reading on the timer.
-      if this.update(cx, |this, _| this.watched = covers && this.added_folders().is_empty()).is_err() {
+      let watching = this.update(cx, |this, _| {
+        this.watched = covers && this.added_folders().is_empty();
+        // What changed before the watching began was not reported, so the last read cannot be relied on.
+        this.full_read = None;
+      });
+      if watching.is_err() {
         return;
       }
-      // A build or a checkout that keeps writing must not keep the repository being read.
+      // A build or a checkout that keeps writing must not keep the repository being read. The folder tree has a throttle of its
+      // own, so that writes which only concern the tree never hold back or cause a status read.
       let mut throttle = crate::refresh_gate::ChangeThrottle::default();
+      let mut tree_throttle = crate::refresh_gate::ChangeThrottle::default();
       loop {
         // Events that arrive within one interval are handled as one change.
         cx.background_executor().timer(WATCH_INTERVAL).await;
-        let (returned, changed) = cx
+        let (returned, touched) = cx
           .background_executor()
           .spawn(async move {
-            let changed = watcher.drain();
-            (watcher, changed)
+            let touched = watcher.drain();
+            (watcher, touched)
           })
           .await;
         watcher = returned;
         let alive = this.update(cx, |this, cx| {
-          if throttle.poll(changed, cx.background_executor().now()) {
+          let now = cx.background_executor().now();
+          let status = throttle.poll(touched == ws_index::Touched::Repository, now);
+          let tree = tree_throttle.poll(touched == ws_index::Touched::Tree, now);
+          if status {
             this.refresh_in_background(cx);
+          } else if tree {
+            this.probe_repository(cx);
           }
         });
         if alive.is_err() {
@@ -123,6 +135,63 @@ impl Workspace {
     self.refresh_with_explorer_reveal(None, cx);
   }
 
+  /// A refresh nobody's change asked for (the timer, coming back to the window). It walks the working tree only when that could
+  /// show something new: see [`crate::refresh_gate::full_read_due`]. Otherwise the cheap parts alone are read.
+  pub(super) fn refresh_if_due(&mut self, trusted_for: std::time::Duration, cx: &mut Context<Self>) {
+    let root = self.projects.active.as_ref();
+    let age = self.full_read.as_ref().filter(|(read, _)| Some(read) == root).map(|(_, at)| at.elapsed());
+    // A read that failed is tried again, and a list hidden behind a loader is waiting for its read.
+    let unfinished = self.history_error.is_some() || self.settling.is_some() || self.git.as_ref().is_some_and(|git| git.problem().is_some());
+    if unfinished || crate::refresh_gate::full_read_due(self.watched, age, trusted_for) {
+      self.refresh_in_background(cx);
+    } else {
+      self.probe_repository(cx);
+    }
+  }
+
+  /// Reads what costs little: the folder tree, the config folder and where the branches and tags point. No status walk and no
+  /// diff. When the refs moved after all, the full read follows.
+  pub(super) fn probe_repository(&mut self, cx: &mut Context<Self>) {
+    let Some(root) = self.projects.active.clone() else { return };
+    // A full read in flight may have started before this change, so the change is folded into its follow-up.
+    if self.refresh_gate.is_running() || self.clone_work.as_ref().is_some_and(|work| work.root == root) {
+      self.refresh_in_background(cx);
+      return;
+    }
+    let (expanded, folders, started) = (self.expanded.clone(), self.added_folders().to_vec(), self.refresh_started);
+    let work = cx.background_executor().spawn({
+      let (root, folders, expanded) = (root.clone(), folders.clone(), expanded.clone());
+      async move { (explorer::window_rows(&root, &folders, &expanded), ws_git::history_stamp(&root), ws_storage::ProjectConfig::load(&root)) }
+    });
+    cx.spawn(async move |this, cx| {
+      let (rows, stamp, config) = work.await;
+      let _ = this.update(cx, |this, cx| {
+        // A full read that started meanwhile, or another project, makes this one out of date.
+        if this.refresh_started != started || this.projects.active.as_ref() != Some(&root) {
+          return;
+        }
+        if this.project_config != config {
+          this.apply_project_config(config, cx);
+        }
+        if this.expanded == expanded && this.added_folders() == folders && this.rows != rows {
+          this.rows = rows;
+          cx.notify();
+        }
+        if this.history_stamp != stamp {
+          this.refresh_in_background(cx);
+        }
+        this.sync_menus(false, cx);
+        // The composer and the panel at the right may show another project, which nothing watches: those keep their own pace.
+        this.read_composer_branch(cx);
+        if this.surface_project(cx).as_ref() != Some(&root) {
+          this.reload_side_diff(cx);
+        }
+        this.load_project_status_if_due(cx);
+      });
+    })
+    .detach();
+  }
+
   /// Colors the diffs of the files that just got changes (or whose change differs), in the background, so opening one finds its colors
   /// ready. Files whose change is the same as before are not touched: their hunks are still in the cache.
   pub(super) fn warm_new_changes(&self, root: &Path, git: Option<&ws_git::Summary>, cx: &mut Context<Self>) {
@@ -192,6 +261,8 @@ impl Workspace {
     let expanded = self.expanded.clone();
     let folders = self.added_folders().to_vec();
     self.refresh_started += 1;
+    // From here on events tell what this read may have missed: they ask for a follow-up.
+    self.full_read = Some((root.clone(), std::time::Instant::now()));
     let epoch = self.refresh_started;
     let work = cx.background_executor().spawn({
       let (root, folders, expanded) = (root.clone(), folders.clone(), expanded.clone());
@@ -314,9 +385,7 @@ impl Workspace {
         this.read_composer_branch(cx);
         this.refresh_line_counts(cx);
         // The navigator shows what is waiting in every project.
-        if this.project_status_read.is_none_or(|read| read.elapsed() >= PROJECT_STATUS_INTERVAL) {
-          this.load_project_status(cx);
-        }
+        this.load_project_status_if_due(cx);
         if this.all_changes_open
           && this.sidebar_tab == SidebarTab::Git
           && this.git_view == GitView::Changes

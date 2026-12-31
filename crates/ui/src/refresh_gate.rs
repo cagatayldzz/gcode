@@ -13,6 +13,30 @@ pub fn events_cover_repository(root: &Path) -> bool {
   root.join(".git").is_dir() || !root.ancestors().any(|folder| folder.join(".git").exists())
 }
 
+/// How old the last full read may get while file events report every change. They leave a few things out (a tracked file that an
+/// ignore rule also matches, the user's global ignore rules, a lost event), which the timer therefore still finds, only later.
+pub const FALLBACK_AGE: Duration = Duration::from_secs(120);
+
+/// The same limit for coming back to the window, which is when someone looks for what another program just did.
+pub const RETURN_AGE: Duration = Duration::from_secs(30);
+
+/// Whether a routine refresh has to walk the working tree again. Without events reporting every change it always has to; with
+/// them only once the last walk (`age`, `None` for never) is older than `trusted_for`.
+pub fn full_read_due(watched: bool, age: Option<Duration>, trusted_for: Duration) -> bool {
+  !watched || age.is_none_or(|age| age >= trusted_for)
+}
+
+/// How long to leave another project's badge alone after reading it took `cost`, so that a repository that is slow to walk is not
+/// walked round after round. `None` when the next round may read it again, `every` being the time between two rounds.
+pub fn badge_hold(cost: Duration, every: Duration) -> Option<Duration> {
+  /// The part of the time one badge may keep a core busy: a twentieth.
+  const SHARE: u32 = 20;
+  /// A badge is never left older than this.
+  const LONGEST: Duration = Duration::from_secs(120);
+  let hold = cost.saturating_mul(SHARE).min(LONGEST);
+  (hold > every).then_some(hold)
+}
+
 /// The state of the read in flight and of what is waiting behind it. `T` is what a request wants done once its read is shown.
 #[derive(Debug, Default)]
 pub struct RefreshGate<T> {

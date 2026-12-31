@@ -47,7 +47,7 @@ Read from the source, not measured. Only the repository read looks at whether th
 
 | Work | How often | For each | While the window is not in front |
 | --- | --- | --- | --- |
-| Repository and folder read | 2 s, or 30 s while file events cover the project | window | every 10 s, or 30 s |
+| Repository and folder read | 2 s; while file events cover the project, tree and refs every 30 s and the status every 2 min | window | every 10 s, or 30 s |
 | File events collected | 0.3 s | window | unchanged |
 | Saved conversations looked at | 1 s | window | unchanged |
 | Line counts of listed conversations | 3 s, while one has unmerged work | window | unchanged |

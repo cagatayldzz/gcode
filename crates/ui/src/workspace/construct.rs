@@ -219,6 +219,7 @@ impl Workspace {
       commit_files: HashMap::new(),
       line_counts: HashMap::new(),
       line_counts_read: None,
+      full_read: None,
       committing: false,
       project_config: ws_storage::ProjectConfig::default(),
       refresh_started: 0,
@@ -292,6 +293,7 @@ impl Workspace {
       second_device_active: false,
       project_status: HashMap::new(),
       project_status_read: None,
+      badge_holds: HashMap::new(),
       project_status_gate: Default::default(),
       line_counts_gate: Default::default(),
       commit_generation: None,
@@ -552,7 +554,12 @@ impl Workspace {
           this.announce_update(window, cx);
           // Timed from before the read is asked for, so that the wait behind a read in flight counts.
           this.returned = crate::return_trace::Return::begin(this.refresh_started);
-          this.refresh_in_background(cx);
+          // A measured return times a whole read; otherwise a walk is only made when the last one is not recent.
+          if this.returned.is_some() {
+            this.refresh_in_background(cx);
+          } else {
+            this.refresh_if_due(crate::refresh_gate::RETURN_AGE, cx);
+          }
           this.sync_projects(window, cx);
           // A pushed branch may have been merged in the browser meanwhile.
           this.check_merged(true, cx);
@@ -568,8 +575,10 @@ impl Workspace {
           round = round.wrapping_add(1);
           let refreshed = this.update_in(cx, |this, window, cx| {
             if this.window_active || round.is_multiple_of(BACKGROUND_REFRESH_EVERY) {
-              if !this.watched || round.is_multiple_of(WATCHED_REFRESH_EVERY) || std::env::var_os("WS_PERF_PERIODIC").is_some() {
+              if std::env::var_os("WS_PERF_PERIODIC").is_some() {
                 this.refresh_in_background(cx);
+              } else if !this.watched || round.is_multiple_of(WATCHED_REFRESH_EVERY) {
+                this.refresh_if_due(crate::refresh_gate::FALLBACK_AGE, cx);
               }
               this.sync_projects(window, cx);
             }

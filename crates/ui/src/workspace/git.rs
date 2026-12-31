@@ -2,7 +2,7 @@
 
 use super::git_publish::FinishedPush;
 use super::helpers::{progress_fraction, refusal_kind};
-use super::{IssueKind, ProjectStatus, RemoteWork, Workspace, PROGRESS_INTERVAL, REMOTE_FINISH};
+use super::{IssueKind, ProjectStatus, RemoteWork, Workspace, PROGRESS_INTERVAL, PROJECT_STATUS_INTERVAL, REMOTE_FINISH};
 use crate::job_scope::{self};
 use crate::strings::{tr, trf};
 use crate::{
@@ -514,6 +514,13 @@ impl Workspace {
     .detach();
   }
 
+  /// Reads the projects' badges again when the last round is old.
+  pub(super) fn load_project_status_if_due(&mut self, cx: &mut Context<Self>) {
+    if self.project_status_read.is_none_or(|read| read.elapsed() >= PROJECT_STATUS_INTERVAL) {
+      self.load_project_status(cx);
+    }
+  }
+
   /// Reads what every open project holds (changed files, commits to push, the branch) off the interface thread.
   pub(super) fn load_project_status(&mut self, cx: &mut Context<Self>) {
     self.project_status_read = Some(Instant::now());
@@ -521,22 +528,50 @@ impl Workspace {
     if !self.project_status_gate.request(None) {
       return;
     }
+    // The open project is not walked a second time: its badge says what the window itself shows. The branch alone is read, which
+    // costs next to nothing. Projects that were slow to read and are not due yet keep what is known about them.
+    let now = Instant::now();
+    let shown = self.projects.active.clone().zip(self.git.as_ref().map(|git| git.is_known().then(|| git.status())));
+    let held: Vec<PathBuf> = self.badge_holds.iter().filter(|(_, until)| **until > now).map(|(path, _)| path.clone()).collect();
     let paths: Vec<PathBuf> = self.open_projects().map(|project| project.path.clone()).collect();
-    let work = cx.background_executor().spawn(async move {
-      let mut statuses = HashMap::new();
-      let mut branches = HashMap::new();
-      for path in paths {
-        let Some((changed, push)) = ws_git::quick_status(&path) else { continue };
-        statuses.insert(path.clone(), ProjectStatus { changed, push });
-        if let Some(branch) = ws_git::checked_out_branch(&path) {
-          branches.insert(path, branch);
+    let work = cx.background_executor().spawn({
+      let held = held.clone();
+      async move {
+        let mut statuses = HashMap::new();
+        let mut branches = HashMap::new();
+        let mut holds = Vec::new();
+        for path in paths {
+          if held.contains(&path) {
+            continue;
+          }
+          let status = match &shown {
+            Some((active, status)) if *active == path => *status,
+            _ => {
+              let started = Instant::now();
+              let status = ws_git::quick_status(&path);
+              holds.extend(crate::refresh_gate::badge_hold(started.elapsed(), PROJECT_STATUS_INTERVAL).map(|hold| (path.clone(), started + hold)));
+              status
+            }
+          };
+          // A state that could not be read gets no badge, never a clean one.
+          let Some((changed, push)) = status else { continue };
+          statuses.insert(path.clone(), ProjectStatus { changed, push });
+          if let Some(branch) = ws_git::checked_out_branch(&path) {
+            branches.insert(path, branch);
+          }
         }
+        (statuses, branches, holds)
       }
-      (statuses, branches)
     });
     cx.spawn(async move |this, cx| {
-      let (statuses, branches) = work.await;
+      let (mut statuses, mut branches, holds) = work.await;
       let _ = this.update(cx, |this, cx| {
+        for path in held {
+          statuses.extend(this.project_status.get(&path).map(|status| (path.clone(), *status)));
+          branches.extend(this.project_branches.get(&path).map(|branch| (path.clone(), branch.clone())));
+        }
+        this.badge_holds.retain(|_, until| *until > Instant::now());
+        this.badge_holds.extend(holds);
         if this.project_status_gate.finish().is_some() {
           // The gate stays taken for the follow-up, so it is freed for the request that starts it.
           this.project_status_gate = Default::default();

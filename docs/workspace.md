@@ -78,7 +78,7 @@ the folder tree — on a background thread:
  window activated ─┐
                    ├─► refresh_in_background()
  file events ──────┤     │
- every 2 s ────────┘     │  (REFRESH_INTERVAL; every 30 s while events arrive)
+ every 2 s ────────┘     │  (REFRESH_INTERVAL; every 30 s while the project is watched)
                          ▼
                 background thread: summary(root) + explorer::rows(root, expanded)
                          │
@@ -90,7 +90,25 @@ the folder tree — on a background thread:
 
 The project's watcher reports changes of its files and of `.git`, so the timer is only a fallback while it runs. A project whose
 repository lies elsewhere (a subfolder of a repository, a linked worktree) keeps the 2 s interval. The counts on a conversation's
-card follow the same rule: in a watched project they are read again only after a new read of the repository.
+card and on the rows of the sessions list follow the same rule: in a watched project they are read again only after a new read of
+the repository, or when the conversation changed.
+
+A status walk grows with the repository, so only what a change can affect is read:
+
+| What happened | What is read |
+| --- | --- |
+| A listed file, or Git's own state (`index`, `HEAD`, refs, merge state), changed; events were lost; ignore rules changed | Everything: status, tree, refs, config, then line counts and open diffs |
+| Only folders or ignored entries changed (`Touched::Tree`) | Tree, ref stamp, config |
+| Timer or return to the window in a watched project with a recent full read | Tree, ref stamp, config; a moved ref leads to the full read |
+| Timer, last full read older than 2 min (`FALLBACK_AGE`) | Everything |
+| Return to the window, last full read older than 30 s (`RETURN_AGE`) | Everything |
+| Not watched, an unreadable state, or an action in the app | Everything |
+
+The age limits exist for what events leave out: a tracked file that an ignore rule also matches, the user's global ignore rules
+and lost events. The decision is `full_read_due` in `refresh_gate.rs`.
+
+The badges of the other open projects are read at most every 10 s. The open project is not walked a second time for its badge (it
+shows what the window shows), and a project whose read took more than 0.5 s is left alone for twenty times that long, at most 2 min.
 
 The editor looks at the open file's repository every 700 ms, but computes its change markers and line attribution again only when
 the text, the cursor line, `HEAD` or the index file changed (`ws_git::editor_diff::diff_stamp`), and at least every 30 s for changed
@@ -223,6 +241,6 @@ A star in the command palette puts a command under **Favorites** (`favorite_comm
 ## Keeping up with the files
 
 `ws_index::ProjectWatcher` watches the open project. Events are collected for 300 ms; only the touched folders are read again, the
-index is saved, and the window refreshes (`workspace/project_refresh.rs`). Lost events and changed ignore rules walk the whole tree,
-ignored output such as `target/` reports nothing, and switching projects drops the watcher. Refreshes that arrive while one runs are
+index is saved, and the window reads what the events touched (`workspace/project_refresh.rs`). Lost events and changed ignore rules
+walk the whole tree, ignored output such as `target/` reports nothing, and switching projects drops the watcher. Refreshes that arrive while one runs are
 folded into one (`refresh_gate.rs`), and the periodic refresh stays as the fallback.
