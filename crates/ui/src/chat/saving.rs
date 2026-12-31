@@ -1,55 +1,46 @@
-//! Writes the transcript. Saves happen in the background, since a long conversation takes a while to write; a lock and a count keep
-//! an older copy from ever replacing a newer one. What still waits is written at once before the app or the view goes away.
+//! Writes the transcript. Saves happen in the background, since a long conversation takes a while to write: the view hands what
+//! changed to the conversation's [`SaveQueue`], which never waits for the disk. What still waits is written at once before the app
+//! or the view goes away, and before a running turn is handed over.
 
 use super::*;
 use crate::strings::tr;
-use std::sync::{Arc, Mutex, PoisonError};
-
-/// What has reached the file.
-#[derive(Default)]
-struct Written {
-  /// The newest revision on disk.
-  revision: u64,
-  /// The conversation was deleted: nothing may bring its file back.
-  gone: bool,
-}
+use ws_conversation::SaveQueue;
 
 /// The order of the saves of one conversation.
 #[derive(Default)]
 pub(super) struct Saves {
-  revision: u64,
-  written: Arc<Mutex<Written>>,
-  /// The save in the background; a newer one replaces one that has not started.
+  queue: SaveQueue,
+  /// The write in the background, and the report of its failure.
   task: Option<Task<()>>,
+}
+
+impl Saves {
+  /// Lets go of the history of `conversation` when all of it is written, along with the copy of it that the queue keeps.
+  pub(super) fn release(&mut self, store: &Path, conversation: &mut Conversation) -> bool {
+    let released = self.queue.release(store, conversation);
+    if released {
+      *self = Self::default();
+    }
+    released
+  }
 }
 
 impl Chat {
   /// Saves at once, for what must be on disk when this returns.
   pub(super) fn save_now(&mut self) -> Result<(), String> {
-    self.saves.revision += 1;
-    let mut written = self.saves.written.lock().unwrap_or_else(PoisonError::into_inner);
-    if written.gone {
-      return Ok(());
-    }
-    save(&self.store, &self.conversation)?;
-    written.revision = self.saves.revision;
-    Ok(())
+    // The drain this may ask for is not needed: the flush writes on this thread.
+    self.saves.queue.push(&self.store, &mut self.conversation);
+    self.saves.queue.flush().map(drop)
   }
 
-  /// Saves a copy of the conversation as it is now, in the background.
+  /// Saves the conversation as it is now, in the background.
   pub(super) fn save_later(&mut self, cx: &mut Context<Self>) {
-    self.saves.revision += 1;
-    let (revision, written) = (self.saves.revision, self.saves.written.clone());
-    let (store, conversation) = (self.store.clone(), self.conversation.clone());
-    let work = cx.background_executor().spawn(async move {
-      let mut written = written.lock().unwrap_or_else(PoisonError::into_inner);
-      if written.gone || written.revision >= revision {
-        return Ok(());
-      }
-      save(&store, &conversation)?;
-      written.revision = revision;
-      Ok::<_, String>(())
-    });
+    // A write that is already on its way takes this change along.
+    if !self.saves.queue.push(&self.store, &mut self.conversation) {
+      return;
+    }
+    let queue = self.saves.queue.clone();
+    let work = cx.background_executor().spawn(async move { queue.drain() });
     self.saves.task = Some(cx.spawn(async move |_, cx| {
       if let Err(error) = work.await {
         cx.update(|cx| crate::failures::save_failed(tr("commonTheConversation"), error, cx));
@@ -59,22 +50,37 @@ impl Chat {
 
   /// Whether a save in the background has yet to end.
   pub(super) fn save_pending(&self) -> bool {
-    self.saves.task.as_ref().is_some_and(|task| !task.is_ready())
+    self.saves.queue.busy()
+  }
+
+  /// Gives up a save that failed, because another app's newer copy was taken in.
+  pub(super) fn save_superseded(&self) {
+    self.saves.queue.superseded();
   }
 
   /// Writes now what a background save has yet to write, before the view or the app goes away. No window is left to tell, so a
   /// failure goes to the log.
   pub(crate) fn flush_save(&mut self) {
-    if !self.save_pending() {
-      return;
-    }
-    if let Err(error) = self.save_now() {
-      eprintln!("Could not save the conversation: {error}");
+    if let Err(error) = self.saves.queue.flush() {
+      ws_activity::error("conversations", || format!("the conversation was not saved: {error}"));
     }
   }
 
-  /// Stops all saving before the file is deleted, or allows it again when deleting failed. Waits for a save that is being written.
-  pub(crate) fn set_deleted(&mut self, deleted: bool) {
-    self.saves.written.lock().unwrap_or_else(PoisonError::into_inner).gone = deleted;
+  /// Stops all saving before the conversation is deleted, and waits for a save that is being written, which would otherwise bring
+  /// it back.
+  pub(crate) fn stop_saving(&mut self) {
+    self.saves.queue.set_deleted(true);
+    self.saves.queue.settle();
+  }
+
+  /// Stops all saving of a conversation another app has deleted. Nothing is left to wait for.
+  pub(crate) fn deleted_elsewhere(&mut self) {
+    self.saves.queue.set_deleted(true);
+  }
+
+  /// Saves again after deleting failed, with what changed meanwhile.
+  pub(crate) fn resume_saving(&mut self, cx: &mut Context<Self>) {
+    self.saves.queue.set_deleted(false);
+    self.save_later(cx);
   }
 }

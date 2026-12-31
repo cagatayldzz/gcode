@@ -41,6 +41,7 @@ impl Chat {
     self.shown = shown;
     self.end_frame();
     if shown {
+      self.visit();
       cx.notify();
     }
   }

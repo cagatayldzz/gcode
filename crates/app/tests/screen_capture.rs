@@ -26,8 +26,12 @@ enum Step {
   Click(&'static str),
   /// Right-clicks the element with this id.
   Menu(&'static str),
+  /// Gives programs that run beside the app, such as the stand-in assistant, time to answer.
+  Wait,
   /// Presses one key.
   Key(&'static str),
+  /// Types a text, one key at a time.
+  Type(&'static str),
   /// Clicks a point of the window, for the parts that have no id.
   At(f32, f32),
   /// Right-clicks a point of the window.
@@ -43,6 +47,12 @@ enum Start {
   Empty,
   /// A first launch.
   Welcome,
+  /// The full project, stopped in a merge with a conflict.
+  Conflict,
+  /// The full project, whose folder is gone.
+  Missing,
+  /// The full project before anybody trusted it.
+  Untrusted,
 }
 
 /// Runs a Git command in the sample repository.
@@ -67,7 +77,7 @@ fn write(folder: &Path, name: &str, text: &str) {
 fn seed(root: &Path, start: Start) {
   let data = root.join("data");
   fs::create_dir_all(data.join("conversations")).unwrap();
-  let preferences = Preferences {
+  let mut preferences = Preferences {
     welcome_shown: start != Start::Welcome,
     theme: ThemeChoice::Dark,
     palette: PaletteChoice::default(),
@@ -75,11 +85,27 @@ fn seed(root: &Path, start: Start) {
     check_updates: false,
     ..Default::default()
   };
-  preferences.save(&data.join("preferences.json")).unwrap();
-  if start != Start::Full {
+  if matches!(start, Start::Empty | Start::Welcome) {
+    preferences.save(&data.join("preferences.json")).unwrap();
     return;
   }
   let project = root.join("storefront");
+  // Conversations are answered by a stand-in, so live states can be reached without a model or an account.
+  let assistant = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/capture_assistant.sh");
+  preferences.agents.default_agent = "claude".into();
+  preferences.agents.providers.entry("claude".into()).or_default().command = assistant.display().to_string();
+  preferences.agents.automations = vec![ws_storage::Automation {
+    id: "review".into(),
+    name: "Review open changes".into(),
+    project: project.clone(),
+    agent: "claude".into(),
+    prompt: "Read the changes that are not committed and list the problems.".into(),
+    enabled: false,
+    ..Default::default()
+  }];
+  preferences.save(&data.join("preferences.json")).unwrap();
+  fs::write(data.join("extensions.json"), r#"{ "version": 1, "enabled": ["automations", "notes", "simulator", "spotify"] }"#).unwrap();
+  fs::write(data.join("secrets.json"), r#"["API_TOKEN", "DATABASE_URL", "WEBHOOK_SECRET"]"#).unwrap();
   let cart = "export function Cart() {\n  const { items } = useCart();\n  const total = sum(items.map((item) => item.price));\n  return <Total value={total} />;\n}\n";
   write(&project, "src/components/Cart.tsx", cart);
   write(&project, "src/components/Header.tsx", "export function Header() {\n  return <header>Storefront</header>;\n}\n");
@@ -98,14 +124,22 @@ fn seed(root: &Path, start: Start) {
   projects.add(project.clone());
   projects.save(&data.join("projects.json")).unwrap();
   let mut trust = ws_storage::Trust::default();
-  trust.trust(&project);
+  if start != Start::Untrusted {
+    trust.trust(&project);
+  }
   trust.save(&data.join("trust.json")).unwrap();
-  for (title, reply, changed) in [
+  for (age, (title, reply, changed)) in [
     ("Fix cart total rounding", "The total added floating-point prices. It now adds whole cents and converts once at the end.", true),
     ("Explain the start script", "`bun run dev` starts Vite on port 5173.", false),
-  ] {
+  ]
+  .into_iter()
+  .enumerate()
+  .map(|(index, entry)| (index as u64 * 60, entry))
+  {
     let mut conversation = ws_conversation::Conversation::new(project.clone(), project.clone(), "claude");
     conversation.title = title.into();
+    // Distinct times keep the list, and so its menus, in the same order on every run.
+    conversation.updated = conversation.updated.saturating_sub(age);
     conversation.changed = changed;
     conversation.items = vec![
       ws_conversation::Item::User { text: title.into(), at: conversation.updated },
@@ -121,6 +155,20 @@ fn seed(root: &Path, start: Start) {
     ]
     .into();
     ws_conversation::save(&data.join("conversations"), &conversation).unwrap();
+  }
+  if start == Start::Conflict {
+    git(&project, &["stash", "--include-untracked"]);
+    git(&project, &["checkout", "-b", "prices"]);
+    write(&project, "README.md", "# Storefront\n\nRun `bun dev` to serve the shop.\n");
+    git(&project, &["commit", "-am", "Name the dev command"]);
+    git(&project, &["checkout", "main"]);
+    write(&project, "README.md", "# Storefront\n\nRun `npm start` to serve the shop.\n");
+    git(&project, &["commit", "-am", "Start with npm"]);
+    // The merge stops on the conflict, which is what the screen shows, so its failing status is expected.
+    let _ = Command::new("git").args(["merge", "prices"]).current_dir(&project).output().expect("run git");
+  }
+  if start == Start::Missing {
+    fs::remove_dir_all(&project).unwrap();
   }
 }
 
@@ -181,6 +229,15 @@ fn run_step(cx: &mut HeadlessAppContext, window: AnyWindowHandle, step: Step) ->
       Step::Key(key) => {
         window.dispatch_keystroke(gpui_kit::Keystroke::parse(key).map_err(|error| error.to_string())?, cx);
       }
+      Step::Type(text) => {
+        for character in text.chars() {
+          let key = if character == ' ' { "space".to_string() } else { character.to_string() };
+          let stroke = gpui_kit::Keystroke { modifiers: Default::default(), key, key_char: Some(character.to_string()) };
+          window.dispatch_keystroke(stroke, cx);
+        }
+      }
+      // Waiting is done by the caller, between window updates.
+      Step::Wait => {}
       Step::Click(id) | Step::Menu(id) => {
         // A trailing `*` names the start of an id that goes on with a number or a path.
         let found = window.elements().into_iter().find(|element| {
@@ -204,10 +261,23 @@ fn run_step(cx: &mut HeadlessAppContext, window: AnyWindowHandle, step: Step) ->
 
 /// Opens a fresh app on a scratch folder, does the steps and saves the picture.
 fn capture(out: &Path, name: &str, start: Start, steps: &[Step]) -> Result<(), String> {
-  let scratch = tempfile::tempdir().unwrap();
+  // A short folder outside the user's own temporary folder, so paths in notices tell nothing about the computer.
+  let scratch = tempfile::tempdir_in("/tmp").unwrap();
   let root = scratch.path().canonicalize().unwrap();
   std::env::set_var(ws_product::env_name("DATA_DIR"), root.join("data"));
   std::env::set_var("HOME", &root);
+  // Tool folders named by the environment, as `cargo test` does, would lead back to the user's own home.
+  for (variable, folder) in [("CARGO_HOME", "cargo"), ("RUSTUP_HOME", "rustup"), ("GOPATH", "go")] {
+    std::env::set_var(variable, root.join(folder));
+  }
+  std::env::remove_var("GOBIN");
+  // Only the system's own programs are found, so no page lists a tool installed under the user's home folder.
+  let programs = root.join("bin");
+  fs::create_dir_all(&programs).unwrap();
+  let xcrun = programs.join("xcrun");
+  fs::write(&xcrun, include_str!("fixtures/capture_xcrun.sh")).unwrap();
+  Command::new("/bin/chmod").arg("+x").arg(&xcrun).status().expect("make the stand-in executable");
+  std::env::set_var("PATH", format!("{}:/usr/bin:/bin:/usr/sbin:/sbin", programs.display()));
   std::env::set_var("ANDROID_HOME", root.join("android"));
   seed(&root, start);
   // Terminals run a stand-in shell, and `login` stays quiet, so nothing about this computer is printed in them.
@@ -236,6 +306,12 @@ fn capture(out: &Path, name: &str, start: Start, steps: &[Step]) -> Result<(), S
       break;
     }
     settle(&mut cx, window);
+    if matches!(step, Step::Wait) {
+      for _ in 0..6 {
+        std::thread::sleep(Duration::from_millis(500));
+        settle(&mut cx, window);
+      }
+    }
   }
   if std::env::var_os("SCREENS_IDS").is_some() {
     println!("IDS {name}: {}", ids(&mut cx, window).join(" "));

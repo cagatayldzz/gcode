@@ -618,6 +618,19 @@ impl Workspace {
             menu
           })
         };
+        // Offered only while it goes by its first message and its assistant can name it. The label says what it costs.
+        let menu = if workspace.read(cx).can_name_chat(&chat, cx) {
+          let (naming, named) = (workspace.clone(), chat.clone());
+          let pending = chat.read(cx).naming.is_some();
+          menu.item(
+            PopupMenuItem::new(if pending { tr("navNamingThread") } else { tr("navNameThread") })
+              .icon(Icon::empty().path("icons/pencil.svg"))
+              .disabled(pending)
+              .on_click(move |_, window, cx| naming.update(cx, |this, cx| this.name_chat_asked(named.clone(), window, cx))),
+          )
+        } else {
+          menu
+        };
         let (archiving, removing, discarding) = (workspace.clone(), workspace.clone(), workspace.clone());
         let has_work = super::discard_work::has_work(chat.read(cx));
         let (archive_chat, discard_chat, remove_chat) = (chat.clone(), chat.clone(), chat);

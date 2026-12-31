@@ -14,6 +14,13 @@ const INITIALIZE_ID: &str = "initialize";
 const THREAD_ID: &str = "thread";
 const TURN_ID: &str = "turn";
 
+/// Put before the name of a submission in the id of the request that starts its turn, and of the one that looks it up.
+const TURN_PREFIX: &str = "turn-";
+const LOOKUP_PREFIX: &str = "lookup-";
+
+/// How many of the newest turns are searched for a message that was not confirmed.
+const LOOKUP_TURNS: u32 = 20;
+
 /// The option of the assistant list that carries the instructions for the shared folder.
 const INSTRUCTIONS_OPTION: &str = "--developer-instructions";
 
@@ -105,7 +112,7 @@ impl Protocol for AppServerProtocol {
   fn address(&self, line: String, session: Option<&str>, turn: Option<&str>) -> Option<String> {
     let Ok(mut value) = serde_json::from_str::<Value>(&line) else { return Some(line) };
     let method = value.get("method").and_then(Value::as_str).unwrap_or_default().to_string();
-    if method != "turn/start" && method != "turn/interrupt" {
+    if !["turn/start", "turn/interrupt", "thread/turns/list"].contains(&method.as_str()) {
       return Some(line);
     }
     value["params"]["threadId"] = session?.into();
@@ -116,9 +123,15 @@ impl Protocol for AppServerProtocol {
     Some(value.to_string())
   }
 
-  fn user_line(&self, message: &str) -> String {
+  fn user_line(&self, message: &str, submission: &str) -> String {
     let input = json!([{ "type": "text", "text": message }]);
-    json!({ "id": TURN_ID, "method": "turn/start", "params": { "threadId": "", "input": input } }).to_string()
+    let params = json!({ "threadId": "", "input": input, "clientUserMessageId": submission });
+    json!({ "id": format!("{TURN_PREFIX}{submission}"), "method": "turn/start", "params": params }).to_string()
+  }
+
+  fn lookup_line(&self, submission: &str) -> Option<String> {
+    let params = json!({ "threadId": "", "itemsView": "full", "limit": LOOKUP_TURNS, "sortDirection": "desc" });
+    Some(json!({ "id": format!("{LOOKUP_PREFIX}{submission}"), "method": "thread/turns/list", "params": params }).to_string())
   }
 
   fn interrupt_line(&self, number: u64) -> String {
@@ -276,12 +289,22 @@ fn parse(line: &str) -> Vec<Event> {
 
 /// The answer to a request of the app.
 fn answered(id: &str, value: &Value) -> Vec<Event> {
+  if let Some(submission) = id.strip_prefix(LOOKUP_PREFIX) {
+    // A history that cannot be read says nothing, and the message goes as the user asked.
+    let turns = value.pointer("/result/data").and_then(Value::as_array);
+    let found = turns.into_iter().flatten().flat_map(|turn| list(turn, "items")).any(|item| text(item, "clientId") == submission);
+    return vec![Event::LookedUp { submission: submission.to_string(), found }];
+  }
   if let Some(error) = value.get("error") {
-    // Only these end the turn; a refused interrupt leaves it running.
-    if ![INITIALIZE_ID, THREAD_ID, TURN_ID].contains(&id) {
+    // Only these end the turn; a refused interrupt leaves it running. A turn started by an earlier version has the bare id.
+    if ![INITIALIZE_ID, THREAD_ID, TURN_ID].contains(&id) && !id.starts_with(TURN_PREFIX) {
       return Vec::new();
     }
     return vec![Event::Finished { milliseconds: 0, window: None, error: Some(text(error, "message")), cost: None }];
+  }
+  if let Some(submission) = id.strip_prefix(TURN_PREFIX) {
+    let turn = value.pointer("/result/turn/id").and_then(Value::as_str).map(str::to_string);
+    return vec![Event::Accepted { submission: submission.to_string(), turn }];
   }
   let session = value.pointer("/result/thread/id").and_then(Value::as_str);
   match (id, session) {

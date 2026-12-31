@@ -69,6 +69,18 @@ const SELECT_BODIES: &str = include_str!("sql/select_bodies.sql");
 /// Writes the fields of one conversation.
 const UPSERT_CONVERSATION: &str = include_str!("sql/upsert_conversation.sql");
 
+/// The statement that makes the table of what is known of each transcript without its entries.
+const CREATE_DIGESTS: &str = include_str!("sql/create_digests.sql");
+
+/// Reads the digest of one conversation, with the revision it was made of.
+const SELECT_DIGEST: &str = include_str!("sql/select_digest.sql");
+
+/// Writes the digest of one conversation.
+const UPSERT_DIGEST: &str = include_str!("sql/upsert_digest.sql");
+
+/// Deletes the digest of one conversation.
+const DELETE_DIGEST: &str = include_str!("sql/delete_digest.sql");
+
 /// Writes one entry.
 const UPSERT_ITEM: &str = include_str!("sql/upsert_item.sql");
 
@@ -156,6 +168,7 @@ async fn create(path: &str) -> turso::Result<Database> {
   connection.execute(CREATE_CONVERSATIONS, ()).await?;
   connection.execute(CREATE_ITEMS, ()).await?;
   connection.execute(CREATE_FILES, ()).await?;
+  connection.execute(CREATE_DIGESTS, ()).await?;
   Ok(database)
 }
 
@@ -210,6 +223,28 @@ pub(crate) async fn read_snapshot(connection: &mut Connection, id: &str) -> Resu
   Ok(row)
 }
 
+/// The row of a conversation's fields, still without entries.
+fn fields_of(row: &turso::Row) -> Result<Row, String> {
+  Ok(Row {
+    version: row.get::<i64>(0).map_err(failed)?.unsigned_abs(),
+    saved: row.get::<i64>(1).map_err(failed)?.unsigned_abs(),
+    header: row.get(2).map_err(failed)?,
+    items: Vec::new(),
+  })
+}
+
+/// The fields of one conversation as a row without entries, if it is there.
+async fn read_fields(connection: &Connection, id: &str) -> Result<Option<Row>, String> {
+  let mut statement = connection.prepare_cached(SELECT_CONVERSATION).await.map_err(failed)?;
+  let mut rows = statement.query((id,)).await.map_err(failed)?;
+  let mut found = None;
+  while let Some(row) = rows.next().await.map_err(failed)? {
+    found = Some(fields_of(&row)?);
+    count_rows(1);
+  }
+  Ok(found)
+}
+
 /// The rows of one conversation, if it is there. The caller holds the transaction that keeps them of one revision.
 async fn read(connection: &Connection, id: &str) -> Result<Option<Row>, String> {
   // Both statements are kept by the connection: reading a whole list runs them once for each conversation, and preparing them
@@ -217,12 +252,7 @@ async fn read(connection: &Connection, id: &str) -> Result<Option<Row>, String> 
   let mut statement = connection.prepare_cached(SELECT_CONVERSATION).await.map_err(failed)?;
   let mut rows = statement.query((id,)).await.map_err(failed)?;
   let Some(row) = rows.next().await.map_err(failed)? else { return Ok(None) };
-  let mut found = Row {
-    version: row.get::<i64>(0).map_err(failed)?.unsigned_abs(),
-    saved: row.get::<i64>(1).map_err(failed)?.unsigned_abs(),
-    header: row.get(2).map_err(failed)?,
-    items: Vec::new(),
-  };
+  let mut found = fields_of(&row)?;
   // The first statement is finished before the next one starts.
   while rows.next().await.map_err(failed)?.is_some() {}
   count_rows(1);
@@ -234,6 +264,47 @@ async fn read(connection: &Connection, id: &str) -> Result<Option<Row>, String> 
   }
   count_rows(found.items.len());
   Ok(Some(found))
+}
+
+/// The fields of one conversation, and its digest when that is of the same revision. The entries are not read.
+pub(crate) async fn read_listing(connection: &mut Connection, id: &str) -> Result<Option<(Row, Option<String>)>, String> {
+  // One transaction, so that the digest belongs to the fields read with it.
+  let transaction = connection.transaction_with_behavior(TransactionBehavior::Deferred).await.map_err(failed)?;
+  let found = match read_fields(&transaction, id).await? {
+    Some(fields) => {
+      let mut statement = transaction.prepare_cached(SELECT_DIGEST).await.map_err(failed)?;
+      let mut rows = statement.query((id,)).await.map_err(failed)?;
+      let mut digest = None;
+      while let Some(row) = rows.next().await.map_err(failed)? {
+        // A save leaves the digest behind the conversation, which tells that it is stale.
+        if row.get::<i64>(0).map_err(failed)?.unsigned_abs() == fields.saved {
+          digest = Some(row.get(1).map_err(failed)?);
+        }
+      }
+      Some((fields, digest))
+    }
+    None => None,
+  };
+  transaction.commit().await.map_err(failed)?;
+  Ok(found)
+}
+
+/// Notes the digest of the revision `saved` of a conversation.
+pub(crate) async fn note_digest(connection: &Connection, id: &str, saved: u64, digest: &str) -> Result<(), String> {
+  connection.execute(UPSERT_DIGEST, (id, saved as i64, digest)).await.map(drop).map_err(failed)
+}
+
+/// Replaces the fields of a conversation that is there and leaves its entries as they are. `change` gets the fields that are
+/// there and answers with what is to be there; `digest` is noted for it, as the entries are still the ones it was made of.
+pub(crate) async fn replace_fields(folder: &Path, id: &str, digest: &str, change: impl FnOnce(&Row) -> Result<Row, String>) -> Result<(), String> {
+  let mut connection = connect(folder).await?;
+  let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate).await.map_err(failed)?;
+  // Writing the fields of one that was deleted would bring it back without its entries.
+  let Some(existing) = read_fields(&transaction, id).await? else { return Err("The conversation is not saved any more.".into()) };
+  let row = change(&existing)?;
+  transaction.execute(UPSERT_CONVERSATION, (id, row.version as i64, row.saved as i64, row.header.as_str())).await.map_err(failed)?;
+  transaction.execute(UPSERT_DIGEST, (id, row.saved as i64, digest)).await.map_err(failed)?;
+  transaction.commit().await.map_err(failed)
 }
 
 /// Hands the fields and then the entries of every conversation to `visit`, one row at a time, so that only one row is held. All of
@@ -356,6 +427,7 @@ pub(crate) async fn delete(folder: &Path, id: &str) -> Result<(), String> {
   let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate).await.map_err(failed)?;
   transaction.execute(TRIM_ITEMS, (id, 0_i64)).await.map_err(failed)?;
   transaction.execute(DELETE_CONVERSATION, (id,)).await.map_err(failed)?;
+  transaction.execute(DELETE_DIGEST, (id,)).await.map_err(failed)?;
   transaction.execute(DELETE_FILE, (id,)).await.map_err(failed)?;
   transaction.commit().await.map_err(failed)
 }

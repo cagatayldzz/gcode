@@ -1,6 +1,6 @@
 //! Workspace actions for the AI commit message generator.
 
-use super::commit_agent::agent_choices;
+use super::commit_agent::{agent_choices, DRAFTS};
 use super::*;
 use crate::menu::MenuOnRightClick as _;
 use crate::strings::{tr, trf};
@@ -89,15 +89,28 @@ impl Workspace {
               }
             })),
         )
-        // Right click: the settings of the generator.
+        // Right click: a draft without AI, a new message in place of the kept one, and the settings of the generator.
         .native_context_menu(
           move |menu, _, _| {
-            let settings = workspace.clone();
-            menu.item(
-              PopupMenuItem::new(tr("commonSettings2"))
-                .icon(Icon::empty().path("icons/settings-2.svg"))
-                .on_click(move |_, window, cx| settings.update(cx, |this, cx| this.open_commit_settings(window, cx))),
-            )
+            let (local, again, settings) = (workspace.clone(), workspace.clone(), workspace.clone());
+            menu
+              .item(
+                PopupMenuItem::new(tr("commitBoxDraftWithoutAi"))
+                  .icon(Icon::empty().path("icons/file.svg"))
+                  .on_click(move |_, window, cx| local.update(cx, |this, cx| this.write_commit_message(false, true, window, cx))),
+              )
+              .item(PopupMenuItem::new(tr("commitBoxWriteAgain")).icon(Icon::empty().path("icons/sparkles.svg")).on_click(move |_, window, cx| {
+                again.update(cx, |this, cx| {
+                  // The same changes are answered from what was kept until the user asks for another message.
+                  DRAFTS.clear();
+                  this.generate_commit_message(window, cx);
+                })
+              }))
+              .item(
+                PopupMenuItem::new(tr("commonSettings2"))
+                  .icon(Icon::empty().path("icons/settings-2.svg"))
+                  .on_click(move |_, window, cx| settings.update(cx, |this, cx| this.open_commit_settings(window, cx))),
+              )
           },
           cx,
         )
@@ -135,12 +148,13 @@ impl Workspace {
 
   /// Capture the current patch and provider settings before requesting a message in the background.
   pub(super) fn generate_commit_message(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-    self.write_commit_message(false, window, cx);
+    self.write_commit_message(false, false, window, cx);
   }
 
   /// Requests a message for the chosen files. The diff is scanned for likely credentials first; unless the user already reviewed
-  /// the findings (`reviewed`), a diff with findings is not sent and the review dialog opens instead.
-  fn write_commit_message(&mut self, reviewed: bool, window: &mut Window, cx: &mut Context<Self>) {
+  /// the findings (`reviewed`), a diff with findings is not sent and the review dialog opens instead. A `local` draft is made
+  /// from the diff on this computer, so it needs no key and no review.
+  fn write_commit_message(&mut self, reviewed: bool, local: bool, window: &mut Window, cx: &mut Context<Self>) {
     let (Some(root), Some(git)) = (self.projects.active.clone(), self.git.as_ref()) else { return };
     if self.commit_generation.is_some() {
       return;
@@ -152,7 +166,8 @@ impl Workspace {
     }
     let store = commit_key_store(cx);
     let generator = self.commit_generator(&root, cx);
-    if generator.needs_api_key() {
+    let one_line = self.settings.read(cx).commitgen.one_line;
+    if !local && generator.needs_api_key() {
       window.push_notification(crate::failure(tr("commitBoxAddApiKey")), cx);
       self.open_commit_settings(window, cx);
       return;
@@ -173,6 +188,10 @@ impl Workspace {
             Err(error) => format!("failed: {error}"),
           },
         )?;
+        if local {
+          let message = ws_commitgen::local_draft(&diff, one_line).ok_or("There are no changes to describe.")?;
+          return Ok(Written::Message(message, false));
+        }
         // Nothing leaves the machine before the user has seen what looks like a credential in it.
         if !reviewed {
           let findings = ws_commitgen::scan_diff(&diff);
@@ -283,12 +302,12 @@ impl Workspace {
               leave_out.update(cx, |this, cx| {
                 this.excluded.extend(files);
                 cx.notify();
-                this.write_commit_message(false, window, cx);
+                this.write_commit_message(false, false, window, cx);
               });
             }))
             .child(Button::new("commit-review-send").primary().label(tr("commitBoxSendValues")).on_click(move |_, window, cx| {
               window.close_dialog(cx);
-              send.update(cx, |this, cx| this.write_commit_message(true, window, cx));
+              send.update(cx, |this, cx| this.write_commit_message(true, false, window, cx));
             })),
         )
     });

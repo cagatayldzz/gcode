@@ -9,6 +9,8 @@ const BODY_LIMIT: usize = 4_000;
 /// The first message about an item. The line `Issue #N: <address>` is what links the conversation to the issue.
 pub fn item_task(pull: bool, number: u64, url: &str, title: &str, body: &str) -> String {
   let (ask, noun) = if pull { (PULL_REQUEST_ASK, "Pull request") } else { (ISSUE_ASK, "Issue") };
-  let body: String = body.chars().take(BODY_LIMIT).collect();
-  format!("{ask}\n\n{noun} #{number}: {url}\n{title}\n\n{}", body.trim()).trim_end().to_string()
+  let cut: String = body.chars().take(BODY_LIMIT).collect();
+  // A cut text says so, so that the assistant reads the rest rather than working from a part of the requirements.
+  let rest = if cut.len() < body.len() { "\n\n[The text goes on; read the rest at the address above.]" } else { "" };
+  format!("{ask}\n\n{noun} #{number}: {url}\n{title}\n\n{}{rest}", cut.trim()).trim_end().to_string()
 }

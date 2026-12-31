@@ -2074,6 +2074,8 @@ fn the_recorded_changes_leave_out_a_file_that_came_back(cx: &mut TestAppContext)
   let initialized = std::process::Command::new("git").arg("-C").arg(&project).args(["init", "-q"]).status().unwrap();
   assert!(initialized.success());
   fs::write(project.join("kept.txt"), "kept\n").unwrap();
+  // What the stand-in notes for tests is no work of the turn, whether it is written before or after the first look at the folder.
+  fs::write(project.join(".git/info/exclude"), "*.log\nreceived\n").unwrap();
   for arguments in [&["add", "kept.txt"][..], &["-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-qm", "Start"]] {
     assert!(std::process::Command::new("git").arg("-C").arg(&project).args(arguments).status().unwrap().success());
   }

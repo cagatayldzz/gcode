@@ -14,7 +14,7 @@ use gpui_kit::base::{TextSelection, TextViewState};
 use gpui_kit::component::alert::Alert;
 use gpui_kit::component::attachment::{Attachment, AttachmentMedia};
 use gpui_kit::component::separator::Separator;
-use ws_conversation::NoticeEvent;
+use ws_conversation::{estimated_tokens, Added, NoticeEvent};
 
 /// Added to the position of a call, for the fold of its row in a list: a group is folded under the position of its first call, which
 /// must not open with that call's row.
@@ -47,6 +47,36 @@ fn read_only_menu(menu: Menu, copy: PopupMenuItem, select_all: PopupMenuItem) ->
     .item(copy)
     .item(PopupMenuItem::new(tr("commonPaste")).action(Box::new(Paste)).disabled(true))
     .item(select_all)
+}
+
+/// What the app added to the message above, by where it came from, with an estimate of its tokens.
+fn added_line(at: usize, added: &Added, cx: &App) -> AnyElement {
+  let sized = |key: &'static str, characters: usize| trf(key, &[&estimated_tokens(characters)]);
+  let mut parts = Vec::new();
+  if added.history > 0 {
+    parts.push(sized("turnsAddedHistory", added.history));
+  }
+  if added.joined > 0 {
+    parts.push(sized("turnsAddedJoined", added.joined));
+  }
+  if added.references > 0 {
+    parts.push(trf("turnsAddedThreads", &[&added.threads, &estimated_tokens(added.references)]));
+  }
+  if added.repeated > 0 {
+    parts.push(trf("turnsAddedRepeated", &[&added.repeated]));
+  }
+  if added.left_out > 0 {
+    parts.push(trf("turnsAddedLeftOut", &[&added.left_out]));
+  }
+  h_flex()
+    .id(SharedString::from(format!("chat-added-{at}")))
+    .test_support()
+    .w_full()
+    .justify_end()
+    .text_xs()
+    .text_color(cx.theme().muted_foreground)
+    .child(div().min_w_0().child(SharedString::from(trf("turnsAdded", &[&parts.join(" · ")]))))
+    .into_any_element()
 }
 
 /// Something that happened to the conversation, such as a move to another project: a quiet line across the transcript with what
@@ -190,7 +220,11 @@ impl Chat {
     let working = last && self.conversation.working;
     match part {
       Part::Asked => match items.first()? {
-        Item::User { text, at } => Some(self.render_asked(start, text, *at, cx)),
+        Item::User { text, at } => {
+          let asked = self.render_asked(start, text, *at, cx);
+          let added = self.conversation.additions.get(at).map(|added| added_line(start, added, cx));
+          Some(v_flex().w_full().gap_1().child(asked).children(added).into_any_element())
+        }
         _ => None,
       },
       Part::Work { folds } => {
@@ -949,7 +983,11 @@ impl Chat {
       .or_else(|| assistant.map(|assistant| assistant.name.clone()))
       .unwrap_or_else(|| tr("sessionAssistant").to_string());
     let title = match (working, took) {
-      (true, _) => trf("turnsModelWorking", &[&model, &now().saturating_sub(asked_at)]),
+      // Until the assistant shows that it has the message, the line says where the message is instead.
+      (true, _) => match self.on_its_way() {
+        Some(state) => format!("{model} · {state}"),
+        None => trf("turnsModelWorking", &[&model, &now().saturating_sub(asked_at)]),
+      },
       (false, Some(seconds)) => trf("turnsModelWorked", &[&model, &seconds]),
       (false, None) => trf("turnsModelStopped", &[&model]),
     };

@@ -154,7 +154,7 @@ impl Workspace {
       if self.chat_sync.gone.contains(&id) && !chat.read(cx).conversation.working && self.shown_chat.as_ref() != Some(&chat) {
         self.chats.retain(|other| *other != chat);
         // A save still waiting must not bring the deleted conversation back.
-        chat.update(cx, |chat, _| chat.set_deleted(true));
+        chat.update(cx, |chat, _| chat.deleted_elsewhere());
         self.chat_listeners.remove(&chat.entity_id());
         self.drop_side(&super::side_panel::SideOwner::Chat(id.clone()), cx);
         cx.notify();
@@ -164,5 +164,9 @@ impl Workspace {
     // What is no longer listed has nothing left to remove.
     let chats = &self.chats;
     self.chat_sync.gone.retain(|id| chats.iter().any(|chat| chat.read(cx).conversation.id == *id));
+    // What arrived whole is not kept for conversations nobody is looking at.
+    if !look.changes.changed.is_empty() {
+      self.bound_histories(cx);
+    }
   }
 }

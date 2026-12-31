@@ -69,6 +69,8 @@ pub struct Config {
   pub model: String,
   /// The largest diff sent in one request, in tokens.
   pub max_input_tokens: u32,
+  /// Read a diff over the limit in parts, with several requests, instead of compacting it into one.
+  pub deep_analysis: bool,
   pub language: String,
   /// One line, no body.
   pub one_line: bool,
@@ -96,6 +98,7 @@ impl Default for Config {
       api_url: String::new(),
       model: DEFAULT_MODEL.into(),
       max_input_tokens: DEFAULT_MAX_INPUT_TOKENS,
+      deep_analysis: false,
       language: DEFAULT_LANGUAGE.into(),
       one_line: true,
       description: false,
@@ -158,6 +161,7 @@ impl Config {
     config.language = text(&map, "language").unwrap_or(config.language);
     config.max_input_tokens =
       map.get("max_input_tokens").and_then(Value::as_u64).and_then(|value| u32::try_from(value).ok()).unwrap_or(config.max_input_tokens);
+    config.deep_analysis = flag(&map, "deep_analysis", config.deep_analysis);
     config.one_line = flag(&map, "one_line", config.one_line);
     config.description = flag(&map, "description", config.description);
     config.why = flag(&map, "why", config.why);
@@ -250,6 +254,7 @@ impl Config {
       "model": self.model,
       "language": self.language,
       "max_input_tokens": self.max_input_tokens,
+      "deep_analysis": self.deep_analysis,
       "one_line": self.one_line,
       "description": self.description,
       "why": self.why,

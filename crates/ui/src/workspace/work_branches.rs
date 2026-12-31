@@ -1084,7 +1084,7 @@ impl Workspace {
     let accounts = self.settings.read(cx).accounts.clone();
     let (branch, base) = (target.name.clone(), target.base.clone());
     // An issue the conversation was started from gets the branch linked to it.
-    let items = conversation.items.clone();
+    let items = conversation.items.opening().to_vec();
     self.run_branch_job(
       id,
       move || {
@@ -1126,7 +1126,7 @@ impl Workspace {
     let accounts = self.settings.read(cx).accounts.clone();
     let (source, base) = (target.name.clone(), target.base.clone());
     // An issue the conversation was started from is closed by the request once it is merged.
-    let items = conversation.items.clone();
+    let items = conversation.items.opening().to_vec();
     self.run_branch_job(
       id,
       move || {

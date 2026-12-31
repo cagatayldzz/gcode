@@ -1,6 +1,6 @@
 //! What a conversation holds. It is kept in one JSON file per conversation (see `store`).
 
-use crate::{Event, IssueReport, Items, Limits, Request, Unreadable};
+use crate::{Event, IssueReport, Items, Limits, Request, Submission, SubmissionState, Unreadable};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::{
@@ -125,13 +125,19 @@ pub enum Reach {
   Folder,
 }
 
+/// The path a tool call wrote to, as the tool named it; `None` for anything else, also a call that failed or never ended.
+pub(crate) fn written_path(item: &Item) -> Option<&str> {
+  match item {
+    Item::Tool { name, summary, output: Some(_), failed: false, .. } if WRITERS.contains(&name.as_str()) => Some(summary),
+    _ => None,
+  }
+}
+
 /// The files written by the tool calls among these items, each once; `folder` is where the conversation works.
 pub fn written_in(items: &[Item], folder: &Path) -> Vec<PathBuf> {
   let mut found: Vec<PathBuf> = Vec::new();
-  for item in items {
-    let Item::Tool { name, summary, output: Some(_), failed: false, .. } = item else { continue };
-    let path = folder.join(summary);
-    if WRITERS.contains(&name.as_str()) && !found.contains(&path) {
+  for path in items.iter().filter_map(written_path).map(|path| folder.join(path)) {
+    if !found.contains(&path) {
       found.push(path);
     }
   }
@@ -148,14 +154,33 @@ branch was deleted. Read files again before you rely on them.)";
 /// The most of one message that is handed over, so that a long one does not crowd out the rest.
 const HANDOFF_MESSAGE: usize = 600;
 
+/// The most that all joined conversations add to one message, in characters.
+const HANDOFF_LIMIT: usize = 12_000;
+
+/// The most messages and the most files of one joined conversation that are named; the latest messages are kept.
+const HANDOFF_ENTRIES: usize = 30;
+
 /// What a joined conversation asked for and which files it changed, for the assistant of the one it was joined into.
 fn handoff_of(other: &Conversation, title: &str, files: &[PathBuf]) -> String {
-  let asked = other.items.iter().filter_map(|item| match item {
-    Item::User { text, .. } => Some(format!("- {}", text.chars().take(HANDOFF_MESSAGE).collect::<String>())),
-    _ => None,
-  });
-  let changed = files.iter().map(|file| format!("- {}", file.display()));
-  format!("Thread \"{title}\" asked:\n{}\nIt changed:\n{}", asked.collect::<Vec<_>>().join("\n"), changed.collect::<Vec<_>>().join("\n"))
+  let asked: Vec<String> = other
+    .items
+    .iter()
+    .filter_map(|item| match item {
+      Item::User { text, .. } => Some(format!("- {}", text.chars().take(HANDOFF_MESSAGE).collect::<String>())),
+      _ => None,
+    })
+    .collect();
+  // What is left out is counted, so that the assistant knows the list is not whole.
+  let earlier = asked.len().saturating_sub(HANDOFF_ENTRIES);
+  let mut asked = asked[earlier..].to_vec();
+  if earlier > 0 {
+    asked.insert(0, format!("- ({earlier} earlier messages left out)"));
+  }
+  let mut changed: Vec<String> = files.iter().take(HANDOFF_ENTRIES).map(|file| format!("- {}", file.display())).collect();
+  if files.len() > HANDOFF_ENTRIES {
+    changed.push(format!("- ({} more files)", files.len() - HANDOFF_ENTRIES));
+  }
+  format!("Thread \"{title}\" asked:\n{}\nIt changed:\n{}", asked.join("\n"), changed.join("\n"))
 }
 
 /// The items of two transcripts with their turns, each begun by a message of the user, in the order they happened.
@@ -431,6 +456,9 @@ pub struct Conversation {
   /// The message being written; none while the box is empty.
   #[serde(skip_serializing_if = "Option::is_none")]
   pub unsent: Option<Unsent>,
+  /// The message whose turn has not ended, or that was never confirmed; see [`Submission`].
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub submission: Option<Submission>,
   /// The status versions before saved, which the user could choose. It is only read, to tell work they had merged.
   #[serde(rename = "status", skip_serializing)]
   pub earlier_status: Option<String>,
@@ -448,6 +476,15 @@ pub struct Conversation {
   /// It moved to another assistant or account, whose session has not heard what was said before: messages carry it along until a
   /// turn completes.
   pub carried: bool,
+  /// What was added to messages of the user, by the time of the message, so that it can be shown.
+  #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+  pub additions: BTreeMap<u64, crate::Added>,
+  /// Referenced conversations the session has been given, each with a stamp of what it held, so that they are not sent again.
+  #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+  pub given: BTreeMap<String, u64>,
+  /// Those of the message under way; they count as given once its turn completes.
+  #[serde(skip)]
+  pub giving: BTreeMap<String, u64>,
   /// The user marked it as done, whether it was talk or work not merged. A new message opens it again.
   pub marked_done: bool,
   /// Set aside by the user: hidden from the active list and the board, and listed under Archived.
@@ -555,7 +592,8 @@ impl Conversation {
   /// When it began, in seconds since the epoch: the time of its first message, which later work does not move. A conversation
   /// with no such message goes by its last change.
   pub fn started(&self) -> u64 {
-    let first = self.items.iter().find_map(|item| match item {
+    // The first message alone is looked at, since lists ask this of conversations whose entries are not read.
+    let first = self.items.opening().iter().find_map(|item| match item {
       Item::User { at, .. } if *at > 0 => Some(*at),
       _ => None,
     });
@@ -568,7 +606,7 @@ impl Conversation {
     if self.title != ISSUE_ASK && self.title != PULL_REQUEST_ASK {
       return;
     }
-    let first = self.items.iter().find_map(|item| match item {
+    let first = self.items.opening().iter().find_map(|item| match item {
       Item::User { text, .. } => Some(title_of(text)),
       _ => None,
     });
@@ -600,7 +638,13 @@ impl Conversation {
   /// assistant's process.
   pub fn withdraw(&mut self) -> Option<String> {
     let at = self.withdrawable()?;
-    let Some(Item::User { text, .. }) = self.items.split_off(at).into_iter().next() else { return None };
+    let Some(Item::User { text, at: said }) = self.items.split_off(at).into_iter().next() else { return None };
+    // The assistant is told to disregard the message, so what came with it is sent again when it is asked for.
+    self.additions.remove(&said);
+    self.given.clear();
+    self.giving.clear();
+    // Back in the box, it is no longer on its way.
+    self.submission = None;
     self.checkpoints.retain(|checkpoint| *checkpoint < at);
     self.writing.clear();
     self.pondering.clear();
@@ -662,6 +706,9 @@ impl Conversation {
       self.turn_changes.entry(*turn).or_insert_with(|| changes.clone());
     }
     self.items.push(Item::event(NoticeEvent::Joined, format!("Joined with the thread \u{201c}{title}\u{201d}.")));
+    for (at, added) in &other.additions {
+      self.additions.entry(*at).or_insert(*added);
+    }
     for (id, text) in &other.about {
       self.about.entry(id.clone()).or_insert_with(|| text.clone());
     }
@@ -699,7 +746,8 @@ impl Conversation {
     if self.handoff.is_empty() {
       return None;
     }
-    let parts = std::mem::take(&mut self.handoff).join("\n\n");
+    // Joining many conversations must not grow this without end.
+    let parts = crate::reference::excerpt(std::mem::take(&mut self.handoff).join("\n\n"), HANDOFF_LIMIT);
     Some(format!(
       "[Other conversations were joined into this one, and their work is now part of it. You did not see them; this is what was asked \
        and changed there. Read files again before you rely on them.\n\n{parts}]"
@@ -831,11 +879,23 @@ impl Conversation {
 
   /// Whether its first message names an issue. Cheap, so it can be asked before the repository is read for [`linked_issue`].
   pub fn names_issue(&self) -> bool {
-    let first = self.items.iter().find_map(|item| match item {
+    let first = self.items.opening().iter().find_map(|item| match item {
       Item::User { text, .. } => Some(text),
       _ => None,
     });
     first.is_some_and(|text| text.lines().any(|line| line.starts_with("Issue #")))
+  }
+
+  /// Whether it still goes by what its first message named it and was not started about an issue or a pull request. Only such a
+  /// conversation may be named by a model request: any other already has a name that says what it is.
+  pub fn named_by_message(&self) -> bool {
+    let first = self.items.opening().iter().find_map(|item| match item {
+      Item::User { text, .. } => Some(text),
+      _ => None,
+    });
+    // An automation names its own runs.
+    let ordinary = self.automation.is_empty() && linked_addresses(self.items.opening()).next().is_none();
+    ordinary && first.is_some_and(|text| title_of(text) == self.title)
   }
 
   /// The stage its issue is to be moved to now; `None` while the issue is where it belongs.
@@ -901,16 +961,8 @@ impl Conversation {
   /// Whether it ever changed code: that was noted when its work stopped waiting, it has a branch, or its commands or writing
   /// tools changed files in its folder.
   fn worked_on_code(&self) -> bool {
-    // The transcript is looked through last, and without collecting, since the status is asked for on every frame.
-    self.coded
-      || self.branch.is_some()
-      || !self.touched.is_empty()
-      || self.items.iter().any(|item| match item {
-        Item::Tool { name, summary, output: Some(_), failed: false, .. } => {
-          WRITERS.contains(&name.as_str()) && self.folder.join(summary).starts_with(&self.folder)
-        }
-        _ => false,
-      })
+    // The transcript is looked through last, since the status is asked for on every frame.
+    self.coded || self.branch.is_some() || !self.touched.is_empty() || self.items.wrote(|path| self.folder.join(path).starts_with(&self.folder))
   }
 
   /// Sets the conversation aside, or brings it back to the active list.
@@ -1058,11 +1110,13 @@ impl Conversation {
 
   /// The files the assistant wrote, each once, in the order they were first written.
   pub fn written_files(&self) -> Vec<PathBuf> {
-    written_in(&self.items, &self.folder)
+    self.items.written_in(&self.folder)
   }
 
   /// Lets go of the assistant's session, remembering that it was one of this conversation.
   pub fn drop_session(&mut self) {
+    // The next session has been given nothing.
+    self.given.clear();
     if let Some(session) = self.session.take().filter(|session| !self.past_sessions.contains(session)) {
       self.past_sessions.push(session);
     }
@@ -1101,6 +1155,31 @@ impl Conversation {
     !self.working && (self.held || interrupted)
   }
 
+  /// The message that may not have reached the assistant, once no turn runs; the user decides whether it goes again. One left
+  /// by a run of the app that ended is one of these, whatever it had noted by then.
+  pub fn unconfirmed(&self) -> Option<&Submission> {
+    self.submission.as_ref().filter(|submission| !self.working && submission.state != SubmissionState::Accepted)
+  }
+
+  /// The assistant showed that it has the message of the running turn.
+  fn acknowledged(&mut self) {
+    if let Some(submission) = &mut self.submission {
+      if submission.state == SubmissionState::Dispatched {
+        submission.state = SubmissionState::Accepted;
+      }
+    }
+  }
+
+  /// The turn of the message is over. One that was written but never confirmed stays, as unsure; one that was already unsure
+  /// stays until the user decides.
+  fn close_submission(&mut self) {
+    match self.submission.as_mut().map(|submission| &mut submission.state) {
+      Some(state @ SubmissionState::Dispatched) => *state = SubmissionState::Uncertain,
+      Some(SubmissionState::Uncertain) | None => {}
+      Some(SubmissionState::Pending | SubmissionState::Accepted) => self.submission = None,
+    }
+  }
+
   /// Takes in one event of the assistant.
   pub fn apply(&mut self, event: Event) {
     match event {
@@ -1108,22 +1187,36 @@ impl Conversation {
         // Each session reports its own running total, so the total of a replaced one is kept apart.
         if self.session.as_ref() != Some(&session) {
           self.earlier_cost += self.session_cost.take().unwrap_or_default();
+          // A resumed session may be named anew and still holds what it was given.
+          let given = std::mem::take(&mut self.given);
           self.drop_session();
+          self.given = given;
         }
         self.session = Some(session);
         self.reported_model = model;
       }
-      Event::Delta(text) => self.writing.push_str(&text),
-      Event::Pondering(text) => self.pondering.push_str(&text),
+      Event::Delta(text) => {
+        self.acknowledged();
+        self.writing.push_str(&text);
+      }
+      Event::Pondering(text) => {
+        self.acknowledged();
+        self.pondering.push_str(&text);
+      }
       Event::Thought(text) => {
+        self.acknowledged();
         self.pondering.clear();
         self.items.push(Item::Thought { text });
       }
       Event::Reply(text) => {
+        self.acknowledged();
         self.writing.clear();
         self.items.push(Item::Reply { text, at: now() });
       }
-      Event::Tool { id, name, summary } => self.items.push(Item::Tool { id, name, summary, output: None, failed: false }),
+      Event::Tool { id, name, summary } => {
+        self.acknowledged();
+        self.items.push(Item::Tool { id, name, summary, output: None, failed: false });
+      }
       Event::About { id, text } => {
         self.about.insert(id, text);
       }
@@ -1145,17 +1238,36 @@ impl Conversation {
       Event::Commands(_) => return,
       // Lives only as long as the process, so it is kept beside it and never saved.
       Event::Background(_) => return,
-      // Only the process that reads it needs the name of the running turn.
-      Event::Turn(_) => return,
+      // Only the process that reads it needs the name of the running turn; that it has one shows the message arrived.
+      Event::Turn(_) => self.acknowledged(),
+      Event::Accepted { submission, turn } => {
+        if self.submission.as_ref().is_some_and(|current| current.id == submission) {
+          self.acknowledged();
+          if let Some(current) = &mut self.submission {
+            current.turn = turn.or(current.turn.take());
+          }
+        }
+      }
+      // Decides whether a message goes again, which is up to whoever runs the process.
+      Event::LookedUp { .. } => return,
       // Says how the end that follows is to be read; the end itself is what the transcript keeps.
       Event::Interrupted => return,
       // Answered by whoever keeps the line for the files.
       Event::EditRequest { .. } => return,
       // Turned into the end of the turn by whoever wrote the line, who can say it in the user's words.
       Event::Unwritable(_) => return,
-      Event::Permission(request) => self.waiting.push(request),
+      Event::Permission(request) => {
+        self.acknowledged();
+        self.waiting.push(request);
+      }
       Event::Withdrawn(id) => self.waiting.retain(|request| request.id != id),
-      Event::Context(tokens) => self.context_used = tokens,
+      Event::Context(tokens) => {
+        // A context that shrank was compacted or cleared, so what was given may be gone and is sent again when asked for.
+        if tokens < self.context_used {
+          self.given.clear();
+        }
+        self.context_used = tokens;
+      }
       Event::Window(tokens) => self.context_window = tokens,
       // The time is kept, as `updated` also moves for events that say nothing about the limits.
       Event::Usage(limits) => (self.limits, self.limits_at) = (limits, now()),
@@ -1165,8 +1277,16 @@ impl Conversation {
           self.session_cost = Some(self.session_cost.map_or(cost, |known| known.max(cost)));
         }
         self.stopped();
+        // An end the program reports is its answer to the message, so nothing about it is unsure.
+        self.acknowledged();
+        self.close_submission();
         // A completed turn shows that the session has heard what was carried over; after an error the next message brings it again.
         self.carried &= error.is_some();
+        // The same goes for the conversations that came with the message.
+        let giving = std::mem::take(&mut self.giving);
+        if error.is_none() {
+          self.given.extend(giving);
+        }
         self.context_window = window.unwrap_or(self.context_window);
         self.items.push(Item::Worked { milliseconds });
         if let Some(text) = error {
@@ -1180,6 +1300,7 @@ impl Conversation {
           let text = if said.is_empty() { "The assistant stopped before it answered.".to_string() } else { said };
           self.items.push(Item::failure(text));
           self.unseen = true;
+          self.close_submission();
         }
         self.stopped();
       }
@@ -1267,13 +1388,24 @@ pub fn load_all(folder: &Path) -> Vec<Conversation> {
 
 /// Every saved conversation of `folder`, the latest first, and those that cannot be read, which are left alone.
 pub fn load_reporting(folder: &Path) -> (Vec<Conversation>, Vec<Unreadable>) {
+  load_with(folder, false)
+}
+
+/// Like [`load_reporting`], but for a list: the entries of a conversation are read when something first looks at them, so
+/// that opening the app costs nothing for history nobody opens.
+pub fn load_listing(folder: &Path) -> (Vec<Conversation>, Vec<Unreadable>) {
+  load_with(folder, true)
+}
+
+/// Loads every conversation, whole or as listed.
+fn load_with(folder: &Path, listing: bool) -> (Vec<Conversation>, Vec<Unreadable>) {
   // A failure of the database as a whole is reported like a conversation that cannot be read.
   let whole = |reason| (Vec::new(), vec![Unreadable { path: folder.to_path_buf(), reason }]);
   let mut unreadable = match crate::store::take_in_all(folder) {
     Ok(unreadable) => unreadable,
     Err(reason) => return whole(reason),
   };
-  let read = match crate::store::read_all(folder) {
+  let read = match crate::store::read_all(folder, listing) {
     Ok((read, damaged)) => {
       unreadable.extend(damaged);
       read

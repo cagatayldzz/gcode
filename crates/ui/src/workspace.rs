@@ -83,6 +83,7 @@ mod branches;
 mod browser_agent;
 #[cfg(target_os = "macos")]
 pub(crate) use browser_agent::run_browser_call;
+pub(crate) use chat_titles::TitleRequest;
 pub(crate) use feed::{ListedItem, ListedRepository};
 pub(crate) use system_alert::init as init_system_alerts;
 // The calls arrive over a socket that only Unix has, so elsewhere nothing would call into the conversation tools.
@@ -144,7 +145,9 @@ mod work_branches;
 mod backup_actions;
 mod backup_restore;
 mod git_tools;
+// Letting go of the history of conversations that are not on screen.
 mod helpers;
+mod histories;
 // Brings back the terminals the session host kept.
 mod history_edit;
 mod kept_terminals;
@@ -578,6 +581,10 @@ pub struct Workspace {
   composer_pasted: Vec<String>,
   /// The issue or pull request added to the message of a new conversation.
   composer_context: Option<ws_conversation::TaskContext>,
+  /// The first message the user agreed to send although it brings much along.
+  confirmed_large: Option<String>,
+  /// Reads how much the message of a new conversation would bring along, before the conversation starts.
+  measuring: Option<Task<()>>,
   /// The messages for new conversations that were not sent yet, listed as drafts until they start a conversation.
   thread_drafts: Vec<ws_conversation::ThreadDraft>,
   /// The draft that was in the box when the window of a new conversation gave way to another page; the Activity button goes back to it.

@@ -76,7 +76,7 @@ fn count(accounts: &[(ws_conversation::Agent, std::path::PathBuf)], data: &Path,
   let now = crate::usage_window::now();
   let since = now.saturating_sub(WEEKS as u64 * 7 * 86_400);
   let mut own: HashSet<String> = ws_storage::retired_sessions(data).into_iter().collect();
-  own.extend(ws_conversation::load_all(&data.join("conversations")).iter().flat_map(|conversation| conversation.sessions().cloned()));
+  own.extend(ws_conversation::load_listing(&data.join("conversations")).0.iter().flat_map(|conversation| conversation.sessions().cloned()));
   let mut entries = ws_conversation::scan(accounts, since, cache);
   entries.extend(ws_conversation::scan_sessions(&crate::usage_window::own_homes(), since, cache, &own));
   // The app's background requests are its own use too and are in no log.

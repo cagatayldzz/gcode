@@ -64,9 +64,19 @@ says so too, also as a system notification (from an app bundle on macOS; clickin
 show what can be opened in them as a row of small tiles. The pane beside a conversation is tall, so there they are a column
 (`components::surface_column`).
 
+**What goes with a message.** Everything added to the user's words is put together in one place (`ws_conversation`, `outgoing.rs`):
+the history for a session that has not heard it, what joined threads asked and changed, short remarks of the app and the transcripts
+of threads named by their id. The user's words are never cut. Referenced threads share a budget, keep their beginning and their end
+and say what is left out; one the session already has is not sent again until it changes, the session is new or its context shrank.
+A message that would bring more than 30,000 characters of them asks first while it is still in its box. Under each message a line
+says what was added and about how many tokens that is, and the activity log records sizes only.
+
 **Conversation.** The header is one path: the project and the title. A new conversation is named by its first line. With
 **Name threads with the assistant** on in Settings → Conversations (off by default, since it is a model request of its own), the
-assistant writes a short title that replaces it (`workspace/chat_titles.rs`). Each turn has a line over its work, the assistant's logo and
+assistant writes a short title that replaces it (`workspace/chat_titles.rs`). A thread that still goes by its first line also offers
+**Name with assistant** in its menu, which makes that one request when chosen. Neither applies to a thread started about an issue or a
+pull request, to an automation's run or to an assistant that cannot answer a single question (only Claude can). Stopping a turn or deleting
+the thread ends a request under way. Each turn has a line over its work, the assistant's logo and
 "*model* working for…" and then "*model* worked for…", which folds what happened on the way; the last reply stays under it. The steps hang
 from that line, each with a tile that turns into an arrow under the pointer; the running one shows what it was asked under it. The calls
 of the group a turn is at are listed as they come, each with what it is for and marks of the files and program it touches. Tools used one after the other are one group.
@@ -94,6 +104,13 @@ account, one opened this way (`started_by` in its file) gets no such tools itsel
 **Refresh buttons** (`components::SpinButton`). Every refresh uses `components::REFRESH_ICON`, which turns once when clicked.
 
 **Conversation view** (`chat.rs` and `chat/`): `process`, `turns`, `requests`, `composer`, `header`, `session`.
+
+**Sending** (`chat/process.rs`). A message shows in the transcript at once, and nothing that can be slow runs on the interface
+thread on its way to the assistant. Conversations it names are read in the background (also to measure them before a large
+addition is asked about), the assistant's process is started in the background, and every line to it, through a pipe or a relay's
+file, is written in order by a thread of its own, with a bound on what may wait. The message leaves only once it is put together,
+the checkpoint is taken and the program is ready; a stop before that gives it up. Until the assistant shows that it has it, the
+line over the turn says that it is being prepared or was sent. The activity log notes how long each of these steps took.
 
 **Messages and attachments** (`attachment_view.rs`). Everything dropped, chosen or captured (pictures, videos, files and
 folders) waits as a numbered tile, and its `[Image #N]`, `[Video #N]`, `[File #N]` or `[Folder #N]` mark is typed at the cursor

@@ -27,6 +27,10 @@ impl Chat {
   /// The issues the replies name as solved. They are asked for on every frame, so the transcript is only read again when it has
   /// another number of entries or a turn began or ended.
   pub(crate) fn solved_numbers(&mut self) -> Rc<BTreeSet<u64>> {
+    // Unread history is not read for this: what it names is known without it. Nothing is kept, as where it names them is not.
+    if !self.conversation.items.is_loaded() {
+      return Rc::new(self.conversation.items.solved());
+    }
     let (entries, working) = (self.conversation.items.len(), self.conversation.working);
     match &self.solved_numbers {
       Some(read) if (read.entries, read.working) == (entries, working) => read.numbers.clone(),

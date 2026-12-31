@@ -164,8 +164,8 @@ impl Workspace {
     }
     let id = conversation.id.clone();
     let chat = self.add_chat(conversation, window, cx);
-    chat.update(cx, |chat, cx| chat.send(message.clone(), cx));
-    self.name_chat(&chat, message, cx);
+    chat.update(cx, |chat, cx| chat.send(message, cx));
+    self.name_chat(&chat, cx);
     cx.notify();
     Ok(id)
   }

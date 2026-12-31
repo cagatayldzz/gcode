@@ -251,6 +251,7 @@ impl Render for CommitSettings {
     }
     generation_rows.extend([
       Self::row(tr("commitSettingsLargestDiff"), div().w_64().child(tokens)),
+      self.toggle("deep-analysis", tr("commitSettingsReadInParts"), self.config.deep_analysis, |config, value| config.deep_analysis = value, cx),
       Self::row(tr("commonLanguage"), div().w_64().child(languages)),
       Self::row(tr("commitSettingsCommitFormat"), Label::new(tr("commonConventionalCommits")).text_color(muted)),
     ]);

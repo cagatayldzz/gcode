@@ -30,6 +30,8 @@ pub struct ResourceCensus {
   pub conversation_tasks: usize,
   /// Bytes of messages and assistant events that wait to be taken in.
   pub queued_bytes: usize,
+  /// Listed conversations whose history is in memory.
+  pub loaded_histories: usize,
 }
 
 /// The census of the window behind `handle`; `None` when it is not a workspace window.
@@ -57,6 +59,7 @@ impl Workspace {
       census.assistants += usize::from(chat.process_id().is_some());
       census.conversation_tasks += chat.pending_tasks();
       census.queued_bytes += chat.queued_bytes();
+      census.loaded_histories += usize::from(chat.conversation.items.is_loaded() && !chat.conversation.items.is_empty());
     }
     for panel in self.editor_panels() {
       let (buffers, projects) = panel.read(cx).held();

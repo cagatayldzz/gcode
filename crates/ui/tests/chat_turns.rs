@@ -281,6 +281,42 @@ fn the_assistant_names_a_conversation_when_asked_to(cx: &mut TestAppContext) {
   wait_for_the_turn_to_end(cx, handle);
 }
 
+/// How many titles the stand-in was asked for.
+fn titles_asked(data: &Scratch) -> usize {
+  fs::read_to_string(data.project().join("titles.log")).unwrap_or_default().lines().count()
+}
+
+/// Right clicks the card of the one conversation and chooses the fourth entry of its menu, which names it while that is offered.
+fn choose_in_the_thread_menu(cx: &mut TestAppContext, handle: AnyWindowHandle) {
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    let card = window.elements().into_iter().find(|element| format!("{:?}", element.path()).contains("nav-session-chat-"));
+    let middle = card.expect("the card of the conversation").bounds().center();
+    window.pointer_down(middle, gpui_kit::MouseButton::Right, cx);
+    window.pointer_up(middle, gpui_kit::MouseButton::Right, cx);
+  })
+  .unwrap();
+  draw(cx);
+  for key in ["down", "down", "down", "down", "enter"] {
+    cx.simulate_keystrokes(handle, key);
+    draw(cx);
+  }
+}
+
+/// A title can be asked for in the menu of a conversation, which no longer offers it once the conversation has one.
+#[gpui_kit::test]
+fn a_title_can_be_asked_for_in_the_thread_menu(cx: &mut TestAppContext) {
+  let (data, handle) = open_conversation(cx);
+  say(cx, handle, "fix the build");
+  wait_for_the_turn_to_end(cx, handle);
+  assert_eq!(titles_asked(&data), 0);
+  choose_in_the_thread_menu(cx, handle);
+  wait(cx, "the title", |_| saved_title(&data) == "Named by the assistant");
+  // The fourth entry is another one now.
+  choose_in_the_thread_menu(cx, handle);
+  assert_eq!(titles_asked(&data), 1);
+}
+
 /// The lines the slow app server was given that call `method`.
 fn called(data: &Scratch, method: &str) -> Vec<String> {
   let received = fs::read_to_string(data.project().join("received")).unwrap_or_default();
@@ -360,28 +396,98 @@ fn a_message_is_not_sent_late_after_the_assistant_ended_unready(cx: &mut TestApp
   assert!(turns[0].contains("second") && !turns[0].contains("first"), "{turns:?}");
 }
 
+/// Has the stand-in take a turn and end without answering it.
+fn lose_a_turn(cx: &mut TestAppContext, data: &Scratch, handle: AnyWindowHandle, message: &str) {
+  for file in ["open", "begin", "lose"] {
+    fs::write(data.project().join(file), "").unwrap();
+  }
+  say(cx, handle, message);
+  wait(cx, "the turn to be given", |_| !called(data, "turn/start").is_empty());
+}
+
+/// Presses the button with this id.
+fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, id: &'static str) {
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click(id, cx);
+  })
+  .unwrap();
+  draw(cx);
+}
+
+/// What the saved conversation says of the message on its way.
+fn submission(data: &Scratch) -> Option<ws_conversation::Submission> {
+  ws_conversation::load_all(&data.dir.path().join("conversations")).into_iter().find_map(|conversation| conversation.submission)
+}
+
 /// A turn whose acceptance is never confirmed is not sent again, and what is queued behind it waits for the user.
 #[gpui_kit::test]
 fn a_turn_without_an_answer_is_never_sent_again_by_itself(cx: &mut TestAppContext) {
   let (data, handle) = open_conversation_with(cx, "codex", "codex_slow_start.sh");
-  for file in ["open", "begin", "lose"] {
-    fs::write(data.project().join(file), "").unwrap();
-  }
-  say(cx, handle, "first");
+  lose_a_turn(cx, &data, handle, "first");
   // A second press finds the box empty.
   cx.simulate_keystrokes(handle, "enter");
   draw(cx);
-  wait(cx, "the turn to be given", |_| !called(&data, "turn/start").is_empty());
   say(cx, handle, "second");
   fs::write(data.project().join("drop"), "").unwrap();
-  wait(cx, "the follow-up to be held", |cx| shows(cx, handle, "chat-send-held"));
+  wait(cx, "the choice about the message", |cx| shows(cx, handle, "chat-submission-again"));
   settle(cx);
   assert_eq!(called(&data, "turn/start").len(), 1);
+  assert!(shows(cx, handle, "chat-send-held"));
+  // It is kept for a later run of the app as unconfirmed.
+  wait(cx, "the state to be saved", |_| {
+    submission(&data).is_some_and(|kept| kept.text == "first" && kept.state == ws_conversation::SubmissionState::Uncertain)
+  });
   // Only the user's own choice starts another turn, and it carries the follow-up alone.
   cx.update_window(handle, |_, window, cx| window.click(("chat-send-held", 0_usize), cx)).unwrap();
   wait(cx, "the held message", |_| called(&data, "turn/start").len() == 2);
   let turns = called(&data, "turn/start");
   assert!(turns[1].contains("second") && !turns[1].contains("first"), "{turns:?}");
+}
+
+/// Sending an unconfirmed message again asks the history first and sends it once when the assistant does not have it.
+#[gpui_kit::test]
+fn a_message_the_assistant_lacks_is_sent_again_on_request(cx: &mut TestAppContext) {
+  let (data, handle) = open_conversation_with(cx, "codex", "codex_slow_start.sh");
+  lose_a_turn(cx, &data, handle, "first");
+  fs::write(data.project().join("drop"), "").unwrap();
+  wait(cx, "the choice about the message", |cx| shows(cx, handle, "chat-submission-again"));
+  press(cx, handle, "chat-submission-again");
+  wait(cx, "the message to go again", |_| called(&data, "turn/start").len() == 2);
+  settle(cx);
+  assert_eq!(called(&data, "thread/turns/list").len(), 1);
+  assert_eq!(called(&data, "turn/start").len(), 2);
+  assert!(!shows(cx, handle, "chat-submission-again"));
+}
+
+/// A message the history shows the assistant to have is not sent a second time.
+#[gpui_kit::test]
+fn a_message_the_assistant_has_is_not_sent_again(cx: &mut TestAppContext) {
+  let (data, handle) = open_conversation_with(cx, "codex", "codex_slow_start.sh");
+  fs::write(data.project().join("kept"), "").unwrap();
+  lose_a_turn(cx, &data, handle, "first");
+  fs::write(data.project().join("drop"), "").unwrap();
+  wait(cx, "the choice about the message", |cx| shows(cx, handle, "chat-submission-again"));
+  press(cx, handle, "chat-submission-again");
+  wait(cx, "the history to be asked for", |_| !called(&data, "thread/turns/list").is_empty());
+  wait_for_the_turn_to_end(cx, handle);
+  settle(cx);
+  assert_eq!(called(&data, "turn/start").len(), 1);
+  assert!(!shows(cx, handle, "chat-submission-again"));
+  wait(cx, "the question to be settled", |_| submission(&data).is_none());
+}
+
+/// An unconfirmed message can be left as it is.
+#[gpui_kit::test]
+fn an_unconfirmed_message_can_be_dismissed(cx: &mut TestAppContext) {
+  let (data, handle) = open_conversation_with(cx, "codex", "codex_slow_start.sh");
+  lose_a_turn(cx, &data, handle, "first");
+  fs::write(data.project().join("drop"), "").unwrap();
+  wait(cx, "the choice about the message", |cx| shows(cx, handle, "chat-submission-again"));
+  press(cx, handle, "chat-submission-dismiss");
+  assert!(!shows(cx, handle, "chat-submission-again"));
+  wait(cx, "the choice to be saved", |_| submission(&data).is_none());
+  assert_eq!(called(&data, "turn/start").len(), 1);
 }
 
 /// A turn the assistant reports as interrupted did not complete, so the queue waits.
@@ -919,4 +1025,32 @@ fn a_code_block_of_a_reply_can_be_copied(cx: &mut TestAppContext) {
   .unwrap();
   draw(cx);
   assert_eq!(cx.read_from_clipboard().and_then(|item| item.text()).as_deref(), Some("env | grep TOKEN"));
+}
+
+/// Naming several long conversations asks first, keeping the message in its box, and what was added is shown under the message.
+#[gpui_kit::test]
+fn a_large_addition_is_asked_about_and_then_shown(cx: &mut TestAppContext) {
+  let (data, handle) = open_conversation(cx);
+  let store = data.dir.path().join("conversations");
+  let ids: Vec<String> = (0..2)
+    .map(|_| {
+      let mut other = ws_conversation::Conversation::new(data.project(), data.project(), "claude");
+      other.said(&"z".repeat(40_000));
+      ws_conversation::save(&store, &other).expect("save");
+      other.id
+    })
+    .collect();
+  let received = || fs::read_to_string(data.project().join("received")).unwrap_or_default();
+
+  say(cx, handle, "first");
+  wait(cx, "the first message", |_| data.sent().len() == 1);
+  wait_for_the_turn_to_end(cx, handle);
+  say(cx, handle, &format!("compare {} {}", ids[0], ids[1]));
+  assert_eq!(data.sent().len(), 1, "nothing leaves before the user agrees");
+
+  // Enter answers the question with its main button.
+  cx.simulate_keystrokes(handle, "enter");
+  wait(cx, "the message with the threads", |_| data.sent().len() == 2);
+  assert_eq!(received().matches("<referenced-thread").count(), 2);
+  wait(cx, "what was added", |cx| shows(cx, handle, "chat-added-"));
 }

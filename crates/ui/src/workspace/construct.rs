@@ -167,6 +167,8 @@ impl Workspace {
       composer_hovered_mark: None,
       composer_pasted: Vec::new(),
       composer_context: None,
+      confirmed_large: None,
+      measuring: None,
       thread_drafts: Vec::new(),
       left_draft: None,
       unsaved_drafts: HashSet::new(),

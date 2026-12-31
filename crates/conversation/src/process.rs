@@ -10,13 +10,14 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use std::{
   fs::File,
-  io::{BufRead as _, BufReader, Read as _, Seek as _, SeekFrom, Write as _},
+  io::{BufRead as _, BufReader, Read as _, Seek as _, SeekFrom, Write},
   path::{Path, PathBuf},
-  process::{Child, ChildStdin, Command, Stdio},
+  process::{Child, Command, Stdio},
   sync::{
-    atomic::{AtomicBool, Ordering},
+    atomic::{AtomicBool, AtomicUsize, Ordering},
     mpsc, Arc,
   },
+  thread::JoinHandle,
   time::{Duration, Instant},
 };
 
@@ -28,6 +29,10 @@ const ERROR_LIMIT: u64 = 16_000;
 
 /// The most the buffer of a relayed line keeps between lines, so that one huge line does not stay in memory.
 const LINE_BUFFER: usize = 64 * 1024;
+
+/// The most bytes of lines that may wait to be written before the assistant counts as no longer reading. It bounds what a stuck
+/// pipe or disk keeps in memory; one line is accepted whatever its size.
+const OUTBOUND_LIMIT: usize = 8 * 1024 * 1024;
 
 /// Where a handed over conversation is described, in its relay folder. Development builds share the folder with releases, but each
 /// takes over only its own turns.
@@ -101,10 +106,49 @@ pub struct Process {
 
 /// How the app reaches the assistant.
 enum Link {
-  /// Through pipes of a child of this process. Lines are written by a thread of its own, see `write_lines`.
-  Direct { child: Child, input: mpsc::Sender<String> },
+  /// Through pipes of a child of this process. The child is only taken out to collect it once the link is dropped.
+  Direct { child: Option<Child>, input: Outbound },
   /// Through the files of a relay. `_owner` keeps the relay going for as long as this is held.
-  Relayed { run: PathBuf, input: File, _owner: File, relay: Option<Child>, released: Arc<AtomicBool>, handed_over: bool },
+  Relayed { run: PathBuf, input: Outbound, _owner: File, relay: Option<Child>, released: Arc<AtomicBool>, handed_over: bool },
+}
+
+/// The lines on their way to the assistant. A thread of its own writes them in order, so that neither a program that is slow to
+/// read nor a slow disk ever keeps the caller, which is the interface thread.
+struct Outbound {
+  /// `None` once nothing more is taken.
+  lines: Option<mpsc::Sender<String>>,
+  /// The bytes that were taken and are not written yet.
+  waiting: Arc<AtomicUsize>,
+  writer: Option<JoinHandle<()>>,
+}
+
+// Taking lines and seeing them written.
+impl Outbound {
+  /// Starts the thread that writes to `output`; a failed write is reported to `queue` and ends it.
+  fn new(output: impl Write + Send + 'static, queue: Handle) -> Self {
+    let (lines, taken) = mpsc::channel();
+    let waiting = Arc::new(AtomicUsize::new(0));
+    let left = waiting.clone();
+    let writer = std::thread::spawn(move || write_lines(output, &taken, &left, &queue));
+    Self { lines: Some(lines), waiting, writer: Some(writer) }
+  }
+
+  /// Puts a line behind those that wait. Fails once an earlier line could not be written, or when too much waits already.
+  fn send(&self, line: &str) -> Result<(), String> {
+    let refused = || "The assistant no longer reads its input.".to_string();
+    let lines = self.lines.as_ref().filter(|_| self.waiting.load(Ordering::SeqCst) < OUTBOUND_LIMIT).ok_or_else(refused)?;
+    self.waiting.fetch_add(line.len(), Ordering::SeqCst);
+    lines.send(line.to_string()).map_err(|_| refused())
+  }
+
+  /// Returns once every line that was taken is written. Only for an output that cannot block for long, such as a file.
+  fn finish(&mut self) {
+    self.lines = None;
+    if let Some(writer) = self.writer.take() {
+      // A writer that panicked has nothing left to write.
+      let _ = writer.join();
+    }
+  }
 }
 
 impl Process {
@@ -134,8 +178,7 @@ impl Process {
     let (queue, unwritable) = (sender.handle(), sender.handle());
     // A full queue stops the reading, and a program that cannot write may stop reading too. Writing on a thread of its own keeps
     // the interface, which is what empties the queue, from waiting for the program then.
-    let (lines, waiting) = mpsc::channel();
-    std::thread::spawn(move || write_lines(input, &waiting, &unwritable));
+    let input = Outbound::new(input, unwritable);
     let protocol = start.protocol;
     let said = std::thread::spawn(move || {
       let mut text = String::new();
@@ -155,7 +198,7 @@ impl Process {
       }
       sender.send(Event::Closed(said.join().unwrap_or_default().trim().to_string()));
     });
-    Ok((Self { link: Link::Direct { child, input: lines }, queue }, receiver))
+    Ok((Self { link: Link::Direct { child: Some(child), input }, queue }, receiver))
   }
 
   /// Starts the assistant behind a relay of its own.
@@ -207,7 +250,9 @@ impl Process {
     let mut output = File::open(run.join(relay::OUTPUT)).map_err(|error| error.to_string())?;
     output.seek(SeekFrom::Start(position)).map_err(|error| error.to_string())?;
     let (sender, receiver) = event_queue(QUEUE_LIMIT);
-    let queue = sender.handle();
+    let (queue, unwritable) = (sender.handle(), sender.handle());
+    // Appending may wait for the disk, so it happens on the writing thread.
+    let input = Outbound::new(input, unwritable);
     let released = Arc::new(AtomicBool::new(false));
     let (stopped, folder) = (released.clone(), run.clone());
     std::thread::spawn(move || tail(&folder, output, position, &sender, &stopped, protocol));
@@ -218,7 +263,9 @@ impl Process {
   /// Leaves the turn running for the next version of the app. `handoff` says what was read of it; the run is filled in here. A direct
   /// process cannot be left, which the answer says.
   pub fn hand_over(mut self, mut handoff: Handoff) -> Result<(), String> {
-    let Link::Relayed { run, handed_over, .. } = &mut self.link else { return Err("This assistant ends with the app.".into()) };
+    let Link::Relayed { run, input, handed_over, .. } = &mut self.link else { return Err("This assistant ends with the app.".into()) };
+    // What was sent has to be in the file before the next version takes over, as this app may end right after.
+    input.finish();
     let (Some(folder), Some(name)) = (run.parent(), run.file_name()) else { return Err("The run has no folder.".into()) };
     handoff.run = name.to_string_lossy().into_owned();
     let bytes = serde_json::to_vec(&handoff).map_err(|error| error.to_string())?;
@@ -231,7 +278,7 @@ impl Process {
   /// of the app, whose relay is not a child of this one.
   pub fn id(&self) -> Option<u32> {
     match &self.link {
-      Link::Direct { child, .. } => Some(child.id()),
+      Link::Direct { child, .. } => child.as_ref().map(Child::id),
       Link::Relayed { relay, .. } => relay.as_ref().map(Child::id),
     }
   }
@@ -241,25 +288,25 @@ impl Process {
     self.queue.queued_bytes()
   }
 
-  /// Writes one line to the assistant, without waiting for it to read. A direct process that cannot be written to is also reported
-  /// later, as [`Event::Unwritable`].
+  /// Writes one line to the assistant, without waiting for it to be written. A line that cannot be written is reported later,
+  /// as [`Event::Unwritable`].
   pub fn send(&mut self, line: &str) -> Result<(), String> {
     match &mut self.link {
-      // Fails once an earlier line could not be written.
-      Link::Direct { input, .. } => input.send(line.to_string()).map_err(|_| "The assistant no longer reads its input.".to_string()),
-      // One write per line, so that the relay never takes a part for the whole.
-      Link::Relayed { input, .. } => input.write_all(format!("{line}\n").as_bytes()).map_err(|error| error.to_string()),
+      Link::Direct { input, .. } | Link::Relayed { input, .. } => input.send(line),
     }
   }
 }
 
-/// Writes the lines of a direct assistant until it can no longer be written to, which is reported, or is let go.
-fn write_lines(mut input: ChildStdin, lines: &mpsc::Receiver<String>, queue: &Handle) {
+/// Writes the lines of an assistant until it can no longer be written to, which is reported, or is let go.
+fn write_lines(mut output: impl Write, lines: &mpsc::Receiver<String>, waiting: &AtomicUsize, queue: &Handle) {
   for line in lines {
-    if let Err(error) = writeln!(input, "{line}").and_then(|()| input.flush()) {
+    let length = line.len();
+    // One write per line, so that a relay never takes a part for the whole.
+    if let Err(error) = output.write_all(format!("{line}\n").as_bytes()).and_then(|()| output.flush()) {
       queue.report(Event::Unwritable(error.to_string()));
       return;
     }
+    waiting.fetch_sub(length, Ordering::SeqCst);
   }
 }
 
@@ -315,8 +362,11 @@ impl Drop for Process {
     self.queue.close();
     match &mut self.link {
       Link::Direct { child, .. } => {
-        let _ = child.kill();
-        let _ = child.wait();
+        if let Some(mut child) = child.take() {
+          let _ = child.kill();
+          // Collected on another thread: a process may take a while to go, for example while it waits for a disk.
+          std::thread::spawn(move || child.wait());
+        }
       }
       Link::Relayed { run, relay: child, released, handed_over, .. } => {
         released.store(true, Ordering::SeqCst);

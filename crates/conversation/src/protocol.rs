@@ -114,6 +114,10 @@ pub enum Event {
   Turn(String),
   /// The turn was cut off before it could complete; its end follows.
   Interrupted,
+  /// The program took the message of this submission, and may have named its turn.
+  Accepted { submission: String, turn: Option<String> },
+  /// Whether the session already has the message of this submission, as far as the program could tell.
+  LookedUp { submission: String, found: bool },
   /// The size of the model's context, when the program says it apart from the end of a turn.
   Window(u64),
   /// A tool waits for permission.

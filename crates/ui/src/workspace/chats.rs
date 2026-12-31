@@ -6,7 +6,7 @@ use crate::{
   chat::{Chat, ChatEvent, GitAction},
   trust_gate::Permission,
 };
-use ws_conversation::{load_reporting, remove, Conversation, Observer, Start, Unreadable};
+use ws_conversation::{load_listing, remove, Conversation, Observer, Start, Unreadable};
 
 /// Where conversations are saved.
 pub(super) fn conversations_dir() -> PathBuf {
@@ -53,7 +53,7 @@ impl Workspace {
     let observer = self.follow_chats(window, cx);
     let work = cx.background_executor().spawn(async move {
       let observer = observer.map(|folder| Observer::new(&folder));
-      (load_reporting(&conversations_dir()), observer)
+      (load_listing(&conversations_dir()), observer)
     });
     cx.spawn_in(window, async move |this, cx| {
       let ((saved, unreadable), observer) = work.await;
@@ -77,6 +77,29 @@ impl Workspace {
       });
     })
     .detach();
+  }
+
+  /// Asks before a message leaves that brings much along; `send` runs when the user agrees, and the message stays in its box
+  /// until then.
+  pub(super) fn ask_large_addition(
+    &mut self,
+    tokens: usize,
+    send: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    window: &mut Window,
+    cx: &mut Context<Self>,
+  ) {
+    let workspace = cx.entity();
+    let send = std::rc::Rc::new(send);
+    let description = SharedString::from(trf("chatsLargeAdditionDetail", &[&tokens]));
+    window.open_alert_dialog(cx, move |alert, _, _| {
+      let (workspace, send) = (workspace.clone(), send.clone());
+      alert.centered_modal().title(tr("chatsLargeAddition")).description(description.clone()).confirm().ok_text(tr("commonSend")).on_ok(
+        move |_, window, cx| {
+          workspace.update(cx, |this, cx| send(this, window, cx));
+          true
+        },
+      )
+    });
   }
 
   /// Opens a new thread that goes on from `chat`: its box names that conversation, whose transcript then goes with the first
@@ -146,6 +169,13 @@ impl Workspace {
         let held = crate::remote_continuation::held(&chat.read(cx).conversation.id, cx);
         window.push_notification(crate::failure(tr(if held { "continuationHeld" } else { "chatsConversationRunning" })), cx);
       }
+      ChatEvent::LargeAddition(message, tokens, edit) => {
+        let (chat, message, edit) = (chat.clone(), message.clone(), *edit);
+        let send = move |_: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>| {
+          chat.update(cx, |chat, cx| chat.send_large(message.clone(), edit, window, cx));
+        };
+        this.ask_large_addition(*tokens, send, window, cx);
+      }
       ChatEvent::Branch => this.branch_thread(chat, window, cx),
       ChatEvent::RenameBranch => this.ask_branch_name(chat.clone(), window, cx),
       ChatEvent::Changed => {
@@ -165,6 +195,7 @@ impl Workspace {
         this.end_automation_run(chat, window, cx);
         this.turn_ended(chat, window, cx);
         this.log_turn_end(chat, cx);
+        this.bound_histories(cx);
       }
       ChatEvent::Stalled(step) => this.tell_stalled(chat, step, window, cx),
       ChatEvent::LimitsReported => this.check_account_limit(window, cx),
@@ -276,9 +307,9 @@ impl Workspace {
     // Starting one is a choice of its project, unlike reading one.
     let project = chat.read(cx).conversation.project.clone();
     self.open_chat_project(project, window, cx);
-    chat.update(cx, |chat, cx| chat.send(message.clone(), cx));
+    chat.update(cx, |chat, cx| chat.send(message, cx));
     self.check_bases(cx);
-    self.name_chat(&chat, message, cx);
+    self.name_chat(&chat, cx);
   }
 
   /// What the process of a conversation is started with.
@@ -316,6 +347,8 @@ impl Workspace {
     });
     let chat = chat.clone();
     window.defer(cx, move |window, cx| chat.update(cx, |chat, cx| chat.focus(window, cx)));
+    // The one just left may now be more than is kept.
+    self.bound_histories(cx);
     cx.notify();
   }
 
@@ -404,6 +437,8 @@ impl Workspace {
           };
         }
       }
+      // Their definitions are part of what the assistant reads, so how many there are is noted.
+      ws_activity::record("chat", || format!("the assistant is given {} tool servers", added.len()));
       arguments.extend(provider.tool_server_arguments(&tools.blocked, &added));
     }
     let protocol = ws_conversation::provider(&assistant.id).and_then(|provider| provider.protocol()).ok_or(tr("chatsAssistantShownFailed"))?;
@@ -493,9 +528,9 @@ impl Workspace {
     // Read before it is deleted: it says which attached copies may go with it.
     let saved = ws_conversation::saved_text(&conversations_dir(), &id).unwrap_or_default();
     // Before it is deleted, so that a save in the background does not bring it back.
-    chat.update(cx, |chat, _| chat.set_deleted(true));
+    chat.update(cx, |chat, _| chat.stop_saving());
     if let Err(error) = remove(&conversations_dir(), &id) {
-      chat.update(cx, |chat, _| chat.set_deleted(false));
+      chat.update(cx, |chat, cx| chat.resume_saving(cx));
       window.push_notification(crate::failure(trf("chatsDeleteConversationFailed", &[&error])), cx);
       return;
     }
@@ -529,7 +564,11 @@ impl Workspace {
       })
       .detach();
     let relay = chat.read(cx).relay_folder(cx);
-    chat.update(cx, |chat, _| chat.end_process());
+    chat.update(cx, |chat, _| {
+      // Nothing is left to name.
+      chat.naming = None;
+      chat.end_process();
+    });
     cx.background_executor()
       .spawn(async move {
         let data = ws_storage::data_dir();

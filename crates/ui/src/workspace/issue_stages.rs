@@ -78,7 +78,8 @@ impl Workspace {
     let Some(number) = conversation.named_issue() else { return };
     // The project's folder stands in for a worktree that is gone.
     let folder = if conversation.folder.is_dir() { conversation.folder.clone() } else { conversation.project.clone() };
-    let items = conversation.items.clone();
+    // Only the first message says which issue it was started from.
+    let items = conversation.items.opening().to_vec();
     let pull_request = conversation.branch.as_ref().and_then(|branch| branch.pull_request);
     let delivered = conversation.delivered.clone();
     let verified = conversation.issue_check.resolved.clone();

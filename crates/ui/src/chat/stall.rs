@@ -97,8 +97,8 @@ impl Chat {
 
   /// Has a turn stopped for its account's limit go on, on whatever is chosen for the app by now. What was queued follows it.
   pub(crate) fn resume_after_limit(&mut self, cx: &mut Context<Self>) {
-    // Not one of those stopped, or the user has already written to it since.
-    if !std::mem::take(&mut self.limit_paused) {
+    // Not one of those stopped, or the user has already written to it since. An unconfirmed message is the user's to decide first.
+    if !std::mem::take(&mut self.limit_paused) || self.conversation.unconfirmed().is_some() {
       return;
     }
     let message = "The last turn was cut off because of the account's usage limit. Look at what is already there, then go on where you left off \
@@ -138,12 +138,12 @@ impl Chat {
           return;
         }
         this.generation += 1;
-        this.process = None;
+        this.drop_process();
         this.mark_busy(false);
         this.conversation.apply(Event::Closed(crate::strings::tr("stallAssistantNot").to_string()));
         cx.emit(ChatEvent::TurnEnded);
-        // A plain stop pressed meanwhile holds the queue.
-        if this.stop == Stop::ToContinue && !this.later.is_empty() {
+        // A plain stop pressed meanwhile holds the queue, and so does a message the assistant never confirmed.
+        if this.stop == Stop::ToContinue && !this.later.is_empty() && this.conversation.unconfirmed().is_none() {
           let next = this.later.remove(0);
           this.take_up_choices(cx);
           this.send(next, cx);

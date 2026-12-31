@@ -63,18 +63,9 @@ pub fn split_diff(diff: &str, max_tokens: usize) -> Vec<String> {
 /// Pack whole file patches into prompts, truncating only a file that exceeds the budget by itself.
 fn split_diff_with_budget(diff: &str, budget: usize, size: fn(&str) -> usize) -> Vec<String> {
   let budget = budget.max(1);
-  let mut files: Vec<String> = Vec::new();
-  for line in diff.split_inclusive('\n') {
-    if line.starts_with("diff --git ") || files.is_empty() {
-      files.push(String::new());
-    }
-    if let Some(file) = files.last_mut() {
-      file.push_str(line);
-    }
-  }
   let mut parts: Vec<String> = Vec::new();
   let mut current = String::new();
-  for file in files.into_iter().filter(|file| !file.trim().is_empty()) {
+  for file in file_patches(diff) {
     let file = if size(&file) > budget { truncate(&file, budget, size) } else { file };
     if !current.is_empty() && size(&current) + size(&file) > budget {
       parts.push(std::mem::take(&mut current));
@@ -85,6 +76,116 @@ fn split_diff_with_budget(diff: &str, budget: usize, size: fn(&str) -> usize) ->
     parts.push(current);
   }
   parts
+}
+
+/// The least a file is given of a compacted diff, in tokens: enough for its header and the first lines of its change.
+const FILE_SHARE: usize = 48;
+
+/// Fits a diff into `max_tokens` (estimated) for a single request, and says whether anything was left out. The room is shared
+/// among the files, so that one large file does not hide the others: small files stay whole and large ones are cut. Files for
+/// which no room is left are named at the end.
+pub fn compact_diff(diff: &str, max_tokens: usize) -> (String, bool) {
+  if estimate_tokens(diff) <= max_tokens {
+    return (diff.to_owned(), false);
+  }
+  let files = file_patches(diff);
+  // An eighth is kept for the names of the files that do not fit.
+  let list_room = max_tokens / 8;
+  let mut room = max_tokens - list_room;
+  // The smallest files are placed first, so that what they do not use goes to the larger ones.
+  let mut order: Vec<usize> = (0..files.len()).collect();
+  order.sort_by_key(|&index| files[index].len());
+  let mut kept: Vec<Option<String>> = vec![None; files.len()];
+  for (done, &index) in order.iter().enumerate() {
+    let share = (room / (files.len() - done)).max(FILE_SHARE);
+    let file = &files[index];
+    let piece = if estimate_tokens(file) <= share { file.clone() } else { truncate(file, share, estimate_tokens) };
+    let size = estimate_tokens(&piece);
+    if size <= room {
+      room -= size;
+      kept[index] = Some(piece);
+    }
+  }
+  let omitted: Vec<&str> = files.iter().zip(&kept).filter(|(_, piece)| piece.is_none()).map(|(file, _)| file_name(file)).collect();
+  let mut out: String = kept.into_iter().flatten().collect();
+  if !omitted.is_empty() {
+    let mut list = format!("[{} files left out:", omitted.len());
+    for name in &omitted {
+      if estimate_tokens(&list) + estimate_tokens(name) + 2 > list_room {
+        list.push_str(" …");
+        break;
+      }
+      list.push(' ');
+      list.push_str(name);
+    }
+    out.push_str(&list);
+    out.push_str("]\n");
+  }
+  (out, true)
+}
+
+/// The path a file patch is about, as its `diff --git` line names it after the change.
+fn file_name(patch: &str) -> &str {
+  let header = patch.lines().next().unwrap_or_default();
+  header.rsplit_once(" b/").map_or(header, |(_, name)| name)
+}
+
+/// The patch of each file of a unified diff.
+fn file_patches(diff: &str) -> Vec<String> {
+  let mut files: Vec<String> = Vec::new();
+  for line in diff.split_inclusive('\n') {
+    if line.starts_with("diff --git ") || files.is_empty() {
+      files.push(String::new());
+    }
+    if let Some(file) = files.last_mut() {
+      file.push_str(line);
+    }
+  }
+  files.retain(|file| !file.trim().is_empty());
+  files
+}
+
+/// How many files the description of a local draft lists before summing up the rest.
+const DRAFT_FILES: usize = 10;
+
+/// A message made from the diff alone, without a model: what was done to which files. It is a starting point for the user to
+/// edit in the commit box and is never committed by itself.
+pub fn local_draft(diff: &str, one_line: bool) -> Option<Message> {
+  let files = file_patches(diff);
+  let changes: Vec<(&str, &str)> = files
+    .iter()
+    .filter(|patch| patch.starts_with("diff --git "))
+    .map(|patch| {
+      // The lines before the first hunk say what kind of change it is.
+      let header = patch.split("\n@@").next().unwrap_or_default();
+      let has = |start: &str| header.lines().any(|line| line.starts_with(start));
+      let verb = if has("new file mode") {
+        "add"
+      } else if has("deleted file mode") {
+        "remove"
+      } else if has("rename from") {
+        "rename"
+      } else {
+        "update"
+      };
+      (verb, file_name(patch))
+    })
+    .collect();
+  let (first, others) = changes.split_first()?;
+  // One verb speaks for all files only when all had the same thing done to them.
+  let verb = if others.iter().all(|change| change.0 == first.0) { first.0 } else { "update" };
+  let short = |path: &str| path.rsplit('/').next().unwrap_or(path).to_owned();
+  let summary = match others {
+    [] => format!("chore: {verb} {}", short(first.1)),
+    [second] => format!("chore: {verb} {} and {}", short(first.1), short(second.1)),
+    _ => format!("chore: {verb} {} files", changes.len()),
+  };
+  let mut lines: Vec<String> = changes.iter().take(DRAFT_FILES).map(|(verb, path)| format!("- {verb} {path}")).collect();
+  if changes.len() > DRAFT_FILES {
+    lines.push(format!("- and {} more", changes.len() - DRAFT_FILES));
+  }
+  let description = if one_line || others.is_empty() { String::new() } else { lines.join("\n") };
+  Some(Message { summary, description })
 }
 
 /// Fit an oversized file patch into the provider's budget and mark the omitted text.

@@ -77,8 +77,13 @@ pub trait Protocol: Sync + std::fmt::Debug {
     Some(line)
   }
 
-  /// A message of the user.
-  fn user_line(&self, message: &str) -> String;
+  /// A message of the user, under the name of its submission for a program that can keep it.
+  fn user_line(&self, message: &str, submission: &str) -> String;
+
+  /// Asks whether the session already has the message of a submission; `None` for a program that cannot tell.
+  fn lookup_line(&self, _submission: &str) -> Option<String> {
+    None
+  }
 
   /// Asks to stop the turn; `number` tells one request from another.
   fn interrupt_line(&self, number: u64) -> String;

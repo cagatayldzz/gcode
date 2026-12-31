@@ -3,7 +3,9 @@
 
 use crate::{
   database::{self, Row},
+  items::{Digest, Items},
   transcript::Conversation,
+  Item,
 };
 use futures::executor::block_on;
 use serde::Serialize;
@@ -102,6 +104,8 @@ const CONVERSATION: Shape = Shape::Fields(&[
   ("branch_renamed", Shape::Value),
   ("allowed_tools", Shape::Value),
   ("carried", Shape::Value),
+  ("additions", Shape::Value),
+  ("given", Shape::Value),
   ("unsent", Shape::Value),
   ("about", Shape::Value),
   ("unseen", Shape::Value),
@@ -178,7 +182,7 @@ fn take_in(folder: &Path, path: &Path, known: Option<u64>) -> Result<(), String>
     carry_unknown(&mut current, &Value::Object(document), &CONVERSATION);
     let own = current == written;
     let Value::Object(current) = current else { return Err("The conversation is not an object.".into()) };
-    put(folder, id, current, own)?;
+    put(folder, id, &row_of(Value::Object(current))?, own)?;
   }
   block_on(database::note_file(&connection, id, written))
 }
@@ -238,8 +242,64 @@ pub(crate) fn read(folder: &Path, id: &str) -> Result<Option<Conversation>, Stri
   document(folder, id)?.map(parse).transpose()
 }
 
-/// Every conversation of the database that can be read, and those that cannot.
-pub(crate) fn read_all(folder: &Path) -> Result<(Vec<Conversation>, Vec<Unreadable>), String> {
+/// The digest as it is saved.
+fn digest_text(digest: &Digest) -> Result<String, String> {
+  serde_json::to_string(digest).map_err(|error| error.to_string())
+}
+
+/// The entries of one saved conversation, without the rest of it.
+pub(crate) fn read_items(folder: &Path, id: &str) -> Result<Vec<Item>, String> {
+  // Looking must not make a database where nothing was ever saved.
+  if !folder.join(database::FILE).exists() {
+    return Err("The conversation is not saved.".into());
+  }
+  let row = block_on(async { database::read_snapshot(&mut database::connect(folder).await?, id).await })?;
+  let row = row.ok_or("The conversation is not saved.")?;
+  row.items.iter().map(|item| serde_json::from_str(item).map_err(|error| format!("It is damaged: {error}."))).collect()
+}
+
+/// One conversation as a list shows it: its entries stay on disk until something looks at them. One saved since its digest was
+/// made is read whole once to make it anew.
+fn listed(connection: &mut turso::Connection, folder: &Path, id: &str) -> Result<Option<Conversation>, String> {
+  let Some((fields, digest)) = block_on(database::read_listing(connection, id))? else { return Ok(None) };
+  if let Some(digest) = digest.and_then(|digest| serde_json::from_str::<Digest>(&digest).ok()) {
+    let mut conversation = parse(document_of(&fields)?)?;
+    conversation.items = Items::stored(folder, id, digest);
+    return Ok(Some(conversation));
+  }
+  let Some(row) = block_on(database::read_snapshot(connection, id))? else { return Ok(None) };
+  let mut conversation = parse(document_of(&row)?)?;
+  let digest = Digest::of(&conversation.items);
+  // A digest that cannot be written is made again at the next start.
+  let _ = block_on(database::note_digest(connection, id, row.saved, &digest_text(&digest)?));
+  conversation.items = Items::stored(folder, id, digest);
+  Ok(Some(conversation))
+}
+
+/// Writes the fields of a conversation whose entries were never read, which therefore are saved already.
+pub(crate) fn write_fields(folder: &Path, conversation: &Conversation, digest: &Digest) -> Result<(), String> {
+  // The copy shares nothing with the entries, so that writing the fields does not read them.
+  let mut fields = conversation.clone();
+  fields.items = Items::default();
+  let plain = row_of(serde_json::to_value(&fields).map_err(|error| error.to_string())?)?;
+  block_on(database::replace_fields(folder, &conversation.id, &digest_text(digest)?, |existing| {
+    if existing.version > TRANSCRIPT_VERSION {
+      return Err("A newer version of the app wrote this conversation, so it is not replaced.".into());
+    }
+    let mut whole = Value::Object(document_of(&plain)?);
+    carry_unknown(&mut whole, &Value::Object(document_of(existing)?), &CONVERSATION);
+    row_of(whole)
+  }))
+}
+
+/// One conversation with all of its entries, fields and entries of one revision.
+fn whole(connection: &mut turso::Connection, id: &str) -> Result<Option<Conversation>, String> {
+  block_on(database::read_snapshot(connection, id)).and_then(|row| row.map(|row| document_of(&row).and_then(parse)).transpose())
+}
+
+/// Every conversation of the database that can be read, and those that cannot. With `listing` their entries are left on disk
+/// until something looks at them.
+pub(crate) fn read_all(folder: &Path, listing: bool) -> Result<(Vec<Conversation>, Vec<Unreadable>), String> {
   let ids = revisions(folder)?;
   let (mut found, mut unreadable) = (Vec::new(), Vec::new());
   if ids.is_empty() {
@@ -248,7 +308,7 @@ pub(crate) fn read_all(folder: &Path) -> Result<(Vec<Conversation>, Vec<Unreadab
   let mut connection = block_on(database::connect(folder))?;
   // Each conversation is a snapshot of its own, so that a long list does not hold one open. One deleted since is left out.
   for id in ids.keys() {
-    let read = block_on(database::read_snapshot(&mut connection, id)).and_then(|row| row.map(|row| document_of(&row).and_then(parse)).transpose());
+    let read = if listing { listed(&mut connection, folder, id) } else { whole(&mut connection, id) };
     match read {
       Ok(conversation) => found.extend(conversation),
       Err(reason) => unreadable.push(Unreadable { path: folder.join(database::FILE), reason: format!("Conversation {id}: {reason}") }),
@@ -258,7 +318,7 @@ pub(crate) fn read_all(folder: &Path) -> Result<(Vec<Conversation>, Vec<Unreadab
 }
 
 /// The rows a document is saved as.
-fn row_of(mut document: Value) -> Result<Row, String> {
+pub(crate) fn row_of(mut document: Value) -> Result<Row, String> {
   let Some(header) = document.as_object_mut() else { return Err("The conversation is not an object.".into()) };
   let items = match header.remove(ITEMS) {
     Some(Value::Array(items)) => items.iter().map(Value::to_string).collect(),
@@ -272,15 +332,14 @@ fn row_of(mut document: Value) -> Result<Row, String> {
 /// Writes `document` over the rows of the conversation `id`, keeping what a newer build added to them. Rows of a newer format, and
 /// rows that cannot be read, are never replaced. `own` says that `document` holds only what this build writes, so that a later save
 /// can produce all of it again; a file taken in may hold more.
-fn put(folder: &Path, id: &str, document: Map<String, Value>, own: bool) -> Result<(), String> {
-  let plain = row_of(Value::Object(document))?;
+pub(crate) fn put(folder: &Path, id: &str, plain: &Row, own: bool) -> Result<(), String> {
   // Rows that are still the ones written from here hold nothing to keep, so they are not read.
-  if own && block_on(database::replace_remembered(folder, id, &plain))? {
+  if own && block_on(database::replace_remembered(folder, id, plain))? {
     return Ok(());
   }
   let mut merged = None;
   block_on(database::replace(folder, id, |existing| {
-    let mut whole = Value::Object(document_of(&plain)?);
+    let mut whole = Value::Object(document_of(plain)?);
     if let Some(existing) = existing {
       if existing.version > TRANSCRIPT_VERSION {
         return Err("A newer version of the app wrote this conversation, so it is not replaced.".into());
@@ -302,10 +361,14 @@ fn put(folder: &Path, id: &str, document: Map<String, Value>, own: bool) -> Resu
 
 /// Writes a conversation to the database.
 pub(crate) fn write(folder: &Path, conversation: &Conversation) -> Result<(), String> {
-  let Value::Object(document) = serde_json::to_value(conversation).map_err(|error| error.to_string())? else {
-    return Err("The conversation is not an object.".into());
-  };
-  put(folder, &conversation.id, document, true)
+  if conversation.items.lost() {
+    return Err("The history could not be read, so it is not replaced.".into());
+  }
+  if let Some(digest) = conversation.items.unread(folder, &conversation.id) {
+    return write_fields(folder, conversation, digest);
+  }
+  let document = serde_json::to_value(conversation).map_err(|error| error.to_string())?;
+  put(folder, &conversation.id, &row_of(document)?, true)
 }
 
 /// Deletes a conversation: its rows and the file an earlier version wrote, which would otherwise bring it back.

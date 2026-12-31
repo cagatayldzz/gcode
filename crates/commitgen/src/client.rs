@@ -1,6 +1,6 @@
 //! Generates commit messages through an OpenAI-compatible service, including rate-limit handling and oversized diffs.
 
-use super::{estimate_tokens, parse_message, shorten_files, split_diff, system_prompt, Config, Message};
+use super::{compact_diff, estimate_tokens, parse_message, shorten_files, split_diff, system_prompt, Config, Drafts, Message};
 use serde_json::{json, Value};
 use std::sync::{
   atomic::{AtomicUsize, Ordering},
@@ -21,7 +21,14 @@ fn endpoint(config: &Config) -> String {
   }
 }
 
-/// How often a request that the service turned away for a moment (a rate limit, an overloaded server) is sent again.
+/// The most a request lets the model write, its hidden reasoning included. A commit message is short; this stops a runaway answer
+/// from being billed while leaving a reasoning model room to finish.
+const OUTPUT_LIMIT: u32 = 2_048;
+
+/// Said after a failure that leaves open whether the model ran, so that nobody takes another try to be free.
+const MAY_HAVE_RUN: &str = "The request may still have run and been billed, so it was not sent again.";
+
+/// How often a request that the service turned away for a moment (a rate limit) is sent again.
 const ATTEMPTS: usize = 5;
 
 /// The longest the service may ask to be left alone before the request is sent again; asking for more is reported instead.
@@ -170,10 +177,8 @@ fn complete(
     check_cancelled(cancelled)?;
     attempt += 1;
     match complete_once(config, system, user, budget, cancelled, meter) {
-      Ok(text) => {
-        check_cancelled(cancelled)?;
-        return Ok(text);
-      }
+      // The caller keeps the paid answer first and only then honors a cancellation.
+      Ok(text) => return Ok(text),
       Err(Failure { message, wait: Some(asked) }) if attempt < ATTEMPTS => {
         let wait = asked.max(Duration::from_millis(250 * (1 << attempt)));
         if wait > LONGEST_WAIT {
@@ -217,36 +222,52 @@ fn complete_untimed(
   meter: &mut dyn FnMut(ApiCall),
 ) -> Result<String, Failure> {
   let agent = ws_hosting::transport::agent(Duration::from_secs(90));
-  let body = json!({
-    "model": config.model,
-    "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
-  });
+  // OpenAI names the output limit `max_completion_tokens`; most compatible services only know `max_tokens`.
+  let mut limit_name = if endpoint(config).starts_with("https://api.openai.com/") { "max_completion_tokens" } else { "max_tokens" };
   let mut headers: Vec<(&str, String)> = Vec::new();
   if !config.api_key.is_empty() {
     headers.push(("Authorization", format!("Bearer {}", config.api_key)));
   }
   // The diff and the key go only over https (or to this computer), and a redirect never carries them to another host.
   // A retry or same-origin redirect consumes another request from the same job budget.
-  // A redirect repeats the prompt to the same service; it is still one request to the model.
-  let mut sent = false;
-  let mut response = ws_hosting::transport::send_with_budget(&agent, "POST", &endpoint(config), &headers, Some(&body), |has_prompt| {
-    check_cancelled(cancelled)?;
-    budget.charge(if has_prompt { system.len() + user.len() } else { 0 })?;
-    if has_prompt && !sent {
-      sent = true;
-      meter(ApiCall::Sent);
+  let (status, retry_after, value) = loop {
+    let mut body = json!({
+      "model": config.model,
+      "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+    });
+    body[limit_name] = OUTPUT_LIMIT.into();
+    // A redirect repeats the prompt to the same service; it is still one request to the model.
+    let mut sent = false;
+    let mut response = ws_hosting::transport::send_with_budget(&agent, "POST", &endpoint(config), &headers, Some(&body), |has_prompt| {
+      check_cancelled(cancelled)?;
+      budget.charge(if has_prompt { system.len() + user.len() } else { 0 })?;
+      if has_prompt && !sent {
+        sent = true;
+        meter(ApiCall::Sent);
+      }
+      Ok(())
+    })
+    .map_err(|error| {
+      // Once the prompt left, a timeout or a dropped connection says nothing about what the service did with it.
+      let note = if sent { format!(" {MAY_HAVE_RUN}") } else { String::new() };
+      Failure::plain(format!("Could not reach the commit message service: {error}.{note}"))
+    })?;
+    let status = response.status().as_u16();
+    let retry_after = response.headers().get("retry-after").and_then(|value| value.to_str().ok()).map(str::to_owned);
+    let text = response.body_mut().read_to_string().map_err(|error| Failure::plain(format!("Could not read the answer: {error}. {MAY_HAVE_RUN}")))?;
+    let value: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+    // A client error says that no model ran; a server error leaves that open.
+    if (400..500).contains(&status) {
+      meter(ApiCall::Rejected);
     }
-    Ok(())
-  })
-  .map_err(|error| Failure::plain(format!("Could not reach the commit message service: {error}")))?;
-  let status = response.status().as_u16();
-  let retry_after = response.headers().get("retry-after").and_then(|value| value.to_str().ok()).map(str::to_owned);
-  let text = response.body_mut().read_to_string().map_err(|error| Failure::plain(format!("Could not read the answer: {error}")))?;
-  let value: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
-  // A client error says that no model ran; a server error leaves that open.
-  if (400..500).contains(&status) {
-    meter(ApiCall::Rejected);
-  }
+    // A service that refuses the older name asks for the newer one. Nothing ran, so sending it again costs nothing.
+    let renamed = value["error"]["message"].as_str().is_some_and(|detail| detail.contains("max_completion_tokens"));
+    if status == 400 && limit_name == "max_tokens" && renamed {
+      limit_name = "max_completion_tokens";
+      continue;
+    }
+    break (status, retry_after, value);
+  };
   if status == 200 {
     let count = |path: &str| value.pointer(path).and_then(Value::as_u64);
     meter(ApiCall::Answered {
@@ -262,23 +283,33 @@ fn complete_untimed(
   }
   if status != 200 {
     let detail = value["error"]["message"].as_str().unwrap_or("");
-    let wait = matches!(status, 429 | 502 | 503 | 504).then(|| asked_wait(retry_after.as_deref(), detail).unwrap_or_default());
+    // A used-up quota comes as a 429 too, but waiting a moment does not bring it back.
+    let spent = status == 402
+      || ["/error/code", "/error/type"].iter().any(|path| value.pointer(path).and_then(Value::as_str) == Some("insufficient_quota"))
+      || detail.contains("exceeded your current quota");
+    // Only a rate limit is certain to have been turned away before a model ran. A gateway or server error may follow an accepted
+    // request, so repeating it is left to the user.
+    let wait = (status == 429 && !spent).then(|| asked_wait(retry_after.as_deref(), detail).unwrap_or_default());
     let message = match status {
-      401 => "The API key was rejected. Check it in the commit message settings.".to_string(),
-      429 => format!("The service is rate limiting requests or the quota is used up. {detail}").trim().into(),
+      401 | 403 => format!("The API key was rejected. Check it in the commit message settings. {detail}").trim().into(),
+      _ if spent => format!("The quota of this account is used up. {detail}").trim().into(),
+      429 => format!("The service is rate limiting requests. {detail}").trim().into(),
+      500.. => format!("The service answered with HTTP {status}. {detail}").trim().to_string() + " " + MAY_HAVE_RUN,
       _ => format!("The service answered with HTTP {status}. {detail}").trim().into(),
     };
     return Err(Failure { message, wait });
   }
-  value["choices"][0]["message"]["content"]
-    .as_str()
-    .map(str::to_owned)
-    .filter(|content| !content.trim().is_empty())
-    .ok_or_else(|| Failure::plain("The service sent no commit message."))
+  value["choices"][0]["message"]["content"].as_str().map(str::to_owned).filter(|content| !content.trim().is_empty()).ok_or_else(|| {
+    match value["choices"][0]["finish_reason"].as_str() {
+      Some("length") => Failure::plain("The model reached the output limit before it wrote a message. Choose another model."),
+      _ => Failure::plain("The service sent no commit message."),
+    }
+  })
 }
 
-/// Writes a commit message for `diff` (a unified diff). A diff larger than the configured limit is split per file, each part
-/// is summarized, and the summaries are merged into one message in a last request. Blocking: call it off the interface thread.
+/// Writes a commit message for `diff` (a unified diff) with one request. A diff larger than the configured limit is compacted to
+/// fit, unless [`Config::deep_analysis`] allows splitting it: then each part is summarized and the summaries are merged in a last
+/// request. Blocking: call it off the interface thread.
 ///
 /// Likely credentials in the diff (keys, tokens, private keys, the content of `.env` files) are hidden before anything is sent: the
 /// service never needs their values. The interface shows [`scan_diff`] to the user first so they can review or exclude files.
@@ -289,14 +320,16 @@ pub fn generate(config: &Config, instructions: &str, diff: &str) -> Result<Messa
 /// Generate a message with cooperative cancellation and report whether any prompt content was omitted.
 /// An in-flight blocking HTTP call ends on its response or transport timeout.
 pub fn generate_with_status(config: &Config, instructions: &str, diff: &str, cancelled: impl Fn() -> bool) -> Result<(Message, bool), String> {
-  generate_metered(config, instructions, diff, cancelled, |_| {})
+  generate_metered(config, instructions, diff, &Drafts::new(), cancelled, |_| {})
 }
 
-/// Like [`generate_with_status`], and tells `meter` about every request sent, its retries included.
+/// Like [`generate_with_status`], reuses the answers kept in `drafts`, and tells `meter` about every request sent, its retries
+/// included.
 pub fn generate_metered(
   config: &Config,
   instructions: &str,
   diff: &str,
+  drafts: &Drafts,
   cancelled: impl Fn() -> bool,
   mut meter: impl FnMut(ApiCall),
 ) -> Result<(Message, bool), String> {
@@ -308,25 +341,30 @@ pub fn generate_metered(
   ws_hosting::transport::check_endpoint(&endpoint(config)).map_err(|error| format!("The commit message service address is not allowed. {error}"))?;
   // Every request of one job, retries included, is charged to the same budget.
   let mut budget = Budget { requests: REQUEST_LIMIT, bytes: INPUT_LIMIT };
-  write_message(config, instructions, diff, &cancelled, |system, user| complete(config, system, user, &mut budget, &cancelled, &mut meter))
+  // An answer belongs to the service and model that gave it.
+  let writer = Writer { drafts, scope: &format!("{}\n{}", endpoint(config), config.model) };
+  write_message(config, instructions, diff, writer, &cancelled, |system, user| complete(config, system, user, &mut budget, &cancelled, &mut meter))
 }
 
 /// Like [`generate_with_status`], but every request goes to `ask`, which gets the rules and the request and returns the answer of
-/// an AI agent. The diff is hidden, split and merged in the same way; running the agent is the caller's job.
+/// an AI agent. The diff is hidden, compacted or split in the same way; running the agent is the caller's job. `scope` names the
+/// agent, its account and its model, so that a draft kept in `drafts` is reused only for the same ones.
 pub fn generate_with_agent(
   config: &Config,
   instructions: &str,
   diff: &str,
+  drafts: &Drafts,
+  scope: &str,
   cancelled: impl Fn() -> bool,
-  mut ask: impl FnMut(&str, &str) -> Result<String, String>,
+  ask: impl FnMut(&str, &str) -> Result<String, String>,
 ) -> Result<(Message, bool), String> {
-  write_message(config, instructions, diff, &cancelled, |system, user| {
-    check_cancelled(&cancelled)?;
-    let answer = ask(system, user);
-    // A stop asked for while the agent ran wins over its late answer or its failure.
-    check_cancelled(&cancelled)?;
-    answer
-  })
+  write_message(config, instructions, diff, Writer { drafts, scope }, &cancelled, ask)
+}
+
+/// Who answers, and where its answers are kept.
+struct Writer<'a> {
+  drafts: &'a Drafts,
+  scope: &'a str,
 }
 
 /// The part every source shares: hide credentials, wait for the turn, ask, and read the message from the answer.
@@ -334,8 +372,9 @@ fn write_message(
   config: &Config,
   instructions: &str,
   diff: &str,
+  writer: Writer<'_>,
   cancelled: &impl Fn() -> bool,
-  ask: impl FnMut(&str, &str) -> Result<String, String>,
+  mut ask: impl FnMut(&str, &str) -> Result<String, String>,
 ) -> Result<(Message, bool), String> {
   check_cancelled(cancelled)?;
   if diff.trim().is_empty() {
@@ -363,7 +402,27 @@ fn write_message(
       Err(TryLockError::WouldBlock) => wait_or_cancel(Duration::from_millis(50), cancelled)?,
     }
   };
-  let (answer, truncated) = summarize(config, &system, &safe_diff, ask)?;
+  // Every request, whoever answers it, is looked up first: the same question about the same diff is not paid for twice. This
+  // also keeps the finished parts of a split diff when a later one fails. The whole diff is part of the key, so that a change
+  // in text that was left out of the prompt asks again.
+  let kept = |system: &str, user: &str| {
+    check_cancelled(cancelled)?;
+    let key = Drafts::key(&[writer.scope, system, diff, user]);
+    if let Some(answer) = writer.drafts.get(key) {
+      return Ok(answer);
+    }
+    let answer = ask(system, user);
+    // An answer that arrived is kept even when a cancellation makes it late.
+    if let Ok(text) = &answer {
+      if !parse_message(text, config.one_line).summary.is_empty() {
+        writer.drafts.put(key, text.clone());
+      }
+    }
+    // A stop asked for while the request ran wins over its late answer or its failure.
+    check_cancelled(cancelled)?;
+    answer
+  };
+  let (answer, truncated) = summarize(config, &system, &safe_diff, kept)?;
   let message = parse_message(&answer, config.one_line);
   if message.summary.is_empty() {
     return Err("The service sent no commit message.".into());
@@ -374,12 +433,19 @@ fn write_message(
 /// Keep at most this many lines per file when the full patch would require too many requests.
 const SHORT_FILE_LINES: usize = 40;
 
-/// Summarize a bounded set of patches and merge their summaries in one final request.
+/// Ask once about a diff compacted to fit, or, when the user allows it, summarize a bounded set of patches and merge their
+/// summaries in one final request.
 fn summarize(config: &Config, system: &str, diff: &str, mut ask: impl FnMut(&str, &str) -> Result<String, String>) -> Result<(String, bool), String> {
   let limit = (config.max_input_tokens as usize).min(128_000);
   let user_tokens = limit.saturating_sub(estimate_tokens(system) + RESERVED_TOKENS);
   if user_tokens < 32 {
     return Err("The instructions leave too little room for the diff. Shorten the instructions or increase the input limit.".into());
+  }
+  // Several requests for one message are spent only with the user's consent.
+  if !config.deep_analysis {
+    let (compact, cut) = compact_diff(diff, user_tokens);
+    let truncated = cut || compact.contains("[diff truncated]");
+    return ask(system, &compact).map(|answer| (answer, truncated));
   }
   let mut parts = split_diff(diff, user_tokens);
   let mut truncated = parts.iter().map(String::len).sum::<usize>() != diff.len() || parts.iter().any(|part| part.contains("[diff truncated]"));

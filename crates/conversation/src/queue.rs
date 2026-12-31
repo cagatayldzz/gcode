@@ -276,6 +276,8 @@ fn size(event: &Event) -> usize {
     Event::Delta(text) | Event::Reply(text) | Event::Pondering(text) | Event::Thought(text) => text.len(),
     Event::Turn(text) | Event::Withdrawn(text) | Event::Closed(text) | Event::Unwritable(text) => text.len(),
     Event::Started { session, model } => session.len() + model.len(),
+    Event::Accepted { submission, turn } => submission.len() + turn.as_ref().map_or(0, String::len),
+    Event::LookedUp { submission, .. } => submission.len(),
     Event::Tool { id, name, summary } => id.len() + name.len() + summary.len(),
     Event::About { id, text } | Event::Output { id, text, .. } => id.len() + text.len(),
     Event::Commands(commands) => commands.iter().map(|command| size_of_val(command) + command.name.len() + command.description.len()).sum(),

@@ -1,6 +1,6 @@
 # Commit messages
 
-The sparkle button beside the commit description writes a message from the diff of the **ticked** files. Nothing is committed by generating.
+The sparkle button beside the commit description writes a message from the diff of the **ticked** files. Nothing is committed by generating. Committing a message typed in the box asks no model.
 
 ```text
  ✦ click
@@ -9,12 +9,21 @@ The sparkle button beside the commit description writes a message from the diff 
  background thread
    ├─ ws_git::diff_files(root, ticked_files)         build the diff
    ├─ diff ≤ token limit?  ── yes ─► one request
-   │                       └─ no  ─► split per file  → summarize each → merge in a last request
+   │                       └─ no  ─► compacted into one request (default)
+   │                                 or, with `deep_analysis`: split per file → summarize each → merge
    ▼
- ws_commitgen::generate(&config, &instructions, &diff)  →  Message { summary, description }
+ ws_commitgen::generate_…(…)  →  Message { summary, description }
    ▼
  fills the Summary and Description fields (only if the project is still the same one)
 ```
+
+## What a message costs
+
+- **One request.** A diff over the limit is compacted (`compact_diff`): small files stay whole, large ones are cut, and files with no room are named. **Read large diffs in parts** (`deep_analysis`, off by default) allows up to four summaries and a merge instead. This holds for the API and for an agent.
+- **Drafts are kept** (`Drafts`, in memory, the last 32): the same diff, rules, service or agent, account and model are answered without a new request, also after a cancellation or a failed later part. **Write a new message with AI** in the button's right-click menu forgets them.
+- **Without AI.** **Draft from the changes without AI** in the same menu fills the box from the file names and what was done to them (`local_draft`). It is only a starting point to edit; no commit uses it by itself.
+- **Output.** An API request asks for at most 2,048 tokens (`max_completion_tokens` for OpenAI, `max_tokens` elsewhere). An agent program takes no such limit, and its own retries and reasoning are outside the app's control.
+- **Retries.** Only a rate limit (429) is sent again, after the wait the service asks for. A used-up quota, a rejected key, a gateway or server error and a timeout are reported at once; the last three may have been billed, so trying again is the user's choice.
 
 ## When no message can be written
 
@@ -25,7 +34,7 @@ Every commit the app writes a message for (a turn's work, **Commit & push**, an 
 **Write with** in the settings chooses between the two sources (`source` in `commit.json`):
 
 - **API key** (default): the chat API request below.
-- **AI agent**: an agent of the app that is switched on and has `Provider::writing_arguments` (Claude Code, Codex). `agent` names it; empty means the default agent. `agent_models` keeps the model chosen for each agent, passed as `--model`; without one Claude Code writes with Haiku and Codex with its built-in default. `crates/ui/src/workspace/commit_agent.rs` runs it once per request (`ws_commitgen::generate_with_agent`), with the diff on its input, in the data directory rather than the project, without saving a session or offering a shell, and signed in as the account new conversations use. Credentials are hidden and large diffs are split as for the API. A request is given up after 120 seconds.
+- **AI agent**: an agent of the app that is switched on and has `Provider::writing_arguments` (Claude Code, Codex). `agent` names it; empty means the default agent. `agent_models` keeps the model chosen for each agent, passed as `--model`; without one Claude Code writes with Haiku and Codex with its built-in default. `crates/ui/src/workspace/commit_agent.rs` runs it once per request (`ws_commitgen::generate_with_agent`), with the diff on its input, in the data directory rather than the project, without saving a session or offering a shell, and signed in as the account new conversations use. Credentials are hidden and large diffs are compacted or split as for the API. A request is given up after 120 seconds.
 
 ## Where it lives
 
@@ -36,6 +45,7 @@ The library is the `ws-commitgen` crate (`crates/commitgen/`). It belongs to the
 | `config.rs` | `Config`, the `commit.json` file; `DEFAULT_MODEL`, `MODELS`, `TOKEN_LIMITS`, `LANGUAGES` |
 | `prompt.rs` | `system_prompt`, `estimate_tokens`, `split_diff`, `parse_message` |
 | `client.rs` | `generate`: the chat API request |
+| `drafts.rs` | `Drafts`: the answers kept in memory |
 
 ## Configuration
 

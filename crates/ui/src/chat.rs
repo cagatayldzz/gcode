@@ -14,6 +14,8 @@ mod git_actions;
 pub(crate) use composer::box_strip;
 pub(crate) use git_actions::GitAction;
 mod header;
+// What of the history is in memory.
+mod history;
 mod inline_edit;
 mod outline;
 mod process;
@@ -29,6 +31,8 @@ mod setup;
 mod solved_issues;
 mod stall;
 mod streaming;
+// The message on its way to the assistant, until it is confirmed.
+mod submission;
 mod turns;
 mod unsent;
 mod view;
@@ -66,9 +70,17 @@ use std::{
   time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use ws_conversation::{
-  busy_elsewhere, limit_reached, provider, questions_of, save, set_busy, with_references, Command, Conversation, EditLocks, Event, Events, Handoff,
-  Item, Process, Protocol, Request, Start, StreamJsonProtocol, PLAN_TOOL, QUESTION_TOOL,
+  busy_elsewhere, estimated_tokens, limit_reached, provider, questions_of, set_busy, Command, Conversation, EditLocks, Event, Events, Handoff, Item,
+  Process, Protocol, References, Request, Start, StreamJsonProtocol, SubmissionState, PLAN_TOOL, QUESTION_TOOL,
 };
+
+/// A message that waits for the conversations it names to be read.
+struct Preparing {
+  message: String,
+  /// The name of its submission.
+  submission: String,
+  _task: Task<()>,
+}
 
 /// What was picked in the card while it could not be applied yet; it is taken up with the next message.
 #[derive(Default)]
@@ -90,6 +102,9 @@ pub(crate) enum ChatEvent {
   Connect,
   /// A message cannot be sent before the user agreed to something; it was not added to the conversation.
   Held(String, crate::trust_gate::Permission),
+  /// A message still in its box would bring much along; the user is asked first. It carries the message, the estimated tokens
+  /// and whether it is the box of an earlier message being changed.
+  LargeAddition(String, usize, bool),
   /// The user asked to go on from this conversation in a new one.
   Branch,
   /// The user asked to close the issues the replies name as solved, or to try again after a failure.
@@ -190,6 +205,16 @@ pub(crate) struct Chat {
   saved: Instant,
   /// Messages sent before the process was there.
   queued: Vec<String>,
+  /// The message whose named conversations are being read before it can be queued.
+  preparing: Option<Preparing>,
+  /// The process that is being started.
+  connecting: Option<Task<()>>,
+  /// When the message of the running turn was sent, until its answer begins.
+  asked: Option<Instant>,
+  /// Reads how much a message that is still in its box would bring along.
+  measuring: Option<Task<()>>,
+  /// Set while the queued message repeats an unconfirmed one and the program is asked whether it has that.
+  recheck: Option<submission::Recheck>,
   /// What the running assistant left working beside the conversation; see `background.rs`.
   background: Vec<ws_conversation::BackgroundTask>,
   /// Whether this process ever had such work, after which it may begin a turn by itself.
@@ -210,6 +235,8 @@ pub(crate) struct Chat {
   rows: crate::chat_rows::RowModel,
   /// Keeps the saves of the transcript in order.
   saves: saving::Saves,
+  /// When it was last on screen, among all conversations; 0 when it never was.
+  visited: u64,
   /// The smooth scroll to the end, while it runs.
   glide: Option<Task<()>>,
   /// The turns the user folded or unfolded against the preference, by the position of their first entry.
@@ -225,6 +252,10 @@ pub(crate) struct Chat {
   stall_told: bool,
   /// Whether the running turn was stopped for its account's limit and waits for the user's choice.
   limit_paused: bool,
+  /// The message the user agreed to send although it brings much along.
+  confirmed_large: Option<String>,
+  /// The request for a title that is under way, so that only one runs and it ends with a stop or a deletion.
+  pub(crate) naming: Option<crate::workspace::TitleRequest>,
   /// Ends the assistant if it does not answer the request to stop a stuck step; cleared when the turn ends.
   _stopping: Option<Task<()>>,
   /// Ends the assistant once the conversation has rested for a while.
@@ -469,6 +500,9 @@ impl Chat {
       cx.emit(ChatEvent::Elsewhere(String::new()));
       return;
     }
+    if self.ask_large(&message, false, window, cx) {
+      return;
+    }
     // What the user sends is shown, wherever they were reading, also when it waits for the running turn.
     self.stick_to_end();
     // What is attached goes as mentions of the files, after the text.
@@ -483,6 +517,49 @@ impl Chat {
     // The user's own message is the one thing that brings a reader back to the end.
     self.stick_to_end();
     self.deliver(message, cx);
+  }
+
+  /// Whether `message` has to stay in its box for now because of what it would bring along. That is read off the interface
+  /// thread; the message then goes by itself, or the user is asked first.
+  pub(super) fn ask_large(&mut self, message: &str, edit: bool, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    // Agreeing counts for this one sending of this message.
+    if self.confirmed_large.take().as_deref() == Some(message) || !self.conversation.names_others(message) {
+      return false;
+    }
+    let (lookup, store, message) = (self.conversation.lookup(), self.store.clone(), message.to_string());
+    let text = message.clone();
+    let work = cx.background_executor().spawn(async move { lookup.read(&text, &store).characters() });
+    self.measuring = Some(cx.spawn_in(window, async move |this, cx| {
+      let size = work.await;
+      let _ = this.update_in(cx, |this, window, cx| {
+        // Changed meanwhile: what is in the box now was not asked to be sent.
+        if this.written(edit, cx).as_deref() != Some(message.as_str()) {
+          return;
+        }
+        if size > ws_conversation::LARGE_ADDITION {
+          cx.emit(ChatEvent::LargeAddition(message, estimated_tokens(size), edit));
+        } else {
+          this.send_large(message, edit, window, cx);
+        }
+      });
+    }));
+    true
+  }
+
+  /// The words in the message box, or in the box of the message being changed.
+  fn written(&self, edit: bool, cx: &App) -> Option<String> {
+    let input = if edit { &self.editing.as_ref()?.input } else { &self.input };
+    Some(crate::pasted::expanded(input.read(cx).value().trim(), &self.pasted))
+  }
+
+  /// Sends what is in the box after the user agreed to what it brings along.
+  pub(crate) fn send_large(&mut self, message: String, edit: bool, window: &mut Window, cx: &mut Context<Self>) {
+    self.confirmed_large = Some(message);
+    if edit {
+      self.send_edit(window, cx);
+    } else {
+      self.submit(window, cx);
+    }
   }
 
   /// Sends a message the user wrote, or queues it while the assistant is at work.
@@ -613,7 +690,7 @@ impl Chat {
     }
     change(&mut self.conversation);
     self.generation += 1;
-    self.process = None;
+    self.drop_process();
     self.changed(cx);
   }
 }

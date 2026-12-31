@@ -436,13 +436,13 @@ impl Workspace {
       }
       if !conversation.automation.is_empty() {
         if !failed(&conversation.id) {
-          taken.extend(crate::automation_claims::held_issues(&conversation.items));
+          taken.extend(crate::automation_claims::held_issues(&conversation.items.peek()));
         }
       } else if conversation.working
         || !conversation.waiting.is_empty()
         || matches!(conversation.issue_stage, Some(ws_conversation::IssueStage::InProgress | ws_conversation::IssueStage::InReview))
       {
-        taken.extend(crate::automation_claims::started_from_issues(&conversation.items));
+        taken.extend(crate::automation_claims::started_from_issues(conversation.items.opening()));
       }
     }
     taken

@@ -82,3 +82,26 @@ fn shortening_keeps_the_start_of_each_file_and_marks_the_cut() {
   let short = ws_commitgen::shorten_files(diff, 3);
   assert_eq!(short, "diff --git a/a b/a\n1\n2\n[2 more lines left out]\ndiff --git a/b b/b\n1\n");
 }
+
+#[test]
+fn a_compacted_diff_keeps_small_files_whole_beside_a_large_one() {
+  let large = format!("diff --git a/large b/large\n{}", "+line of a large change\n".repeat(500));
+  let diff = format!("{large}diff --git a/small b/small\n+tiny\n");
+  let (compact, cut) = ws_commitgen::compact_diff(&diff, 400);
+  assert!(cut);
+  assert!(compact.contains("+tiny") && compact.contains("a/large") && compact.contains("[diff truncated]"), "{compact}");
+  assert!(ws_commitgen::estimate_tokens(&compact) <= 400);
+  assert_eq!(ws_commitgen::compact_diff(&diff, 100_000), (diff, false));
+}
+
+#[test]
+fn a_local_draft_says_what_was_done_to_which_files() {
+  let added = "diff --git a/src/new.rs b/src/new.rs\nnew file mode 100644\n@@ -0,0 +1 @@\n+deleted file mode\n";
+  let draft = ws_commitgen::local_draft(added, false).unwrap();
+  assert_eq!((draft.summary.as_str(), draft.description.as_str()), ("chore: add new.rs", ""));
+  let both = format!("{added}diff --git a/old.rs b/old.rs\ndeleted file mode 100644\n");
+  let draft = ws_commitgen::local_draft(&both, false).unwrap();
+  assert_eq!(draft.summary, "chore: update new.rs and old.rs");
+  assert_eq!(draft.description, "- add src/new.rs\n- remove old.rs");
+  assert!(ws_commitgen::local_draft("", false).is_none());
+}

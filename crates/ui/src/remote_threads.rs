@@ -94,28 +94,50 @@ fn line(conversation: &Conversation, project: &str) -> Value {
   summary
 }
 
+/// What a search looks through for one conversation: the text made of it, or the conversation to make it of.
+enum Said {
+  Text(Arc<String>),
+  Unread(Box<Conversation>),
+}
+
 /// The work of a search over every conversation, by title, project and what was said. Without words it lists the archived ones.
 pub(crate) fn find(query: &str, archived: bool, cx: &mut App) -> Result<Job, String> {
   let wanted = query.trim().to_lowercase();
   let mut searched = std::mem::take(&mut cx.default_global::<Searched>().0);
-  let mut candidates: Vec<(u64, Value, String, Arc<String>)> = Vec::new();
+  let mut candidates: Vec<(u64, Value, String, Said)> = Vec::new();
   for (id, (chat, project)) in distinct(cx) {
     let conversation = &chat.read(cx).conversation;
     // Words are looked for everywhere unless archived ones were left out; without words only the archive is listed.
     if (conversation.archived && !archived) || (wanted.is_empty() && !conversation.archived) {
       continue;
     }
-    let stamp = (conversation.items.len(), conversation.updated);
-    let kept = searched.entry(id).or_default();
-    if !wanted.is_empty() && kept.0 != stamp {
-      *kept = (stamp, Arc::new(conversation.search_text()));
-    }
+    let said = if wanted.is_empty() {
+      Said::Text(Arc::default())
+    } else if conversation.items.is_loaded() {
+      let stamp = (conversation.items.len(), conversation.updated);
+      let kept = searched.entry(id).or_default();
+      if kept.0 != stamp {
+        *kept = (stamp, Arc::new(conversation.search_text()));
+      }
+      Said::Text(kept.1.clone())
+    } else {
+      // A history on disk is read by the job, off the interface thread, and not kept; the copy of one costs nothing.
+      searched.remove(&id);
+      Said::Unread(Box::new(conversation.clone()))
+    };
     let named = format!("{}\n{project}", readable_title(&conversation.title));
-    candidates.push((conversation.updated, line(conversation, &project), named, kept.1.clone()));
+    candidates.push((conversation.updated, line(conversation, &project), named, said));
   }
   cx.default_global::<Searched>().0 = searched;
   Ok(Box::new(move || {
-    candidates.retain(|(_, _, named, said)| wanted.is_empty() || named.to_lowercase().contains(&wanted) || said.contains(&wanted));
+    candidates.retain(|(_, _, named, said)| {
+      wanted.is_empty()
+        || named.to_lowercase().contains(&wanted)
+        || match said {
+          Said::Text(text) => text.contains(&wanted),
+          Said::Unread(conversation) => conversation.search_text().contains(&wanted),
+        }
+    });
     candidates.sort_by_key(|(updated, ..)| std::cmp::Reverse(*updated));
     let more = candidates.len() > FOUND;
     let threads: Vec<Value> = candidates.into_iter().take(FOUND).map(|(_, summary, ..)| summary).collect();
@@ -129,7 +151,7 @@ fn parent_of(conversation: &Conversation, known: &BTreeMap<String, (Entity<Chat>
   if let Some(parent) = &conversation.started_by {
     return Some(parent.clone());
   }
-  let first = conversation.items.iter().find_map(|item| match item {
+  let first = conversation.items.opening().iter().find_map(|item| match item {
     Item::User { text, .. } => text.lines().next(),
     _ => None,
   })?;

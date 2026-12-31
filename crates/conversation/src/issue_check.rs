@@ -32,7 +32,7 @@ impl IssueCheck {
 impl Conversation {
   /// The number of the issue its first message names.
   pub fn named_issue(&self) -> Option<u64> {
-    let first = self.items.iter().find_map(|item| match item {
+    let first = self.items.opening().iter().find_map(|item| match item {
       Item::User { text, .. } => Some(text),
       _ => None,
     })?;

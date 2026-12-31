@@ -79,7 +79,8 @@ impl Observer {
         continue;
       }
       match store::read(&self.folder, &id) {
-        Ok(Some(conversation)) => {
+        Ok(Some(mut conversation)) => {
+          conversation.items.mark_read();
           changes.changed.push(conversation);
           self.seen.insert(id, saved);
         }

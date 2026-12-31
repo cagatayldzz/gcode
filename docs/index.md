@@ -70,6 +70,7 @@ Rendering is a pure function of state: **no state changes and no focus requests 
 
 ## Where to read next
 
+- [Screens](./screens/README.md) — pictures of every screen and dialog, drawn by the application on sample data
 - [Screen catalog](./design/SCREENS.md) — HTML mock-ups of the interface
 - [Code map](./code-map.md) — what lives where, file by file
 - [Window layout](./window-layout.md) — how the window is composed
@@ -82,6 +83,7 @@ Rendering is a pure function of state: **no state changes and no focus requests 
 - [Native frame delivery](./frame-delivery.md) — frame and input timings of a real window under load
 - [Memory and retention](./memory-retention.md) — the checks that closed projects and conversations give back what they owned
 - [Performance baseline](./performance-baseline.md) — idle cost, memory and streaming of whole workloads, with thresholds
+- [Cost parity](./cost-parity.md) — the gate against extra model requests and the paired run against the program alone
 - [Cost of inactive windows](./inactive-energy.md) — CPU, wakeups and energy of windows nobody is working in
 - [Distribution and launch](./distribution.md) — package managers, feedback, metrics decision, launch checklist
 - [Mobile access](./mobile.md) — the iPhone app and the door it comes through

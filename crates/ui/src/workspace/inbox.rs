@@ -46,7 +46,7 @@ impl Workspace {
       (!conversation.archived, conversation.updated)
     });
     let linked = chats.into_iter().flat_map(|chat| {
-      let addresses = ws_conversation::linked_addresses(&chat.read(cx).conversation.items);
+      let addresses = ws_conversation::linked_addresses(chat.read(cx).conversation.items.opening());
       addresses.map(move |address| (address.to_string(), chat.clone()))
     });
     linked.collect()

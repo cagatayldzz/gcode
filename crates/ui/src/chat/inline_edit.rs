@@ -7,7 +7,7 @@ use crate::strings::tr;
 pub(super) struct Editing {
   /// The position of the message among the items.
   at: usize,
-  input: Entity<TextareaState>,
+  pub(super) input: Entity<TextareaState>,
   /// What was attached to the message and is still to go with it, in the order of its marks.
   attachments: Vec<PathBuf>,
   /// Which attachments had their mark in the field at its last change; one that loses its mark is taken away.
@@ -63,7 +63,7 @@ impl Chat {
   }
 
   /// Sends the changed message as a new one; while a turn runs it waits its turn, like one written in the box.
-  fn send_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+  pub(super) fn send_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     let Some(editing) = &self.editing else { return };
     let words = crate::pasted::expanded(editing.input.read(cx).value().trim(), &self.pasted);
     if words.is_empty() && editing.attachments.is_empty() {
@@ -74,7 +74,11 @@ impl Chat {
       cx.emit(ChatEvent::Elsewhere(String::new()));
       return;
     }
-    let message = with_attachments(words, &editing.attachments, &self.conversation.folder);
+    let attachments = editing.attachments.clone();
+    if self.ask_large(&words, true, window, cx) {
+      return;
+    }
+    let message = with_attachments(words, &attachments, &self.conversation.folder);
     self.editing = None;
     self.focus(window, cx);
     self.stick_to_end();

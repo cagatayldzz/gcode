@@ -4,12 +4,15 @@ use super::terminals::Launch;
 use super::*;
 use crate::assistants::{self, Assistant};
 use crate::commit_settings::WritingAgent;
-use ws_commitgen::{ApiCall, Config, Message, Source};
+use ws_commitgen::{ApiCall, Config, Drafts, Message, Source};
 use ws_conversation::{HelperRequest, Ledger, Observation, Open, Purpose, Reply, Start};
 use ws_process::CancelToken;
 
 /// How long one answer of an agent is waited for; starting the program alone takes seconds.
 const PATIENCE: Duration = Duration::from_secs(120);
+
+/// The answers already paid for, shared by every window and every way of asking for a message.
+pub(super) static DRAFTS: Drafts = Drafts::new();
 
 /// The agents that are switched on and can write a message.
 fn writing_agents(preferences: &ws_storage::AgentPreferences) -> Vec<Assistant> {
@@ -162,14 +165,17 @@ impl Generator {
     match self.agent {
       Some(agent) => {
         let agent = agent?;
-        ws_commitgen::generate_with_agent(&self.config, &self.instructions, diff, cancelled, |system, request| agent.ask(system, request, cancel))
+        // A draft is reused only for the same agent, account and model.
+        let scope = format!("{}\n{:?}\n{}", agent.id, agent.account, agent.model);
+        let ask = |system: &str, request: &str| agent.ask(system, request, cancel);
+        ws_commitgen::generate_with_agent(&self.config, &self.instructions, diff, &DRAFTS, &scope, cancelled, ask)
       }
       None => {
         // Reading the key starts a system program, which is why it happens here.
         self.config.resolve_api_key(store);
         let (ledger, mut open) = (Ledger::in_folder(&ws_storage::data_dir()), None);
         let meter = |told| record_api_call(&ledger, &self.config.model, &mut open, told);
-        ws_commitgen::generate_metered(&self.config, &self.instructions, diff, cancelled, meter)
+        ws_commitgen::generate_metered(&self.config, &self.instructions, diff, &DRAFTS, cancelled, meter)
       }
     }
   }

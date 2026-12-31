@@ -153,8 +153,9 @@ fn a_phone_approves_restores_and_discards_reviewed_work(cx: &mut TestAppContext)
   assert_eq!(work(cx, &thread, WorkAction::Recover { recovery }).unwrap()["ok"], true);
   assert_eq!(fs::read_to_string(project.join("notes.txt")).unwrap(), "after\nedited\n");
 
-  // The review taken before that edit is of other content, so approving it commits nothing.
-  work(cx, &thread, approve(&first["revision"], &["notes.txt"])).unwrap();
+  // A review is named after what it showed, so a name that fits nothing on offer commits nothing.
+  let other = Value::from("0".repeat(40));
+  work(cx, &thread, approve(&other, &["notes.txt"])).unwrap();
   let refused = until(cx, &thread, review(), |seen| seen["busy"] == false && !seen["problem"].is_null());
   assert!(refused["problem"].as_str().unwrap().contains("changed since"), "{refused}");
   assert!(!ws_git::has_branch(&project, "work-1"));
@@ -180,25 +181,28 @@ fn a_phone_approves_restores_and_discards_reviewed_work(cx: &mut TestAppContext)
   assert_eq!(pushed["pull_request"], Value::Null);
   assert_eq!(git(&project, &["rev-parse", "work-1"]), committed, "no second commit");
   assert_eq!(git(&origin, &["rev-parse", "work-1"]), committed);
+  // The line added by hand above is no part of the turn, so it stays out of the commit.
+  assert_eq!(git(&project, &["show", "work-1:notes.txt"]).trim(), "after");
   assert_eq!(unrelated(), "kept\nlocal\n");
 
-  // Discarding names what was shown; a later edit refuses it.
+  // Discarding names what was shown; a later change to what it would do refuses it. The file holds a line the turn did not
+  // write, so it is left as it is.
   let plan = work(cx, &thread, WorkAction::DiscardPreview).unwrap();
   assert_eq!(plan["deleted_branch"], "work-1", "{plan}");
   assert_eq!(plan["pushed"], "work-1");
+  assert_eq!(plan["kept"], json!(["notes.txt"]), "{plan}");
   let discard = |plan: &Value| WorkAction::Discard {
     revision: plan["revision"].as_str().unwrap().to_string(),
     delete_branch: Some("work-1".into()),
     close_request: None,
   };
-  let notes = fs::read_to_string(project.join("notes.txt")).unwrap();
-  fs::write(project.join("notes.txt"), "something else\n").unwrap();
+  // Back to what the turn left, so discarding would now take it back as well.
+  fs::write(project.join("notes.txt"), "after\n").unwrap();
   work(cx, &thread, discard(&plan)).unwrap();
   until(cx, &thread, review(), |seen| seen["busy"] == false && !seen["problem"].is_null());
   assert!(ws_git::has_branch(&project, "work-1"));
   assert_eq!(git(&origin, &["rev-parse", "work-1"]), committed);
 
-  fs::write(project.join("notes.txt"), notes).unwrap();
   let plan = work(cx, &thread, WorkAction::DiscardPreview).unwrap();
   work(cx, &thread, discard(&plan)).unwrap();
   let deadline = Instant::now() + Duration::from_secs(30);
@@ -207,5 +211,6 @@ fn a_phone_approves_restores_and_discards_reviewed_work(cx: &mut TestAppContext)
     assert!(Instant::now() < deadline, "timed out discarding");
     std::thread::sleep(Duration::from_millis(20));
   }
+  assert_eq!(fs::read_to_string(project.join("notes.txt")).unwrap(), "before\n");
   assert_eq!(unrelated(), "kept\nlocal\n");
 }

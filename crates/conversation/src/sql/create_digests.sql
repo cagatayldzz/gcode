@@ -1,0 +1,5 @@
+CREATE TABLE IF NOT EXISTS digests (
+  conversation TEXT PRIMARY KEY,
+  saved INTEGER NOT NULL,
+  digest TEXT NOT NULL
+)

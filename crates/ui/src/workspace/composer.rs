@@ -268,12 +268,34 @@ impl Workspace {
       return;
     }
     // What is attached goes as mentions of the files, after the text, as in a conversation.
-    let message = crate::pasted::expanded(self.composer_input.read(cx).value().trim_end(), &self.composer_pasted);
-    // The added issue or pull request leads, so that the line that names it links the conversation to it.
-    let message = match &self.composer_context {
-      Some(context) => context.message(&message),
-      None => message,
-    };
+    let message = self.composer_message(cx);
+    // Asked while everything is still in the box, so that declining changes nothing. Conversations that are named are read off
+    // the interface thread, and this is run again once their size is known.
+    if self.confirmed_large.take().as_deref() != Some(message.as_str()) && !ws_conversation::referenced_ids(&message).is_empty() {
+      let lookup = Conversation::new(project.clone(), project.clone(), &assistant.id).lookup();
+      let (store, text) = (super::chats::conversations_dir(), message.clone());
+      let work = cx.background_executor().spawn(async move { lookup.read(&text, &store).characters() });
+      self.measuring = Some(cx.spawn_in(window, async move |this, cx| {
+        let size = work.await;
+        let _ = this.update_in(cx, |this, window, cx| {
+          // Changed meanwhile: what is in the box now was not asked to be sent.
+          if this.composer_message(cx) != message {
+            return;
+          }
+          let agreed = message.clone();
+          let send = move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
+            this.confirmed_large = Some(agreed.clone());
+            this.start_conversation(window, cx);
+          };
+          if size > ws_conversation::LARGE_ADDITION {
+            this.ask_large_addition(ws_conversation::estimated_tokens(size), send, window, cx);
+          } else {
+            send(this, window, cx);
+          }
+        });
+      }));
+      return;
+    }
     let message = crate::chat::with_attachments(message, &self.composer_attachments, &project);
     // A terminal gets the chosen account as a variable in front of the program.
     // The agent's own sign-in, picked while another account is in use, has to set that one aside.
@@ -312,6 +334,16 @@ impl Workspace {
       return;
     }
     self.run_conversation(project, line(), window, cx);
+  }
+
+  /// The words a new conversation would start with: what is in the box, led by the issue or pull request that was added.
+  fn composer_message(&self, cx: &App) -> String {
+    let message = crate::pasted::expanded(self.composer_input.read(cx).value().trim_end(), &self.composer_pasted);
+    // The added issue or pull request leads, so that the line that names it links the conversation to it.
+    match &self.composer_context {
+      Some(context) => context.message(&message),
+      None => message,
+    }
   }
 
   /// Starts one conversation for each item, in its project, with the assistant and choices a new conversation would offer, and
@@ -356,8 +388,8 @@ impl Workspace {
     let mut first = None;
     for (conversation, message) in planned {
       let chat = self.add_chat(conversation, window, cx);
-      chat.update(cx, |chat, cx| chat.send(message.clone(), cx));
-      self.name_chat(&chat, message, cx);
+      chat.update(cx, |chat, cx| chat.send(message, cx));
+      self.name_chat(&chat, cx);
       first.get_or_insert(chat);
     }
     let Some(chat) = first else { return };

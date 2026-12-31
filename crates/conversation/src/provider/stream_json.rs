@@ -55,7 +55,7 @@ impl Protocol for StreamJsonProtocol {
     initialize_line()
   }
 
-  fn user_line(&self, message: &str) -> String {
+  fn user_line(&self, message: &str, _: &str) -> String {
     user_line(message)
   }
 

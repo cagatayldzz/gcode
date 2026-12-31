@@ -3,7 +3,8 @@
 use futures::{executor::block_on, StreamExt as _};
 use std::path::{Path, PathBuf};
 use ws_conversation::{
-  provider, AppServerProtocol, Conversation, Event, Item, Opening, Process, Protocol, Request, Start, StreamJsonProtocol, PROVIDERS, QUESTION_TOOL,
+  provider, AppServerProtocol, Conversation, Event, Item, Opening, Process, Protocol, Request, Start, StreamJsonProtocol, Submission,
+  SubmissionState, PROVIDERS, QUESTION_TOOL,
 };
 
 /// The response line is found among the others, its own "default" is left out and earlier models are marked.
@@ -68,7 +69,7 @@ impl Protocol for PlainText {
   fn initialize_line(&self) -> String {
     String::new()
   }
-  fn user_line(&self, message: &str) -> String {
+  fn user_line(&self, message: &str, _: &str) -> String {
     message.to_string()
   }
   fn interrupt_line(&self, _: u64) -> String {
@@ -110,7 +111,7 @@ fn a_process_is_read_through_the_protocol_it_is_given() {
     protocol: &PlainText,
   };
   let (mut process, mut events) = Process::start(&start).unwrap();
-  process.send(&PlainText.user_line("hello")).unwrap();
+  process.send(&PlainText.user_line("hello", "s1")).unwrap();
   let mut replies = Vec::new();
   block_on(async {
     while let Some(event) = events.next().await {
@@ -189,11 +190,60 @@ fn an_app_server_is_opened_with_the_chosen_settings() {
 #[test]
 fn an_app_server_line_is_addressed_when_it_is_written() {
   let protocol = AppServerProtocol;
-  assert_eq!(protocol.address(protocol.user_line("hi"), None, None), None);
-  let line = protocol.address(protocol.user_line("hi"), Some("abc"), None).unwrap();
+  assert_eq!(protocol.address(protocol.user_line("hi", "s1"), None, None), None);
+  let line = protocol.address(protocol.user_line("hi", "s1"), Some("abc"), None).unwrap();
   assert!(line.contains(r#""threadId":"abc""#));
   assert_eq!(protocol.address(protocol.interrupt_line(1), Some("abc"), None), None);
   assert!(protocol.address(protocol.interrupt_line(1), Some("abc"), Some("t")).unwrap().contains(r#""turnId":"t""#));
+}
+
+/// A message carries the name of its submission, by which the answer and the history are matched to it.
+#[test]
+fn an_app_server_submission_is_confirmed_and_looked_up_by_its_name() {
+  let protocol = AppServerProtocol;
+  let line: serde_json::Value = serde_json::from_str(&protocol.user_line("hi", "s1")).unwrap();
+  assert_eq!(line["params"]["clientUserMessageId"], "s1");
+  let accepted = protocol.parse(r#"{"id":"turn-s1","result":{"turn":{"id":"t"}}}"#);
+  assert_eq!(accepted, [Event::Accepted { submission: "s1".into(), turn: Some("t".into()) }]);
+  let refused = protocol.parse(r#"{"id":"turn-s1","error":{"code":1,"message":"no"}}"#);
+  assert!(matches!(refused.as_slice(), [Event::Finished { error: Some(_), .. }]));
+  let asked = protocol.address(protocol.lookup_line("s1").unwrap(), Some("abc"), None).unwrap();
+  assert!(asked.contains(r#""threadId":"abc""#));
+  let history = r#"{"id":"lookup-s1","result":{"data":[{"items":[{"type":"userMessage","clientId":"s1"}]}]}}"#;
+  assert_eq!(protocol.parse(history), [Event::LookedUp { submission: "s1".into(), found: true }]);
+  let none = r#"{"id":"lookup-s1","result":{"data":[]}}"#;
+  assert_eq!(protocol.parse(none), [Event::LookedUp { submission: "s1".into(), found: false }]);
+}
+
+/// A turn that ends takes its submission with it; one that was written and never confirmed stays as unsure.
+#[test]
+fn a_submission_is_unsure_only_when_nothing_confirmed_it() {
+  let after = |state, events: &[Event]| {
+    let mut conversation = Conversation::default();
+    conversation.said("hi");
+    conversation.submission = Some(Submission { state, ..Submission::new("hi") });
+    events.iter().for_each(|event| conversation.apply(event.clone()));
+    conversation.submission.map(|submission| submission.state)
+  };
+  let closed = Event::Closed(String::new());
+  assert_eq!(after(SubmissionState::Dispatched, std::slice::from_ref(&closed)), Some(SubmissionState::Uncertain));
+  assert_eq!(after(SubmissionState::Dispatched, &[Event::Turn("t".into()), closed.clone()]), None);
+  assert_eq!(after(SubmissionState::Pending, std::slice::from_ref(&closed)), None);
+  let finished = Event::Finished { milliseconds: 0, window: None, error: Some("no".into()), cost: None };
+  assert_eq!(after(SubmissionState::Dispatched, std::slice::from_ref(&finished)), None);
+  assert_eq!(after(SubmissionState::Uncertain, &[closed]), Some(SubmissionState::Uncertain));
+  // A late answer about another message confirms nothing.
+  let stale = Event::Accepted { submission: "earlier".into(), turn: None };
+  assert_eq!(after(SubmissionState::Dispatched, &[stale]), Some(SubmissionState::Dispatched));
+  // Whether a turn runs is not saved, so one read after a restart is unsure whatever it had noted.
+  for state in [SubmissionState::Pending, SubmissionState::Dispatched] {
+    let mut conversation = Conversation::default();
+    conversation.said("hi");
+    conversation.submission = Some(Submission { state, ..Submission::new("hi") });
+    let saved = serde_json::to_string(&conversation).unwrap();
+    assert!(conversation.unconfirmed().is_none());
+    assert!(serde_json::from_str::<Conversation>(&saved).unwrap().unconfirmed().is_some());
+  }
 }
 
 /// The session, the reply, the tools, the context and the end of a turn are read; a lost session is told apart.

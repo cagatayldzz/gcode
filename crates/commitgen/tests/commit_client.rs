@@ -6,7 +6,7 @@ use std::{
   sync::mpsc,
   thread,
 };
-use ws_commitgen::{generate, generate_metered, generate_with_agent, ApiCall, ApiUsage, Config, Source};
+use ws_commitgen::{generate, generate_metered, generate_with_agent, ApiCall, ApiUsage, Config, Drafts, Source};
 
 /// Answers each connection with the next `(status, body)` and reports the request text it received.
 fn serve(answers: Vec<(u16, String)>) -> (String, mpsc::Receiver<String>) {
@@ -92,7 +92,7 @@ fn a_large_diff_is_summarized_in_parts_and_merged() {
   let file = |name: &str| format!("diff --git a/{name} b/{name}\n+{}\n", "x".repeat(4000));
   let diff = format!("{}{}", file("a"), file("b"));
   let (url, requests) = serve(vec![answer("feat: part one"), answer("fix: part two"), answer("feat: both parts")]);
-  let config = Config { max_input_tokens: 2_200, ..config(&url) };
+  let config = Config { max_input_tokens: 2_200, deep_analysis: true, ..config(&url) };
   let message = generate(&config, "", &diff).unwrap();
   assert_eq!(message.summary, "feat: both parts");
   // Both summaries are requested before the final merge.
@@ -163,7 +163,7 @@ fn a_loopback_model_over_plain_http_keeps_working() {
 fn oversized_multi_file_diffs_stay_within_the_generation_budget() {
   let diff: String = (0..100).map(|file| format!("diff --git a/{file} b/{file}\n+{}\n", "x".repeat(2_000))).collect();
   let (url, requests) = serve(vec![answer("feat: summarize changes"); 5]);
-  let config = Config { max_input_tokens: 1_800, ..config(&url) };
+  let config = Config { max_input_tokens: 1_800, deep_analysis: true, ..config(&url) };
   let (message, truncated) = ws_commitgen::generate_with_status(&config, "", &diff, || false).unwrap();
   assert_eq!(message.summary, "feat: summarize changes");
   assert!(truncated);
@@ -187,6 +187,8 @@ fn an_agent_needs_no_key_and_gets_the_rules_and_the_hidden_diff() {
     &config,
     "",
     diff,
+    &Drafts::new(),
+    "agent",
     || false,
     |system, request| {
       assert!(system.contains("Conventional Commits"));
@@ -207,7 +209,7 @@ fn every_request_sent_is_told_with_what_it_used() {
   // A rejected attempt is retried, and each of the two is told apart.
   let (url, _) = serve(vec![(429, r#"{"error":{"message":"try again in 1ms"}}"#.into()), (200, used.to_string())]);
   let mut told = Vec::new();
-  generate_metered(&config(&url), "", DIFF, || false, |call| told.push(call)).unwrap();
+  generate_metered(&config(&url), "", DIFF, &Drafts::new(), || false, |call| told.push(call)).unwrap();
   let usage = ApiUsage { input: Some(100), cached: Some(60), output: Some(9), reasoning: None };
   let answered = ApiCall::Answered { id: Some("resp-1".into()), model: Some("served-model".into()), usage };
   assert_eq!(told, [ApiCall::Sent, ApiCall::Rejected, ApiCall::Sent, answered]);
@@ -217,11 +219,112 @@ fn every_request_sent_is_told_with_what_it_used() {
 fn a_request_without_reported_usage_is_unknown_not_zero() {
   let (url, _) = serve(vec![answer("feat: greet")]);
   let mut told = Vec::new();
-  generate_metered(&config(&url), "", DIFF, || false, |call| told.push(call)).unwrap();
+  generate_metered(&config(&url), "", DIFF, &Drafts::new(), || false, |call| told.push(call)).unwrap();
   assert_eq!(told, [ApiCall::Sent, ApiCall::Answered { id: None, model: None, usage: ApiUsage::default() }]);
   // A server error leaves open whether a model ran, so nothing more is told.
   let (url, _) = serve(vec![(500, "{}".into())]);
   let mut told = Vec::new();
-  assert!(generate_metered(&config(&url), "", DIFF, || false, |call| told.push(call)).is_err());
+  assert!(generate_metered(&config(&url), "", DIFF, &Drafts::new(), || false, |call| told.push(call)).is_err());
   assert_eq!(told, [ApiCall::Sent]);
+}
+
+/// A diff over the limit goes out in one request by default, with every file either shown or named as left out.
+#[test]
+fn a_large_diff_is_compacted_into_one_request_without_consent_to_split() {
+  let diff: String = (0..100).map(|file| format!("diff --git a/{file} b/{file}\n+{}\n", "x".repeat(2_000))).collect();
+  let (url, requests) = serve(vec![answer("feat: summarize changes"); 5]);
+  let config = Config { max_input_tokens: 2_200, ..config(&url) };
+  let (_, truncated) = ws_commitgen::generate_with_status(&config, "", &diff, || false).unwrap();
+  assert!(truncated);
+  let sent: Vec<String> = requests.try_iter().collect();
+  assert_eq!(sent.len(), 1);
+  assert!(sent[0].contains("files left out:"), "{}", sent[0]);
+}
+
+#[test]
+fn a_request_limits_what_the_model_may_write() {
+  let (url, requests) = serve(vec![answer("feat: greet")]);
+  generate(&config(&url), "", DIFF).unwrap();
+  assert!(requests.recv().unwrap().replace(' ', "").contains("\"max_tokens\":2048"));
+  // A service that only takes the newer name refuses before running anything, and is asked once more with it.
+  let refused = (400, r#"{"error":{"message":"Unsupported parameter: use 'max_completion_tokens' instead."}}"#.to_string());
+  let (url, requests) = serve(vec![refused, answer("feat: greet")]);
+  generate(&config(&url), "", DIFF).unwrap();
+  let sent: Vec<String> = requests.try_iter().collect();
+  assert_eq!(sent.len(), 2);
+  assert!(sent[1].contains("max_completion_tokens"));
+}
+
+#[test]
+fn a_used_up_quota_is_not_asked_again() {
+  let spent = r#"{"error":{"code":"insufficient_quota","message":"You exceeded your current quota."}}"#;
+  let (url, requests) = serve(vec![(429, spent.into()), answer("feat: never")]);
+  let error = generate(&config(&url), "", DIFF).unwrap_err();
+  assert!(error.contains("quota"), "{error}");
+  assert_eq!(requests.try_iter().count(), 1);
+}
+
+#[test]
+fn a_gateway_failure_is_not_repeated_and_is_not_called_free() {
+  for status in [502, 503, 504] {
+    let (url, requests) = serve(vec![(status, "{}".into()), answer("feat: never")]);
+    let error = generate(&config(&url), "", DIFF).unwrap_err();
+    assert!(error.contains("may still have run"), "{error}");
+    assert_eq!(requests.try_iter().count(), 1);
+  }
+}
+
+/// Asks through one store of drafts and reports the message.
+fn draft(config: &Config, instructions: &str, diff: &str, drafts: &Drafts) -> Result<String, String> {
+  generate_metered(config, instructions, diff, drafts, || false, |_| {}).map(|(message, _)| message.summary)
+}
+
+#[test]
+fn a_repeated_question_is_answered_from_the_draft_until_something_changes() {
+  let answers = ["one", "two", "three", "four", "five"].map(|word| answer(&format!("feat: {word}")));
+  let (url, requests) = serve(answers.to_vec());
+  let (drafts, config) = (Drafts::new(), config(&url));
+  assert_eq!(draft(&config, "", DIFF, &drafts).unwrap(), "feat: one");
+  assert_eq!(draft(&config, "", DIFF, &drafts).unwrap(), "feat: one");
+  assert_eq!(draft(&config, "Be brief.", DIFF, &drafts).unwrap(), "feat: two");
+  assert_eq!(draft(&config, "", &format!("{DIFF}+more\n"), &drafts).unwrap(), "feat: three");
+  assert_eq!(draft(&Config { model: "other".into(), ..config.clone() }, "", DIFF, &drafts).unwrap(), "feat: four");
+  drafts.clear();
+  assert_eq!(draft(&config, "", DIFF, &drafts).unwrap(), "feat: five");
+  assert_eq!(requests.try_iter().count(), 5);
+}
+
+/// The parts of a split diff that were answered are not asked for again when a later one fails.
+#[test]
+fn a_retry_after_a_failure_asks_only_for_what_is_missing() {
+  let file = |name: &str| format!("diff --git a/{name} b/{name}\n+{}\n", "x".repeat(4000));
+  let diff = format!("{}{}", file("a"), file("b"));
+  let (url, requests) = serve(vec![answer("feat: part one"), (504, "{}".into()), answer("fix: part two"), answer("feat: both parts")]);
+  let (drafts, config) = (Drafts::new(), Config { max_input_tokens: 2_200, deep_analysis: true, ..config(&url) });
+  assert!(draft(&config, "", &diff, &drafts).is_err());
+  assert_eq!(draft(&config, "", &diff, &drafts).unwrap(), "feat: both parts");
+  assert_eq!(requests.try_iter().count(), 4);
+}
+
+/// An answer that arrives after a cancellation was paid for, so the next try takes it.
+#[test]
+fn a_late_answer_is_kept_after_a_cancellation() {
+  let drafts = Drafts::new();
+  let config = Config { source: Source::Agent, ..Config::default() };
+  let stopped = std::cell::Cell::new(false);
+  let first = generate_with_agent(
+    &config,
+    "",
+    DIFF,
+    &drafts,
+    "agent",
+    || stopped.get(),
+    |_, _| {
+      stopped.set(true);
+      Ok("feat: late".into())
+    },
+  );
+  assert!(first.unwrap_err().contains("cancelled"));
+  let (message, _) = generate_with_agent(&config, "", DIFF, &drafts, "agent", || false, |_, _| panic!("asked again")).unwrap();
+  assert_eq!(message.summary, "feat: late");
 }

@@ -96,7 +96,7 @@ impl Workspace {
       return Err("The user has not agreed to start an assistant here yet.".into());
     }
     chat.update(cx, |chat, cx| chat.send(prompt.to_string(), cx));
-    self.name_chat(&chat, prompt.to_string(), cx);
+    self.name_chat(&chat, cx);
     self.check_bases(cx);
     cx.notify();
     Ok(format!("Started conversation {id}."))
