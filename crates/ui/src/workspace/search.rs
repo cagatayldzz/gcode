@@ -209,21 +209,22 @@ impl Workspace {
     let index_dir = ws_storage::index_dir();
     let epoch = self.search_epoch;
     let roots = self.window_roots();
+    // The plan is a search job too, so changing or closing the search stops it from reading further.
+    let (job, cancelled) = self.jobs.start("search", "replacement-plan");
     let work = cx.background_executor().spawn(async move {
-      // Each edit keeps the folder it was found in, which the write checks it against.
-      let mut plan = Vec::new();
-      for root in roots {
-        let edits = project_search::replacement_plan(&root, &options, &replacement, preserve_case, Some(&index_dir))?;
-        plan.extend(edits.into_iter().map(|edit| (root.clone(), edit)));
-      }
-      Ok::<_, project_search::SearchError>(plan)
+      project_search::replacement_plan_roots(&roots, &options, &replacement, preserve_case, Some(&index_dir), cancelled.as_atomic())
     });
     self.replacement_task = Some(cx.spawn_in(window, async move |this, cx| {
       let result = work.await;
       let _ = this.update_in(cx, |this, window, cx| {
         this.replacement_task = None;
         cx.notify();
-        if this.projects.active.as_ref() != Some(&root) || this.search_epoch != epoch {
+        this.jobs.finish(job, result.as_ref().map(|_| ()).map_err(|error| crate::search_words::search(error.clone())));
+        // A stopped plan is dropped without a word; whoever stopped it has moved on.
+        if this.projects.active.as_ref() != Some(&root)
+          || this.search_epoch != epoch
+          || result.as_ref().err() == Some(&project_search::SearchError::Cancelled)
+        {
           return;
         }
         let edits = match result {
@@ -598,10 +599,9 @@ impl Workspace {
       .into_any_element()
   }
 
-  /// Stops the running search, if any, so it stops reading files and its answer is not shown.
+  /// Stops the running search and replacement plan, if any, so they stop reading files and their answers are not shown.
   fn stop_search(&mut self) {
-    if let Some(job) = self.search_cancellation.take() {
-      self.jobs.cancel(job);
-    }
+    self.search_cancellation = None;
+    self.jobs.cancel_owner("search");
   }
 }

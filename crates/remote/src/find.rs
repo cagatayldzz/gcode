@@ -89,6 +89,7 @@ pub fn search_words(error: &SearchError) -> String {
     SearchError::NotAFolder => "The folder is not there any more.".to_string(),
     SearchError::Pattern(reason) => format!("The search cannot be read: {reason}"),
     SearchError::TooLarge => "The replacement is too large. Limit the search to fewer files.".to_string(),
+    SearchError::Cancelled => "The replacement was stopped.".to_string(),
   }
 }
 
@@ -121,7 +122,7 @@ pub(crate) fn stream(stream: &mut StreamOwned<ServerConnection, TcpStream>, id: 
     let cancel = &cancelled;
     let options = &options;
     let search = scope.spawn(move || {
-      search::search_each(root, options, cancel, |matches, occurrences| {
+      search::search_each(root, options, MATCH_LIMIT, cancel, |matches, occurrences| {
         // The receiver is gone once the phone is; nothing more is read then.
         if found.send((matches, occurrences)).is_err() {
           cancel.store(true, Ordering::Relaxed);

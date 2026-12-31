@@ -5,22 +5,42 @@ use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
 use regex::{Captures, Regex, RegexBuilder};
 use std::{
   borrow::Cow,
+  collections::BTreeMap,
   fs,
   io::{self, Read as _, Write},
   ops::Range,
   path::{Path, PathBuf},
-  sync::atomic::{AtomicBool, AtomicUsize, Ordering},
+  sync::{
+    atomic::{AtomicBool, AtomicUsize, Ordering},
+    Mutex,
+  },
   thread,
 };
 
 /// Larger files are neither searched nor replaced in.
 const MAX_FILE_BYTES: u64 = 2 * 1024 * 1024;
 
-/// The most bytes of old and new text one replacement plan holds.
+/// The most bytes of old and new text one replacement plan holds, across all its folders.
 const MAX_REPLACEMENT_BYTES: usize = 64 * 1024 * 1024;
 
 /// The most matches that are kept to be shown.
 pub const MAX_RESULTS: usize = 10_000;
+
+/// The most previews a search worker holds before it hands them over to be merged.
+pub const PREVIEW_BATCH: usize = 256;
+
+/// Counts the intermediate work of a search or a replacement plan, for tests and measurements.
+#[derive(Debug, Default)]
+pub struct Meter {
+  /// The files whose text was read.
+  pub files_read: AtomicUsize,
+  /// The previews that were built, kept or not.
+  pub previews_built: AtomicUsize,
+  /// The most previews the merged results held at once, before the surplus was dropped.
+  pub previews_peak: AtomicUsize,
+  /// The most bytes of old and new text the replacement plan held at once.
+  pub bytes_peak: AtomicUsize,
+}
 
 /// Why a search or replacement could not be done.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -31,6 +51,8 @@ pub enum SearchError {
   Pattern(String),
   /// The replacement would hold more text than a plan may.
   TooLarge,
+  /// The replacement plan was asked to stop before it was complete, so there is none.
+  Cancelled,
 }
 
 /// Why a reviewed replacement was not written.
@@ -132,42 +154,76 @@ impl Matcher {
   /// One line, without its ending, with every match replaced. With `preserve_case` an all-capital match gets a capital
   /// replacement and an all-small one a small one.
   pub fn replace_line<'a>(&self, content: &'a str, replacement: &str, preserve_case: bool) -> Cow<'a, str> {
-    self.pattern.replace_all(content, |captures: &Captures<'_>| {
-      let mut value = String::new();
-      if self.expands {
-        captures.expand(replacement, &mut value);
-      } else {
-        value.push_str(replacement);
+    self.pattern.replace_all(content, |captures: &Captures<'_>| self.replaced(captures, replacement, preserve_case))
+  }
+
+  /// The text that takes the place of one match.
+  fn replaced(&self, captures: &Captures<'_>, replacement: &str, preserve_case: bool) -> String {
+    let mut value = String::new();
+    if self.expands {
+      captures.expand(replacement, &mut value);
+    } else {
+      value.push_str(replacement);
+    }
+    if preserve_case {
+      let matched = &captures[0];
+      if matched.chars().any(char::is_alphabetic) && !matched.chars().any(char::is_lowercase) {
+        return value.to_uppercase();
       }
-      if preserve_case {
-        let matched = &captures[0];
-        if matched.chars().any(char::is_alphabetic) && !matched.chars().any(char::is_lowercase) {
-          return value.to_uppercase();
-        }
-        if matched.chars().any(char::is_alphabetic) && !matched.chars().any(char::is_uppercase) {
-          return value.to_lowercase();
-        }
+      if matched.chars().any(char::is_alphabetic) && !matched.chars().any(char::is_uppercase) {
+        return value.to_lowercase();
       }
-      value
-    })
+    }
+    value
   }
 
   /// The replacement of one file's text, keeping every line ending; `None` when nothing would change.
   pub fn replacement_for(&self, path: &Path, replacement: &str, preserve_case: bool) -> Result<Option<Replacement>, SearchError> {
+    let (cancelled, meter) = (AtomicBool::new(false), Meter::default());
+    self.replacement_within(path, replacement, preserve_case, &Budget::new(&cancelled, &meter))
+  }
+
+  /// `replacement_for` against the budget of a whole plan. Text is reserved before it is held, and the scan stops between matches
+  /// once the plan is cancelled or over its budget.
+  fn replacement_within(&self, path: &Path, replacement: &str, preserve_case: bool, budget: &Budget<'_>) -> Result<Option<Replacement>, SearchError> {
+    budget.check()?;
     let Some(original) = text_file(path) else { return Ok(None) };
+    budget.meter.files_read.fetch_add(1, Ordering::Relaxed);
     if !self.pattern.is_match(&original) {
       return Ok(None);
     }
-    let mut updated = String::with_capacity(original.len());
+    // The new text is only started at the first match that differs, so an unchanged file never takes from the budget.
+    let mut updated: Option<String> = None;
+    let (mut copied, mut line_start) = (0, 0);
     for line in original.split_inclusive('\n') {
-      let content = line_content(line);
-      updated.push_str(&self.replace_line(content, replacement, preserve_case));
-      updated.push_str(&line[content.len()..]);
-      if updated.len() > MAX_REPLACEMENT_BYTES {
-        return Err(SearchError::TooLarge);
+      budget.check()?;
+      for captures in self.pattern.captures_iter(line_content(line)) {
+        budget.check()?;
+        let value = self.replaced(&captures, replacement, preserve_case);
+        let Some(found) = captures.get(0) else { continue };
+        if value == found.as_str() {
+          continue;
+        }
+        if updated.is_none() {
+          budget.reserve(original.len())?;
+        }
+        let kept = &original[copied..line_start + found.start()];
+        budget.reserve(kept.len() + value.len())?;
+        let text = updated.get_or_insert_with(String::new);
+        text.push_str(kept);
+        text.push_str(&value);
+        copied = line_start + found.end();
       }
+      line_start += line.len();
     }
-    Ok((updated != original).then(|| Replacement { path: path.to_owned(), original, updated }))
+    let Some(mut updated) = updated else { return Ok(None) };
+    budget.reserve(original.len() - copied)?;
+    updated.push_str(&original[copied..]);
+    if updated == original {
+      budget.release(original.len() + updated.len());
+      return Ok(None);
+    }
+    Ok(Some(Replacement { path: path.to_owned(), original, updated }))
   }
 
   /// Whether a line, without its ending, has a match.
@@ -211,11 +267,11 @@ fn text_file(path: &Path) -> Option<String> {
   (!text.contains('\0')).then_some(text)
 }
 
-/// Runs `work` on every path across worker threads and returns the results in path order.
-fn map_files<T: Send>(paths: &[PathBuf], work: impl Fn(&Path) -> T + Sync) -> Vec<T> {
+/// Runs `work` on every path, with its place in the list, across worker threads and returns the results in path order.
+fn map_files<T: Send>(paths: &[PathBuf], work: impl Fn(usize, &Path) -> T + Sync) -> Vec<T> {
   let workers = thread::available_parallelism().map_or(1, usize::from).min(paths.len());
   if workers <= 1 {
-    return paths.iter().map(|path| work(path)).collect();
+    return paths.iter().enumerate().map(|(index, path)| work(index, path)).collect();
   }
   let next = AtomicUsize::new(0);
   let mut done: Vec<(usize, T)> = thread::scope(|scope| {
@@ -226,7 +282,7 @@ fn map_files<T: Send>(paths: &[PathBuf], work: impl Fn(&Path) -> T + Sync) -> Ve
           loop {
             let index = next.fetch_add(1, Ordering::Relaxed);
             let Some(path) = paths.get(index) else { break local };
-            local.push((index, work(path)));
+            local.push((index, work(index, path)));
           }
         })
       })
@@ -260,24 +316,103 @@ fn preview_match(path: &Path, line: usize, content: &str, start: usize, end: usi
   }
 }
 
-/// The matches of one file that are kept, and how many it has in all.
-fn file_matches(matcher: &Matcher, path: &Path) -> (Vec<Match>, usize) {
-  let mut file = (Vec::new(), 0);
-  let Some(text) = text_file(path) else { return file };
+/// Reads one file and calls `found` with the line number, line and byte range of each match, returning how many there are. A set
+/// `cancelled` stops the scan between lines and matches, so a large dense file does not hold up a superseded search.
+fn scan_file(matcher: &Matcher, path: &Path, cancelled: &AtomicBool, meter: &Meter, mut found: impl FnMut(usize, &str, usize, usize)) -> usize {
+  let mut occurrences = 0;
+  if cancelled.load(Ordering::Relaxed) {
+    return occurrences;
+  }
+  let Some(text) = text_file(path) else { return occurrences };
+  meter.files_read.fetch_add(1, Ordering::Relaxed);
   for (line, content) in text.lines().enumerate() {
-    for found in matcher.pattern.find_iter(content) {
-      file.1 += 1;
-      if file.0.len() < MAX_RESULTS {
-        file.0.push(preview_match(path, line, content, found.start(), found.end()));
+    if cancelled.load(Ordering::Relaxed) {
+      break;
+    }
+    for matched in matcher.pattern.find_iter(content) {
+      if cancelled.load(Ordering::Relaxed) {
+        return occurrences;
+      }
+      occurrences += 1;
+      found(line, content, matched.start(), matched.end());
+    }
+  }
+  occurrences
+}
+
+/// The first matches in path order, merged while the workers still read, so that the previews held do not grow with the number of
+/// matching files.
+struct Collector {
+  limit: usize,
+  /// The last file that may still add a preview; lowered once the limit is reached.
+  cutoff: AtomicUsize,
+  kept: Mutex<Kept>,
+}
+
+/// The previews held by a collector, by the place of their file in path order.
+#[derive(Default)]
+struct Kept {
+  files: BTreeMap<usize, Vec<Match>>,
+  total: usize,
+}
+
+// Workers add in any order; what is dropped is always the end of the path order, which keeps the result the same on every run.
+impl Collector {
+  /// A collector that keeps at most `limit` previews.
+  fn new(limit: usize) -> Self {
+    Self { limit, cutoff: AtomicUsize::new(usize::MAX), kept: Mutex::default() }
+  }
+
+  /// Whether a preview of this file can still be among the results.
+  fn wants(&self, file: usize) -> bool {
+    self.limit > 0 && file <= self.cutoff.load(Ordering::Relaxed)
+  }
+
+  /// Takes the next previews of one file, in their order within it, and drops what no longer fits.
+  fn add(&self, file: usize, batch: &mut Vec<Match>, meter: &Meter) {
+    let mut kept = self.kept.lock().expect("search results poisoned");
+    let kept = &mut *kept;
+    kept.total += batch.len();
+    meter.previews_peak.fetch_max(kept.total, Ordering::Relaxed);
+    kept.files.entry(file).or_default().append(batch);
+    while kept.total > self.limit {
+      let Some(mut last) = kept.files.last_entry() else { break };
+      let surplus = kept.total - self.limit;
+      if last.get().len() <= surplus {
+        kept.total -= last.remove().len();
+      } else {
+        let length = last.get().len() - surplus;
+        last.get_mut().truncate(length);
+        kept.total = self.limit;
+      }
+    }
+    if kept.total == self.limit {
+      if let Some((&last, _)) = kept.files.last_key_value() {
+        self.cutoff.store(last, Ordering::Relaxed);
       }
     }
   }
-  file
+
+  /// The kept previews in path order.
+  fn into_matches(self) -> Vec<Match> {
+    let kept = self.kept.into_inner().expect("search results poisoned");
+    let mut matches = Vec::with_capacity(kept.total);
+    for mut file in kept.files.into_values() {
+      matches.append(&mut file);
+    }
+    matches
+  }
 }
 
-/// Hands the matches of each file that has some to `found` as soon as the file is read, in no particular order. Once `cancelled`
-/// is set, no further file is read.
-pub fn search_each(root: &Path, options: &Options, cancelled: &AtomicBool, found: impl Fn(Vec<Match>, usize) + Sync) -> Result<(), SearchError> {
+/// Hands the matches of each file that has some to `found` as soon as the file is read, in no particular order, with at most
+/// `limit` previews per file and the full number of its matches. Once `cancelled` is set, nothing more is read or handed over.
+pub fn search_each(
+  root: &Path,
+  options: &Options,
+  limit: usize,
+  cancelled: &AtomicBool,
+  found: impl Fn(Vec<Match>, usize) + Sync,
+) -> Result<(), SearchError> {
   if !root.is_dir() {
     return Err(SearchError::NotAFolder);
   }
@@ -286,20 +421,46 @@ pub fn search_each(root: &Path, options: &Options, cancelled: &AtomicBool, found
   }
   let matcher = Matcher::new(options)?;
   let paths = matcher.files(root, None, cancelled);
-  map_files(&paths, |path| {
-    if cancelled.load(Ordering::Relaxed) {
-      return;
-    }
-    let (matches, occurrences) = file_matches(&matcher, path);
-    if occurrences > 0 {
+  let meter = Meter::default();
+  map_files(&paths, |_, path| {
+    let mut matches = Vec::new();
+    let occurrences = scan_file(&matcher, path, cancelled, &meter, |line, content, start, end| {
+      if matches.len() < limit {
+        matches.push(preview_match(path, line, content, start, end));
+      }
+    });
+    if occurrences > 0 && !cancelled.load(Ordering::Relaxed) {
       found(matches, occurrences);
     }
   });
   Ok(())
 }
 
-/// Search eligible files while checking for cancellation, and give all matches in path order.
+/// Search eligible files while checking for cancellation, and give the first matches in path order with the counts of all.
 pub fn search(root: &Path, options: &Options, cancelled: &AtomicBool, index_dir: Option<&Path>) -> Result<Results, SearchError> {
+  search_up_to(root, options, cancelled, index_dir, MAX_RESULTS, &Meter::default())
+}
+
+/// `search`, counting its intermediate work in `meter`.
+pub fn search_measured(
+  root: &Path,
+  options: &Options,
+  cancelled: &AtomicBool,
+  index_dir: Option<&Path>,
+  meter: &Meter,
+) -> Result<Results, SearchError> {
+  search_up_to(root, options, cancelled, index_dir, MAX_RESULTS, meter)
+}
+
+/// Searches one folder, keeping at most `limit` previews.
+fn search_up_to(
+  root: &Path,
+  options: &Options,
+  cancelled: &AtomicBool,
+  index_dir: Option<&Path>,
+  limit: usize,
+  meter: &Meter,
+) -> Result<Results, SearchError> {
   if !root.is_dir() {
     return Err(SearchError::NotAFolder);
   }
@@ -308,13 +469,31 @@ pub fn search(root: &Path, options: &Options, cancelled: &AtomicBool, index_dir:
   }
   let matcher = Matcher::new(options)?;
   let paths: Vec<PathBuf> = matcher.files(root, index_dir, cancelled);
-  let found = map_files(&paths, |path| if cancelled.load(Ordering::Relaxed) { (Vec::new(), 0) } else { file_matches(&matcher, path) });
-  let mut results = Results::default();
-  for (mut matches, occurrences) in found {
+  let collector = Collector::new(limit);
+  let counts = map_files(&paths, |file, path| {
+    let mut batch = Vec::new();
+    let mut built = 0;
+    let occurrences = scan_file(&matcher, path, cancelled, meter, |line, content, start, end| {
+      // One file never needs more than the limit, and a file past the full results needs only its count.
+      if built == limit || !collector.wants(file) {
+        return;
+      }
+      built += 1;
+      meter.previews_built.fetch_add(1, Ordering::Relaxed);
+      batch.push(preview_match(path, line, content, start, end));
+      if batch.len() == PREVIEW_BATCH {
+        collector.add(file, &mut batch, meter);
+      }
+    });
+    if !batch.is_empty() {
+      collector.add(file, &mut batch, meter);
+    }
+    occurrences
+  });
+  let mut results = Results { matches: collector.into_matches(), ..Default::default() };
+  for occurrences in counts {
     results.occurrences += occurrences;
     results.files += usize::from(occurrences > 0);
-    matches.truncate(MAX_RESULTS - results.matches.len());
-    results.matches.append(&mut matches);
   }
   Ok(results)
 }
@@ -324,14 +503,14 @@ pub fn search(root: &Path, options: &Options, cancelled: &AtomicBool, index_dir:
 pub fn search_roots(roots: &[PathBuf], options: &Options, cancelled: &AtomicBool, index_dir: Option<&Path>) -> Result<Results, SearchError> {
   let mut all = Results::default();
   for (at, root) in roots.iter().enumerate() {
-    let mut found = match search(root, options, cancelled, index_dir) {
+    // Only the room that is left is filled; a full list still counts the later folders.
+    let mut found = match search_up_to(root, options, cancelled, index_dir, MAX_RESULTS - all.matches.len(), &Meter::default()) {
       Ok(found) => found,
       Err(message) if at == 0 => return Err(message),
       Err(_) => continue,
     };
     all.occurrences += found.occurrences;
     all.files += found.files;
-    found.matches.truncate(MAX_RESULTS - all.matches.len());
     all.matches.append(&mut found.matches);
   }
   Ok(all)
@@ -344,7 +523,51 @@ pub struct Replacement {
   pub updated: String,
 }
 
-/// Prepare the changes and disk versions that the confirmation will review.
+/// The text one replacement plan may hold, shared by its workers and folders, and its stop request.
+struct Budget<'a> {
+  used: AtomicUsize,
+  exceeded: AtomicBool,
+  cancelled: &'a AtomicBool,
+  meter: &'a Meter,
+}
+
+// Reservations are made before text is held, so the plan never grows past the limit.
+impl<'a> Budget<'a> {
+  /// An unused budget.
+  fn new(cancelled: &'a AtomicBool, meter: &'a Meter) -> Self {
+    Self { used: AtomicUsize::new(0), exceeded: AtomicBool::new(false), cancelled, meter }
+  }
+
+  /// Fails once the plan is cancelled or over its limit, which ends the work of every worker.
+  fn check(&self) -> Result<(), SearchError> {
+    if self.cancelled.load(Ordering::Relaxed) {
+      return Err(SearchError::Cancelled);
+    }
+    if self.exceeded.load(Ordering::Relaxed) {
+      return Err(SearchError::TooLarge);
+    }
+    Ok(())
+  }
+
+  /// Takes room for `bytes` of old or new text.
+  fn reserve(&self, bytes: usize) -> Result<(), SearchError> {
+    let used = self.used.fetch_add(bytes, Ordering::Relaxed).saturating_add(bytes);
+    if used > MAX_REPLACEMENT_BYTES {
+      self.used.fetch_sub(bytes, Ordering::Relaxed);
+      self.exceeded.store(true, Ordering::Relaxed);
+      return Err(SearchError::TooLarge);
+    }
+    self.meter.bytes_peak.fetch_max(used, Ordering::Relaxed);
+    Ok(())
+  }
+
+  /// Gives back the room of text that was dropped.
+  fn release(&self, bytes: usize) {
+    self.used.fetch_sub(bytes, Ordering::Relaxed);
+  }
+}
+
+/// Prepare the changes and disk versions of one folder that the confirmation will review.
 pub fn replacement_plan(
   root: &Path,
   options: &Options,
@@ -352,21 +575,51 @@ pub fn replacement_plan(
   preserve_case: bool,
   index_dir: Option<&Path>,
 ) -> Result<Vec<Replacement>, SearchError> {
+  let roots = [root.to_owned()];
+  let plan = replacement_plan_roots(&roots, options, replacement, preserve_case, index_dir, &AtomicBool::new(false))?;
+  Ok(plan.into_iter().map(|(_, edit)| edit).collect())
+}
+
+/// Prepares the changes of every folder of a window under one size limit; each edit keeps the folder it was found in, which the
+/// write checks it against. There is either a complete plan or an error.
+pub fn replacement_plan_roots(
+  roots: &[PathBuf],
+  options: &Options,
+  replacement: &str,
+  preserve_case: bool,
+  index_dir: Option<&Path>,
+  cancelled: &AtomicBool,
+) -> Result<Vec<(PathBuf, Replacement)>, SearchError> {
+  replacement_plan_measured(roots, options, replacement, preserve_case, index_dir, cancelled, &Meter::default())
+}
+
+/// `replacement_plan_roots`, counting its intermediate work in `meter`.
+pub fn replacement_plan_measured(
+  roots: &[PathBuf],
+  options: &Options,
+  replacement: &str,
+  preserve_case: bool,
+  index_dir: Option<&Path>,
+  cancelled: &AtomicBool,
+  meter: &Meter,
+) -> Result<Vec<(PathBuf, Replacement)>, SearchError> {
   if options.query.is_empty() {
     return Ok(Vec::new());
   }
   let matcher = Matcher::new(options)?;
-  let paths: Vec<PathBuf> = matcher.files(root, index_dir, &AtomicBool::new(false));
+  let budget = Budget::new(cancelled, meter);
   let mut plan = Vec::new();
-  let mut bytes = 0;
-  for edit in map_files(&paths, |path| matcher.replacement_for(path, replacement, preserve_case)) {
-    let Some(edit) = edit? else { continue };
-    bytes += edit.original.len() + edit.updated.len();
-    if bytes > MAX_REPLACEMENT_BYTES {
-      return Err(SearchError::TooLarge);
+  for root in roots {
+    budget.check()?;
+    let paths: Vec<PathBuf> = matcher.files(root, index_dir, cancelled);
+    for edit in map_files(&paths, |_, path| matcher.replacement_within(path, replacement, preserve_case, &budget)) {
+      if let Some(edit) = edit? {
+        plan.push((root.clone(), edit));
+      }
     }
-    plan.push(edit);
   }
+  // A request made while the files were listed leaves a short list, which must not pass as a plan.
+  budget.check()?;
   Ok(plan)
 }
 

@@ -10,6 +10,8 @@ pub(crate) fn search(error: SearchError) -> String {
     SearchError::NotAFolder => tr("projectSearchProjectFolder").to_string(),
     SearchError::Pattern(reason) => reason,
     SearchError::TooLarge => tr("projectSearchReplacementToo").to_string(),
+    // A stopped plan is never shown; the job board reads this word as a stop rather than a failure.
+    SearchError::Cancelled => ws_process::CANCELLED.to_string(),
   }
 }
 
