@@ -246,7 +246,9 @@ pub(crate) fn failure_reason(stderr: &str, failure: &str) -> String {
     return message;
   }
   let lines: Vec<&str> = stderr.split(['\r', '\n']).map(str::trim).filter(|line| !line.is_empty()).collect();
-  let mut message = match lines.iter().find(|line| line.contains("[remote rejected]") || line.contains("[rejected]")) {
+  // A ref the remote did not report on (`[remote failure]`) is told by its own line too, never taken for a hook's words.
+  let refused = ["[remote rejected]", "[rejected]", "[remote failure]"];
+  let mut message = match lines.iter().find(|line| refused.iter().any(|mark| line.contains(mark))) {
     Some(rejected) => {
       // The remote's own words, when it said any, come with the rejection.
       let mut said: Vec<&str> =

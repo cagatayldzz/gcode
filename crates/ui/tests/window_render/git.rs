@@ -1926,3 +1926,76 @@ fn commit_closes_the_solved_issues_without_a_push(cx: &mut TestAppContext) {
   draw_until(cx, "the issue was not closed", |_| issues.lock().unwrap().closed.contains(&2));
   assert_eq!(run_git(&project, &["rev-parse", "origin/main"]), pushed);
 }
+
+/// A push is done once the remote confirms it, without a fetch; one whose answer is lost leaves the remote information marked as
+/// possibly out of date.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn a_toolbar_push_needs_no_fetch_and_an_unknown_result_marks_the_remote_stale(cx: &mut TestAppContext) {
+  let data = scratch_data_dir();
+  let (origin, project) = (data.path().join("origin.git"), data.path().join("project"));
+  let git = |path: &Path, args: &[&str]| {
+    let output = std::process::Command::new("git")
+      .arg("-C")
+      .arg(path)
+      .args(["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"])
+      .args(args)
+      .output()
+      .unwrap();
+    assert!(output.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&output.stderr));
+    String::from_utf8(output.stdout).unwrap().trim().to_owned()
+  };
+  git(data.path(), &["init", "--bare", "-b", "topic", "origin.git"]);
+  git(&origin, &["config", "core.hooksPath", origin.join("hooks").to_str().unwrap()]);
+  git(data.path(), &["clone", origin.to_str().unwrap(), "project"]);
+  git(&project, &["checkout", "-b", "topic"]);
+  git(&project, &["commit", "--allow-empty", "-m", "First"]);
+  git(&project, &["push", "-u", "origin", "topic"]);
+  git(&project, &["commit", "--allow-empty", "-m", "Second"]);
+  // Any fetch from here on fails, as when the network drops right after the push.
+  let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../git/tests/fixtures");
+  let offline = data.path().join("offline.sh");
+  fs::copy(fixtures.join("offline.sh"), &offline).unwrap();
+  git(&project, &["config", "remote.origin.uploadpack", offline.to_str().unwrap()]);
+
+  let mut projects = ws_storage::ProjectList::default();
+  projects.add(project.clone());
+  projects.save(&data.path().join("projects.json")).unwrap();
+  trust(&data, &project);
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  draw_every_window(cx);
+  let handle = cx.windows()[0];
+  cx.dispatch_action(handle, ws_ui::ShowChangesPane);
+  draw_every_window(cx);
+  let push = |cx: &mut TestAppContext| {
+    cx.update_window(handle, |_, window, cx| window.click("sync-remote", cx)).unwrap();
+    draw_every_window(cx);
+  };
+  let stale = |cx: &mut TestAppContext| {
+    cx.update_window(handle, |_, window, cx| {
+      window.render_frame(cx);
+      window.try_find("git-remote-stale").is_some()
+    })
+    .unwrap()
+  };
+
+  push(cx);
+  assert_eq!(git(&origin, &["rev-parse", "topic"]), git(&project, &["rev-parse", "HEAD"]));
+  assert!(!Path::new(&format!("{}.ran", offline.display())).exists(), "a confirmed push asks the remote for nothing more");
+  assert!(!stale(cx));
+
+  // The connection breaks before the remote takes the next commit: nobody can say how that push went.
+  fs::copy(fixtures.join("lose_connection.sh"), origin.join("hooks/pre-receive")).unwrap();
+  git(&project, &["commit", "--allow-empty", "-m", "Third"]);
+  cx.executor().advance_clock(std::time::Duration::from_secs(5));
+  cx.update_window(handle, |_, window, _| window.activate_window()).unwrap();
+  cx.dispatch_action(handle, ws_ui::ShowChangesPane);
+  draw_every_window(cx);
+  push(cx);
+  assert!(stale(cx), "the counts are marked as possibly out of date");
+}

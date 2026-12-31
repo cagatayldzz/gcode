@@ -305,6 +305,8 @@ impl Workspace {
       merge_checked: None,
       remote_work: None,
       remote_task: None,
+      tracking_refreshes: Default::default(),
+      stale_remotes: Default::default(),
       remote_finish: None,
       remote_runs: 0,
       branch_menu_open: false,

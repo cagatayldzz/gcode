@@ -1,5 +1,6 @@
 //! Git state: remotes, history, comparing, branches and project status.
 
+use super::git_publish::FinishedPush;
 use super::helpers::{progress_fraction, refusal_kind};
 use super::{IssueKind, ProjectStatus, RemoteWork, Workspace, PROGRESS_INTERVAL, REMOTE_FINISH};
 use crate::job_scope::{self};
@@ -34,6 +35,27 @@ use std::{
   time::Instant,
 };
 use ws_hosting::RepoRef;
+
+/// What the one remote job of the toolbar ended with.
+enum RemoteDone {
+  /// A push, whose outcome may also be that nobody knows.
+  Push(ws_git::PushOutcome),
+  /// A pull or fetch.
+  Sync(Result<String, String>),
+}
+
+// The job board's view of the end of a remote job.
+impl RemoteDone {
+  /// Success, or why not; a stop by request is told by its marker.
+  fn ended(&self) -> Result<(), String> {
+    match self {
+      Self::Push(ws_git::PushOutcome::Published { .. }) => Ok(()),
+      Self::Push(ws_git::PushOutcome::Stopped) => Err(ws_git::CANCELLED.to_string()),
+      Self::Push(ws_git::PushOutcome::Unknown(error) | ws_git::PushOutcome::Failed(error)) => Err(error.clone()),
+      Self::Sync(result) => result.as_ref().map(|_| ()).map_err(Clone::clone),
+    }
+  }
+}
 
 impl Workspace {
   /// Offer to resume the operation currently blocking the repository.
@@ -204,6 +226,9 @@ impl Workspace {
       fraction: fraction.clone(),
       started: std::time::Instant::now(),
     });
+    // Only a plain fetch says by itself whether the remote could be read; a pull can fail after reading it.
+    let fetching = !pushing && sync.behind == 0;
+    let published_branch = !sync.upstream;
     // The start is told in a notification at the top right, not in the Git panel.
     window
       .push_notification(Notification::info(format!("{}…", self.remote_work.as_ref().map_or_else(String::new, |work| work.title.to_string()))), cx);
@@ -211,32 +236,28 @@ impl Workspace {
     let accounts = self.settings.read(cx).accounts.clone();
     let work = cx.background_executor().spawn({
       let root = root.clone();
-      // `start` and `span` place the step in the whole run: a push is followed by a fetch.
-      let report = move |start: f32, span: f32, line: &str| {
+      // The fill follows the percentages of the one `git` command that runs.
+      let report = move |line: &str| {
         *progress.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = line.to_string();
-        let done = start + span * progress_fraction(line).unwrap_or(0.);
+        let done = progress_fraction(line).unwrap_or(0.);
         fraction.fetch_max((done * 1000.) as u32, Ordering::Relaxed);
       };
       async move {
         let credentials = credentials_for_repository(&accounts, &root);
         // Use the cached branch status to choose the operation shown in the toolbar. Every `git` program of it can be cancelled.
-        let run = || -> Result<String, String> {
-          if sync.behind > 0 {
-            if stash {
-              ws_git::pull_over_local_changes(&root, credentials.as_ref(), |line| report(0., 1., line))
-            } else {
-              ws_git::pull(&root, credentials.as_ref(), |line| report(0., 1., line))
-            }
-          } else if sync.ahead > 0 || !sync.upstream {
-            let pushed = ws_git::push(&root, credentials.as_ref(), |line| report(0., 0.85, line))?;
-            report(0.85, 0.15, tr("commonConnecting"));
-            ws_git::fetch(&root, credentials.as_ref(), |line| report(0.85, 0.15, line)).map_err(|error| trf("gitPushSucceededFailed", &[&error]))?;
-            Ok(pushed)
-          } else {
-            ws_git::fetch(&root, credentials.as_ref(), |line| report(0., 1., line))
+        ws_git::with_cancel(&cancel, || {
+          if pushing {
+            // A push ends with its own outcome: what follows it cannot turn it into a failure.
+            return RemoteDone::Push(ws_git::publish(&root, credentials.as_ref(), &report));
           }
-        };
-        ws_git::with_cancel(&cancel, run)
+          RemoteDone::Sync(if sync.behind == 0 {
+            ws_git::fetch(&root, credentials.as_ref(), &report)
+          } else if stash {
+            ws_git::pull_over_local_changes(&root, credentials.as_ref(), &report)
+          } else {
+            ws_git::pull(&root, credentials.as_ref(), &report)
+          })
+        })
       }
     });
     // Redraw a few times a second while git reports, so the progress text moves.
@@ -263,7 +284,7 @@ impl Workspace {
       let _ = this.update_in(cx, |this, window, cx| {
         if let Some(work) = this.remote_work.take() {
           // The board records how it ended; a stop by request is a stop, not a failure.
-          this.jobs.finish(work.job, result.as_ref().map(|_| ()).map_err(Clone::clone));
+          this.jobs.finish(work.job, result.ended());
           // Ended jobs are not kept: nothing reads them after the result was shown.
           this.jobs.prune();
           // The fill runs on to the right edge and goes away.
@@ -285,13 +306,25 @@ impl Workspace {
         this.settle_job(&root, cx);
         // A pull or fetch may have brought the merge of a pushed branch.
         this.check_merged(false, cx);
+        let result = match result {
+          RemoteDone::Push(outcome) => {
+            let push = FinishedPush { root: root.clone(), remote, url: remote_url, published_branch };
+            this.show_push_outcome(push, outcome, window, cx);
+            cx.notify();
+            return;
+          }
+          RemoteDone::Sync(result) => result,
+        };
         match result {
-          Ok(_) => {}
+          Ok(_) => this.remote_is_current(&root),
           // The user asked for this, so it is not a failure. A stopped pull may still report what it left behind.
           Err(message) if message.starts_with(ws_git::CANCELLED) => {
             window.push_notification(Notification::info(this.say_where(&root, message)), cx);
           }
           Err(message) => {
+            if fetching {
+              this.set_remote_stale(&root, true);
+            }
             if let Some(kind) = refusal_kind(&message) {
               this.flag_account_issue(&remote_url, kind, cx);
             }

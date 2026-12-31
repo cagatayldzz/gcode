@@ -174,6 +174,10 @@ pub use remote::{
 // Shared with the other modules of the crate.
 pub(crate) use remote::on_remote;
 
+// A push that says whether the remote took it, apart from refreshing what is known here.
+mod publish;
+pub use publish::{publish, refresh_destination, Destination, PushOutcome};
+
 // Small reads of a repository: its last commit, authors, line history and where repositories are.
 mod inspect;
 pub use inspect::{create_project, find_repositories, head_id, head_message, head_summary, recent_authors};

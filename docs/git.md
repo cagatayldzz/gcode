@@ -78,6 +78,12 @@ An arrow beside the button opens **Fetch <remote>** and **Pull <remote>**, which
 last fetch, so it cannot know the remote moved). A push the remote turns down with "fetch first" shows a notification with a
 **Fetch origin** button; after the fetch the button reads "Pull" and the branch can be brought up to date.
 
+A push from this button is reported as soon as Git confirms it (`ws_git::publish`); nothing is fetched after it, because Git has
+already moved the tracking reference. Only when that reference does not show the pushed commit is the pushed branch alone fetched, in
+the background. If the connection is lost before the answer arrives, the remote is asked what it has (`git ls-remote`); the push is
+never repeated. The result is one of pushed, failed, stopped or unknown. After a stopped or unknown push, or a fetch that failed, the
+button and the "⋯" menu say that the remote information may be out of date until the next successful push, pull or fetch from here.
+
 ## Operations in detail
 
 ### Commit
@@ -230,6 +236,7 @@ Every function above has a test in `crates/git/tests/` that works on real reposi
 | `branches.rs` | branches, switching, sync counts, push/fetch/pull, credentials |
 | `compare.rs` | branch comparison, merge, conflicts |
 | `base_move.rs` | the base moved forward over uncommitted work: clean, overlapping, staged and obstructed cases |
+| `push_outcome.rs` | a push told apart from its refresh: refused, stopped, lost connection, offline after the push |
 | `remote_workflow.rs` | a bare `origin` and two clones: fast-forward, diverged and conflicting pulls, publish, remote-only branches, rename, delete, stash Leave/Bring, merge with local changes |
 | `commit_actions.rs` | revert, cherry-pick, branch from commit, amend, ignore rules, co-author suggestions |
 

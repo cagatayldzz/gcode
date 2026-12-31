@@ -150,6 +150,9 @@ impl Workspace {
       } else {
         ("icons/rotate-cw.svg", trf("gitPanelFetch", &[&sync.remote]), 0)
       };
+      // Counts that could not be refreshed are marked, so they are not read as current.
+      let stale = self.remote_info_stale();
+      let title = if stale { format!("{title} — {}", Self::stale_note()) } else { title };
       let work = self.remote_work_here();
       let cancel = work.map(|work| work.cancel.clone());
       let tooltip = match work {
@@ -162,6 +165,9 @@ impl Workspace {
           let done = work.fraction.load(Ordering::Relaxed) as f32 / 10.;
           crate::components::ThinRing::new("sync-progress", done, done == 0., Icon::new(IconName::Close).size_2p5().text_color(muted))
             .into_any_element()
+        }
+        None if stale => {
+          div().id("git-remote-stale").test_support().child(Icon::empty().path(icon).size_4().text_color(cx.theme().warning)).into_any_element()
         }
         None => Icon::empty().path(icon).size_4().text_color(muted).into_any_element(),
       };
@@ -203,6 +209,7 @@ impl Workspace {
     let workspace = cx.entity().downgrade();
     let sync = git.sync.clone().filter(|sync| sync.has_commits);
     let ready = self.remote_sync_ready();
+    let stale = self.remote_info_stale();
     let hosted = self.hosted_remote(cx).is_some();
     let branch = git.branch.clone();
     let (changed, all_changes) = (git.changed(), self.all_changes_open);
@@ -255,6 +262,10 @@ impl Workspace {
             .separator()
             .item(PopupMenuItem::new(trf("gitPanelBranch", &[&branch, &sync.remote])).disabled(true))
             .item(PopupMenuItem::new(trf("gitPanelAheadBehind", &[&sync.ahead, &sync.behind])).disabled(true));
+          // The counts above are from before a refresh that failed or a push whose result is unknown.
+          if stale {
+            menu = menu.item(PopupMenuItem::new(Self::stale_note()).disabled(true));
+          }
         }
         menu
       },
