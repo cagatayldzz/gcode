@@ -1998,6 +1998,73 @@ fn a_file_changed_by_a_command_is_listed_in_the_changes(cx: &mut TestAppContext)
   cx.update_window(handle, |_, window, _| assert!(window.try_find("side-diff-file-notes.txt").is_none())).unwrap();
 }
 
+/// A command that finishes while another conversation's command still runs in the folder does not get what that one wrote.
+#[gpui_kit::test]
+fn a_running_command_keeps_its_files_from_another_conversation(cx: &mut TestAppContext) {
+  let data = scratch_data_dir();
+  let project = data.path().join("project");
+  fs::create_dir_all(&project).unwrap();
+  let initialized = std::process::Command::new("git").arg("-C").arg(&project).args(["init", "-q"]).status().unwrap();
+  assert!(initialized.success());
+  fs::write(project.join("kept.txt"), "kept\n").unwrap();
+  for arguments in [&["add", "kept.txt"][..], &["-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-qm", "Start"]] {
+    assert!(std::process::Command::new("git").arg("-C").arg(&project).args(arguments).status().unwrap().success());
+  }
+  fs::write(data.path().join("projects.json"), serde_json::json!({ "projects": [{ "path": project }], "active": project }).to_string()).unwrap();
+  let program = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/claude_turns.sh");
+  let mut preferences = ws_storage::Preferences { welcome_shown: true, ..Default::default() };
+  preferences.agents.default_agent = "claude".into();
+  let assistant = ws_storage::AgentProvider { command: program.display().to_string(), ..Default::default() };
+  preferences.agents.providers.insert("claude".into(), assistant);
+  preferences.agents.providers.insert("codex".into(), ws_storage::AgentProvider { disabled: true, ..Default::default() });
+  preferences.save(&data.path().join("preferences.json")).unwrap();
+  trust(&data, &project);
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  draw_every_window(cx);
+  let handle = cx.windows()[0];
+  let send = |cx: &mut TestAppContext, message: &str| {
+    cx.dispatch_action(handle, ws_ui::NewThread);
+    draw_every_window(cx);
+    cx.simulate_input(handle, message);
+    draw_every_window(cx);
+    cx.simulate_keystrokes(handle, "enter");
+  };
+  let wait_until = |cx: &mut TestAppContext, what: &str, ready: &dyn Fn() -> bool| {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    loop {
+      draw_every_window(cx);
+      if ready() {
+        return;
+      }
+      assert!(std::time::Instant::now() < deadline, "{what}");
+      std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+  };
+  let folder = data.path().join("conversations");
+  // How many conversations count `slow.txt` among their own files.
+  let owners = || ws_conversation::load_all(&folder).iter().filter(|saved| saved.touched.iter().any(|file| file.ends_with("slow.txt"))).count();
+
+  send(cx, "slowwrite");
+  wait_until(cx, "the first command wrote its file", &|| project.join("slow.txt").exists());
+  send(cx, "quick");
+  wait_until(cx, "the second turn ends", &|| {
+    ws_conversation::load_all(&folder)
+      .iter()
+      .any(|saved| ws_conversation::saved_text(&folder, &saved.id).is_some_and(|text| text.contains("looked around")))
+  });
+  // The folder is looked at off the interface thread, so a wrong claim would arrive a moment after the turn.
+  let settled = std::time::Instant::now() + std::time::Duration::from_secs(2);
+  wait_until(cx, "the folder was looked at", &|| std::time::Instant::now() > settled);
+  assert_eq!(owners(), 0, "the file of the running command was given away");
+  fs::write(project.join("go"), "").unwrap();
+  wait_until(cx, "the command that wrote the file is given it", &|| owners() == 1);
+}
+
 /// A file that a command removes and a later one writes again is not recorded among the changes of the turn.
 #[gpui_kit::test]
 fn the_recorded_changes_leave_out_a_file_that_came_back(cx: &mut TestAppContext) {

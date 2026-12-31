@@ -4,6 +4,7 @@
 # `long` answers with a tall reply, `snippet` with a code block, `longreply` with a taller one that goes on once `go` is there, `fail` ends in an error, `refuse`
 # and `gated` wait for `go` and then fail or complete, `describe` runs a command that says what it is for,
 # `listgroups` names two groups of issues, `nearlimit` reports an account close to its 5-hour limit and runs until stopped,
+# `slowwrite` runs a command that writes `slow.txt` and lasts until `go` is there, `quick` runs one that changes nothing,
 # `behind` leaves a command running after its turn and, once `go` is there, begins a turn by itself that ends once `done` is there, `change` writes `notes.txt`, `permit` asks to run a command and notes the answer, `hold` and `holdon` run until stopped, `deaf` stops reading, and anything else
 # completes after a short wait, which leaves the test time to queue a message or to scroll. Asked for a title, it notes that in
 # `titles.log` and answers one.
@@ -141,6 +142,23 @@ while read -r line; do
           echo '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"r2","content":"ok"}]}}'
           sleep 1
           reply 'done'
+          result false
+          ;;
+        # A command that has written its file and is still running until `go` is there.
+        *slowwrite*)
+          sleep 1
+          echo '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"l1","name":"Bash","input":{"command":"./slow"}}]}}'
+          echo slow > slow.txt
+          await go
+          echo '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"l1","content":"ok"}]}}'
+          reply 'done'
+          result false
+          ;;
+        # A command that changes nothing.
+        *quick*)
+          echo '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"q1","name":"Bash","input":{"command":"ls"}}]}}'
+          echo '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"q1","content":"ok"}]}}'
+          reply 'looked around'
           result false
           ;;
         *change*)

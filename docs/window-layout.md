@@ -106,7 +106,8 @@ taken back. Talk is **Done** only when the user says so: the status mark in the 
 **Review** still decides what comes next: approving changed code pushes its branch and opens a pull request, and a second approval merges it.
 A new message starts over. What a turn changed is told by looking at the folder after each tool call
 (`workspace/folder_claims.rs`, `ws-git`'s `claims.rs`): a tool that names its file takes the changes in that file, a command takes all that nobody
-has taken yet. An edit made by hand, or by another conversation's command, while a command runs counts for that command, since nothing tells them apart.
+has taken yet. A command that finishes while another conversation's tool still runs in the folder takes nothing: the changes wait for the tool that finishes
+last. An edit made by hand, or by another conversation whose tools all finished in the meantime, counts for that command, since nothing tells them apart.
 A conversation has no branch until the user creates one for it with **Create Branch** in the header's Git menu (`workspace/work_branches.rs`,
 `ws-git`'s `work_branch.rs`); no name is chosen, kept or shown before that. The new branch is made at the checked-out commit without switching to it.
 **Commit** and **Create pull request** of work that has no branch are refused with a message that says how to create one.

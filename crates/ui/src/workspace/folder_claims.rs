@@ -37,10 +37,7 @@ impl Workspace {
   pub(super) fn turn_began(&mut self, chat: &Entity<Chat>, window: &mut Window, cx: &mut Context<Self>) {
     let folder = chat.read(cx).conversation.folder.clone();
     // Another conversation that is only thinking changes nothing, and leftovers must not go to the first command of this one.
-    let quiet = !self.chats.iter().filter(|other| *other != chat).any(|other| {
-      let other = &other.read(cx).conversation;
-      other.working && other.folder == folder && other.changing_files()
-    });
+    let quiet = !self.another_tool_runs(chat, &folder, cx);
     self.add_step(folder, chat.downgrade(), Step::Began { quiet }, window, cx);
   }
 
@@ -49,7 +46,20 @@ impl Workspace {
     let conversation = &chat.read(cx).conversation;
     // The turn is noted now: the folder is looked at later, when a queued message may have begun the next one.
     let (folder, turn) = (conversation.folder.clone(), conversation.current_turn());
+    // A command names no file, so what another conversation's running tool wrote would be taken for its own. The changes are left
+    // until that tool finishes. This is asked now, since the other one may have finished by the time the folder is looked at.
+    if reach == Reach::Folder && self.another_tool_runs(chat, &folder, cx) {
+      return;
+    }
     self.add_step(folder, chat.downgrade(), Step::Changed(reach, turn), window, cx);
+  }
+
+  /// Whether a conversation other than `chat` runs a tool in `folder` that may be changing files.
+  fn another_tool_runs(&self, chat: &Entity<Chat>, folder: &Path, cx: &App) -> bool {
+    self.chats.iter().filter(|other| *other != chat).any(|other| {
+      let other = &other.read(cx).conversation;
+      other.working && other.folder == folder && other.changing_files()
+    })
   }
 
   /// A turn of the conversation ended. Its work is committed once the changes of its last tools are known.
