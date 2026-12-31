@@ -127,6 +127,8 @@ mod git;
 mod git_history;
 mod git_maintenance;
 mod git_panel;
+// How the outcome of a toolbar push is told, and the refresh that may follow it.
+mod git_publish;
 mod graph_section;
 mod image_preview;
 mod inbox;
@@ -307,8 +309,9 @@ const REFRESH_INTERVAL: Duration = Duration::from_secs(2);
 const BACKGROUND_REFRESH_EVERY: u32 = 5;
 
 /// While the file system's events report the changes of the project and its repository, the timer is only a slow fallback: every this
-/// many rounds (half a minute) it reads them again, for what the events leave out (ignored files, a missed event). An idle window on
-/// an unchanged project does close to no work in between.
+/// many rounds (half a minute) it looks at the folder tree and the refs again, and walks the working tree only once the last walk is
+/// older than `refresh_gate::FALLBACK_AGE`, for what the events leave out. An idle window on an unchanged project does close to no
+/// work in between.
 const WATCHED_REFRESH_EVERY: u32 = 15;
 
 /// Every this many rounds of [`REFRESH_INTERVAL`] (a minute) the panels of extensions read their service again.
@@ -664,6 +667,8 @@ pub struct Workspace {
   /// The number of the last read of the Git status and folder tree that was started, and of the last one whose result is shown: an older
   /// read that ends after a newer one is dropped, so a stale status never replaces a fresh one.
   refresh_started: u64,
+  /// The project of the last full read that was started, and when: a routine refresh walks the working tree only when this is old.
+  full_read: Option<(PathBuf, Instant)>,
   /// Keeps one repository read in flight; later requests wait as one follow-up.
   refresh_gate: crate::refresh_gate::RefreshGate<(PathBuf, ScrollStrategy)>,
   refresh_shown: u64,
@@ -781,6 +786,8 @@ pub struct Workspace {
   project_status: HashMap<PathBuf, ProjectStatus>,
   /// When they were last read.
   project_status_read: Option<Instant>,
+  /// Projects whose badge was slow to read, and until when each is left alone.
+  badge_holds: HashMap<PathBuf, Instant>,
   /// Lets one round of reading the open projects, and one count of changed lines, run at a time.
   project_status_gate: crate::refresh_gate::RefreshGate<()>,
   line_counts_gate: crate::refresh_gate::RefreshGate<()>,
@@ -792,6 +799,8 @@ pub struct Workspace {
   chat_notices: chat_notices::ChatNotices,
   /// The move of a conversation's issue that is on its way to the hosting service, by conversation.
   issue_jobs: HashMap<String, Task<()>>,
+  /// The moves that did not get through and wait to be tried again, by conversation.
+  issue_holds: HashMap<String, issue_stages::IssueHold>,
   /// The conversations whose work is on its way back into the folder, with a message waiting for it.
   returning_work: HashSet<String>,
   /// The move of work between threads that waits for conflicts to be resolved.
@@ -809,6 +818,10 @@ pub struct Workspace {
   remote_work: Option<RemoteWork>,
   /// Owns the active remote operation and its progress ticker.
   remote_task: Option<Task<()>>,
+  /// The fetches that follow a push whose result is not shown by what is known here yet, one for each project.
+  tracking_refreshes: HashMap<PathBuf, (crate::job_board::JobId, Task<()>)>,
+  /// Projects whose remote information could not be refreshed, or whose last push has an unknown result.
+  stale_remotes: HashSet<PathBuf>,
   /// A finished push, pull or fetch whose fill is still running out to the right: where it stood, and which run it was.
   remote_finish: Option<(f32, usize, PathBuf)>,
   remote_runs: usize,

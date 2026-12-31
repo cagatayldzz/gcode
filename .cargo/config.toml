@@ -7,3 +7,10 @@ frequency = "never"
 # Match the app bundle for builds, tests and clippy so Cargo can reuse dependencies.
 [env]
 MACOSX_DEPLOYMENT_TARGET = { value = "15.0", force = true }
+
+# By default the compiler describes every instruction of every function for unwinding, epilogues included. The compact unwind
+# table of macOS cannot express that, so nearly every function fell back to a DWARF entry in `__eh_frame`, which outgrew the
+# 16 MB the table can point into and made the linker warn. Without these tables only what a panic or a backtrace needs is
+# written, which the compact table holds. Setting `RUSTFLAGS` in the environment replaces this list.
+[target.'cfg(target_os = "macos")']
+rustflags = ["-Cforce-unwind-tables=no"]
