@@ -29,13 +29,26 @@ if [[ -n "$shard" ]]; then
   total="${BASH_REMATCH[2]}"
   selection=()
   position=0
+  # The list is read in full before any package is assigned: a shard must not pass because discovery failed. With pipefail the
+  # status covers cargo and jq, and jq rejects output that is not a non-empty list of named packages.
+  if ! packages="$(cargo metadata --no-deps --format-version 1 --locked |
+    jq -r '.packages
+      | if type == "array" and length > 0 and all(.[]; .name | type == "string" and length > 0) then .[].name
+        else error("expected a non-empty list of named packages") end' |
+    LC_ALL=C sort)"; then
+    echo "Could not list the workspace packages." >&2; exit 1
+  fi
+  # jq accepts empty input without printing anything, so silence from cargo is checked here.
+  if [[ -z "$packages" ]]; then echo "Could not list the workspace packages: the list is empty." >&2; exit 1; fi
   # Sorted names keep the assignment stable between runs, which keeps each shard's cache useful.
   while IFS= read -r name; do
     if [[ " ${excluded[*]-} " == *" $name "* ]]; then continue; fi
     if (( position % total == index - 1 )); then selection+=(-p "$name"); fi
     position=$((position + 1))
-  done < <(cargo metadata --no-deps --format-version 1 --locked | jq -r '.packages[].name' | LC_ALL=C sort)
-  # A shard that received no package has nothing to run.
+  done <<<"$packages"
+  # Exclusions that leave nothing mean the list is not the expected workspace.
+  if (( position == 0 )); then echo "No package of the workspace is eligible for $1 coverage." >&2; exit 1; fi
+  # With more shards than eligible packages some receive none, and have nothing to run.
   if (( ${#selection[@]} == 0 )); then echo "Shard $shard has no packages."; exit 0; fi
 fi
 

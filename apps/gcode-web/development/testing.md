@@ -114,7 +114,7 @@ for (token, role) in [("fun", "keyword"), ("greet", "function"), ("String", "typ
 
 ## Shell tests
 
-`scripts/tests/` covers version stamping, release notes, packaging, and workflow guarantees. `scripts/tests/run.sh` runs them all; `bun run
+`scripts/tests/` covers version stamping, release notes, packaging, test sharding and workflow guarantees. `scripts/tests/run.sh` runs them all; `bun run
 check` and CI both do.
 
 ## Generated input, coverage and races

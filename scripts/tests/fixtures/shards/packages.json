@@ -1,0 +1,15 @@
+{
+  "packages": [
+    { "name": "ws-storage" },
+    { "name": "ws-ui" },
+    { "name": "ws-git" },
+    { "name": "ws-app" },
+    { "name": "ws-cli" },
+    { "name": "ws-desktop" },
+    { "name": "ws-index" },
+    { "name": "ws-spotify" },
+    { "name": "ws-terminal" },
+    { "name": "ws-simulations" },
+    { "name": "ws-product" }
+  ]
+}

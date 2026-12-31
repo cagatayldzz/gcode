@@ -1,0 +1,8 @@
+#!/bin/bash
+# Stands in for cargo in the shard tests. `metadata` prints the file named by FAKE_METADATA and exits with
+# FAKE_METADATA_STATUS; every other command is recorded in FAKE_CARGO_LOG, one line per call.
+if [[ "$1" == metadata ]]; then
+  cat "$FAKE_METADATA"
+  exit "${FAKE_METADATA_STATUS:-0}"
+fi
+echo "$*" >>"$FAKE_CARGO_LOG"
