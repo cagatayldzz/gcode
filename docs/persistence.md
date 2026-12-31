@@ -113,7 +113,7 @@ profiles do not.
 | --- | --- | --- |
 | `profiles.json` | `ProfileList` (id and name of each profile, the one used last) | when a profile is added, renamed or deleted, and when a window of another profile comes to the front |
 | `recent.json` | `RecentList` (the 20 files saved last and the 20 projects opened last, each with the id of its profile) | when a file is saved or a project is opened, only if the order changed; entries of a removed project or deleted profile are dropped |
-| `commit.json` | `ws_commitgen::Config` (source, agent and its model, API key reference, API URL, model, language, style, push after commit) | when the commit message settings are saved |
+| `commit.json` | `ws_commitgen::Config` (source, agent and its model, API key reference, API URL, model, reading large diffs in parts, language, style, push after commit) | when the commit message settings are saved |
 | `feed.json` | `Feed` (the newest 100 entries, one for each conversation or item, how many are unread, and the items as they were last logged) | when a conversation's turn ends, at a refresh of Issues & PRs that brings something new, when the list is opened or cleared; only while the notification center is on |
 | `inbox.json` | `InboxRead` (the repositories Issues & PRs listed once, and when each item was last changed as the user saw it) | when an item is opened or all are marked as read, and at a refresh that brings something new |
 | `remote.json` (`remote-dev.json` for a development build) | `ws_remote::Identity`: whether mobile access is on, whether phones may type in terminals and merge reviewed work, the port, the pairing secret and the TLS certificate and key; mode 0600 | when mobile access is first switched on or off, and when all phones are unpaired |
@@ -389,6 +389,20 @@ transaction, and a conversation is read in one too, so that its fields and entri
 saves or deletes it. Every running app opens the same database with the multiprocess log, which the engine still calls experimental, and
 looks at the saved times once a second to take in what the others wrote. The statements are in `ws-conversation` `src/sql/`.
 
+**Writing without waiting.** Each open conversation has a `SaveQueue` (`ws-conversation` `save_queue.rs`). The interface thread
+hands it the fields and the entries from the first changed one on, never waiting for the disk or for a write, and the writes run in
+the background. Changes made during a write are merged, so at most one waits. The queue keeps the entries as stored JSON, so an
+unchanged one is neither copied nor serialized again. Quitting, closing and handing a running turn to the next version write what
+waits before they go on; deleting waits for a write under way and then lets nothing more be written. A failure is shown, and
+what it held is written with the next change or barrier.
+
+**History on demand.** A `digests` table keeps, for each conversation, what lists ask without the entries: their number, the
+first message, the last entry, the files written and the issues named as solved, with the saved time it was made of. The window
+reads the fields and the digest of every conversation (`load_listing`) and the entries only when something first looks at them.
+A digest that is missing or behind its conversation is made again by reading that conversation once. A change of a field alone
+writes no entry. Conversations off screen keep their history up to 16 MiB together, the most recently opened first
+(`ws-ui` `history_budget.rs`); one that is at work, has something waiting or is not saved yet keeps it.
+
 Earlier versions wrote each conversation to `conversations/<id>.json`. Such a file is taken into the database when it is first seen
 and whenever it is written again, so that an older app running beside this one is still heard; it stays where it is until its
 conversation is deleted. The older app does not see what is saved to the database. A file that is damaged or of a newer format is
@@ -465,6 +479,13 @@ checkpoints.
 What stands in the message box of a conversation and was not sent is part of the conversation (`unsent`: text, attachments,
 long pastes, the reply and the quotes). It is saved 400 ms after typing pauses and when the app quits, so that a restart or another
 build shows it again.
+
+A message whose turn has not ended is part of it too (`submission`: an id the app gave it, its text, the turn's name and how far it
+got: `pending`, `dispatched` once written to the assistant, `accepted` once the assistant answered it, `uncertain`). Nothing is sent
+again by itself. A turn that ends, or a run of the app that stops, without confirmation leaves the choice to the user (*Send again*
+or *Dismiss*), and what is queued stays held. An app server is given the id with the turn (`clientUserMessageId`), so *Send again*
+first searches the newest turns of the thread and sends nothing when the message is there. Other assistants cannot be asked, and
+the card says that it may run twice.
 
 A conversation started from an issue (*Open in new session* in Issues & PRs) names it in its first message, and the pull request
 opened from it ends with `Closes #N`. On GitHub the issue follows the work (`workspace/issue_stages.rs`): *In progress* when the
