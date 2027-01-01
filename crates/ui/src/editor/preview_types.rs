@@ -28,6 +28,8 @@ impl PreviewFormat {
       "png" => Some(Self::Raster(ImageFormat::Png)),
       "jpg" | "jpeg" => Some(Self::Raster(ImageFormat::Jpeg)),
       "ico" => Some(Self::Raster(ImageFormat::Ico)),
+      // The Kit decodes still and animated WebP, so these need no conversion of their own.
+      "webp" => Some(Self::Raster(ImageFormat::Webp)),
       "svg" => Some(Self::Svg),
       "icns" => Some(Self::Icns),
       "glb" => Some(Self::Glb),

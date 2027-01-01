@@ -138,7 +138,7 @@ share the Explorer's status snapshot.
 
 ## Image previews
 
-PNG, JPEG, ICO, SVG, and ICNS previews are decoded **off the interface thread**. For an SVG in Changes, Preview renders the last-commit and working-tree
+PNG, JPEG, WebP, ICO, SVG, and ICNS previews are decoded **off the interface thread**. For an SVG in Changes, Preview renders the last-commit and working-tree
 versions side by side on demand (`ws_git::file_versions`, capped at 16 MB per image).
 
 ## Lists that stay smooth
