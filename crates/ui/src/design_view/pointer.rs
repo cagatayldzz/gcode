@@ -62,6 +62,13 @@ impl DesignView {
     let from = event.position;
     let pan = Drag::Pan { from, camera: self.camera };
     let board = self.board_at(x, y);
+    // With the shift key a click marks boards for downloading; any other press with the select tool drops the marks.
+    if self.tool == Tool::Select && event.button == MouseButton::Left {
+      match &board {
+        Some((id, _)) if event.modifiers.shift => return self.mark(id.clone(), window, cx),
+        _ => self.marked.clear(),
+      }
+    }
     self.drag = match self.tool {
       _ if event.button == MouseButton::Middle => Some(pan),
       Tool::Hand => Some(pan),
@@ -113,6 +120,10 @@ impl DesignView {
   pub(super) fn press_title(&mut self, board: String, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
     let target = Target { board, path: Vec::new() };
     self.focus.focus(window, cx);
+    if event.modifiers.shift {
+      return self.mark(target.board, window, cx);
+    }
+    self.marked.clear();
     self.select(Some(target.clone()), window, cx);
     let start = self.document.as_ref().and_then(|document| document.get(&target)).map(frame);
     self.drag = start.map(|start| Drag::Move { target: target.clone(), start, from: event.position, turn: 0., moved: false, select: target });

@@ -161,7 +161,7 @@ impl DesignView {
     })
   }
 
-  /// What can be saved out of the design: a board as drawn, and each picture it carries.
+  /// What can be saved out of the design: a board as drawn, several things together, and each picture it carries.
   fn download_menu(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let view = cx.entity().downgrade();
     let images = self.document.as_ref().map(Document::images).unwrap_or_default();
@@ -170,6 +170,14 @@ impl DesignView {
       menu = menu.item(PopupMenuItem::new(tr("designExport")).on_click(move |_, window, cx| {
         let _ = board.update(cx, |this, cx| this.export(window, cx));
       }));
+      let (several, all) = (view.clone(), view.clone());
+      menu = menu
+        .item(PopupMenuItem::new(tr("designDownloadSeveral")).on_click(move |_, window, cx| {
+          let _ = several.update(cx, |this, cx| this.choose_downloads(window, cx));
+        }))
+        .item(PopupMenuItem::new(tr("designDownloadAll")).on_click(move |_, window, cx| {
+          let _ = all.update(cx, |this, cx| this.save_picks(this.every_board(), window, cx));
+        }));
       if !images.is_empty() {
         menu = menu.separator();
       }
@@ -304,6 +312,12 @@ impl DesignView {
           .child(note["text"].as_str().unwrap_or_default().to_string()),
       );
     }
+    // The outlines of the boards marked for downloading.
+    for board in self.boards().filter(|board| board["id"].as_str().is_some_and(|id| self.marked.contains(id))) {
+      let place = self.on_screen(frame(board));
+      surface = surface
+        .child(div().absolute().left(place.origin.x).top(place.origin.y).w(place.size.width).h(place.size.height).border_2().border_color(accent));
+    }
     // The outline of the selection, with its corners.
     if let Some((target, place)) = self.selection.as_ref().and_then(|target| Some((target, self.place_of(target)?))) {
       let place = self.on_screen(place);
@@ -360,6 +374,10 @@ impl DesignView {
     if self.selection.is_some() {
       stack = stack.child(h_flex().absolute().top_2().left_0().right_0().px_2().justify_center().child(self.selection_bar(cx)));
     }
+    // What can be done with the marked boards lies where the bar of the selection would.
+    if !self.marked.is_empty() {
+      stack = stack.child(h_flex().absolute().top_2().left_0().right_0().px_2().justify_center().child(self.marked_bar(cx)));
+    }
     let mut bottom = v_flex().absolute().bottom_2().left_0().right_0().px_2().gap_1p5().items_center();
     if let Some(writing) = &self.writing {
       bottom = bottom.child(floating(cx).w_full().max_w_96().child(Textarea::new(&writing.input).w_full()));
@@ -370,6 +388,21 @@ impl DesignView {
         bottom.child(floating(cx).w_full().max_w_96().flex_nowrap().child(div().flex_1().min_w_0().child(Input::new(&self.ask).small())).child(send));
     }
     stack.child(bottom.child(self.tools(cx))).into_any_element()
+  }
+
+  /// How many boards are marked, and the buttons that download them or drop the marks.
+  fn marked_bar(&self, cx: &mut Context<Self>) -> AnyElement {
+    floating(cx)
+      .child(div().px_2().text_sm().child(trf("rowsSelected", &[&self.marked.len()])))
+      .child(
+        tool_button("design-download-marked", "icons/download.svg", tr("designDownload"))
+          .on_click(cx.listener(|this, _, window, cx| this.choose_downloads(window, cx))),
+      )
+      .child(tool_button("design-unmark", "icons/x.svg", tr("commonCancel")).on_click(cx.listener(|this, _, _, cx| {
+        this.marked.clear();
+        cx.notify();
+      })))
+      .into_any_element()
   }
 
   /// The tools, the history and the zoom.

@@ -3,7 +3,7 @@
 use serde_json::json;
 use ws_design::{
   branches::{self, Merge, Side},
-  create, designs,
+  create, designs, export,
   render::Renderer,
   svg, Document, Target,
 };
@@ -151,4 +151,20 @@ fn branches_merge_into_main() {
   assert_eq!(merged.boards().len(), 3);
   assert!(branches::list(&main).is_empty());
   assert!(!branch.exists());
+}
+
+/// Several boards and pictures are saved into a folder without overwriting what is there or leaving it.
+#[test]
+fn several_things_are_saved_without_overwriting() {
+  let folder = tempfile::tempdir().expect("a folder");
+  let mut document = sample();
+  let assets = std::sync::Arc::make_mut(&mut document.assets);
+  assets.insert("../dot.png".into(), "data:image/png;base64,aGVsbG8=".into());
+  std::fs::write(folder.path().join("app-b.png"), "kept").expect("a file");
+  let renderer = Renderer::new(&folder.path().join("app.design"), &document.assets);
+  let saved = export::save_all(&renderer, &document.assets, "app", document.boards(), &["../dot.png".to_string()], folder.path());
+  assert_eq!(saved, Ok(2));
+  assert_eq!(std::fs::read_to_string(folder.path().join("app-b.png")).expect("the file"), "kept");
+  assert!(folder.path().join("app-b-2.png").is_file());
+  assert_eq!(std::fs::read(folder.path().join("-dot.png")).expect("the picture"), b"hello");
 }

@@ -15,7 +15,7 @@ use gpui_kit::{
 use serde_json::{json, Value};
 use std::{
   cell::Cell,
-  collections::HashMap,
+  collections::{BTreeSet, HashMap},
   hash::{DefaultHasher, Hash as _, Hasher as _},
   path::{Path, PathBuf},
   rc::Rc,
@@ -34,6 +34,8 @@ use ws_storage::{DesignChange, DesignHistory, DesignVersion};
 mod bars;
 /// The branches of the design: making, switching, merging and removing them.
 mod branching;
+/// Choosing several boards and pictures and saving them together.
+mod download;
 /// The earlier versions of the design, and saving its pictures.
 mod files;
 /// What the mouse does on the canvas.
@@ -133,6 +135,8 @@ pub struct DesignView {
   fitted: bool,
   tool: Tool,
   selection: Option<Target>,
+  /// The boards marked with the shift key, to be downloaded together.
+  marked: BTreeSet<String>,
   drag: Option<pointer::Drag>,
   writing: Option<Writing>,
   undo: Vec<Value>,
@@ -227,6 +231,7 @@ impl DesignView {
       fitted: false,
       tool: Tool::Select,
       selection: None,
+      marked: BTreeSet::new(),
       drag: None,
       writing: None,
       undo: Vec::new(),
@@ -287,6 +292,7 @@ impl DesignView {
     // Nothing of the design before belongs to this one.
     self.document = None;
     self.selection = None;
+    self.marked.clear();
     self.undo.clear();
     self.redo.clear();
     self.renderer = None;
@@ -328,6 +334,7 @@ impl DesignView {
         }
         self.selection = self.selection.take().filter(|target| document.get(target).is_some());
         self.document = Some(document);
+        self.unmark_gone();
         self.error = None;
         self.record(DesignChange::File, cx);
       }
@@ -370,9 +377,16 @@ impl DesignView {
     }
   }
 
+  /// Drops the marks of boards that are not there any more, so that the count of marked boards stays true.
+  fn unmark_gone(&mut self) {
+    let Some(document) = &self.document else { return };
+    self.marked.retain(|id| document.board(id).is_some());
+  }
+
   /// After a change: writes it soon and draws what is different.
   fn changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     self.unsaved = true;
+    self.unmark_gone();
     self.saving = Some(cx.spawn(async move |this, cx| {
       cx.background_executor().timer(SAVE_AFTER).await;
       let _ = this.update(cx, |this, cx| {
@@ -525,12 +539,14 @@ impl DesignView {
     self.changed(window, cx);
   }
 
-  /// Leaves the field, then the selection, then the tool.
+  /// Leaves the field, then the selection or the marks, then the tool.
   fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     if self.writing.take().is_some() {
       self.focus.focus(window, cx);
     } else if self.selection.is_some() {
       self.select(None, window, cx);
+    } else if !self.marked.is_empty() {
+      self.marked.clear();
     } else {
       self.tool = Tool::Select;
     }
