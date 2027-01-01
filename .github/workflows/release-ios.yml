@@ -50,6 +50,8 @@ jobs:
   testflight:
     name: TestFlight
     needs: [prepare, test-ios]
+    # Skipped when there is nothing to release.
+    if: needs.prepare.outputs.tag != ''
     # App Store Connect wants the iOS 27 SDK, and GitHub has Xcode 27 on this image only.
     runs-on: xcode-27
     timeout-minutes: 45

@@ -26,6 +26,8 @@ usage="Usage: scripts/release/release.sh [desktop|ios|chrome|priority|prepare|re
 yielding_workflows=("ci.yml" "quality.yml")
 # One archive per platform: <platform>.<extension>. Each is built by one entry of the release workflow's matrix.
 release_targets=("macos-arm64.zip" "linux-x86_64.tar.gz" "linux-aarch64.tar.gz" "windows-x86_64.zip")
+# What choosing the next tag returns when the product has no commits since its last release.
+nothing_to_release=3
 # The product being released, and the version its first release carries.
 release_product="${RELEASE_PRODUCT:-desktop}"
 first_version="0.1.0"
@@ -416,7 +418,8 @@ request_release() {
   echo "Follow progress: https://github.com/$repository/actions/workflows/release-$release_product.yml"
 }
 
-# Calculate the next release tag from the same commit history for the CLI and CI.
+# Calculate the next release tag from the same commit history for the CLI and CI. Returns $nothing_to_release when there are no
+# commits to release, so that CI can tell this apart from a failure.
 next_release_tag() {
   local previous="$1" base range bump version path paths=()
   base="$(notes_base "$previous")"
@@ -427,8 +430,13 @@ next_release_tag() {
   fi
   while IFS= read -r path; do paths+=("$path"); done < <(product_paths)
   # Name the release compared against and the paths looked at: other products' commits may have landed since.
-  [[ "$(git rev-list --count "$range" -- "${paths[@]}")" -gt 0 ]] ||
-    fail "Nothing to release for $release_product: there are no changes since $base in: ${paths[*]}"
+  if [[ "$(git rev-list --count "$range" -- "${paths[@]}")" -eq 0 ]]; then
+    # In GitHub Actions the line is a notice on the run's page.
+    local prefix=""
+    [[ "${GITHUB_ACTIONS:-}" != "true" ]] || prefix="::notice::"
+    echo "${prefix}Nothing to release for $release_product: there are no changes since $base in: ${paths[*]}" >&2
+    return "$nothing_to_release"
+  fi
   if [[ -z "$previous" ]]; then
     version="$first_version"
   else
@@ -447,12 +455,18 @@ next_ios_build() {
 # Choose the next tag from CI history, continuing from the latest release tag, before stamping any build inputs.
 prepare() {
   require_ci
-  local sha previous version tag
+  local sha previous version tag status=0
   sha="$(git rev-parse HEAD)"
   [[ -z "${EXPECTED_SHA:-}" || "$EXPECTED_SHA" == "$sha" ]] || fail "The checkout does not match the workflow source commit. Run the release again."
   drop_unpublished_tags "${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is required}"
   previous="$(stable_tags | head -n 1)"
-  tag="$(next_release_tag "$previous")"
+  tag="$(next_release_tag "$previous")" || status=$?
+  # A run with nothing to release succeeds and hands out an empty tag, which the later steps and jobs skip on.
+  if [[ "$status" -eq "$nothing_to_release" ]]; then
+    printf 'tag=\n' >>"${GITHUB_OUTPUT:?GITHUB_OUTPUT is required to prepare a release.}"
+    return
+  fi
+  [[ "$status" -eq 0 ]] || exit "$status"
   version="${tag##*-v}"
   mkdir -p dist
   printf 'PREVIOUS_TAG=%s\nTAG=%s\n' "$(notes_base "$previous")" "$tag" >dist/release-context.env

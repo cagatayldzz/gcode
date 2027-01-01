@@ -52,6 +52,7 @@ fn option<'a>(start: &'a [String], name: &str) -> Option<&'a str> {
 /// Two chats with different picks run as picked, the computer's defaults stay, and stale picks are refused.
 #[gpui_kit::test]
 fn a_phone_starts_conversations_with_what_it_picked(cx: &mut TestAppContext) {
+  let _turn = crate::turn();
   let data = tempfile::tempdir().expect("create a data directory");
   let root = data.path().canonicalize().unwrap();
   std::env::set_var(ws_product::env_name("DATA_DIR"), &root);

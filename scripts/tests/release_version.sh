@@ -46,6 +46,18 @@ commit "apps/$slug-ios/App.swift" "feat: phone"
 assert_fails "an iOS change releases no desktop app" next desktop
 assert_fails "an iOS change releases no extension" next chrome
 assert_eq ios-v0.1.0 "$(next ios)" "the first iOS release"
+
+# In CI a product without changes is skipped rather than failed: preparation succeeds with an empty tag and stamps nothing.
+# The clean-up of unpublished tags asks the hosting service, so it is replaced here.
+prepare_chrome() (
+  cd "$work"
+  drop_unpublished_tags() { :; }
+  GITHUB_ACTIONS=true GITHUB_REPOSITORY=owner/repository GITHUB_OUTPUT="$work/.git/output" EXPECTED_SHA="" release_product=chrome prepare
+)
+notice="$(prepare_chrome 2>&1)" || notice="preparation failed: $notice"
+assert_contains "::notice::Nothing to release for chrome" "$notice" "a skipped release says why"
+assert_eq "tag=" "$(cat "$work/.git/output")" "a skipped release hands out an empty tag"
+[[ ! -e "$work/dist" ]] || { echo "FAIL: a skipped release writes no build inputs" >&2; failures=$((failures + 1)); }
 commit app.txt "feat: more"
 assert_eq desktop-v0.2.0 "$(next desktop)" "a feature of the desktop app is minor"
 

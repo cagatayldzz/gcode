@@ -101,6 +101,8 @@ jobs:
   release:
     name: Build / ${{ matrix.label }}
     needs: prepare
+    # Skipped when there is nothing to release.
+    if: needs.prepare.outputs.tag != ''
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
     strategy:

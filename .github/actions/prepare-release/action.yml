@@ -1,12 +1,13 @@
 # The preparation every product's release starts with: choose the version, reserve its tag, write the notes and keep the stamped
 # files for the later jobs. The calling job checks out the whole history first and provides GH_TOKEN and RELEASE_PRODUCT.
+# With nothing to release the tag is empty: the other steps are skipped, and the calling workflow skips the jobs that need it.
 
 name: Prepare release
 description: Derive the next version, reserve its tag and preserve the versioned build inputs.
 
 outputs:
   tag:
-    description: The tag of the release
+    description: The tag of the release, empty when there is nothing to release
     value: ${{ steps.version.outputs.tag }}
   sha:
     description: The commit that is released
@@ -25,6 +26,7 @@ runs:
       shell: bash
       run: bash scripts/release/release.sh prepare
     - name: Check for an existing release
+      if: steps.version.outputs.tag != ''
       env:
         RELEASE_TAG: ${{ steps.version.outputs.tag }}
       shell: bash
@@ -36,15 +38,18 @@ runs:
         fi
     # Now, while the default branch still has this commit's workflow files: see `reserve` in the script.
     - name: Reserve the release tag
+      if: steps.version.outputs.tag != ''
       env:
         RELEASE_TAG: ${{ steps.version.outputs.tag }}
         RELEASE_SHA: ${{ steps.version.outputs.sha }}
       shell: bash
       run: bash scripts/release/release.sh reserve
     - name: Generate release notes
+      if: steps.version.outputs.tag != ''
       shell: bash
       run: bash scripts/release/release.sh notes
     - name: Preserve versioned build inputs
+      if: steps.version.outputs.tag != ''
       uses: actions/upload-artifact@v7
       with:
         name: release-inputs

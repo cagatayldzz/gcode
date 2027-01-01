@@ -64,6 +64,7 @@ fn click(cx: &mut TestAppContext, handle: AnyWindowHandle, id: &str) {
 /// A phone reads a listed project's file, saves over what it saw, and is turned away once the file has moved on.
 #[gpui_kit::test]
 fn a_phone_saves_through_the_window(cx: &mut TestAppContext) {
+  let _turn = crate::turn();
   let dir = tempfile::tempdir().expect("create a data directory");
   let root = dir.path();
   std::env::set_var(ws_product::env_name("DATA_DIR"), root);

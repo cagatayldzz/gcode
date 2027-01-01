@@ -31,6 +31,7 @@ fn change(cx: &mut TestAppContext, project: &str, change: ToolChange) -> Result<
 
 #[gpui_kit::test]
 fn a_phone_manages_tool_servers_only_where_allowed(cx: &mut TestAppContext) {
+  let _turn = crate::turn();
   let dir = tempfile::tempdir().expect("create a data directory");
   let root = dir.path().canonicalize().unwrap();
   std::env::set_var(ws_product::env_name("DATA_DIR"), &root);

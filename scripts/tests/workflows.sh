@@ -118,6 +118,11 @@ assert_contains "runs-on: xcode-27" "$testflight_job" "the upload is built with 
 assert_contains "needs: [prepare, testflight]" "$(job "$ios" publish-ios)" "only an accepted upload gets a release"
 assert_contains "bash scripts/release/release.sh package" "$(job "$chrome" publish-chrome)" "the extension is archived by the release script"
 
+# A release with nothing in it skips what would build or publish it instead of failing.
+assert_contains "needs.prepare.outputs.tag != ''" "$(job "$desktop" release)" "no platform is built without changes"
+assert_contains "needs.prepare.outputs.tag != ''" "$testflight_job" "nothing is uploaded without changes"
+assert_contains "needs.prepare.outputs.tag != ''" "$(job "$chrome" publish-chrome)" "no extension is published without changes"
+
 # The mobile app is checked on macOS beside CI, without anything secret.
 mobile="$(cat .github/workflows/mobile.yml)"
 assert_contains "pull_request:" "$mobile" "the mobile app is checked on pull requests"

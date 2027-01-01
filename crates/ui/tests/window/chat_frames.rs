@@ -2,11 +2,7 @@
 
 use gpui_kit::test::{TestEventExt as _, TestQueryExt as _, TestWindowExt as _};
 use gpui_kit::{AnyWindowHandle, AppContext, TestAppContext};
-use std::{
-  fs,
-  sync::{Mutex, MutexGuard},
-  time::Instant,
-};
+use std::{fs, sync::MutexGuard, time::Instant};
 use ws_storage::Profile;
 
 /// How many frames the measurement times.
@@ -39,8 +35,7 @@ fn open_conversation(turns: usize, cx: &mut TestAppContext) -> (AnyWindowHandle,
 /// Opens the window on a saved conversation with these entries, as [`open_conversation`] does.
 fn open_items(items: Vec<serde_json::Value>, cx: &mut TestAppContext) -> (AnyWindowHandle, tempfile::TempDir, MutexGuard<'static, ()>) {
   // The data directory is named by a variable of the whole process, so the tests take turns.
-  static TURN: Mutex<()> = Mutex::new(());
-  let turn = TURN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+  let turn = crate::turn();
   let data = tempfile::tempdir().unwrap();
   std::env::set_var(ws_product::env_name("DATA_DIR"), data.path());
   ws_storage::Preferences { welcome_shown: true, ..Default::default() }.save(&data.path().join("preferences.json")).unwrap();
@@ -95,7 +90,7 @@ fn only_the_messages_in_sight_are_drawn(cx: &mut TestAppContext) {
 }
 
 /// Prints the time of a frame for short and long conversations. Run with
-/// `cargo test --release -p ws-ui --test chat_frames -- --ignored --nocapture`.
+/// `cargo test --release -p ws-ui --test window chat_frames -- --ignored --nocapture`.
 #[gpui_kit::test]
 #[ignore = "a measurement, not a check"]
 fn measure_the_time_of_a_frame(cx: &mut TestAppContext) {

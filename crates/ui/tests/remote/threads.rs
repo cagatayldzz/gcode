@@ -52,6 +52,7 @@ fn listed(cx: &mut TestAppContext) -> Vec<String> {
 /// The whole flow of organizing from a phone.
 #[gpui_kit::test]
 fn a_phone_organizes_conversations_and_the_queue(cx: &mut TestAppContext) {
+  let _turn = crate::turn();
   let dir = tempfile::tempdir().expect("create a data directory");
   let root = dir.path();
   std::env::set_var(ws_product::env_name("DATA_DIR"), root);

@@ -33,6 +33,7 @@ fn git(root: &Path, arguments: &[&str]) -> String {
 /// A change is reviewed, staged, committed and pushed to a test remote through the window's own dispatch.
 #[gpui_kit::test]
 fn a_phone_commits_and_pushes(cx: &mut TestAppContext) {
+  let _turn = crate::turn();
   let dir = tempfile::tempdir().expect("create a data directory");
   let root = dir.path();
   std::env::set_var(ws_product::env_name("DATA_DIR"), root);

@@ -81,6 +81,7 @@ fn history(data: &Path, project: &Path) {
 
 #[gpui_kit::test]
 fn opening_the_app_reads_no_history_and_going_through_it_stays_bounded(cx: &mut TestAppContext) {
+  let _turn = crate::turn();
   let data = tempfile::tempdir().unwrap();
   std::env::set_var(ws_product::env_name("DATA_DIR"), data.path());
   let preferences = ws_storage::Preferences { welcome_shown: true, check_updates: false, ..Default::default() };

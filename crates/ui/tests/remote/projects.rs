@@ -56,6 +56,7 @@ fn git(folder: &Path, arguments: &[&str]) {
 /// Clone, run, switch and return.
 #[gpui_kit::test]
 fn a_phone_clones_runs_an_action_and_returns_to_it(cx: &mut TestAppContext) {
+  let _turn = crate::turn();
   let dir = tempfile::tempdir().expect("create a data directory");
   let root = dir.path().canonicalize().unwrap();
   std::env::set_var(ws_product::env_name("DATA_DIR"), &root);

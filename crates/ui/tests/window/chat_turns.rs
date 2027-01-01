@@ -2,22 +2,16 @@
 //! queued messages are sent, that a turn that began also ends, when an idle assistant is ended and how a base behind `origin` is
 //! brought forward. The messages and files of a test steer the stand-in.
 
-// The stand-in for the service that writes commit messages.
-#[path = "common/commit_service.rs"]
-mod commit_service;
-
+use crate::commit_service;
 use gpui_kit::test::{TestEventExt as _, TestQueryExt as _, TestWindowExt as _};
 use gpui_kit::{AnyWindowHandle, AppContext, TestAppContext};
 use std::{
   fs,
   path::{Path, PathBuf},
-  sync::{Mutex, MutexGuard},
+  sync::MutexGuard,
   time::{Duration, Instant},
 };
 use ws_storage::Profile;
-
-/// `<prefix>_DATA_DIR` belongs to the whole process, so every test of this file takes its turn here.
-static TURN: Mutex<()> = Mutex::new(());
 
 /// Draws every window and lets the work that follows from it run.
 fn draw(cx: &mut TestAppContext) {
@@ -69,7 +63,7 @@ fn open_conversation_with(cx: &mut TestAppContext, id: &str, fixture: &str) -> (
 
 /// The same with the user's settings changed by `set` before the app reads them.
 fn open_conversation_set(cx: &mut TestAppContext, id: &str, fixture: &str, set: fn(&mut ws_storage::Preferences)) -> (Scratch, AnyWindowHandle) {
-  let turn = TURN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+  let turn = crate::turn();
   let dir = tempfile::tempdir().expect("create a data directory");
   std::env::set_var(ws_product::env_name("DATA_DIR"), dir.path());
   let data = Scratch { dir, _turn: turn };
@@ -675,7 +669,7 @@ struct Desk {
 impl Desk {
   /// Prepares the data directory and the project. `<prefix>_DATA_DIR` belongs to the whole process, so the tests take turns.
   fn new(command: &Path) -> Self {
-    let turn = TURN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let turn = crate::turn();
     let data = tempfile::tempdir().unwrap();
     std::env::set_var(ws_product::env_name("DATA_DIR"), data.path());
     let project = data.path().join("project");

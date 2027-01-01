@@ -55,6 +55,7 @@ fn edit(project: &str, revision: &Value, text: &str) -> Method {
 /// from an old look are answered with the note as it is, and switching Notes off stops every request.
 #[gpui_kit::test]
 fn a_phone_cannot_overwrite_or_cross_projects(cx: &mut TestAppContext) {
+  let _turn = crate::turn();
   let dir = tempfile::tempdir().expect("create a data directory");
   let root = dir.path();
   std::env::set_var(ws_product::env_name("DATA_DIR"), root);

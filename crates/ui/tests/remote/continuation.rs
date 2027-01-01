@@ -56,6 +56,7 @@ fn asked(folder: &Path) -> usize {
 /// The whole way to a terminal and back.
 #[gpui_kit::test]
 fn a_phone_moves_a_conversation_to_a_terminal_and_back(cx: &mut TestAppContext) {
+  let _turn = crate::turn();
   let dir = tempfile::tempdir().expect("create a data directory");
   let root = dir.path().canonicalize().unwrap();
   std::env::set_var(ws_product::env_name("DATA_DIR"), &root);

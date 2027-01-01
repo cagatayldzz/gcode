@@ -30,6 +30,7 @@ fn picker(cx: &mut TestAppContext) -> (Entity<MentionPicker>, &mut VisualTestCon
 
 #[gpui_kit::test]
 fn enter_inserts_the_first_project_when_nothing_was_moved(cx: &mut TestAppContext) {
+  let _turn = crate::turn();
   let (_picker, window, chosen) = picker(cx);
   window.simulate_keystrokes("enter");
   assert_eq!(*chosen.borrow(), vec![vec![PathBuf::from("/work/alpha")]]);
@@ -37,6 +38,7 @@ fn enter_inserts_the_first_project_when_nothing_was_moved(cx: &mut TestAppContex
 
 #[gpui_kit::test]
 fn the_arrows_move_to_a_project_and_enter_inserts_it(cx: &mut TestAppContext) {
+  let _turn = crate::turn();
   let (_picker, window, chosen) = picker(cx);
   window.simulate_keystrokes("down down up");
   window.simulate_keystrokes("enter");
@@ -45,6 +47,7 @@ fn the_arrows_move_to_a_project_and_enter_inserts_it(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn the_highlight_stops_at_the_ends_of_the_list(cx: &mut TestAppContext) {
+  let _turn = crate::turn();
   let (_picker, window, chosen) = picker(cx);
   window.simulate_keystrokes("down down down down enter");
   assert_eq!(*chosen.borrow(), vec![vec![PathBuf::from("/work/gamma")]]);
@@ -52,6 +55,7 @@ fn the_highlight_stops_at_the_ends_of_the_list(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn shift_enter_ticks_projects_and_enter_inserts_the_ticked_ones(cx: &mut TestAppContext) {
+  let _turn = crate::turn();
   let (_picker, window, chosen) = picker(cx);
   window.simulate_keystrokes("shift-enter down down shift-enter up enter");
   assert_eq!(*chosen.borrow(), vec![vec![PathBuf::from("/work/alpha"), PathBuf::from("/work/gamma")]]);
@@ -59,6 +63,7 @@ fn shift_enter_ticks_projects_and_enter_inserts_the_ticked_ones(cx: &mut TestApp
 
 #[gpui_kit::test]
 fn typing_filters_the_list_and_puts_the_highlight_on_the_first_match(cx: &mut TestAppContext) {
+  let _turn = crate::turn();
   let (_picker, window, chosen) = picker(cx);
   window.simulate_keystrokes("down down");
   window.simulate_input("bet");

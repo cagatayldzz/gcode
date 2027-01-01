@@ -15,6 +15,9 @@ Conventional Commits that touched the product since its latest tag:
 | `feat:` | **minor** |
 | everything else | **patch** |
 
+When no commit touched the product since its latest tag, the workflow succeeds with a notice and skips building and publishing.
+Tests that run beside the preparation still run.
+
 ```text
  a desktop release
    1 Tests      scripts, formatting, Clippy, and workspace tests

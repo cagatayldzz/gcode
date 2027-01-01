@@ -43,6 +43,8 @@ jobs:
   publish-chrome:
     name: Package and publish Chrome
     needs: prepare
+    # Skipped when there is nothing to release.
+    if: needs.prepare.outputs.tag != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:

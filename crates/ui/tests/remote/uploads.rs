@@ -30,6 +30,7 @@ fn submit(project: &str, uploads: &[&str], references: &[&str]) -> Method {
 /// A project that is not trusted starts nothing; the upload waits on and no copy is left among the attachments.
 #[gpui_kit::test]
 fn a_refused_message_keeps_its_upload(cx: &mut TestAppContext) {
+  let _turn = crate::turn();
   let dir = tempfile::tempdir().expect("create a data directory");
   let root = dir.path().canonicalize().unwrap();
   std::env::set_var(ws_product::env_name("DATA_DIR"), &root);

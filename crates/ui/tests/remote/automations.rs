@@ -7,14 +7,11 @@ use serde_json::Value;
 use std::{
   fs,
   path::Path,
-  sync::{Arc, Mutex},
+  sync::Arc,
   time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use ws_remote::{AutomationDraft, Method};
 use ws_storage::{Every, Profile};
-
-/// `<prefix>_DATA_DIR` belongs to the whole process, so every test of this file takes its turn here.
-static TURN: Mutex<()> = Mutex::new(());
 
 /// Stands in for the Automations extension, which the interface only knows by its id.
 struct AutomationsSwitch;
@@ -73,7 +70,7 @@ fn draft(project: &str, zone: &str) -> AutomationDraft {
 /// run, and with the extension off it is listed and left alone.
 #[gpui_kit::test]
 fn a_phone_reads_a_run_it_was_not_there_for(cx: &mut TestAppContext) {
-  let _turn = TURN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+  let _turn = crate::turn();
   let dir = tempfile::tempdir().expect("create a data directory");
   let root = dir.path();
   std::env::set_var(ws_product::env_name("DATA_DIR"), root);
@@ -157,7 +154,7 @@ fn a_phone_reads_a_run_it_was_not_there_for(cx: &mut TestAppContext) {
 /// A phone names only listed projects and known zones.
 #[gpui_kit::test]
 fn a_phone_cannot_name_a_folder_of_its_own(cx: &mut TestAppContext) {
-  let _turn = TURN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+  let _turn = crate::turn();
   let dir = tempfile::tempdir().expect("create a data directory");
   let root = dir.path();
   std::env::set_var(ws_product::env_name("DATA_DIR"), root);
@@ -185,7 +182,7 @@ fn a_phone_cannot_name_a_folder_of_its_own(cx: &mut TestAppContext) {
 /// A run that names groups of issues opens one conversation for each and is over only once those have finished.
 #[gpui_kit::test]
 fn a_run_opens_a_conversation_for_each_group_of_issues(cx: &mut TestAppContext) {
-  let _turn = TURN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+  let _turn = crate::turn();
   let dir = tempfile::tempdir().expect("create a data directory");
   let root = dir.path();
   std::env::set_var(ws_product::env_name("DATA_DIR"), root);

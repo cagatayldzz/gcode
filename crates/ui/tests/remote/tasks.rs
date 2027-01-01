@@ -31,6 +31,7 @@ fn ask(cx: &mut TestAppContext, method: Method) -> Result<Value, String> {
 /// The listing, review and refused merge of a turn under way.
 #[gpui_kit::test]
 fn a_phone_sees_a_worker_and_cannot_merge_unreviewed_work(cx: &mut TestAppContext) {
+  let _turn = crate::turn();
   let dir = tempfile::tempdir().expect("create a data directory");
   let root = dir.path();
   std::env::set_var(ws_product::env_name("DATA_DIR"), root);
