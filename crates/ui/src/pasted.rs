@@ -1,5 +1,11 @@
 //! The `[Pasted text #1 +561 lines]` marks that stand in a message box for long pastes. The box lays out only the mark, so it stays
-//! fast however much was pasted; the text itself is put back when the message is sent.
+//! fast however much was pasted; the text itself is put back when the message is sent. A very long one goes as a file the message
+//! names instead, since an assistant reads all of a message again with every step of its work.
+
+use std::{
+  io,
+  path::{Path, PathBuf},
+};
 
 /// What every mark starts with.
 const OPENING: &str = "[Pasted text #";
@@ -9,6 +15,16 @@ const MOST_LINES: usize = 8;
 
 /// The most characters a paste may have and still be typed as it is, for long text with few line breaks.
 const MOST_CHARACTERS: usize = 2000;
+
+/// The most characters a paste may have and still be part of the sent message. Longer ones, such as the log of a build, are mostly
+/// lines the assistant does not need, so it is given a file to search.
+const MOST_SENT_CHARACTERS: usize = 20_000;
+
+/// How much of the start of a paste that went into a file stays in the message, to say what it is.
+const PREVIEW_LINES: usize = 3;
+
+/// The most characters of that start, for text with very long lines.
+const PREVIEW_CHARACTERS: usize = 300;
 
 /// Whether a text is too long to be laid out in a message box.
 pub fn is_long(text: &str) -> bool {
@@ -47,6 +63,34 @@ pub fn folded(message: &str, kept: &mut Vec<String>) -> String {
     true => keep(message, kept),
     false => text,
   }
+}
+
+/// What stands in a sent message for a paste that went into the file at `path`.
+fn reference(text: &str, path: &Path) -> String {
+  let lines = text.lines().count();
+  let start = text.lines().take(PREVIEW_LINES).collect::<Vec<_>>().join("\n").chars().take(PREVIEW_CHARACTERS).collect::<String>();
+  format!(
+    "[A pasted text of {lines} lines is saved in the file `{}`. Search it and read only the parts you need. It begins:\n{start}\n…]",
+    path.display()
+  )
+}
+
+/// The message as it is sent: every very long paste in it is handed to `save` and replaced by words that name the file. A paste
+/// that cannot be saved stays in the message, so that nothing is lost, and the error is returned with it.
+pub fn filed(mut message: String, kept: &[String], mut save: impl FnMut(&str) -> io::Result<PathBuf>) -> (String, Option<io::Error>) {
+  let mut failure = None;
+  for text in kept {
+    // The message may have been trimmed after its marks were opened, so the paste is looked for without its outer blank space.
+    let block = text.trim();
+    if block.chars().count() <= MOST_SENT_CHARACTERS || !message.contains(block) {
+      continue;
+    }
+    match save(text) {
+      Ok(path) => message = message.replace(block, &reference(block, &path)),
+      Err(error) => failure = Some(error),
+    }
+  }
+  (message, failure)
 }
 
 /// The text with every mark replaced by what it stands for.

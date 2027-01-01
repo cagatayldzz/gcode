@@ -10,7 +10,7 @@ use gpui_kit::{
     h_flex,
     input::{InlineTokenHoverEvent, Textarea, TextareaState},
     menu::PopupMenuItem,
-    v_flex, ActiveTheme as _, Disableable as _, Icon, Sizable as _, Size,
+    v_flex, ActiveTheme as _, Disableable as _, Icon, Sizable as _, Size, WindowExt as _,
   },
   prelude::*,
   *,
@@ -126,6 +126,25 @@ pub(crate) fn fold_paste(
   let mark = crate::pasted::keep(&text, kept);
   input.update(cx, |input, cx| input.replace(mark, window, cx));
   true
+}
+
+/// The message as it is sent, with its very long pastes kept as attachments it names. The few hundred kilobytes a paste has are
+/// written at once, so that messages leave in the order they were sent.
+pub(crate) fn file_long_pastes(message: String, kept: &[String], window: &mut Window, cx: &mut App) -> String {
+  let folder = ws_storage::data_dir().join("attachments");
+  let (message, failure) = crate::pasted::filed(message, kept, |text| {
+    // The time in front is how the cleanup of attachments tells the age of a copy.
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_nanos());
+    let path = folder.join(format!("{stamp}-pasted.txt"));
+    std::fs::create_dir_all(&folder)?;
+    ws_storage::write_private(&path, text.as_bytes())?;
+    Ok(path)
+  });
+  // The message still goes, whole; the user is told why it costs more than usual.
+  if let Some(error) = failure {
+    window.push_notification(crate::failure(crate::strings::trf("pasteKeepTextFailed", &[&error])), cx);
+  }
+  message
 }
 
 /// How strong the frame of the box is while it has the keyboard: enough to tell, without a bright line around what is read.

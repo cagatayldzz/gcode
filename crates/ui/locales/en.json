@@ -956,6 +956,7 @@
   "pasteImageReadPastedFailed": "Could not read the pasted image: {error}",
   "pasteImagePastedImage": "The pasted image is larger than 16 MB.",
   "pasteImageKeepPastedFailed": "Could not keep the pasted image: {error}",
+  "pasteKeepTextFailed": "Could not keep the pasted text as a file, so it was sent whole: {error}",
   "pasteImagePastedImage2": "The pasted image is in a format that cannot be attached.",
   "pasteImagePastedImageEmpty": "The pasted image is empty or larger than 16 MB.",
   "profilesTheProfiles": "the profiles",

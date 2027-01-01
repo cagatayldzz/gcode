@@ -299,11 +299,6 @@ impl Workspace {
       Some(account) => format!("{}={} ", commands.variable, quoted(&account.folder().to_string_lossy())),
       None => crate::agent_settings::own_sign_in_prefix(&agents, &assistant.id, &commands.variable),
     });
-    let line = || {
-      let mut command = assistant.clone();
-      command.program = format!("{}{}", prefix.as_deref().unwrap_or_default(), assistant.program);
-      command_line(&command, &options.iter().collect::<Vec<_>>(), &message, "")
-    };
     // An assistant that talks in JSON lines is shown as a conversation; the others run in a terminal.
     let conversation = (agents.chat && !assistant.chat.is_empty()).then(|| {
       let mut conversation = Conversation::new(project.clone(), project.clone(), &assistant.id);
@@ -317,6 +312,13 @@ impl Workspace {
       window.push_notification(crate::failure(tr("composerWriteFirst")), cx);
       return;
     }
+    // Done once nothing can hold the message back any more, so that no file is written for a message that stays in the box.
+    let message = crate::message_box::file_long_pastes(message, &self.composer_pasted, window, cx);
+    let line = || {
+      let mut command = assistant.clone();
+      command.program = format!("{}{}", prefix.as_deref().unwrap_or_default(), assistant.program);
+      command_line(&command, &options.iter().collect::<Vec<_>>(), &message, "")
+    };
     let (agent, signed_in) = (assistant.id.clone(), account.as_ref().map(|account| account.id.clone()));
     if let Some(conversation) = conversation {
       // What a conversation is started with is the newest choice, so its follow-ups go there too.
@@ -579,7 +581,6 @@ impl Workspace {
         composer.mode = find(&composer.assistant).zip(name).and_then(|(assistant, name)| named(&assistant.modes, &name));
       }
       CardAction::Show(tab) => composer.card.tab = Some(tab),
-      CardAction::Open(section) => composer.card.section = Some(section),
       CardAction::ShowMore => composer.card.more = true,
       CardAction::Favorite(_) | CardAction::AddAgent => {}
     }

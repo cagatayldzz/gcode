@@ -79,6 +79,7 @@ impl Chat {
       return;
     }
     let message = with_attachments(words, &attachments, &self.conversation.folder);
+    let message = crate::message_box::file_long_pastes(message, &self.pasted, window, cx);
     self.editing = None;
     self.focus(window, cx);
     self.stick_to_end();

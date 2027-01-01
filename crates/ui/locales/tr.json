@@ -956,6 +956,7 @@
   "pasteImageReadPastedFailed": "Yapıştırılan görsel okunamadı: {error}",
   "pasteImagePastedImage": "Yapıştırılan görsel 16 MB'tan büyük.",
   "pasteImageKeepPastedFailed": "Yapıştırılan görsel saklanamadı: {error}",
+  "pasteKeepTextFailed": "Yapıştırılan metin dosya olarak saklanamadı, bu yüzden tamamı gönderildi: {error}",
   "pasteImagePastedImage2": "Yapıştırılan görsel, eklenemeyen bir biçimde.",
   "pasteImagePastedImageEmpty": "Yapıştırılan görsel boş ya da 16 MB'tan büyük.",
   "profilesTheProfiles": "profiller",

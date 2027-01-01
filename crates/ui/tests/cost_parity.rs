@@ -94,8 +94,8 @@ fn without_additions(run: &Run) -> Vec<String> {
 fn a_conversation_costs_only_the_turns_that_were_sent(cx: &mut TestAppContext) {
   let desk = claude(cx);
   turn(&desk, cx, "fix the build");
-  // About ten thousand tokens.
-  let long = (1..=800).map(|line| format!("line {line}: the quick brown fox jumps over it")).collect::<Vec<_>>().join("\n");
+  // About five thousand tokens, just short of what would be sent as a file.
+  let long = (1..=400).map(|line| format!("line {line}: the quick brown fox jumps over it")).collect::<Vec<_>>().join("\n");
   desk.paste(cx, &long);
   wait_for(&desk, cx, &long);
   let mut sent = vec!["fix the build".to_string(), long];
@@ -112,6 +112,20 @@ fn a_conversation_costs_only_the_turns_that_were_sent(cx: &mut TestAppContext) {
   assert_eq!(conversations.len(), 1, "{conversations:?}");
   assert_eq!(without_additions(conversations[0]), parity::words(&parity::assistant("claude")["chat"]));
   assert_only_known_runs(&desk);
+}
+
+/// A very long paste is not given to the program as text: the message names a file that holds all of it.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn a_very_long_paste_reaches_the_program_as_a_file(cx: &mut TestAppContext) {
+  let desk = claude(cx);
+  let long = (1..=2000).map(|line| format!("line {line}: the quick brown fox jumps over it")).collect::<Vec<_>>().join("\n");
+  desk.paste(cx, &long);
+  parity::wait(cx, "the message to arrive", PATIENCE, |_| !desk.messages().is_empty());
+  let sent = desk.messages().remove(0);
+  assert!(sent.contains("A pasted text of 2000 lines") && !sent.contains("line 1000:"), "{sent}");
+  let file = sent.split('`').nth(1).expect("the file is named");
+  assert_eq!(std::fs::read_to_string(file).expect("read the kept paste"), long);
 }
 
 /// A session that goes on in another process is resumed by the program: the earlier turns are not given to it again.

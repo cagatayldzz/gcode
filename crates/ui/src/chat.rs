@@ -511,6 +511,8 @@ impl Chat {
     self.stick_to_end();
     // What is attached goes as mentions of the files, after the text.
     message = with_attachments(message, &std::mem::take(&mut self.attachments), &self.conversation.folder);
+    // A very long paste goes as a file, before anything is put around the user's words.
+    message = crate::message_box::file_long_pastes(message, &self.pasted, window, cx);
     self.input.update(cx, |input, cx| input.set_value("", window, cx));
     let message = cite::compose(&std::mem::take(&mut self.cites), &message);
     // A reply quotes the answer it is about, so that the assistant knows which one is meant.
@@ -592,7 +594,6 @@ impl Chat {
   fn card_action(&mut self, action: CardAction, cx: &mut Context<Self>) {
     match action {
       CardAction::Show(tab) => self.card.tab = Some(tab),
-      CardAction::Open(section) => self.card.section = Some(section),
       CardAction::ShowMore => self.card.more = true,
       // The workspace keeps the preferences.
       CardAction::Favorite(key) => cx.emit(ChatEvent::Favorite(key)),
