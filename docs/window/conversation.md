@@ -4,8 +4,8 @@ Starting, writing and reading a conversation. Part of the [window layout](../win
 
 **New conversation** (`workspace/composer.rs`, `composer_places.rs`). Takes the main area: the question, with the project's name as
 the menu that changes it (or opens or clones another), over a message box with attached files as `@` mentions. The model button of
-the box opens the card of `model_card.rs`: a rail with the starred models and the assistants (`assets/assistants.json`, less the
-ones the project switched off), a searchable list of models (⌘1–⌘9) as the installed programs report them (`model_discovery.rs`, further ones behind *Show more*), the reasoning levels and the permissions. Under the box: the
+the box opens the card of `model_card.rs`: a search with switches for the starred models and the assistants (`assets/assistants.json`,
+less the ones the project switched off), a list of models (⌘1–⌘9) as the installed programs report them (`model_discovery.rs`, further ones behind *Show more*) and under it the reasoning levels. The permissions are a button of their own. Under the box: the
 branch the project has checked out and the permissions again. A conversation works in the project's folder.
 
 **Drafts** (`workspace/drafts.rs`, `ws-conversation`'s `draft.rs`). As soon as something is written in the window of a new conversation, it
@@ -26,6 +26,8 @@ wait above the message box and are sent before the text (`chat/selection.rs`, `c
 a message that names that id takes the other conversation's transcript along (`ws-conversation`, `reference.rs`). With two or more messages, short lines at the right edge stand for them: hovering shows the message and a click scrolls to it. The message
 box is the one of the new conversation (`message_box.rs`): it grows with its text up to eight lines, then scrolls. A paste longer than that shows as a mark such as
 `[Pasted text #1 +561 lines]` (`pasted.rs`), so the box never lays all of it out; sending puts the text back, and a draft keeps it.
+A paste of more than 20,000 characters is not sent as text: it is written to `attachments/` and the message names the file, with
+its number of lines and first lines, so the assistant searches it instead of reading all of it again with every step.
 
 **Changes button** (`chat/header.rs`). In the title band, left of the drawer and panel switches, in a repository: it opens the diff and shows the lines the
 conversation's work added and removed, counted while the conversation is on screen. The same numbers are on its row in the list. Only
@@ -43,10 +45,10 @@ that cannot be taken is greyed out), with **Fix conflicts** before it while a pu
 project's local servers while there are any, and the project's actions as one **Action** button, with the last one run's icon, whose menu runs,
 changes, deletes and adds them. The header of a new conversation holds the servers and actions; the row under the message box shows the project's branch.
 
-**Message box** (`message_box.rs`, `model_card.rs`). At the left the plus button (files, a folder), the model button, whose
-menu opens the reasoning levels or the models beside it, and the permissions button; at the right the send button, which says *Send*
+**Message box** (`message_box.rs`, `model_card.rs`). At the left the plus button (files, a folder), the model button, which
+opens one card with the models and the reasoning levels, and the permissions button; at the right the send button, which says *Send*
 once something is written. Under the box: the folder when it is not the project's, its branch and, in a conversation, a ring for the context.
-The model menu of a conversation lists every assistant that can hold one, also while a turn runs: what is picked then starts with
+The model card of a conversation lists every assistant that can hold one, also while a turn runs: what is picked then starts with
 the next message. A model of another assistant makes it the app's choice; the next session is told what was said and done so far
 (`Conversation::hand_to`), so it can go on with unfinished work.
 

@@ -1,5 +1,5 @@
-//! The menus of a message box's buttons. The model button offers the reasoning level and the model, each opening beside the menu: the
-//! models with the favorites and assistants in a rail and a search. The permissions button says how much may be done without asking.
+//! The menus of a message box's buttons. The model button opens one card: a search with the favorites and assistants beside it, the
+//! models and under them the reasoning levels. The permissions button says how much may be done without asking.
 
 use crate::strings::tr;
 use crate::{
@@ -39,20 +39,11 @@ pub(crate) enum Tab {
   Agent(String),
 }
 
-/// The two things the menu of the model button opens.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Section {
-  Effort,
-  Model,
-}
-
 /// What is open inside the card. The owner of the button keeps it, so that it survives drawing the card again.
 #[derive(Clone, Default)]
 pub(crate) struct CardView {
   /// The list the user went to; `None` is the list of the chosen assistant.
   pub tab: Option<Tab>,
-  /// What is open beside the menu.
-  pub section: Option<Section>,
   /// The further models are listed too.
   pub more: bool,
 }
@@ -60,7 +51,7 @@ pub(crate) struct CardView {
 /// What the card shows: the assistants to choose from and what is chosen. `None` is the assistant's own default.
 #[derive(Clone)]
 pub(crate) struct Options {
-  /// The assistants in the rail; a conversation offers only its own.
+  /// The assistants to switch between; a conversation offers only its own.
   pub agents: Vec<AgentModels>,
   /// The id of the chosen assistant.
   pub current: String,
@@ -77,7 +68,7 @@ pub(crate) struct Options {
   /// The field that filters the models while the card is open.
   pub search: Entity<InputState>,
   pub view: CardView,
-  /// More assistants can be set up from the rail.
+  /// More assistants can be set up from the card.
   pub can_add: bool,
 }
 
@@ -91,8 +82,6 @@ pub(crate) enum CardAction {
   Effort(Option<String>),
   Mode(Option<String>),
   Show(Tab),
-  /// Open the reasoning levels or the models beside the menu.
-  Open(Section),
   /// List the further models too.
   ShowMore,
   /// Star a model, or take its star away.
@@ -176,30 +165,25 @@ pub(crate) fn permissions_button(id: &'static str, options: Options, on_action: 
     .into_any_element()
 }
 
-/// The rail: favorites, every assistant and, where more can be set up, a plus at the bottom.
-fn rail(options: &Options, tab: &Tab, on_action: &OnAction, cx: &App) -> Div {
+/// The switches between the lists, beside the search: favorites, every assistant and, where more can be set up, a plus.
+fn tabs(options: &Options, tab: &Tab, on_action: &OnAction, cx: &App) -> Div {
   let palette = colors(cx);
-  // One entry of the rail, marked with a bar at its right edge while its list is shown.
+  // One switch, filled while its list is shown.
   let entry = |id: SharedString, icon: Icon, title: SharedString, target: Tab| {
     let shown = *tab == target;
     let on_action = on_action.clone();
-    div()
-      .relative()
-      .child(
-        Button::new(id)
-          .ghost()
-          .size_7()
-          .cursor_pointer()
-          .when(shown, |button| button.bg(palette.selected))
-          .icon(icon)
-          .tooltip(title)
-          .on_click(move |_, window, cx| on_action(CardAction::Show(target.clone()), window, cx)),
-      )
-      .children(shown.then(|| div().absolute().right_0().top_1p5().bottom_1p5().w_0p5().rounded_full().bg(cx.theme().primary)))
+    Button::new(id)
+      .ghost()
+      .small()
+      .cursor_pointer()
+      .when(shown, |button| button.bg(palette.selected))
+      .icon(icon)
+      .tooltip(title)
+      .on_click(move |_, window, cx| on_action(CardAction::Show(target.clone()), window, cx))
   };
   let favorites = entry(
     "pick-tab-favorites".into(),
-    Icon::empty().path("icons/star-fill.svg").text_color(cx.theme().foreground),
+    Icon::empty().path("icons/star-fill.svg").text_color(cx.theme().muted_foreground),
     tr("commonFavorites").into(),
     Tab::Favorites,
   );
@@ -215,25 +199,13 @@ fn rail(options: &Options, tab: &Tab, on_action: &OnAction, cx: &App) -> Div {
     let on_action = on_action.clone();
     Button::new("pick-add-agent")
       .ghost()
-      .size_7()
+      .small()
       .cursor_pointer()
       .icon(Icon::new(IconName::Plus).text_color(cx.theme().muted_foreground))
       .tooltip(tr("modelCardSetUp"))
       .on_click(move |_, window, cx| on_action(CardAction::AddAgent, window, cx))
   });
-  v_flex()
-    .flex_none()
-    .w_10()
-    .py_1p5()
-    .gap_1()
-    .items_center()
-    .border_r_1()
-    .border_color(palette.border)
-    .child(favorites)
-    .child(div().w_6().h_px().bg(palette.border))
-    .children(agents)
-    .child(div().flex_1())
-    .children(add)
+  h_flex().flex_none().gap_0p5().items_center().child(favorites).children(agents).children(add)
 }
 
 /// The most models that get a ⌘ number: ⌘1 to ⌘9.
@@ -281,8 +253,9 @@ fn entries(options: &Options, tab: &Tab, query: &str) -> Vec<Entry> {
   }
 }
 
-/// One row of the list: the logo, the name with a check when chosen, the star and the ⌘ number.
-fn model_row(options: &Options, entry: &Entry, number: Option<usize>, on_action: &OnAction, cx: &App) -> Stateful<Div> {
+/// One row of the list: the name with a check when chosen, the star and the ⌘ number. `logo` adds the assistant's, for a list that
+/// mixes assistants.
+fn model_row(options: &Options, entry: &Entry, number: Option<usize>, logo: bool, on_action: &OnAction, cx: &App) -> Stateful<Div> {
   let palette = colors(cx);
   let muted = cx.theme().muted_foreground;
   let name = entry.name.clone().unwrap_or_else(|| tr("commonDefault").to_string());
@@ -324,27 +297,20 @@ fn model_row(options: &Options, entry: &Entry, number: Option<usize>, on_action:
     .rounded_md()
     .cursor_pointer()
     .hover(|row| row.bg(palette.hover))
-    .child(agent_icon(entry.icon.as_deref(), cx).size_3p5().flex_none())
+    .children(logo.then(|| agent_icon(entry.icon.as_deref(), cx).size_3p5().flex_none()))
     .child(div().min_w_0().truncate().child(label))
     .children(chosen.then(|| Icon::new(IconName::Check).size_3p5().flex_none().text_color(muted)))
     .child(div().flex_1())
     .children(star)
-    .children(number.map(|number| {
-      div()
-        .flex_none()
-        .px_1p5()
-        .rounded_md()
-        .text_xs()
-        .text_color(muted)
-        .bg(crate::theme::raised(palette.surface_alt, cx))
-        .child(format!("⌘{number}"))
-    }))
+    // The numbers keep one width, so that the stars before them stay in line.
+    .children(number.map(|number| div().flex_none().w_6().text_right().text_xs().text_color(muted).child(format!("⌘{number}"))))
     .on_click(move |_, window, cx| on_action(CardAction::Model { agent: agent.clone(), name: value.clone() }, window, cx))
 }
 
-/// The reasoning levels the chosen model takes.
-fn reasoning(options: &Options, on_action: &OnAction, cx: &App) -> Stateful<Div> {
+/// The reasoning levels the chosen model takes, as one strip of buttons under the models that wraps where it runs out of room.
+fn reasoning(options: &Options, on_action: &OnAction, cx: &App) -> Div {
   let palette = colors(cx);
+  let muted = cx.theme().muted_foreground;
   let chosen = options.agents.iter().find(|agent| agent.id == options.current);
   let chosen = chosen.and_then(|agent| agent.models.iter().find(|choice| options.model.as_ref() == Some(&choice.name)));
   let taken = chosen.map(|choice| choice.levels.as_slice()).unwrap_or_default();
@@ -352,62 +318,25 @@ fn reasoning(options: &Options, on_action: &OnAction, cx: &App) -> Stateful<Div>
   let levels = std::iter::once(None).chain(offered.map(|effort| Some(effort.name.clone()))).map(|name| {
     let checked = options.effort == name;
     let (on_action, value) = (on_action.clone(), name.clone());
-    h_flex()
-      .id(SharedString::from(format!("pick-effort-{}", name.as_deref().unwrap_or_default())))
-      .h_8()
-      .flex_none()
-      .px_2()
-      .gap_2()
-      .items_center()
-      .rounded_md()
+    let title = name.as_deref().map_or_else(|| tr("commonDefault").to_string(), |name| tr(name).to_string());
+    Button::new(SharedString::from(format!("pick-effort-{}", name.as_deref().unwrap_or_default())))
+      .ghost()
+      .xsmall()
+      // The levels share the width of the card.
+      .flex_grow(1.)
       .cursor_pointer()
-      .hover(|row| row.bg(palette.hover))
-      .child(div().flex_1().min_w_0().truncate().child(name.map_or_else(|| tr("commonDefault").to_string(), |name| tr(&name).to_string())))
-      .children(checked.then(|| Icon::new(IconName::Check).size_3p5()))
+      .label(title)
+      // The strip has no heading, so the pointer tells what it sets.
+      .tooltip(tr("agentSettingsEffort"))
+      // The chosen level is filled, the others wait in a quiet color.
+      .map(|button| if checked { button.bg(palette.selected) } else { button.text_color(muted) })
       .on_click(move |_, window, cx| on_action(CardAction::Effort(value.clone()), window, cx))
   });
-  float_box(cx).w_48().id("pick-effort-list").max_h(rems(20.)).overflow_y_scroll().children(levels)
+  h_flex().flex_none().flex_wrap().gap_0p5().p_1().border_t_1().border_color(palette.border).children(levels)
 }
 
-/// One row of the model button's menu: what it sets, what is set, and an arrow to the choices.
-fn section_row(options: &Options, section: Section, on_action: &OnAction, cx: &App) -> AnyElement {
-  let palette = colors(cx);
-  let muted = cx.theme().muted_foreground;
-  let (id, title, value) = match section {
-    Section::Effort => ("pick-section-effort", tr("agentSettingsEffort"), h_flex().child(effort_name_of(options))),
-    Section::Model => {
-      let icon = options.agents.iter().find(|agent| agent.id == options.current).and_then(|agent| agent.icon.clone());
-      let value = h_flex().gap_1p5().items_center().child(agent_icon(icon.as_deref(), cx).size_3p5()).child(model_name_of(options));
-      ("pick-section-model", tr("commonModel"), value)
-    }
-  };
-  let (on_action, search) = (on_action.clone(), options.search.clone());
-  h_flex()
-    .id(id)
-    .h_8()
-    .px_2()
-    .gap_2()
-    .items_center()
-    .rounded_md()
-    .cursor_pointer()
-    .hover(|row| row.bg(palette.hover))
-    .when(options.view.section == Some(section), |row| row.bg(palette.hover))
-    .child(div().flex_1().child(title))
-    .child(value.text_color(muted))
-    .child(Icon::new(IconName::ChevronRight).size_3p5().text_color(muted))
-    .test_support()
-    .on_click(move |_, window, cx| {
-      on_action(CardAction::Open(section), window, cx);
-      // The models open with the keyboard in their search, so that typing narrows them at once.
-      if section == Section::Model {
-        let field = search.clone();
-        window.defer(cx, move |window, cx| field.read(cx).focus_handle(cx).focus(window, cx));
-      }
-    })
-    .into_any_element()
-}
-
-/// The menu of the model button and, beside it, what was opened from it. ⌘ and a number choose the model with that number.
+/// The card of the model button: the search with the lists' switches, the models and the reasoning levels. ⌘ and a number choose the
+/// model with that number.
 pub(crate) fn options_card(options: &Options, on_action: OnAction, cx: &App) -> Div {
   let palette = colors(cx);
   let muted = cx.theme().muted_foreground;
@@ -423,7 +352,8 @@ pub(crate) fn options_card(options: &Options, on_action: OnAction, cx: &App) -> 
       number += 1;
       number
     });
-    rows.push(model_row(options, entry, mark.filter(|number| *number <= SHORTCUT_MODELS), &on_action, cx).into_any_element());
+    let number = mark.filter(|number| *number <= SHORTCUT_MODELS);
+    rows.push(model_row(options, entry, number, tab == Tab::Favorites, &on_action, cx).into_any_element());
   }
   // The further models wait behind one row.
   let hidden = match &tab {
@@ -437,7 +367,7 @@ pub(crate) fn options_card(options: &Options, on_action: OnAction, cx: &App) -> 
     let on_action = on_action.clone();
     let button = Button::new("pick-show-more")
       .ghost()
-      .small()
+      .xsmall()
       .cursor_pointer()
       .label(tr("modelCardShowMore"))
       .text_color(muted)
@@ -448,33 +378,29 @@ pub(crate) fn options_card(options: &Options, on_action: OnAction, cx: &App) -> 
     let empty = if tab == Tab::Favorites && query.is_empty() { tr("modelCardStarModelKeep") } else { tr("modelCardNoMatching") };
     rows.push(div().h_7().px_2().flex().items_center().text_color(muted).child(empty).into_any_element());
   }
-  let section = options.view.section.map(|section| match section {
-    Section::Effort => reasoning(options, &on_action, cx).into_any_element(),
-    Section::Model => {
-      // The field is a line under its text, not a box.
-      let search = div()
-        .flex_none()
-        .mx_1()
-        .mb_1()
-        .border_b_1()
-        .border_color(palette.border)
-        .child(Input::new(&options.search).small().appearance(false).prefix(Icon::new(IconName::Search).size_4().text_color(muted)));
-      let models = v_flex()
+  // The field has no box of its own: the line under the header frames it together with the switches.
+  let header = h_flex()
+    .flex_none()
+    .p_1()
+    .gap_1()
+    .items_center()
+    .border_b_1()
+    .border_color(palette.border)
+    .child(
+      div()
         .flex_1()
         .min_w_0()
-        .h_full()
-        .p_1p5()
-        .child(search)
-        .child(v_flex().id("pick-model-list").flex_1().min_h_0().gap_0p5().overflow_y_scroll().children(rows));
-      let rail = rail(options, &tab, &on_action, cx);
-      float_box(cx).p_0().w(rems(22.)).child(h_flex().h(rems(24.)).items_start().child(rail.h_full()).child(models)).into_any_element()
-    }
-  });
-  let efforts = (!options.efforts.is_empty()).then(|| section_row(options, Section::Effort, &on_action, cx));
-  let menu = float_box(cx).w_56().children(efforts).child(section_row(options, Section::Model, &on_action, cx));
-  h_flex()
-    .gap_1()
-    .items_end()
+        .child(Input::new(&options.search).small().appearance(false).prefix(Icon::new(IconName::Search).size_3p5().text_color(muted))),
+    )
+    .child(tabs(options, &tab, &on_action, cx));
+  // One height for every list, so that the switches do not move from under the pointer. Six rows fit; more scroll.
+  let models = v_flex().id("pick-model-list").h(rems(12.)).p_1().gap_0p5().overflow_y_scroll().children(rows);
+  // An assistant without reasoning levels has no strip for them.
+  let efforts = (!options.efforts.is_empty()).then(|| reasoning(options, &on_action, cx));
+  float_box(cx)
+    .p_0()
+    .gap_0()
+    .w(rems(20.))
     .text_size(FONT_SIZE_SM)
     .on_key_down(move |event, window, cx| {
       if !event.keystroke.modifiers.platform {
@@ -486,8 +412,9 @@ pub(crate) fn options_card(options: &Options, on_action: OnAction, cx: &App) -> 
         cx.stop_propagation();
       }
     })
-    .child(menu)
-    .children(section)
+    .child(header)
+    .child(models)
+    .children(efforts)
 }
 
 /// The chosen model as it is called; with none named, the one reported, else the assistant's name.
@@ -533,9 +460,12 @@ pub(crate) fn options_button(
     .appearance(false)
     .open(open)
     .on_open_change(move |open, window, cx| {
-      // Opening starts from an empty search.
+      // Opening starts from an empty search, with the keyboard in it so that typing narrows the models at once.
       if *open {
         search.update(cx, |input, cx| input.set_value("", window, cx));
+        // Deferred, as the popover takes the focus itself while it opens.
+        let field = search.clone();
+        window.defer(cx, move |window, cx| field.read(cx).focus_handle(cx).focus(window, cx));
       }
       on_open(*open, window, cx)
     })
