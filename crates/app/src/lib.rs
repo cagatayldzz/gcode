@@ -165,6 +165,14 @@ pub fn run() {
       bind("cmd-v", PasteClipboard, Some("Terminal")),
       bind("cmd-a", gpui_kit::component::input::SelectAll, Some("Terminal")),
       bind("cmd-k", ClearBuffer, Some("Terminal")),
+      // The design canvas, while it has the keyboard. They go through `bind` like the rest, which picks the platform's modifier and
+      // drops a key that does not parse instead of ending the launch.
+      bind("cmd-z", ws_ui::DesignUndo, Some("DesignCanvas")),
+      bind("cmd-shift-z", ws_ui::DesignRedo, Some("DesignCanvas")),
+      bind("cmd-d", ws_ui::DesignDuplicate, Some("DesignCanvas")),
+      bind("backspace", ws_ui::DesignDelete, Some("DesignCanvas")),
+      bind("delete", ws_ui::DesignDelete, Some("DesignCanvas")),
+      bind("escape", ws_ui::DesignEscape, Some("DesignCanvas")),
     ]);
     // The user's changes (`keybindings.json`) replace the keys of the commands they name.
     let changes = ws_storage::KeyOverrides::load(&ws_storage::KeyOverrides::default_path());
@@ -173,16 +181,6 @@ pub fn run() {
     for bound in keymap {
       install(bound, cx);
     }
-    // The keys of the design canvas, which only work while it has the keyboard.
-    let canvas = Some("DesignCanvas");
-    cx.bind_keys([
-      KeyBinding::new("secondary-z", ws_ui::DesignUndo, canvas),
-      KeyBinding::new("secondary-shift-z", ws_ui::DesignRedo, canvas),
-      KeyBinding::new("secondary-d", ws_ui::DesignDuplicate, canvas),
-      KeyBinding::new("backspace", ws_ui::DesignDelete, canvas),
-      KeyBinding::new("delete", ws_ui::DesignDelete, canvas),
-      KeyBinding::new("escape", ws_ui::DesignEscape, canvas),
-    ]);
     // Control+J is a line feed in a shell, so showing and hiding the terminal has the usual second key that works inside it.
     #[cfg(not(target_os = "macos"))]
     cx.bind_keys([KeyBinding::new("ctrl-`", ws_ui::ToggleTerminal, None)]);
