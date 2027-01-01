@@ -30,7 +30,7 @@ This page covers the sidebar, the title band, the sessions list and the project 
 project filter at its top, the rail's buttons down its left edge (`render_project_rail`) and the view of the selected button beside them.
 The buttons are Activity, Code (the Explorer and the editor), Git, Issues & PRs, Terminal, then Extensions with the enabled extension shortcuts (Automations, Notes);
 at the bottom the update badges (the assistant programs', then the app's own), the profile's mark (a menu of profiles, *Manage Profiles…*, Settings and, outside the default profile, *Log out*), with a
-warning badge while an account needs attention. All six views have the same width (`sidebar_width` in `preferences.json`, saved when a drag
+warning badge while an account needs attention. The views with a column have the same width (`sidebar_width` in `preferences.json`, saved when a drag
 ends), so widening the column in one widens it in the others.
 
 **Notification center** (experimental, `workspace/feed.rs`; off until switched on under Settings → Experimental). A button
@@ -40,12 +40,17 @@ first time counts as known) and conversations whose turn ended or was interrupte
 something new happens to it. An item opens in the browser, a conversation in the window.
 
 **Issues & PRs** (`inbox.rs`, `inbox/`, `workspace/inbox.rs`). A rail page over the whole main area, under Git on the rail: the issues and pull requests
-of every project whose remote a connected account serves, in a list as wide as the other left columns, and the chosen one beside it
-(comments, a comment field, and for a GitHub pull request its changes and checks). The list shows 25 cards and a button that adds the next 25; a new search or filter starts over, and *Mark all as read* still covers every listed item. The list, the History list, the Automations list (below *Running*, by the latest run) and the compare list of branches share their time headings (`time_periods.rs`): the five newest under *Recent*, the rest under *Today*, *Yesterday*, *Last 7 days*, *Last 1 month*, *Last 3 months* and *Older*. `inbox_filter.rs` holds what the filter menu does. The column's head is the search field with the
-filter button, and under them a switch between the connected services, *Mark all as read*, *Refresh* and *Add connection*. The
-filter button opens and closes a column at the right of the page (`inbox/filter_panel.rs`), as wide as the one beside the automation
-editor and with the same rows (`components.rs`): a switch for *Assigned to me*, menus for the age, the statuses, the types and the
-projects, and *Clear filters*. ⌘ clicks pick several cards, and *Start conversations* of their right click starts
+of every project whose remote a connected account serves. At its left a menu column as wide as the other left columns
+(`inbox/filter_sidebar.rs`, what its choices let through in `inbox_filter.rs`): the search field, groups of rows for the assignee
+(everything or *Assigned to me*), the provider (with several connected services), the age, the statuses, the types and the projects, and
+*Clear filters*. Beside it (`inbox/list.rs`): the title with *Add connection*, *Mark all as read* and *Refresh*; the tabs *Open*,
+*Closed* and *All* (each a set of states); and a table of number, title with project and labels, assignee, status, last change, comments and a button that opens the item's conversation or starts one. A click on a row
+puts the item in the table's place (comments, a comment field, and for a GitHub pull request its changes and checks), and *Back* returns.
+The table shows 25 rows and a button that adds the next 25; a new search or filter starts over, and *Mark all as read* still covers every
+listed item. It is ordered by the last change and has no time headings; the History list, the Automations list (below *Running*, by the
+latest run) and the compare list of branches share those (`time_periods.rs`): the five newest under *Recent*, the rest under *Today*,
+*Yesterday*, *Last 7 days*, *Last 1 month*, *Last 3 months* and *Older*.
+⌘ clicks pick several rows, and *Start conversations* of their right click starts
 one for each and sends it at once (`start_each_about`), with the assistant and choices a new conversation would offer; closed items
 and those that have one are left out.
 The services are asked 15 seconds after the window opens, every five minutes after that and when the page is opened or refreshed; the

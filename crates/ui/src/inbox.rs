@@ -1,9 +1,9 @@
 //! The Inbox page of the rail: the issues and pull requests of every project whose repository a connected account serves, in one
-//! list at the left, and the chosen one at the right.
+//! table beside a menu of filters; a chosen one takes the page until the user goes back.
 
 pub(crate) mod data;
 mod detail;
-mod filter_panel;
+mod filter_sidebar;
 mod list;
 
 use crate::{
@@ -15,11 +15,7 @@ use crate::{
 };
 use data::{Entry, Listing};
 use gpui_kit::{
-  component::{
-    h_flex,
-    input::{InputEvent, InputState, TextareaState},
-    resizable::{h_resizable, resizable_panel},
-  },
+  component::input::{InputEvent, InputState, TextareaState},
   *,
 };
 use std::{
@@ -35,12 +31,12 @@ use ws_storage::{InboxRead, Project};
 /// How long a list is shown again, when the page is opened, before the services are asked once more.
 const FRESH: Duration = Duration::from_secs(60);
 
-/// How many cards the list shows at first, and how many more each press of its last button adds.
+/// How many rows the list shows at first, and how many more each press of its last button adds.
 const PAGE: usize = 25;
 
-/// How far beyond the list's edges rows are built ahead, and the height a card is taken to have until it is measured.
+/// How far beyond the list's edges rows are built ahead, and the height a row is taken to have until it is measured.
 const LIST_OVERDRAW: Pixels = px(200.);
-const CARD_HEIGHT_GUESS: Pixels = px(84.);
+const ROW_HEIGHT_GUESS: Pixels = px(60.);
 
 /// What the page asks of the window.
 pub(crate) enum InboxEvent {
@@ -68,22 +64,20 @@ pub(crate) struct InboxPage {
   read: InboxRead,
   read_file: PathBuf,
   filter: Filter,
-  /// Whether the filter's column is open at the right of the page.
-  filters_shown: bool,
   /// Only the items of this service, when one is chosen.
   provider: Option<Provider>,
   search: Entity<InputState>,
   selected: Option<Arc<Entry>>,
   /// The items picked together with ⌘ clicks, by key.
   picked: HashSet<String>,
-  /// How many of the listed items have a card; the rest wait behind the button under the last one.
+  /// How many of the listed items have a row; the rest wait behind the button under the last one.
   shown: usize,
   detail: detail::Detail,
   comment: Entity<TextareaState>,
   /// What was written under other items and not sent.
   drafts: HashMap<String, String>,
   loaded_at: Option<Instant>,
-  /// The scroll position and row heights of the list, whose headings and cards differ in height.
+  /// The scroll position and row heights of the list.
   list: ListState,
   _load: Option<Task<()>>,
   _subscriptions: Vec<Subscription>,
@@ -142,7 +136,6 @@ impl InboxPage {
       read: InboxRead::load(&read_file),
       read_file,
       filter: Filter::default(),
-      filters_shown: false,
       provider: None,
       search,
       selected: None,
@@ -152,7 +145,7 @@ impl InboxPage {
       comment,
       drafts: HashMap::new(),
       loaded_at: None,
-      list: ListState::new(0, ListAlignment::Top, LIST_OVERDRAW).with_uniform_item_height(CARD_HEIGHT_GUESS),
+      list: ListState::new(0, ListAlignment::Top, LIST_OVERDRAW).with_uniform_item_height(ROW_HEIGHT_GUESS),
       _load: None,
       _subscriptions: subscriptions,
     }
@@ -225,7 +218,7 @@ impl InboxPage {
     }
   }
 
-  /// The listed items: those the menu, the search field and the chosen service let through.
+  /// The listed items: those the filters, the search field and the chosen service let through.
   fn visible(&self, cx: &App) -> Vec<Arc<Entry>> {
     let search = self.search.read(cx).value();
     let now = jiff::Timestamp::now().as_second();
@@ -241,6 +234,14 @@ impl InboxPage {
     entries.cloned().collect()
   }
 
+  /// How many items would be listed if those of everyone were asked for.
+  fn count_for_everyone(&mut self, cx: &App) -> usize {
+    let mine = std::mem::replace(&mut self.filter.assigned_to_me, false);
+    let count = self.visible(cx).len();
+    self.filter.assigned_to_me = mine;
+    count
+  }
+
   /// The conversation of each item that has one, by the item's address.
   fn linked(&self, cx: &App) -> HashMap<String, Entity<Chat>> {
     self.workspace.upgrade().map(|workspace| workspace.read(cx).linked_chats(cx)).unwrap_or_default()
@@ -252,22 +253,18 @@ impl InboxPage {
     self.list.scroll_to(ListOffset::default());
   }
 
-  /// Adds the next page of cards. The items were all read already, so nothing is asked of the services.
+  /// Adds the next page of rows. The items were all read already, so nothing is asked of the services.
   fn show_more(&mut self, cx: &mut Context<Self>) {
     self.shown += PAGE;
     cx.notify();
   }
 
-  /// Takes a click on a card: ⌘ adds the item to the pick or takes it out, a plain click lets go of the pick and shows the item.
-  fn click_card(&mut self, entry: Arc<Entry>, modifiers: Modifiers, window: &mut Window, cx: &mut Context<Self>) {
+  /// Takes a click on a row: ⌘ adds the item to the pick or takes it out, a plain click lets go of the pick and shows the item.
+  fn click_row(&mut self, entry: Arc<Entry>, modifiers: Modifiers, window: &mut Window, cx: &mut Context<Self>) {
     if !modifiers.platform {
       self.picked.clear();
       self.select(entry, window, cx);
       return;
-    }
-    // The item on screen is what was chosen before the first ⌘ click.
-    if self.picked.is_empty() {
-      self.picked.extend(self.selected.as_ref().filter(|shown| shown.key != entry.key).map(|shown| shown.key.clone()));
     }
     if !self.picked.remove(&entry.key) {
       self.picked.insert(entry.key.clone());
@@ -301,23 +298,12 @@ impl InboxPage {
 }
 
 impl Render for InboxPage {
-  /// The list beside the chosen item. No title row stands over them: the rail already shows that the Inbox is chosen.
+  /// The filters and the table of items, or the chosen item in their place.
   fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-    let width = crate::settings::sidebar_width(&self.settings, cx);
-    let settings = self.settings.clone();
-    // The list's edge is dragged like the sidebar's, and both have the one width.
-    let split = h_resizable("inbox-split")
-      .on_resize(move |state, _, cx| crate::settings::remember_sidebar_width(&settings, state, cx))
-      .child(
-        resizable_panel()
-          .size(width)
-          .size_range(crate::settings::SIDEBAR_MIN_WIDTH..crate::settings::SIDEBAR_MAX_WIDTH)
-          .fixed()
-          .child(self.render_list(cx)),
-      )
-      .child(resizable_panel().child(div().size_full().min_w_0().child(self.render_detail(cx))));
-    // The filter's column takes its room from the item, not from the list, and stays beside it until the funnel closes it.
-    let filters = self.filters_shown.then(|| self.render_filters(cx));
-    h_flex().size_full().text_size(crate::theme::FONT_SIZE).child(div().flex_1().min_w_0().h_full().child(split)).children(filters)
+    let content = match self.selected.is_some() {
+      true => self.render_detail(cx),
+      false => self.render_list(cx).into_any_element(),
+    };
+    div().size_full().min_w_0().text_size(crate::theme::FONT_SIZE).child(content)
   }
 }

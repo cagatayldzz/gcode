@@ -968,7 +968,8 @@ fn a_new_terminal_keeps_the_conversation_on_screen(cx: &mut TestAppContext) {
   .unwrap();
 }
 
-/// Enter on a project suggestion moves the draft instead of sending it, and a Markdown heading closes the suggestions.
+/// Enter on a project suggestion names the project in the message instead of sending it, and a Markdown heading closes the
+/// suggestions.
 #[gpui_kit::test]
 fn a_hash_in_the_new_thread_box_offers_projects(cx: &mut TestAppContext) {
   let data = scratch_data_dir();
@@ -1003,7 +1004,7 @@ fn a_hash_in_the_new_thread_box_offers_projects(cx: &mut TestAppContext) {
   cx.simulate_input(handle, " Heading");
   assert!(!menu_is_open(cx));
   cx.simulate_keystrokes(handle, "secondary-a backspace");
-  cx.simulate_input(handle, "fix #hex");
+  cx.simulate_input(handle, "fix #alp");
   assert!(menu_is_open(cx));
   cx.simulate_keystrokes(handle, "enter");
   assert!(!menu_is_open(cx));
@@ -1012,8 +1013,8 @@ fn a_hash_in_the_new_thread_box_offers_projects(cx: &mut TestAppContext) {
   draw_every_window(cx);
   let drafts = ws_conversation::load_drafts(&data.path().join("drafts"));
   assert_eq!(drafts.len(), 1);
-  assert_eq!(drafts[0].project, target);
-  assert_eq!(drafts[0].text, "fix ");
+  assert_eq!(drafts[0].project, target, "naming a project leaves the conversation where it was");
+  assert_eq!(drafts[0].text, format!("fix {} ", ws_ui::project_marks::mark("alpha", &project)));
 }
 
 /// What is written for a new conversation is listed as a draft and saved, survives another new thread, comes back with a click on its
@@ -2194,35 +2195,31 @@ fn the_rail_opens_the_inbox(cx: &mut TestAppContext) {
   .unwrap();
 }
 
-// The inbox's filter is a column at the right that the funnel opens and closes, and it stays open while choices are made in it.
+// The inbox shows its filters in a menu beside the table at once, without a control that has to open them.
 #[gpui_kit::test]
-fn the_inbox_funnel_opens_and_closes_the_filter_column(cx: &mut TestAppContext) {
+fn the_inbox_shows_its_filters_beside_the_list(cx: &mut TestAppContext) {
   let (_data, handle) = open_window_with_project_trust(cx, true);
-  // Each press is drawn before the next one looks for its row.
-  let press = |cx: &mut TestAppContext, id: &'static str| {
-    cx.update_window(handle, |_, window, cx| {
-      window.render_frame(cx);
-      window.click(id, cx);
-    })
-    .unwrap();
-    draw_every_window(cx);
-  };
-  let shown = |cx: &mut TestAppContext, id: &'static str| {
-    cx.update_window(handle, |_, window, cx| {
-      window.render_frame(cx);
-      window.try_find(id).is_some()
-    })
-    .unwrap()
-  };
-  press(cx, "inbox-view");
-  assert!(!shown(cx, "inbox-filter-panel"), "the column starts closed");
-  press(cx, "inbox-filter-menu");
-  assert!(shown(cx, "inbox-filter-panel"));
-  press(cx, "inbox-filter-mine");
-  press(cx, "inbox-filter-clear");
-  assert!(shown(cx, "inbox-filter-panel"), "the column is still open");
-  press(cx, "inbox-filter-menu");
-  assert!(!shown(cx, "inbox-filter-panel"));
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("inbox-view", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    for id in [
+      "inbox-filter-sidebar",
+      "inbox-filter-mine",
+      "inbox-filter-updated-week",
+      "inbox-filter-status-merged",
+      "inbox-filter-type-pulls",
+      "inbox-filter-clear",
+    ] {
+      assert!(window.try_find(id).is_some(), "{id} is on the page");
+    }
+    assert!(window.try_find("inbox-back").is_none(), "no item is open");
+  })
+  .unwrap();
 }
 
 /// Activating the system's notification about a conversation shows that conversation.
