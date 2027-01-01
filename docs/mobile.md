@@ -874,14 +874,21 @@ swift test --package-path apps/gcode-ios/Core
 | stash restore, a patch round trip, a canceled recovery, a bisect finished with the desktop's operations | `tests/maintenance.rs`, `MaintenanceTests.swift`, `fixtures/maintenance.json` |
 | two saved computers kept apart, probing and backoff, a slow link, a lost connection, a wrong certificate, the exported report | `HostTests.swift` |
 | handshakes of old and new peers | `fixtures/handshake.json`, read by both sides |
+| the phone's workflows end to end: streaming across a lost network, a lost answer, approval, queue races, one hunk committed, a save conflict, revocation, switching computers, idle bytes and silence | `EndToEndTests.swift` against `remote-fixture` |
+| pairing, sending, going to the back and approving on screen | `apps/gcode-ios/UITests` |
 | language requests, a Unicode symbol resolved as on the computer, late problems, edits that are applied or refused | `tests/language.rs`, `LanguageTests.swift`, `fixtures/language.json`; trust in `ws-ui`, `tests/remote_language.rs` |
 
 ```bash
-bash scripts/ci/test-mobile.sh   # the package tests
+bash scripts/ci/test-mobile.sh             # the package tests, with the end-to-end ones
+bash scripts/ci/test-mobile-simulator.sh   # the workflow on screen, in a simulator of its own
 ```
 
-The **Mobile** workflow runs that on macOS for changes to the app or the shared fixtures. An iOS release runs the same workflow and
-uploads only if it passes. It needs no account, signing team or secret. There are no interface or end-to-end tests in a simulator.
+`remote-fixture` (`crates/remote/src/bin`) is a scripted computer on the real server, protocol, encoders, file and Git services.
+It asks no assistant: it makes up replies, counts what would have reached a model and takes commands to cut the network, lose an
+answer or revoke the pairing. Which workflow is tested by what is in [mobile-parity.md](./mobile-parity.md).
+
+The **Mobile** workflow runs both on macOS for changes to the app or `ws-remote`. An iOS release runs the same workflow and
+uploads only if it passes. It needs no account, signing team or secret.
 
 ## TestFlight
 

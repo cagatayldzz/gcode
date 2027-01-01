@@ -62,6 +62,12 @@ now it waits 200 ms after one that had held for five seconds.
 
 Budget: 600 ms. A cut within five seconds of subscribing still waits two seconds.
 
+## Gates in CI
+
+`scripts/ci/test-mobile.sh` fails when an unchanged list costs more than 250 B a look or when anything is sent in the 17 s after
+a conversation is left (`EndToEndTests.swift`). Both are counts, so they hold on any machine. Times, CPU and memory above are not
+gated, and nothing measured in CI or a simulator stands for a phone.
+
 ## On a device
 
 Not measured yet: there are no baselines and no budgets for launch of the app, scrolling, frame hitches, energy, wakeups or

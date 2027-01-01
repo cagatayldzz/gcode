@@ -123,6 +123,9 @@ mobile="$(cat .github/workflows/mobile.yml)"
 assert_contains "pull_request:" "$mobile" "the mobile app is checked on pull requests"
 assert_contains "workflow_call:" "$mobile" "the iOS release can call it"
 assert_contains "bash scripts/ci/test-mobile.sh" "$mobile" "its package tests run"
+assert_contains "bash scripts/ci/test-mobile-simulator.sh" "$mobile" "the paired workflow runs in a simulator"
+assert_contains "crates/remote/**" "$mobile" "a change of the computer's protocol is tried against the phone"
+assert_contains "remote-fixture" "$(cat scripts/ci/test-mobile.sh)" "the package tests run against the scripted computer"
 assert_not_contains "secrets." "$mobile" "the mobile tests need no credential"
 
 # Succeeds when the text (read from stdin) invokes a runtime other than shell and Rust. Whole-line and trailing shell or YAML

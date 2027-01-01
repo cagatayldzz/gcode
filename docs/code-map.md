@@ -7,7 +7,7 @@ repository/
 ├── product.toml           the ONE place the product's name is written
 ├── apps/gcode-desktop/    executable entry point (binary ws-desktop), macOS bundle files (Info.plist template, icons)
 ├── apps/gcode-web/        Docusaurus landing page, user guide, and development docs
-├── apps/gcode-ios/        the iPhone and iPad app (SwiftUI; `Core/` is its protocol package, outside the Cargo workspace; see mobile.md)
+├── apps/gcode-ios/        the iPhone and iPad app (SwiftUI; `Core/` is its protocol package, outside the Cargo workspace; `UITests/` drives it in a simulator; see mobile.md)
 ├── crates/
 │   ├── app/               startup, key bindings, menus wiring, windows
 │   ├── ui/                all views  ── the biggest crate
