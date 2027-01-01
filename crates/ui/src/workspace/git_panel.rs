@@ -684,7 +684,7 @@ impl Workspace {
       .id("git-view-header")
       .test_support()
       .flex_none()
-      // Narrower sides than the rows below, so that three named tabs fit the sidebar.
+      // Narrower sides than the rows below, so that three named tabs fit the sidebar at its narrowest.
       .px_2()
       .py_2()
       // The segmented control of the diff's Unified and Split, in its small size, which leaves room for the names.
@@ -692,7 +692,9 @@ impl Workspace {
         TabBar::new("git-view-switch")
           .segmented()
           .small()
-          .flex_none()
+          // As wide as the row and never wider, so the track cannot run past the sidebar's edge.
+          .flex_1()
+          .min_w_0()
           .bg(crate::theme::raised(colors(cx).surface_alt, cx))
           .selected_index(match view {
             GitView::Changes => 0,
@@ -711,20 +713,11 @@ impl Workspace {
               this.set_git_view(GitView::History, cx);
             }
           }))
-          // Each view has its icon and a short name. They are the tab's children because a tab given an icon drops its label.
-          .children(
-            [
-              ("icons/file-diff.svg", tr("commonChanges")),
-              ("icons/git-compare-arrows.svg", tr("gitPanelBranches")),
-              ("icons/rotate-ccw-clock.svg", tr("commonHistory")),
-            ]
-            .map(|(icon, name)| {
-              Tab::new()
-                .cursor_pointer()
-                .aria_label(name)
-                .child(h_flex().gap_1().text_size(FONT_SIZE_SM).child(Icon::empty().path(icon).size_3p5()).child(name))
-            }),
-          ),
+          // Names only: with an icon on each tab the three did not fit the narrowest sidebar, above all in longer languages.
+          .children([tr("commonChanges"), tr("gitPanelBranches"), tr("commonHistory")].map(|name| {
+            // As wide as its name plus an equal share of the room left.
+            Tab::new().cursor_pointer().flex_auto().aria_label(name).child(h_flex().justify_center().text_size(FONT_SIZE_SM).child(name))
+          })),
       );
     let body = match view {
       GitView::Changes => {

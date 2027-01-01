@@ -1999,3 +1999,34 @@ fn a_toolbar_push_needs_no_fetch_and_an_unknown_result_marks_the_remote_stale(cx
   push(cx);
   assert!(stale(cx), "the counts are marked as possibly out of date");
 }
+
+/// With the sidebar at its narrowest, the three tabs of the Git view stay inside it.
+#[gpui_kit::test]
+fn the_git_view_tabs_fit_the_narrowest_sidebar(cx: &mut TestAppContext) {
+  let data = scratch_data_dir();
+  let project = data.path().join("project");
+  fs::create_dir(&project).unwrap();
+  let output = std::process::Command::new("git").arg("-C").arg(&project).args(["init", "-b", "main"]).output().unwrap();
+  assert!(output.status.success(), "git init: {}", String::from_utf8_lossy(&output.stderr));
+  let mut projects = ws_storage::ProjectList::default();
+  projects.add(project);
+  projects.save(&data.path().join("projects.json")).unwrap();
+  // A stored width under the minimum is raised to it, which gives the narrowest sidebar there can be.
+  ws_storage::Preferences { welcome_shown: true, sidebar_width: Some(1), ..Default::default() }.save(&data.path().join("preferences.json")).unwrap();
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  draw_every_window(cx);
+  let handle = cx.windows()[0];
+  cx.dispatch_action(handle, ws_ui::ShowChangesPane);
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, _| {
+    let header = window.find("git-view-header").bounds();
+    let last = window.within("git-view-switch").find(2usize).bounds();
+    assert!(last.right() <= header.right(), "the last tab ends at {:?}, past the sidebar at {:?}", last.right(), header.right());
+  })
+  .unwrap();
+}

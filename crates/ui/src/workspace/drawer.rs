@@ -248,8 +248,8 @@ impl Workspace {
       .child(
         h_flex()
           .flex_none()
-          // As low as the band of the usage limits.
-          .h_8()
+          // As high as the row of tabs of the side panel, so that the tabs keep clear of the line above them.
+          .h_10()
           .px_2()
           .gap_1()
           .items_center()
