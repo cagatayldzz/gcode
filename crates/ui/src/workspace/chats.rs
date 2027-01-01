@@ -462,6 +462,14 @@ impl Workspace {
     let program = Start::login_shell(&assistant.program, &arguments);
     let launch = Launch { project: conversation.project.clone(), kind: ProcessKind::Agent };
     let (program, mut environment) = self.launch_parts(Some(program), &launch, cx);
+    // What the assistant's program needs to offer everything in a conversation. A value the user set for the project or for
+    // the app stays as it is, so that a feature can still be turned off.
+    let needed = ws_conversation::provider(&assistant.id).map_or(&[][..], |provider| provider.conversation_environment());
+    for (name, value) in needed {
+      if std::env::var_os(name).is_none() && !environment.iter().any(|(set, _)| set == name) {
+        environment.push((name.to_string(), value.to_string()));
+      }
+    }
     // A session is kept with the account that started it, so the conversation stays on that one.
     if let (Some(account), Some(commands)) = (&conversation.account, &assistant.account) {
       let agents = &self.settings.read(cx).preferences.agents;

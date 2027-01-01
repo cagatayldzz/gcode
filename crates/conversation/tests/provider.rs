@@ -297,3 +297,9 @@ fn an_app_server_is_given_the_allowed_tool_servers() {
   let given: serde_json::Value = serde_json::from_str(&arguments[1]).unwrap();
   assert_eq!(given, serde_json::json!({ "docs": { "http_headers": { "a": "b" }, "url": "https://example.invalid" } }));
 }
+
+#[test]
+fn only_the_stream_json_assistant_asks_for_its_artifact_tools() {
+  assert_eq!(provider("claude").unwrap().conversation_environment(), [("CLAUDE_CODE_ARTIFACT", "1")]);
+  assert!(provider("codex").unwrap().conversation_environment().is_empty());
+}

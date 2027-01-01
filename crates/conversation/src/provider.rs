@@ -187,6 +187,11 @@ pub trait Provider: Sync {
     Vec::new()
   }
 
+  /// The variables a conversation's process is given besides the user's own, as name and value.
+  fn conversation_environment(&self) -> &'static [(&'static str, &'static str)] {
+    &[]
+  }
+
   /// The file that describes a sign-in: that of the account kept in `folder`, or the program's own without one.
   fn sign_in_file(&self, folder: Option<PathBuf>, variable: &dyn Fn(&str) -> Option<OsString>) -> Option<PathBuf>;
 

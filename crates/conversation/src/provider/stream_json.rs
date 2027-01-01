@@ -231,6 +231,12 @@ impl Provider for StreamJson {
     arguments
   }
 
+  // The program leaves its tools for publishing and reading artifacts out of a session that another program drives, unless
+  // this variable asks for them.
+  fn conversation_environment(&self) -> &'static [(&'static str, &'static str)] {
+    &[("CLAUDE_CODE_ARTIFACT", "1")]
+  }
+
   fn sign_in_file(&self, folder: Option<PathBuf>, variable: &dyn Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
     // Without a folder of its own, this file is kept in the home folder itself.
     Some(account_folder(folder, variable, "CLAUDE_CONFIG_DIR", "")?.join(".claude.json"))
