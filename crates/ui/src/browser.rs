@@ -84,6 +84,8 @@ pub(crate) enum BrowserEvent {
   PopOut,
   /// The page is to move from its own window back into the app.
   PopIn,
+  /// A change asked for in a design is to go into the message being written.
+  Ask(String),
 }
 
 /// What the page tells about itself.
@@ -98,6 +100,8 @@ enum PageEvent {
   NewWindow(String),
   /// The page was pressed.
   Pressed,
+  /// A design asked for a change.
+  Ask(String),
 }
 
 /// One tab of the browser.
@@ -186,6 +190,7 @@ impl Browser {
             // The page has the keyboard now. Its shortcuts are offered to the focused element of the window first, so the focus
             // leaves any field: with none taking them, they reach the Edit menu and through it the page.
             PageEvent::Pressed => this.focus.focus(window, cx),
+            PageEvent::Ask(text) => cx.emit(BrowserEvent::Ask(text)),
           }
           cx.notify();
         });
@@ -496,33 +501,44 @@ impl Browser {
       .menu(tr("browserClearCookies"), Box::new(ClearBrowsingData))
   }
 
+  /// Whether the tab shows a design canvas, which has no address to type and no history.
+  pub(crate) fn is_design(&self) -> bool {
+    crate::design::root_of(&self.url).is_some()
+  }
+
   /// The row with the history buttons, the address and the tools.
   fn toolbar(&self, cx: &mut Context<Self>) -> Div {
     let button = |id: &'static str, icon: &'static str, label: &'static str| {
       // No tooltips here: one would open under the row, where the page covers it.
       Button::new(id).ghost().small().size_7().rounded_md().cursor_pointer().icon(Icon::empty().path(icon)).accessibility_label(label)
     };
+    // A canvas keeps only the tools that send what is on it to the conversation.
+    let design = self.is_design();
     h_flex()
       .flex_none()
       .h_10()
       .px_2()
       .gap_1()
       .items_center()
-      .child(
-        button("browser-back", "icons/arrow-up.svg", tr("commonBack"))
-          .icon(IconName::ArrowLeft)
-          .on_click(cx.listener(|this, _, window, cx| this.run(BACK, window, cx))),
-      )
-      .child(
-        button("browser-forward", "icons/arrow-up.svg", tr("browserForward"))
-          .icon(IconName::ArrowRight)
-          .on_click(cx.listener(|this, _, window, cx| this.run(FORWARD, window, cx))),
-      )
-      .child(
-        button("browser-reload", "icons/rotate-cw.svg", tr("browserReload"))
-          .on_click(cx.listener(|this, _, window, cx| this.run(RELOAD, window, cx))),
-      )
-      .child(div().flex_1().min_w_0().child(crate::components::soft_input(&self.address, cx).small()))
+      .when(design, |row| row.child(div().flex_1().min_w_0().truncate().px_1().child(tr("commonDesign"))))
+      .when(!design, |row| {
+        row
+          .child(
+            button("browser-back", "icons/arrow-up.svg", tr("commonBack"))
+              .icon(IconName::ArrowLeft)
+              .on_click(cx.listener(|this, _, window, cx| this.run(BACK, window, cx))),
+          )
+          .child(
+            button("browser-forward", "icons/arrow-up.svg", tr("browserForward"))
+              .icon(IconName::ArrowRight)
+              .on_click(cx.listener(|this, _, window, cx| this.run(FORWARD, window, cx))),
+          )
+          .child(
+            button("browser-reload", "icons/rotate-cw.svg", tr("browserReload"))
+              .on_click(cx.listener(|this, _, window, cx| this.run(RELOAD, window, cx))),
+          )
+          .child(div().flex_1().min_w_0().child(crate::components::soft_input(&self.address, cx).small()))
+      })
       .child(button("browser-annotate", "icons/pencil.svg", tr("browserMarkUpThePage")).selected(self.annotating).on_click(cx.listener(
         |this, _, window, cx| {
           this.annotating = !this.annotating;
@@ -752,7 +768,32 @@ mod native {
       let opened = events.clone();
       let color = gpui_kit::Rgba::from(background);
       let byte = |value: f32| (value * 255.).round() as u8;
-      let web = WebViewBuilder::new()
+      // A design is served by a scheme of its own, which no other view has. Its downloads go to the system's folder for them.
+      let design = crate::design::root_of(url);
+      let canvas = design.is_some();
+      let mut builder = WebViewBuilder::new();
+      if let Some(root) = design {
+        let asked = events.clone();
+        builder = builder.with_asynchronous_custom_protocol("design".into(), move |_, request, responder| {
+          let (root, asked) = (root.clone(), asked.clone());
+          // A design can be many megabytes, so it is not read or written on the interface thread.
+          std::thread::spawn(move || {
+            let query = request.uri().query().unwrap_or_default();
+            let answer = match crate::design::asked(query, request.body()) {
+              Some(text) => {
+                let _ = asked.unbounded_send(PageEvent::Ask(text));
+                crate::design::Answer { status: 200, mime: "text/plain", body: Vec::new() }
+              }
+              None => crate::design::respond(&root, request.uri().path(), query, request.body()),
+            };
+            let response = wry::http::Response::builder().status(answer.status).header("Content-Type", answer.mime);
+            if let Ok(response) = response.body(std::borrow::Cow::Owned(answer.body)) {
+              responder.respond(response);
+            }
+          });
+        });
+      }
+      let web = builder
         .with_url(url)
         // A tab an assistant opens off screen is laid out like a desktop window until it is given its place.
         .with_bounds(Rect { position: LogicalPosition::new(0., 0.).into(), size: LogicalSize::new(1280., 800.).into() })
@@ -779,7 +820,9 @@ mod native {
         .with_visible(false)
         .with_devtools(true)
         // Pages only: a link must not hand a file or another program's address to the system.
-        .with_navigation_handler(|url| url.starts_with("http://") || url.starts_with("https://") || url == "about:blank")
+        .with_navigation_handler(move |url| {
+          url.starts_with("http://") || url.starts_with("https://") || url == "about:blank" || (canvas && url.starts_with("design://"))
+        })
         .with_on_page_load_handler(move |event, url| {
           let _ = events.unbounded_send(match event {
             PageLoadEvent::Started => PageEvent::Loading,

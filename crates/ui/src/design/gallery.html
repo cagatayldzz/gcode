@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Design</title>
+  <style>
+    body {
+      margin: 0;
+      padding: 20px;
+      background: #1a1a1a;
+      color: #e8e8e8;
+      font: 13px -apple-system, system-ui, sans-serif;
+    }
+
+    form {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 20px;
+    }
+
+    input,
+    button,
+    a {
+      border: 1px solid #333;
+      border-radius: 10px;
+      background: #161616;
+      color: inherit;
+      font: inherit;
+    }
+
+    input {
+      flex: 1;
+      min-width: 0;
+      padding: 8px 10px;
+    }
+
+    button {
+      padding: 8px 14px;
+      cursor: pointer;
+    }
+
+    #list {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+      gap: 10px;
+    }
+
+    a {
+      padding: 14px;
+      text-decoration: none;
+    }
+
+    a:hover {
+      border-color: #4a90e2;
+    }
+
+    small {
+      display: block;
+      margin-top: 4px;
+      color: #999;
+    }
+  </style>
+</head>
+<body>
+  <form id="new">
+    <input id="name">
+    <button id="create"></button>
+  </form>
+  <div id="list"></div>
+  <p id="status"></p>
+  <script type="application/json" id="data">{data}</script>
+  <script>{script}</script>
+</body>
+</html>

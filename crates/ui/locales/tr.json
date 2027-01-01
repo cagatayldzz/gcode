@@ -3279,5 +3279,12 @@
   "feedChatStopped": "Sohbet yarıda kaldı",
   "feedConversationGone": "Bu sohbet artık bu pencerede yok.",
   "feedNotSaved": "Bildirim merkezi kaydedilemedi: {error}",
-  "feedSettingHint": "Proje seçicinin yanında, değişen issue ve pull request'lerin ve biten sohbetlerin kısa kaydını gösteren bir düğme."
+  "feedSettingHint": "Proje seçicinin yanında, değişen issue ve pull request'lerin ve biten sohbetlerin kısa kaydını gösteren bir düğme.",
+  "commonDesign": "Tasarım",
+  "sideViewsDesignCanvas": "Projenin tasarım kareleri",
+  "designEmpty": "Henüz tasarım yok.",
+  "designName": "Yeni tasarımın adı",
+  "designNew": "Yeni tasarım",
+  "designNeedsName": "Tasarıma bir ad verin.",
+  "designExists": "Bu adda bir tasarım var."
 }

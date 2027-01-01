@@ -3279,5 +3279,12 @@
   "feedChatStopped": "Conversation interrupted",
   "feedConversationGone": "That conversation is not in this window any more.",
   "feedNotSaved": "Could not save the notification center: {error}",
-  "feedSettingHint": "A button beside the project switcher with a short log of changed issues and pull requests, and of finished conversations."
+  "feedSettingHint": "A button beside the project switcher with a short log of changed issues and pull requests, and of finished conversations.",
+  "commonDesign": "Design",
+  "sideViewsDesignCanvas": "The designs of the project",
+  "designEmpty": "No designs yet.",
+  "designName": "Name of the new design",
+  "designNew": "New design",
+  "designNeedsName": "Give the design a name.",
+  "designExists": "A design with that name exists."
 }
