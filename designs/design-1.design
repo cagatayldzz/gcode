@@ -1,0 +1,12 @@
+{
+  "format": 1,
+  "title": "design-1",
+  "pages": [
+    {
+      "id": "page-1",
+      "name": "Page 1"
+    }
+  ],
+  "notes": [],
+  "boards": []
+}
