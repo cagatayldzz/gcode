@@ -196,6 +196,7 @@ mod remote_terminals;
 mod rename;
 pub(crate) use remote_terminals::shell_id;
 mod beside;
+mod design_pane;
 mod render_git;
 mod render_history;
 mod render_menus;

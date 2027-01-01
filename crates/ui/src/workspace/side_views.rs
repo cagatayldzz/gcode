@@ -8,17 +8,20 @@ use super::side_panel::SideOwner;
 use super::*;
 use crate::components::KeyboardStop as _;
 use crate::components::{surface_column, Surface};
+use crate::design_view::{DesignEvent, DesignView};
 use crate::explorer;
 use crate::menu::MenuOnRightClick as _;
 use crate::quick_open::{FileChosen, QuickOpen};
 use crate::side_diff::{CommitAsk, ShowPicture, SideDiff};
 use crate::strings::{tr, trf, trn};
+use std::collections::hash_map::Entry;
 
 /// Which of the panel's own views was chosen. A shell or a page chosen after it takes its place on screen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum SideView {
   Diff,
   Code,
+  Design,
 }
 
 /// The code view of one project: its folder tree in the panel, and a read-only editor beside it for the files chosen there, so
@@ -45,6 +48,8 @@ pub(super) struct SideViews {
   /// Each diff view, with the subscriptions that carry its requests to the workspace.
   diffs: HashMap<ViewKey, (Entity<SideDiff>, [Subscription; 3])>,
   code: HashMap<ViewKey, CodeView>,
+  /// Each design canvas, with what carries its requests to the workspace.
+  designs: HashMap<ViewKey, (Entity<DesignView>, Subscription)>,
 }
 
 impl SideViews {
@@ -53,6 +58,7 @@ impl SideViews {
     match view {
       SideView::Diff => self.diffs.contains_key(key),
       SideView::Code => self.code.contains_key(key),
+      SideView::Design => self.designs.contains_key(key),
     }
   }
 
@@ -60,12 +66,14 @@ impl SideViews {
   pub(super) fn forget(&mut self, root: &Path) {
     self.diffs.retain(|(_, project), _| project != root);
     self.code.retain(|(_, project), _| project != root);
+    self.designs.retain(|(_, project), _| project != root);
   }
 
   /// Releases the views of a panel that is gone.
   pub(super) fn drop_owner(&mut self, owner: &SideOwner) {
     self.diffs.retain(|(other, _), _| other != owner);
     self.code.retain(|(other, _), _| other != owner);
+    self.designs.retain(|(other, _), _| other != owner);
   }
 
   /// Hands the views of one panel to another name. What listens to them finds them by the panel on screen.
@@ -80,6 +88,12 @@ impl SideViews {
     for key in code {
       if let Some(view) = self.code.remove(&key) {
         self.code.insert((to.clone(), key.1), view);
+      }
+    }
+    let designs: Vec<ViewKey> = self.designs.keys().filter(|(owner, _)| owner == from).cloned().collect();
+    for key in designs {
+      if let Some(view) = self.designs.remove(&key) {
+        self.designs.insert((to.clone(), key.1), view);
       }
     }
   }
@@ -138,8 +152,11 @@ impl Workspace {
       Some(Beside::View(view)) => Some(view),
       _ => None,
     };
-    if self.side_main_view(cx).filter(|_| !covered).or(beside)? == SideView::Diff {
-      return self.side_diff_column(cx);
+    match self.side_main_view(cx).filter(|_| !covered).or(beside)? {
+      SideView::Diff => return self.side_diff_column(cx),
+      // The canvas has no files beside it.
+      SideView::Design => return None,
+      SideView::Code => {}
     }
     let code = self.side_views.code.get(&self.view_key(cx)?)?;
     if !code.editor.read(cx).has_tabs() {
@@ -245,6 +262,18 @@ impl Workspace {
     self.select_side_view(SideView::Code, window, cx);
   }
 
+  /// Brings the design canvas of the project in view into the panel.
+  pub(super) fn open_side_design(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    let Some(root) = self.side_root(window, cx) else { return };
+    let Some(key) = self.view_key(cx) else { return };
+    if let Entry::Vacant(place) = self.side_views.designs.entry(key) {
+      let design = cx.new(|cx| DesignView::new(root, window, cx));
+      let heard = cx.subscribe_in(&design, window, |this, design, event: &DesignEvent, window, cx| this.design_heard(design, event, window, cx));
+      place.insert((design, heard));
+    }
+    self.select_side_view(SideView::Design, window, cx);
+  }
+
   /// The project the panel's views belong to, once the panel is open; says why when there is none.
   fn side_root(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<PathBuf> {
     let Some(root) = self.surface_project(cx) else {
@@ -273,6 +302,12 @@ impl Workspace {
         if let Some((finder, _)) = self.side_views.code.get(&key).and_then(|code| code.finder.as_ref()) {
           let finder = finder.clone();
           window.defer(cx, move |window, cx| finder.update(cx, |finder, cx| finder.focus(window, cx)));
+        }
+      }
+      // The canvas takes the keyboard, so that its keys work at once.
+      SideView::Design => {
+        if let Some((design, _)) = self.side_views.designs.get(&key) {
+          design.read(cx).focus_handle(cx).focus(window, cx);
         }
       }
     }
@@ -400,13 +435,13 @@ impl Workspace {
     match view {
       SideView::Diff => drop(self.side_views.diffs.remove(key)),
       SideView::Code => drop(self.side_views.code.remove(key)),
+      SideView::Design => drop(self.side_views.designs.remove(key)),
     }
     // Opened again, it starts in the panel.
     if let Some(side) = self.side_panels.get_mut(&key.0).filter(|side| side.beside == Some(Beside::View(view))) {
       side.beside = None;
     }
-    let other = if view == SideView::Diff { SideView::Code } else { SideView::Diff };
-    let next = self.side_views.has(key, other).then_some(other);
+    let next = [SideView::Code, SideView::Diff, SideView::Design].into_iter().find(|other| *other != view && self.side_views.has(key, *other));
     if let Some(side) = self.side_panels.get_mut(&key.0).filter(|side| side.view == Some(view)) {
       side.view = next;
     }
@@ -422,6 +457,7 @@ impl Workspace {
     [
       (SideView::Diff, "side-diff", "icons/file-diff.svg", tr("commonDiff"), "side-diff-close"),
       (SideView::Code, "side-code", "icons/code-xml.svg", tr("commonCode"), "side-code-close"),
+      (SideView::Design, "side-design", "icons/palette.svg", tr("commonDesign"), "side-design-close"),
     ]
     .into_iter()
     .filter(|(view, ..)| self.side_views.has(&key, *view) && beside != Some(Beside::View(*view)))
@@ -456,6 +492,7 @@ impl Workspace {
     match view {
       SideView::Diff => self.side_views.diffs.get(&key).map(|(diff, _)| diff.clone().into_any_element()),
       SideView::Code => self.side_views.code.get(&key).map(|code| self.render_side_code(key.1.clone(), code, cx)),
+      SideView::Design => self.side_views.designs.get(&key).map(|(design, _)| design.clone().into_any_element()),
     }
   }
 
@@ -589,6 +626,7 @@ impl Workspace {
   /// What the empty panel offers, beside a running conversation or a new one.
   pub(super) fn side_picker(&self, cx: &mut Context<Self>) -> AnyElement {
     let (terminal, browser, diff, code) = (cx.entity(), cx.entity(), cx.entity(), cx.entity());
+    let design = cx.entity();
     let surfaces = vec![
       Surface {
         id: "side-surface-terminal",
@@ -624,6 +662,13 @@ impl Workspace {
         about: tr("sideViewsReadFiles"),
         icon: "icons/code-xml.svg",
         open: Box::new(move |window, cx| code.update(cx, |this, cx| this.open_side_code(window, cx))),
+      },
+      Surface {
+        id: "side-surface-design",
+        title: tr("commonDesign"),
+        about: tr("sideViewsDesignCanvas"),
+        icon: "icons/palette.svg",
+        open: Box::new(move |window, cx| design.update(cx, |this, cx| this.open_side_design(window, cx))),
       },
     ];
     surface_column(surfaces, cx).into_any_element()

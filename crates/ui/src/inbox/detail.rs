@@ -1,9 +1,9 @@
-//! The right side of the inbox: the chosen issue or pull request, with what was said under it and, for a pull request, its changes
+//! The page of one item of the inbox: the chosen issue or pull request, with what was said under it and, for a pull request, its changes
 //! and checks.
 
 use super::{
   data::{self, Entry, Talk},
-  list::{ago, label_chip, state_mark},
+  list::{ago, label_chip, state_mark, state_words},
   InboxEvent, InboxPage,
 };
 use crate::{
@@ -17,7 +17,6 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
   component::{
     button::{Button, ButtonVariants as _},
-    empty::{Empty, EmptyDescription, EmptyHeader},
     h_flex,
     input::Textarea,
     notification::Notification,
@@ -105,6 +104,17 @@ impl InboxPage {
     self.selected = Some(entry);
     self.detail = Detail::default();
     self.load_talk(cx);
+    cx.notify();
+  }
+
+  /// Goes back to the table. What was written under the item waits for the return to it.
+  fn close_item(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    if let Some(left) = self.selected.take() {
+      self.drafts.insert(left.key.clone(), self.comment.read(cx).value().to_string());
+    }
+    self.comment.update(cx, |comment, cx| comment.set_value("", window, cx));
+    // Requests still on their way for the item are dropped with what was read about it.
+    self.detail = Detail::default();
     cx.notify();
   }
 
@@ -196,10 +206,10 @@ impl InboxPage {
     cx.notify();
   }
 
-  /// The chosen item, or a line that says to choose one.
+  /// The chosen item; nothing while there is none.
   pub(super) fn render_detail(&mut self, cx: &mut Context<Self>) -> AnyElement {
     let Some(entry) = self.selected.clone() else {
-      return Empty::new().size_full().child(EmptyHeader::new().description(EmptyDescription::new().child(tr("inboxSelectItem")))).into_any_element();
+      return div().into_any_element();
     };
     let pull = entry.issue.pull.is_some();
     let part = if pull { self.detail.part } else { Part::Summary };
@@ -224,6 +234,17 @@ impl InboxPage {
       .size_full()
       .min_w_0()
       .min_h_0()
+      .child(
+        div().flex_none().px_2().pt_2().child(
+          Button::new("inbox-back")
+            .ghost()
+            .small()
+            .cursor_pointer()
+            .icon(Icon::new(gpui_kit::component::IconName::ArrowLeft))
+            .label(tr("commonBack"))
+            .on_click(cx.listener(|this, _, window, cx| this.close_item(window, cx))),
+        ),
+      )
       .child(self.render_heading(&entry, cx))
       .children(tabs.map(|tabs| div().flex_none().px_4().child(tabs)))
       .child(div().flex_1().min_h_0().w_full().border_t_1().border_color(colors(cx).border).child(body))
@@ -236,12 +257,7 @@ impl InboxPage {
     let issue = &entry.issue;
     let provider = entry.source.provider();
     let (mark, color) = state_mark(entry, cx);
-    let state = match ItemState::of(issue) {
-      ItemState::Open => tr("commonOpen"),
-      ItemState::Draft => tr("viewDraft"),
-      ItemState::Closed => tr("viewClosed"),
-      ItemState::Merged => tr("viewMerged"),
-    };
+    let state = state_words(ItemState::of(issue));
     let kind = if issue.pull.is_some() { tr("inboxPullRequest") } else { tr("inboxIssue") };
     let assignees = if issue.assignees.is_empty() { tr("inboxUnassigned").to_string() } else { issue.assignees.join(", ") };
     let branches = issue.pull.as_ref().map(|pull| format!("{} ← {}", pull.target, pull.source));

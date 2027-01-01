@@ -88,18 +88,6 @@ impl Workspace {
     }
   }
 
-  /// Shows the design canvas of the project in view in the panel at the right.
-  pub(super) fn open_side_design(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-    let Some(root) = self.surface_project(cx) else {
-      window.push_notification(Notification::info(tr("sideViewsChooseProject")), cx);
-      return;
-    };
-    // Without a panel the canvas has nowhere to go: its address means nothing to the system's browser.
-    if self.open_side(cx) {
-      self.open_browser(crate::design::url_of(&root), window, cx);
-    }
-  }
-
   /// Opens another tab of the browser on `url`, in one of its places, beside whatever is open there.
   fn new_browser_tab(&mut self, url: String, place: BrowserPlace, window: &mut Window, cx: &mut Context<Self>) {
     let placed = match place {
@@ -133,7 +121,6 @@ impl Workspace {
       BrowserEvent::Attach(path, note) => this.attach_to_message(path.clone(), note.clone(), window, cx),
       BrowserEvent::PopOut => this.pop_out(browser.entity_id(), window, cx).detach(),
       BrowserEvent::PopIn => this.pop_in(browser.entity_id(), window, cx),
-      BrowserEvent::Ask(text) => this.add_to_open_message(text, window, cx),
     });
     let id = browser.entity_id();
     self.browsers.push(BrowserTab { view: browser, place, home: place, owner, _heard: heard, before: self.open_shells() });
@@ -331,8 +318,7 @@ impl Workspace {
           this.close_browser(id, cx);
         }),
       );
-    let icon = if tab.view.read(cx).is_design() { "icons/palette.svg" } else { "icons/globe.svg" };
-    let row = surface_tab(("browser-tab", id), icon, tab.view.read(cx).title(), active, close, cx)
+    let row = surface_tab(("browser-tab", id), "icons/globe.svg", tab.view.read(cx).title(), active, close, cx)
       .on_click(cx.listener(move |this, _, _, cx| this.select_browser(id, place, cx)));
     // Only the panel at the right has a second one to move to.
     match place {

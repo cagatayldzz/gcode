@@ -173,6 +173,16 @@ pub fn run() {
     for bound in keymap {
       install(bound, cx);
     }
+    // The keys of the design canvas, which only work while it has the keyboard.
+    let canvas = Some("DesignCanvas");
+    cx.bind_keys([
+      KeyBinding::new("secondary-z", ws_ui::DesignUndo, canvas),
+      KeyBinding::new("secondary-shift-z", ws_ui::DesignRedo, canvas),
+      KeyBinding::new("secondary-d", ws_ui::DesignDuplicate, canvas),
+      KeyBinding::new("backspace", ws_ui::DesignDelete, canvas),
+      KeyBinding::new("delete", ws_ui::DesignDelete, canvas),
+      KeyBinding::new("escape", ws_ui::DesignEscape, canvas),
+    ]);
     // Control+J is a line feed in a shell, so showing and hiding the terminal has the usual second key that works inside it.
     #[cfg(not(target_os = "macos"))]
     cx.bind_keys([KeyBinding::new("ctrl-`", ws_ui::ToggleTerminal, None)]);

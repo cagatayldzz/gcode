@@ -22,6 +22,7 @@ doctest = false
 [dependencies]
 ws-activity.workspace = true
 ws-browser-tools.workspace = true
+ws-design.workspace = true
 jiff.workspace = true
 ws-simulations.workspace = true
 ws-product.workspace = true

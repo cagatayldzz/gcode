@@ -11805,6 +11805,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "ws-design"
+version = "0.1.0"
+dependencies = [
+ "image",
+ "resvg",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "ws-desktop"
 version = "0.1.0"
 dependencies = [
@@ -12101,6 +12111,7 @@ dependencies = [
  "ws-commitgen",
  "ws-conversation",
  "ws-debugger",
+ "ws-design",
  "ws-devices",
  "ws-extensions",
  "ws-git",

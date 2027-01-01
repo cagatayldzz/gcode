@@ -83,7 +83,9 @@ impl Workspace {
       .filter(|tab| tab.place == BrowserPlace::Side && tab.owner == owner)
       .map(|tab| tab.view.entity_id())
       .find(|id| beside != Some(Beside::Page(*id)));
-    let view = [SideView::Code, SideView::Diff].into_iter().find(|view| beside != Some(Beside::View(*view)) && self.has_side_view(*view, cx));
+    let view = [SideView::Code, SideView::Diff, SideView::Design]
+      .into_iter()
+      .find(|view| beside != Some(Beside::View(*view)) && self.has_side_view(*view, cx));
     if let Some(side) = self.side_mut(cx) {
       (side.shell, side.browser, side.view) = match (shell, page, view) {
         (Some(shell), ..) => (Some(shell), None, None),
@@ -137,6 +139,7 @@ impl Workspace {
         let (icon, title) = match view {
           SideView::Diff => ("icons/file-diff.svg", tr("commonDiff")),
           SideView::Code => ("icons/code-xml.svg", tr("commonCode")),
+          SideView::Design => ("icons/palette.svg", tr("commonDesign")),
         };
         (icon, title.into(), self.render_side_view_of(view, cx)?)
       }
