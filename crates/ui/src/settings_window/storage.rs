@@ -50,6 +50,9 @@ const ATTACHMENT_AGE: Duration = Duration::from_secs(24 * 60 * 60);
 const LOG_AGES: [(u64, &str, &str); 3] =
   [(1, "storage-logs-1", "storageOneDay"), (7, "storage-logs-7", "storageSevenDays"), (30, "storage-logs-30", "storageThirtyDays")];
 
+/// The ids of the buttons that choose the age of the design versions, in the order of [`LOG_AGES`].
+const DESIGN_AGE_IDS: [&str; LOG_AGES.len()] = ["storage-designs-1", "storage-designs-7", "storage-designs-30"];
+
 /// The time that `days` days take.
 fn days_old(days: u64) -> Duration {
   Duration::from_secs(days * 24 * 60 * 60)
@@ -66,6 +69,8 @@ enum Item {
   Leftover(Leftover),
   /// The agents' session logs that are older than this many days. It loses something, so it is not among [`Item::ALL`].
   SessionLogs(u64),
+  /// The versions of designs kept longer ago than this many days. Like the logs, it is not among [`Item::ALL`].
+  DesignVersions(u64),
 }
 
 impl Item {
@@ -89,6 +94,7 @@ impl Item {
         ("storage-clean-crashes", "storageCrashReports", "storageCrashReportsHint", "icons/triangle-alert.svg")
       }
       Self::SessionLogs(_) => ("storage-clean-logs", "storageSessionLogs", "storageSessionLogsHint", "icons/shield.svg"),
+      Self::DesignVersions(_) => ("storage-clean-designs", "storageDesignVersions", "storageDesignVersionsHint", "icons/palette.svg"),
     }
   }
 
@@ -103,6 +109,7 @@ impl Item {
       }),
       Self::Leftover(kind) => kind.find(data),
       Self::SessionLogs(days) => ws_storage::old_session_logs(data, days_old(days)),
+      Self::DesignVersions(days) => ws_storage::old_design_versions(data, days_old(days)),
     };
     paths.iter().map(|path| size_of(path)).sum()
   }
@@ -114,6 +121,7 @@ impl Item {
       Self::Attachments => ws_storage::remove_old_attachments(data, ATTACHMENT_AGE, saved_in(data)).map(drop),
       Self::Leftover(kind) => kind.remove(data),
       Self::SessionLogs(days) => ws_storage::remove_session_logs(data, days_old(days)),
+      Self::DesignVersions(days) => ws_storage::remove_design_versions(data, days_old(days)),
     }
   }
 }
@@ -132,6 +140,8 @@ struct Sizes {
   parts: [u64; PARTS.len()],
   /// The session logs older than each of [`LOG_AGES`].
   logs: [u64; LOG_AGES.len()],
+  /// The design versions older than each of [`LOG_AGES`].
+  designs: [u64; LOG_AGES.len()],
 }
 
 impl Sizes {
@@ -142,6 +152,7 @@ impl Sizes {
       total: size_of(&data),
       parts: PARTS.map(|(folder, ..)| size_of(&data.join(folder))),
       logs: LOG_AGES.map(|(days, ..)| Item::SessionLogs(days).size(&data)),
+      designs: LOG_AGES.map(|(days, ..)| Item::DesignVersions(days).size(&data)),
     }
   }
 }
@@ -180,6 +191,8 @@ pub(super) struct StoragePage {
   cleaning: bool,
   /// Which of [`LOG_AGES`] is chosen.
   log_age: usize,
+  /// Which of [`LOG_AGES`] is chosen for the design versions.
+  design_age: usize,
   /// The running measurement or cleaning.
   job: Option<Task<()>>,
 }
@@ -188,7 +201,7 @@ impl StoragePage {
   /// Shows the last measurement and measures the data folder again off the interface thread.
   pub(super) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
     let LastSizes { sizes, items } = cx.try_global::<LastSizes>().copied().unwrap_or_default();
-    let mut page = Self { sizes, items, cleaning: false, log_age: 1, job: None };
+    let mut page = Self { sizes, items, cleaning: false, log_age: 1, design_age: 1, job: None };
     page.run(Vec::new(), window, cx);
     page
   }
@@ -247,6 +260,7 @@ impl StoragePage {
     // Session logs are the one thing that is missed afterwards, so their question says what goes with them.
     let names = SharedString::from(match items.as_slice() {
       [Item::SessionLogs(_)] => tr("storageSessionLogsWarning").to_string(),
+      [Item::DesignVersions(_)] => tr("storageDesignVersionsWarning").to_string(),
       items => items.iter().map(|item| tr(item.look().1)).collect::<Vec<_>>().join(", "),
     });
     let page = cx.entity();
@@ -416,6 +430,36 @@ impl StoragePage {
   }
 }
 
+// The part about the versions of designs.
+impl StoragePage {
+  /// The earlier versions of designs with the age to remove them from.
+  fn design_versions(&self, sizes: Sizes, cx: &mut Context<Self>) -> Div {
+    let palette = colors(cx);
+    let (days, size) = (LOG_AGES[self.design_age].0, sizes.designs[self.design_age]);
+    let item = Item::DesignVersions(days);
+    let (id, title, hint, mark) = item.look();
+    let control = if size == 0 {
+      div().text_color(palette.text_secondary).child(tr("storageNothingToClean")).into_any_element()
+    } else {
+      Button::new(id)
+        .small()
+        .outline()
+        .label(trf("storageClean", &[&size_label(size)]))
+        .disabled(self.cleaning)
+        .on_click(cx.listener(move |this, _, window, cx| this.confirm(vec![item], size, window, cx)))
+        .into_any_element()
+    };
+    let ages = h_flex().gap_1().children(LOG_AGES.iter().zip(DESIGN_AGE_IDS).enumerate().map(|(choice, (&(_, _, label), id))| {
+      Button::new(id).small().outline().label(tr(label)).selected(choice == self.design_age).on_click(cx.listener(move |this, _, _, cx| {
+        this.design_age = choice;
+        cx.notify();
+      }))
+    }));
+    let rows = vec![row(mark, tr(title), tr(hint), control, cx), row("icons/clock.svg", tr("storageLogsAge"), tr("storageDesignAgeHint"), ages, cx)];
+    v_flex().gap_2().child(section_title(tr("storageDesignVersions"))).child(card(&palette, rows))
+  }
+}
+
 impl Render for StoragePage {
   /// What the app takes and what of that can go.
   fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -423,6 +467,7 @@ impl Render for StoragePage {
     let overview = self.overview(sizes, cx);
     let cleanup = self.cleanup(cx);
     let logs = self.session_logs(sizes, cx);
-    v_flex().w_full().gap_8().child(overview).child(cleanup).child(logs)
+    let designs = self.design_versions(sizes, cx);
+    v_flex().w_full().gap_8().child(overview).child(cleanup).child(logs).child(designs)
   }
 }

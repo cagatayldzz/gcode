@@ -89,6 +89,7 @@ and you can enter the secrets again.
 | `feed.json` | no | a history of this machine |
 | `activity.log` | no | a log of this machine |
 | `secret-files/` | no | private copies that are made again from the credential store |
+| `design-history/` | no | earlier versions of designs, kept on this machine |
 | `restore-points/` | no | copies made by a restore of this machine |
 | `backups/` | no | the backups themselves |
 | `backup_state.json` | no | when the last backup was made; never a password |

@@ -22,10 +22,20 @@ use std::{
   sync::Arc,
   time::{Duration, SystemTime},
 };
-use ws_design::{frame, render::Renderer, Document, Frame, Target};
+use ws_design::{
+  branches::{self, Merge, Side},
+  frame,
+  render::Renderer,
+  Assets, Document, Frame, Target,
+};
+use ws_storage::{DesignChange, DesignHistory, DesignVersion};
 
 /// The bar of tools, the bar of the selection and the menus.
 mod bars;
+/// The branches of the design: making, switching, merging and removing them.
+mod branching;
+/// The earlier versions of the design, and saving its pictures.
+mod files;
 /// What the mouse does on the canvas.
 mod pointer;
 
@@ -127,7 +137,16 @@ pub struct DesignView {
   writing: Option<Writing>,
   undo: Vec<Value>,
   redo: Vec<Value>,
-  renderer: Option<Arc<Renderer>>,
+  /// The renderer, with the assets it was made from.
+  renderer: Option<(Arc<Assets>, Arc<Renderer>)>,
+  /// The earlier versions of designs.
+  history: DesignHistory,
+  /// The version being kept; each waits for the one before, so they are written in order.
+  recording: Option<Task<()>>,
+  /// Why the last version could not be kept.
+  history_error: Option<SharedString>,
+  /// What the change that waits to be written was made by.
+  change: DesignChange,
   pictures: HashMap<String, Drawn>,
   /// The drawing that runs; boards are drawn one after another.
   drawing: Option<Task<()>>,
@@ -184,8 +203,14 @@ impl DesignView {
     });
     // A canvas that is closed writes what it still holds.
     cx.on_release(|this, _| {
-      if let (true, Some(document), Some(file)) = (this.unsaved, &this.document, &this.file) {
-        let _ = document.save(file);
+      if let (Some(document), Some(file)) = (&this.document, &this.file) {
+        if this.unsaved {
+          let _ = document.save(file);
+        }
+        // The task that keeps versions ends with the canvas, so the last state is kept here; one already kept adds nothing.
+        if let Err(error) = files::keep(&this.history, file, document, this.change) {
+          ws_activity::error("design", || format!("a version was not kept: {error}"));
+        }
       }
     })
     .detach();
@@ -207,6 +232,10 @@ impl DesignView {
       undo: Vec::new(),
       redo: Vec::new(),
       renderer: None,
+      history: DesignHistory::new(&ws_storage::data_dir()),
+      recording: None,
+      history_error: None,
+      change: DesignChange::Hand,
       pictures: HashMap::new(),
       drawing: None,
       saving: None,
@@ -236,9 +265,11 @@ impl DesignView {
       self.files = files;
       cx.notify();
     }
-    let gone = self.file.as_ref().is_some_and(|file| !self.files.contains(file));
+    // A branch that was merged or removed elsewhere gives way to its main version.
+    let main = self.file.as_deref().map(branches::main_of);
+    let gone = self.file.as_ref().zip(main.as_ref()).is_some_and(|(file, main)| !self.files.contains(main) || (file != main && !file.exists()));
     if self.file.is_none() || gone {
-      if let Some(first) = self.files.first().cloned() {
+      if let Some(first) = main.filter(|main| self.files.contains(main)).or_else(|| self.files.first().cloned()) {
         self.open(first, window, cx);
       }
     } else if modified != self.modified && !self.unsaved && self.drag.is_none() {
@@ -248,8 +279,9 @@ impl DesignView {
 
   /// Puts another design on screen.
   pub fn open(&mut self, file: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-    self.flush();
+    self.flush(cx);
     self.file = Some(file);
+    self.history_error = None;
     self.page = String::new();
     self.fitted = false;
     // Nothing of the design before belongs to this one.
@@ -269,7 +301,19 @@ impl DesignView {
   fn reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     let Some(file) = self.file.clone() else { return };
     self.modified = std::fs::metadata(&file).ok().and_then(|data| data.modified().ok());
-    match Document::load(&file) {
+    let loaded = Document::load(&file).and_then(|mut document| {
+      // Pictures named as files are taken into the design, and assets a rewrite dropped are put back.
+      let mut write = document.embed(&file);
+      if let Some(old) = &self.document {
+        write |= document.keep_assets(&old.assets);
+      }
+      if write {
+        document.save(&file)?;
+        self.modified = std::fs::metadata(&file).ok().and_then(|data| data.modified().ok());
+      }
+      Ok(document)
+    });
+    match loaded {
       // Our own write, seen late: nothing is different, and a text being written stays open.
       Ok(document) if self.document.as_ref() == Some(&document) => return,
       Ok(document) => {
@@ -285,6 +329,7 @@ impl DesignView {
         self.selection = self.selection.take().filter(|target| document.get(target).is_some());
         self.document = Some(document);
         self.error = None;
+        self.record(DesignChange::File, cx);
       }
       Err(error) => {
         self.error = Some(error.into());
@@ -331,7 +376,7 @@ impl DesignView {
     self.saving = Some(cx.spawn(async move |this, cx| {
       cx.background_executor().timer(SAVE_AFTER).await;
       let _ = this.update(cx, |this, cx| {
-        this.flush();
+        this.flush(cx);
         cx.notify();
       });
     }));
@@ -340,14 +385,18 @@ impl DesignView {
   }
 
   /// Writes the change that waits, if one does.
-  fn flush(&mut self) {
+  fn flush(&mut self, cx: &mut Context<Self>) {
     if !std::mem::take(&mut self.unsaved) {
       return;
     }
     let (Some(document), Some(file)) = (&self.document, &self.file) else { return };
-    // A design is small text: writing it takes no time that could be seen, and the order of the writes stays right.
+    // Even with its pictures a design is written in a few milliseconds, and the order of the writes stays right.
     match document.save(file) {
-      Ok(()) => self.modified = std::fs::metadata(file).ok().and_then(|data| data.modified().ok()),
+      Ok(()) => {
+        self.modified = std::fs::metadata(file).ok().and_then(|data| data.modified().ok());
+        let change = std::mem::replace(&mut self.change, DesignChange::Hand);
+        self.record(change, cx);
+      }
       Err(error) => self.error = Some(error.into()),
     }
   }
@@ -510,35 +559,45 @@ impl DesignView {
     let look: String = copy.to_string().chars().take(400).collect();
     let message = trf("designAskMessage", &[&shown, &place, &look, &words]);
     // The file the assistant reads has every change made here.
-    self.flush();
+    self.flush(cx);
     cx.emit(DesignEvent::Ask(message));
     self.ask.update(cx, |ask, cx| ask.set_value("", window, cx));
   }
 
   /// Asks for a window of its own, which reads the file: what waits is written first.
   fn enlarge(&mut self, cx: &mut Context<Self>) {
-    self.flush();
+    self.flush(cx);
     cx.emit(DesignEvent::Enlarge);
   }
 
   /// Saves the selected board, or the board of the selected node, as a picture where the user says.
   fn export(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-    let (Some(document), Some(renderer), Some(file)) = (&self.document, self.renderer.clone(), &self.file) else { return };
+    let (Some(document), Some(file)) = (&self.document, &self.file) else { return };
+    let (renderer, assets) = (self.renderer_for(&document.assets), document.assets.clone());
+    let design = file.clone();
     let chosen = self.selection.as_ref().and_then(|target| document.board(&target.board));
     let Some(board) = chosen.or_else(|| document.boards().iter().find(|board| board["page"] == self.page.as_str())).cloned() else { return };
     let name = format!("{}-{}.png", file.file_stem().and_then(|stem| stem.to_str()).unwrap_or("design"), board["id"].as_str().unwrap_or("board"));
-    let downloads = std::env::var_os("HOME").map(PathBuf::from).map(|home| home.join("Downloads")).unwrap_or_else(|| self.root.clone());
+    let downloads = self.downloads();
     let picked = cx.prompt_for_new_path(&downloads, Some(&name));
     cx.spawn_in(window, async move |this, cx| {
       let Ok(Ok(Some(to))) = picked.await else { return };
       let shown = to.display().to_string();
-      let done = cx.background_executor().spawn(async move { renderer.export(&board, &to) }).await;
+      let done = cx
+        .background_executor()
+        .spawn(async move { renderer.unwrap_or_else(|| Arc::new(Renderer::new(&design, &assets))).export(&board, &to) })
+        .await;
       let _ = this.update_in(cx, |_, window, cx| match done {
         Ok(()) => window.push_notification(Notification::info(trf("designSavedPicture", &[&shown])), cx),
         Err(error) => window.push_notification(crate::failure(error), cx),
       });
     })
     .detach();
+  }
+
+  /// The renderer at hand, if it was made from these assets.
+  fn renderer_for(&self, assets: &Arc<Assets>) -> Option<Arc<Renderer>> {
+    self.renderer.as_ref().filter(|(made, _)| Arc::ptr_eq(made, assets)).map(|(_, renderer)| renderer.clone())
   }
 
   /// The boards of the page on screen.
@@ -627,6 +686,7 @@ impl DesignView {
     }
     let area = self.area.get().size;
     let sharpness = f64::from(window.scale_factor()) * self.camera.zoom;
+    let Some(assets) = self.document.as_ref().map(|document| document.assets.clone()) else { return };
     let next = self.boards().find_map(|board| {
       let own = frame(board);
       let seen = self.on_screen(own);
@@ -638,6 +698,8 @@ impl DesignView {
       let scale = (sharpness * 4.).ceil() / 4.;
       let scale = scale.clamp(0.25, (LARGEST_DRAWING / own.w.max(own.h).max(1.)).max(0.25));
       let mut hasher = DefaultHasher::new();
+      // Other assets may draw the same board differently.
+      Arc::as_ptr(&assets).hash(&mut hasher);
       // Where the board lies on the canvas does not change its picture.
       for (key, value) in board.as_object().into_iter().flatten() {
         if !matches!(key.as_str(), "x" | "y" | "title") {
@@ -650,13 +712,13 @@ impl DesignView {
     });
     let Some((id, board, scale, key)) = next else { return };
     let Some(file) = self.file.clone() else { return };
-    let renderer = self.renderer.clone();
+    let renderer = self.renderer_for(&assets);
     self.drawing = Some(cx.spawn_in(window, async move |this, cx| {
       let (renderer, picture) = cx
         .background_executor()
         .spawn(async move {
           // Reading the fonts takes a moment, so it is done here, once for a design.
-          let renderer = renderer.unwrap_or_else(|| Arc::new(Renderer::new(&file)));
+          let renderer = renderer.unwrap_or_else(|| Arc::new(Renderer::new(&file, &assets)));
           let picture = renderer.draw(&board, scale).and_then(|mut picture| {
             // The interface wants blue first.
             for pixel in picture.rgba.as_chunks_mut::<4>().0 {
@@ -665,7 +727,7 @@ impl DesignView {
             let buffer = image::RgbaImage::from_raw(picture.width, picture.height, picture.rgba).ok_or("No picture.")?;
             Ok(Arc::new(RenderImage::new(vec![image::Frame::new(buffer)])))
           });
-          (renderer, picture)
+          ((assets, renderer), picture)
         })
         .await;
       let _ = this.update_in(cx, |this, window, cx| {

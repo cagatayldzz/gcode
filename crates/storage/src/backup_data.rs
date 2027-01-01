@@ -52,7 +52,7 @@ const SECRETS_FILE: &str = "secrets.json";
 
 /// Entries of the data folder that a backup leaves out on purpose, with the reason. A new file must be listed here or be carried by
 /// a section, which a test checks.
-pub const EXCLUDED: [(&str, &str); 22] = [
+pub const EXCLUDED: [(&str, &str); 23] = [
   ("index", "a cache that is rebuilt"),
   ("agent-accounts", "sign-ins of coding agents on this machine"),
   ("logs", "crash reports of this machine"),
@@ -65,6 +65,7 @@ pub const EXCLUDED: [(&str, &str); 22] = [
   ("secret-files", "private copies that are made again from the Keychain"),
   ("editor-recovery", "optional: unsaved drafts, carried only when chosen (`recovery` sections)"),
   ("local-history", "optional: saved versions of files, carried only when chosen (`history` sections)"),
+  ("design-history", "earlier versions of designs, kept on this machine"),
   ("restore-points", "copies made by a restore of this machine"),
   ("terminal_layouts.json", "optional: saved terminal layouts, carried only when chosen (`terminals` section)"),
   ("backup_state.json", "facts about the backups of this machine"),

@@ -1,6 +1,7 @@
 //! The canvas with what lies on it, the row over it, the tools under it and the bar of the selection.
 
 use super::*;
+use crate::labels::time_ago;
 use crate::menu::{Menu, MenuButton as _};
 use gpui_kit::component::{
   button::{Button, ButtonVariants as _},
@@ -11,6 +12,9 @@ use gpui_kit::component::{
   Icon, Selectable as _, Sizable as _,
 };
 use pointer::Drag;
+
+/// The number of versions the history menu lists.
+const LISTED: usize = 30;
 
 /// A small button with a picture only.
 fn tool_button(id: &'static str, icon: &'static str, label: &'static str) -> Button {
@@ -44,8 +48,8 @@ impl DesignView {
   pub(super) fn header(&self, cx: &mut Context<Self>) -> AnyElement {
     let view = cx.entity().downgrade();
     let files = self.files.clone();
-    let open = self.file.clone();
-    let name = self.file.as_deref().map(title).unwrap_or_else(|| tr("commonDesign").to_string());
+    let open = self.file.as_deref().map(branches::main_of);
+    let name = open.as_deref().map(title).unwrap_or_else(|| tr("commonDesign").to_string());
     let chooser = view.clone();
     let file_menu = Button::new("design-file").ghost().small().label(name).dropdown_caret(true).native_dropdown_menu(move |mut menu: Menu, _, _| {
       for file in &files {
@@ -95,6 +99,7 @@ impl DesignView {
       .border_b_1()
       .border_color(cx.theme().border)
       .child(file_menu)
+      .when(self.document.is_some(), |row| row.child(self.branch_menu(cx)))
       .when(self.document.is_some(), |row| row.child(page_menu))
       .child(div().flex_1())
       .when(self.own_window, |row| {
@@ -114,15 +119,68 @@ impl DesignView {
               .on_click(cx.listener(|this, _, window, cx| this.zoom_to_page(true, window, cx))),
           )
       })
-      .child(
-        tool_button("design-export", "icons/download.svg", tr("designExport")).on_click(cx.listener(|this, _, window, cx| this.export(window, cx))),
-      )
+      .when(self.document.is_some(), |row| row.child(self.history_menu(cx)).child(self.download_menu(cx)))
       .when(!self.own_window, |row| {
         row.child(
           tool_button("design-enlarge", "icons/maximize-2.svg", tr("designOpenWindow")).on_click(cx.listener(|this, _, _, cx| this.enlarge(cx))),
         )
       })
       .into_any_element()
+  }
+
+  /// The earlier versions of the design; choosing one brings it back.
+  fn history_menu(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    let view = cx.entity().downgrade();
+    let (history, file, failed) = (self.history.clone(), self.file.clone(), self.history_error.clone());
+    tool_button("design-history", "icons/clock.svg", tr("commonHistory")).native_dropdown_menu(move |mut menu: Menu, _, _| {
+      if let Some(failed) = &failed {
+        menu = menu.item(PopupMenuItem::new(failed.clone()).disabled(true));
+      }
+      // Read when the menu opens, so that it has what was kept a moment ago and what a cleanup removed.
+      let versions = file.as_deref().map(|file| history.versions(file)).unwrap_or_else(|| Ok(Vec::new()));
+      let versions = match versions {
+        Ok(versions) => versions,
+        Err(error) => return menu.item(PopupMenuItem::new(trf("designVersionNotRead", &[&error])).disabled(true)),
+      };
+      if versions.is_empty() {
+        return menu.item(PopupMenuItem::new(tr("designNoVersions")).disabled(true));
+      }
+      for version in versions.into_iter().take(LISTED) {
+        let when = time_ago(std::time::UNIX_EPOCH + Duration::from_millis(version.saved_at as u64));
+        let by = match version.change {
+          DesignChange::Hand => tr("designByHand"),
+          DesignChange::File => tr("designByFile"),
+          DesignChange::Restored => tr("designByRestore"),
+        };
+        let view = view.clone();
+        menu = menu.item(PopupMenuItem::new(format!("{when} · {by}")).on_click(move |_, window, cx| {
+          let _ = view.update(cx, |this, cx| this.restore(version, window, cx));
+        }));
+      }
+      menu
+    })
+  }
+
+  /// What can be saved out of the design: a board as drawn, and each picture it carries.
+  fn download_menu(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    let view = cx.entity().downgrade();
+    let images = self.document.as_ref().map(Document::images).unwrap_or_default();
+    tool_button("design-export", "icons/download.svg", tr("designDownload")).native_dropdown_menu(move |mut menu: Menu, _, _| {
+      let board = view.clone();
+      menu = menu.item(PopupMenuItem::new(tr("designExport")).on_click(move |_, window, cx| {
+        let _ = board.update(cx, |this, cx| this.export(window, cx));
+      }));
+      if !images.is_empty() {
+        menu = menu.separator();
+      }
+      for name in &images {
+        let (view, chosen) = (view.clone(), name.clone());
+        menu = menu.item(PopupMenuItem::new(name.clone()).on_click(move |_, window, cx| {
+          let _ = view.update(cx, |this, cx| this.save_image(chosen.clone(), window, cx));
+        }));
+      }
+      menu
+    })
   }
 
   /// Shows another page.
@@ -335,7 +393,7 @@ impl DesignView {
         }))
       }))
       .child(
-        tool_button("design-undo", "icons/undo-2.svg", tr("designUndo")).on_click(cx.listener(|this, _, window, cx| this.step(true, window, cx))),
+        tool_button("design-undo", "icons/undo-2.svg", tr("commonUndo")).on_click(cx.listener(|this, _, window, cx| this.step(true, window, cx))),
       )
       .child(
         tool_button("design-redo", "icons/redo-2.svg", tr("designRedo")).on_click(cx.listener(|this, _, window, cx| this.step(false, window, cx))),
@@ -393,12 +451,12 @@ impl DesignView {
       };
       bar = bar
         .child(
-          tool_button("design-smaller", "icons/minus.svg", tr("designSmaller"))
+          tool_button("design-smaller", "icons/minus.svg", tr("settingsWindowSmaller"))
             .on_click(cx.listener(move |this, _, window, cx| resized(this, 1. / 1.1, window, cx))),
         )
         .child(div().px_1().text_sm().child(format!("{}", size.round())))
         .child(
-          tool_button("design-larger", "icons/plus.svg", tr("designLarger"))
+          tool_button("design-larger", "icons/plus.svg", tr("settingsWindowLarger"))
             .on_click(cx.listener(move |this, _, window, cx| resized(this, 1.1, window, cx))),
         )
         .child(
@@ -437,6 +495,13 @@ impl DesignView {
           tool_button("design-rounder", "icons/circle.svg", tr("designRounder"))
             .on_click(cx.listener(move |this, _, window, cx| this.set("radius", json!(radius + step), window, cx))),
         );
+    }
+    let source = node["src"].as_str().and_then(|source| source.strip_prefix(ws_design::assets::REFERENCE));
+    if let Some(name) = source.filter(|_| node["type"] == "image").map(str::to_string) {
+      bar = bar.child(
+        tool_button("design-save-image", "icons/download.svg", tr("designDownloadImage"))
+          .on_click(cx.listener(move |this, _, window, cx| this.save_image(name.clone(), window, cx))),
+      );
     }
     if !board {
       let locked = node["locked"] == true;

@@ -1,10 +1,14 @@
 //! Draws a board into pixels. Reading the fonts takes a moment, so one `Renderer` is made per design and kept; both it and
 //! the drawing belong on a background thread.
 
-use crate::svg::svg;
+use crate::{
+  assets::{decode, Assets, FONTS, REFERENCE},
+  svg::svg,
+};
 use resvg::{tiny_skia, usvg};
 use serde_json::Value;
 use std::{
+  collections::HashMap,
   path::{Path, PathBuf},
   sync::Arc,
 };
@@ -25,25 +29,56 @@ pub struct Picture {
 /// What drawing the boards of one design needs.
 pub struct Renderer {
   fonts: Arc<usvg::fontdb::Database>,
-  /// The folder the design is in, which its pictures are named from.
+  /// The folder the design is in, which pictures not yet taken into the file are named from.
   folder: PathBuf,
+  /// The pictures of the design, by the name an image node gives them.
+  pictures: Arc<HashMap<String, usvg::ImageKind>>,
 }
 
 impl Renderer {
-  /// For the design at `file`: the system's fonts and those kept in its assets.
-  pub fn new(file: &Path) -> Self {
+  /// For the design at `file` with its `assets`: the system's fonts and those of the design.
+  pub fn new(file: &Path, assets: &Assets) -> Self {
+    let file = &crate::branches::main_of(file);
     let folder = file.parent().map(Path::to_path_buf).unwrap_or_default();
     let mut fonts = usvg::fontdb::Database::new();
     let mut own = folder.join(file.file_stem().unwrap_or_default());
     own.set_extension("assets");
     fonts.load_fonts_dir(own.join("fonts"));
+    let mut pictures = HashMap::new();
+    for (name, url) in assets {
+      let Some((kind, data)) = decode(url) else { continue };
+      if name.starts_with(FONTS) {
+        fonts.load_font_data(data);
+        continue;
+      }
+      let data = Arc::new(data);
+      let picture = match kind {
+        "image/png" => usvg::ImageKind::PNG(data),
+        "image/jpeg" => usvg::ImageKind::JPEG(data),
+        "image/gif" => usvg::ImageKind::GIF(data),
+        "image/webp" => usvg::ImageKind::WEBP(data),
+        _ => continue,
+      };
+      pictures.insert(format!("{REFERENCE}{name}"), picture);
+    }
     fonts.load_system_fonts();
-    Self { fonts: Arc::new(fonts), folder }
+    Self { fonts: Arc::new(fonts), folder, pictures: Arc::new(pictures) }
   }
 
   /// Draws a board at `scale` times its size.
   pub fn draw(&self, board: &Value, scale: f64) -> Result<Picture, String> {
-    let options = usvg::Options { resources_dir: Some(self.folder.clone()), fontdb: self.fonts.clone(), ..Default::default() };
+    let pictures = self.pictures.clone();
+    let files = usvg::ImageHrefResolver::default_string_resolver();
+    let options = usvg::Options {
+      resources_dir: Some(self.folder.clone()),
+      fontdb: self.fonts.clone(),
+      // A name of an asset is looked up in the design; anything else is a file, as before.
+      image_href_resolver: usvg::ImageHrefResolver {
+        resolve_data: usvg::ImageHrefResolver::default_data_resolver(),
+        resolve_string: Box::new(move |href, options| pictures.get(href).cloned().or_else(|| files(href, options))),
+      },
+      ..Default::default()
+    };
     let tree = usvg::Tree::from_str(&svg(board), &options).map_err(|error| error.to_string())?;
     let size = tree.size();
     let scale = scale.min(LIMIT / f64::from(size.width().max(size.height()))) as f32;

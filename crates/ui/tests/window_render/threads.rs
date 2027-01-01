@@ -1574,6 +1574,19 @@ fn a_narrow_new_thread_page_keeps_its_parts_inside(cx: &mut TestAppContext) {
     }
   })
   .unwrap();
+  // Narrower still, the buttons at the left of the box wrap rather than push the send button past its frame.
+  cx.simulate_window_resize(handle, gpui_kit::size(gpui_kit::px(580.), gpui_kit::px(700.)));
+  draw_every_window(cx);
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    let frame = window.find("message-box").bounds();
+    for id in ["composer-attach", "composer-send"] {
+      let button = window.find(id).bounds();
+      assert!(button.left() >= frame.left() && button.right() <= frame.right(), "{id} {button:?} leaves the box {frame:?}");
+    }
+  })
+  .unwrap();
 }
 
 /// A pinned thread is listed apart at the top with its mark, also after a restart.

@@ -357,7 +357,7 @@ impl Chat {
       let on_action: OnAction = Rc::new(move |action, _, cx| chat.update(cx, |chat, cx| chat.card_action(action, cx)));
       crate::model_card::permissions_button("chat-permissions", options, on_action, cx)
     });
-    let left = h_flex().gap_1p5().items_center().child(add).children(self.model_button(cx)).children(permissions);
+    let left = h_flex().flex_wrap().gap_1p5().items_center().child(add).children(self.model_button(cx)).children(permissions);
     let pasting = cx.entity().downgrade();
     let on_paste = move |clipboard: &ClipboardItem, window: &mut Window, cx: &mut App| {
       let folded = pasting.update(cx, |chat, cx| {

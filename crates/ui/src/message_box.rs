@@ -108,7 +108,9 @@ pub(crate) fn message_card_with(
         .px_1p5()
         .child(Textarea::new(input).appearance(false).on_paste(on_paste).token(crate::attachment_view::mark_token).on_token_hover(on_mark_hover)),
     )
-    .child(h_flex().gap_1().items_center().child(left).child(div().flex_1()).child(right))
+    // In a narrow box the buttons at the left wrap onto lines of their own, so that none is pushed past the frame; the one at
+    // the right keeps its size and stays on the last line.
+    .child(h_flex().gap_1().items_end().child(div().flex_1().min_w_0().child(left)).child(div().flex_none().child(right)))
 }
 
 /// Types the mark of a long paste in place of the selection and keeps its text in `kept`. Returns whether it did; anything else is left

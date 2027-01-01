@@ -11808,6 +11808,7 @@ dependencies = [
 name = "ws-design"
 version = "0.1.0"
 dependencies = [
+ "base64 0.23.1",
  "image",
  "resvg",
  "serde_json",

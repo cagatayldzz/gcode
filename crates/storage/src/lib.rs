@@ -31,6 +31,8 @@ mod recovery;
 mod restore_points;
 mod retired_sessions;
 mod session_logs;
+// The earlier versions of designs.
+mod design_history;
 mod ssh_profiles;
 mod templates;
 mod temporary_file;
@@ -67,6 +69,7 @@ pub use backup_schedule::{
 pub use backup_settings::{BackupSettings, Interval};
 pub use backup_state::BackupState;
 pub use crash_log::{file_stamp, format_report, install_panic_hook, logs_dir, write_report, KEPT_REPORTS};
+pub use design_history::{old_design_versions, remove_design_versions, DesignChange, DesignHistory, DesignVersion};
 pub use environments::{Environments, ProjectEnvironments, DEFAULT_ENVIRONMENT, MAX_VALUE, MAX_VARIABLES};
 pub use feed::{Feed, FeedEntry, FeedKind, KEPT_FEED};
 pub use files::{read_json, write_atomic, write_if_current, write_json, write_new, write_private, FileVersion};

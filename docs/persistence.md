@@ -171,6 +171,18 @@ made without a page load in the last seconds before the app quits, or in a tab c
 Every failure notification (`crate::failure`) is also written to `notifications.json`: the newest 100, each cut at 2000 characters. **Show
 Notifications** in the command palette lists them with a time, dismisses one or clears all. Information notices are not kept.
 
+## Design history
+
+Each state of a `.design` file that the canvas writes, or finds changed in the file, is kept in `design-history/<sha256 of the path>/`,
+one JSON file per version named by its time and what made it. The pictures and fonts a design carries are stored once each under
+`design-history/blobs/<sha256>`. Changes by hand within a minute are one version, and the newest 200 of a design are kept. A change made
+while no canvas shows the design is kept when it is next opened. **Storage** in the settings removes versions older than 1, 7 or 30 days.
+Backups leave this folder out.
+
+A branch of a design is not in the data folder: it lies in the project, as `designs/<name>.branches/<branch>.design` with the
+state it started from in `<branch>.base`. Merging takes boards and pages one by one by their ids, asks whose version to take
+where both sides changed one, and removes the branch.
+
 ## Local history
 
 Before a save replaces a file, the old contents are copied to `local-history/<sha256 of the path>/<time in ms>` (mode 0600, folder 0700).
@@ -322,7 +334,7 @@ create|verify|restore` runs all of it (the app will call the same functions). Th
 - Paths under the home folder are written as `~/…` (only in the places that hold a path, never in free text), and clone addresses lose any
   user name or token. A restore expands them for the machine it runs on.
 - **Left out on purpose** (`BACKUP_EXCLUDED`): `index/`, `logs/`, the launch markers, `update-failed`, `notifications.json`,
-  `activity.log`, `secret-files/`, `restore-points/`, `backup_state.json`, `backup_settings.json` and `backups/`; `editor-recovery/`, `local-history/` and
+  `activity.log`, `secret-files/`, `design-history/`, `restore-points/`, `backup_state.json`, `backup_settings.json` and `backups/`; `editor-recovery/`, `local-history/` and
   `terminal_layouts.json` are carried only when chosen (below). A test lists the data folder and fails
   for a file that no section carries and no exclusion names, so a new file cannot be forgotten.
 - **Environment profiles** hold plain variables. A variable whose name or value looks like a credential is left out of the archive and

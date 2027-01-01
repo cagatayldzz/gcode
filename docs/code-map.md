@@ -98,8 +98,8 @@ compiles every package of the workspace with its tests and benchmarks on each pl
 | `model_card.rs`, `model_catalog.rs`, `model_discovery.rs` | the model picker, the model lists that were read, the background run that asks the assistants |
 | `workspace/drawer.rs`, `browser_pane.rs` | the drawer under a conversation and the panel at its right: their tabs, shells and pages |
 | `browser.rs`, `browser/` | one page: the system's web view, its toolbar and the scripts run in it |
-| `design_view.rs`, `design_view/`, `workspace/design_pane.rs` | the native design canvas: pages, zoom and pan, selecting and changing nodes, its bars, and its own window |
-| `crates/design` | the `.design` file format, its documents and drawing a board (scene to SVG to pixels) |
+| `design_view.rs`, `design_view/`, `workspace/design_pane.rs` | the native design canvas: pages, zoom and pan, selecting and changing nodes, its bars, its branches, its versions and saving its pictures, and its own window |
+| `crates/design` | the `.design` file format, the pictures it carries, its documents and drawing a board (scene to SVG to pixels) |
 | `browser_tools.rs`, `workspace/browser_agent.rs`, `workspace/browser_window.rs` | listening for an assistant's browser calls, running them on its conversation's tabs, and a tab moved into its own window |
 | `workspace/thread_tools.rs` | the conversations an assistant opens: starting, listing and reading them |
 | `workspace/side_panel.rs` | what each conversation's and draft's right panel holds, handed on or released with it |

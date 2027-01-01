@@ -16,9 +16,11 @@ workspace = true
 doctest = false
 
 [dependencies]
+base64 = "0.23.1"
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
 resvg = "0.49.0"
 serde_json.workspace = true
 
 [dev-dependencies]
+image = { version = "0.25.10", default-features = false, features = ["png"] }
 tempfile = "3.27.0"

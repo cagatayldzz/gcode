@@ -1,7 +1,12 @@
 //! The design format: making and saving documents, finding and changing nodes, and drawing boards.
 
 use serde_json::json;
-use ws_design::{create, designs, render::Renderer, svg, Document, Target};
+use ws_design::{
+  branches::{self, Merge, Side},
+  create, designs,
+  render::Renderer,
+  svg, Document, Target,
+};
 
 /// A document with one board holding a rectangle, and a group with a turned text inside.
 fn sample() -> Document {
@@ -62,7 +67,7 @@ fn boards_are_drawn() {
   let board = document.board("b").expect("a board");
   assert!(svg::svg(board).contains("&lt;a &amp; b&gt;"));
   let project = tempfile::tempdir().expect("a folder");
-  let picture = Renderer::new(&project.path().join("x.design")).draw(board, 0.5).expect("a picture");
+  let picture = Renderer::new(&project.path().join("x.design"), &Default::default()).draw(board, 0.5).expect("a picture");
   assert_eq!((picture.width, picture.height), (50, 50));
   assert_eq!(&picture.rgba[..4], &[16, 32, 48, 255]);
 }
@@ -78,4 +83,72 @@ fn outline_follows_turned_groups() {
   assert_eq!(document.turn(&target), 90.);
   let seen = document.outline(&target).unwrap();
   assert_eq!((seen.x.round(), seen.y.round(), seen.w.round(), seen.h.round()), (90., 10., 20., 40.));
+}
+
+/// A picture named as a file is taken into the design, drawn from there, and read back without the file.
+#[test]
+fn pictures_are_carried_in_the_file() {
+  let project = tempfile::tempdir().expect("a folder");
+  let file = project.path().join("x.design");
+  std::fs::create_dir_all(project.path().join("x.assets")).expect("a folder");
+  let picture = project.path().join("x.assets/dot.png");
+  image::RgbImage::from_pixel(2, 2, image::Rgb([255, 0, 0])).save(&picture).expect("a picture");
+  let mut document = Document::parse(
+    r#"{"pages":[{"id":"p","name":"P"}],"boards":[{"id":"b","page":"p","x":0,"y":0,"w":4,"h":4,"nodes":[
+      {"type":"group","x":0,"y":0,"w":4,"h":4,"children":[{"type":"image","x":0,"y":0,"w":4,"h":4,"src":"x.assets/dot.png"}]}]}]}"#,
+  )
+  .expect("a design");
+  assert!(document.embed(&file));
+  assert!(!document.embed(&file));
+  document.save(&file).expect("saved");
+  std::fs::remove_file(picture).expect("removed");
+
+  let read = Document::load(&file).expect("a design");
+  assert_eq!(read, document);
+  assert_eq!(read.images(), ["dot.png"]);
+  assert!(read.value.get("assets").is_none());
+  let drawn = Renderer::new(&file, &read.assets).draw(read.board("b").expect("a board"), 1.).expect("a picture");
+  assert_eq!(&drawn.rgba[..4], &[255, 0, 0, 255]);
+}
+
+/// A rewrite that drops an asset still in use gets it back.
+#[test]
+fn dropped_assets_come_back() {
+  let mut document = sample();
+  let node = serde_json::json!({ "type": "image", "x": 0, "y": 0, "w": 1, "h": 1, "src": "asset:a.png" });
+  document.add_node("b", node);
+  let earlier = [("a.png".to_string(), "data:image/png;base64,AA==".to_string())].into_iter().collect();
+  assert!(document.keep_assets(&earlier));
+  assert_eq!(document.images(), ["a.png"]);
+}
+
+/// A branch leaves main alone until it is merged; what only one side changed is taken, and what both changed is asked about.
+#[test]
+fn branches_merge_into_main() {
+  let project = tempfile::tempdir().expect("a folder");
+  let main = project.path().join("a.design");
+  sample().save(&main).expect("saved");
+  let branch = branches::create(&main, &sample(), "idea").expect("a branch");
+  assert_eq!(branches::list(&main), ["idea"]);
+  assert_eq!(branches::main_of(&branch), main);
+
+  // Each side adds a board under the same id, and both change the first board.
+  let change = |file: &std::path::Path, fill: &str| {
+    let mut document = Document::load(file).expect("a design");
+    document.set(&at(&[]), "fill", serde_json::json!(fill));
+    let added = document.add_board("p", 0., 10., 10.).expect("a board");
+    document.set(&added, "title", serde_json::json!(fill));
+    document.save(file).expect("saved");
+  };
+  change(&main, "#111111");
+  change(&branch, "#222222");
+
+  assert_eq!(branches::merge(&main, "idea", None), Ok(Merge::Conflicts(vec!["b".to_string()])));
+  assert_eq!(Document::load(&main).expect("a design").boards().len(), 2);
+  assert_eq!(branches::merge(&main, "idea", Some(Side::Branch)), Ok(Merge::Done));
+  let merged = Document::load(&main).expect("a design");
+  assert_eq!(merged.board("b").expect("a board")["fill"], "#222222");
+  assert_eq!(merged.boards().len(), 3);
+  assert!(branches::list(&main).is_empty());
+  assert!(!branch.exists());
 }

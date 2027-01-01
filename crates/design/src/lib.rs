@@ -2,7 +2,17 @@
 //! assistant or a later version may add its own. `render` draws a board; `readme.md` describes the format.
 
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
+use std::{
+  path::{Path, PathBuf},
+  sync::Arc,
+};
+
+/// The pictures and fonts a design carries in itself.
+pub mod assets;
+pub use assets::Assets;
+
+/// Copies of a design that are changed beside it and merged back.
+pub mod branches;
 
 /// Drawing a board into pixels.
 pub mod render;
@@ -43,8 +53,8 @@ pub fn create(root: &Path) -> Result<PathBuf, String> {
   let file =
     (1..).map(|number| folder.join(format!("design-{number}.{EXTENSION}"))).find(|file| !file.exists()).ok_or_else(|| "No free name.".to_string())?;
   let title = file.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
-  let document =
-    Document { value: json!({ "format": 1, "title": title, "pages": [{ "id": "page-1", "name": "Page 1" }], "notes": [], "boards": [] }) };
+  let value = json!({ "format": 1, "title": title, "pages": [{ "id": "page-1", "name": "Page 1" }], "notes": [], "boards": [] });
+  let document = Document { value, assets: Arc::default() };
   document.save(&file)?;
   Ok(file)
 }
@@ -80,8 +90,10 @@ pub fn frame(value: &Value) -> Frame {
 /// One design document.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Document {
-  /// The document as written.
+  /// The document as written, without its assets.
   pub value: Value,
+  /// The `assets` of the file. They are large and seldom change, so they stay apart from `value` and copies share them.
+  pub assets: Arc<Assets>,
 }
 
 impl Document {
@@ -93,19 +105,35 @@ impl Document {
 
   /// Reads a design from its text.
   pub fn parse(text: &str) -> Result<Self, String> {
-    let value: Value = serde_json::from_str(text).map_err(|error| error.to_string())?;
+    let mut value: Value = serde_json::from_str(text).map_err(|error| error.to_string())?;
+    let assets = Arc::new(assets::take(&mut value));
     match value["boards"].is_array() && value["pages"].as_array().is_some_and(|pages| !pages.is_empty()) {
-      true => Ok(Self { value }),
+      true => Ok(Self { value, assets }),
       false => Err("A design needs `pages` and `boards`.".to_string()),
     }
   }
 
   /// Writes the design beside the file and moves it over, so that a failure cannot leave half of it.
   pub fn save(&self, file: &Path) -> Result<(), String> {
-    let text = serde_json::to_string_pretty(&self.value).map_err(|error| error.to_string())?;
+    let text = self.text()?;
     let partial = file.with_extension("design.partial");
     std::fs::write(&partial, text + "\n").map_err(|error| error.to_string())?;
     std::fs::rename(partial, file).map_err(|error| error.to_string())
+  }
+
+  /// The file's text. The assets come last, so that whoever reads the file meets what it draws before the long lines.
+  fn text(&self) -> Result<String, String> {
+    let mut text = serde_json::to_string_pretty(&self.value).map_err(|error| error.to_string())?;
+    if self.assets.is_empty() {
+      return Ok(text);
+    }
+    let assets = serde_json::to_string_pretty(self.assets.as_ref()).map_err(|error| error.to_string())?;
+    // The document is an object with pages and boards, so it ends in a brace after at least one field.
+    text.truncate(text.trim_end_matches('}').trim_end().len());
+    text.push_str(",\n  \"assets\": ");
+    text.push_str(&assets.replace('\n', "\n  "));
+    text.push_str("\n}");
+    Ok(text)
   }
 
   /// The pages, each as its id and name.
