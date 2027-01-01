@@ -58,7 +58,7 @@ impl Workspace {
       .pb_2()
       .child(list);
     let list = crate::components::scrolling_row(list, &self.navigator_scroll, "navigator-scrollbar", cx).when(show_to_top, |list| {
-      // Mirror the conversation control at the top edge of the scrolling area, below the toolbar.
+      // Like the conversation control, it floats at the bottom edge of the scrolling area, so that it does not cover the first threads in view.
       let button = scroll_edge_button(
         "navigator-scroll-top",
         "icons/chevron-up.svg",
@@ -67,7 +67,7 @@ impl Workspace {
         cx,
       );
       let scroll = self.navigator_scroll.clone();
-      list.child(h_flex().absolute().top_2().left_0().right_0().justify_center().child(button)).on_children_prepainted(move |_, window, _| {
+      list.child(h_flex().absolute().bottom_2().left_0().right_0().justify_center().child(button)).on_children_prepainted(move |_, window, _| {
         // Filtering or resizing can clamp the offset during layout, so check whether the button is still needed.
         if -scroll.offset().y < threshold {
           window.request_animation_frame();
