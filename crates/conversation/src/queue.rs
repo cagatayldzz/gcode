@@ -288,7 +288,7 @@ fn size(event: &Event) -> usize {
     Event::Finished { error, .. } => error.as_ref().map_or(0, String::len),
     Event::Line(events, _) => events.iter().map(size).sum(),
     Event::Background(tasks) => tasks.iter().map(|task| size_of_val(task) + task.id.len() + task.description.len()).sum(),
-    Event::Window(_) | Event::Context(_) | Event::Usage(_) | Event::Interrupted => 0,
+    Event::Window(_) | Event::Context(_) | Event::Spent { .. } | Event::Usage(_) | Event::Interrupted => 0,
   };
   size_of::<Event>() + held
 }

@@ -3,6 +3,7 @@
 
 use crate::agent_accounts::Key;
 use crate::components::{segmented, Segment};
+use crate::labels::time_ago;
 use crate::settings_window::look::{tile, Mark};
 use crate::strings::{tr, trf};
 use crate::theme::{colors, FONT_SIZE_SM};
@@ -312,7 +313,12 @@ impl UsageView {
             (limit.resets_at > 0).then_some(limit.resets_at).or_else(|| said.as_deref().and_then(|text| ws_conversation::reset_time(text, now)));
           Some(limit_row(SharedString::from(format!("limit-{of}-{title}")), title, limit.used, length, again, said.clone(), color, cx))
         });
-        Some(card.children(rows))
+        // An answer is kept while later questions fail, so the card says how old its figures are.
+        let read = (usage.read_at > 0).then(|| {
+          let age = time_ago(std::time::UNIX_EPOCH + std::time::Duration::from_secs(usage.read_at));
+          div().text_size(FONT_SIZE_SM).text_color(palette.text_secondary).child(trf("usageWindowReadAt", &[&age]))
+        });
+        Some(card.children(rows).children(read))
       })
       .collect();
     if cards.is_empty() {
@@ -518,6 +524,7 @@ impl UsageView {
         .into_iter()
         .take(SESSIONS)
         .map(|((agent, session), sum)| {
+          // A conversation's earlier sessions carry its title too, so that what is left is work done outside the app's threads.
           let title = titles.iter().find(|(id, _)| session.contains(id.as_str())).map(|(_, title)| title.clone());
           // Work done in a terminal, or in a conversation that was removed, is told apart by the start of its id.
           let name = title.unwrap_or_else(|| trf("usageWindowOtherSession", &[&session.chars().take(8).collect::<String>()]).into());

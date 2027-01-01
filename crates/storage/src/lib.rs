@@ -1,5 +1,8 @@
 //! Persistent state for the app, stored under `~/Library/Application Support/<name>`.
 
+// The settings are written with one `json!` object, which has more keys than the macro expands at the default depth.
+#![recursion_limit = "256"]
+
 mod agents;
 mod attachments;
 mod backup;

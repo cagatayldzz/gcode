@@ -687,11 +687,11 @@ impl Workspace {
       // Narrower sides than the rows below, so that three named tabs fit the sidebar at its narrowest.
       .px_2()
       .py_2()
-      // The segmented control of the diff's Unified and Split, in its small size, which leaves room for the names.
+      // The segmented control of the diff's Unified and Split, in the Kit's regular size: the small one read as squeezed here.
+      // The names stay small, or the three would not fit the narrowest sidebar.
       .child(
         TabBar::new("git-view-switch")
           .segmented()
-          .small()
           // As wide as the row and never wider, so the track cannot run past the sidebar's edge.
           .flex_1()
           .min_w_0()

@@ -631,6 +631,20 @@ impl Workspace {
         } else {
           menu
         };
+        // Only a program that takes tool servers can be given the app's.
+        let tooled = cx.has_global::<crate::browser_tools::AppTools>();
+        let tools = chat.read(cx).conversation.app_tools.unwrap_or(workspace.read(cx).settings.read(cx).preferences.app_tools);
+        let menu = if tooled {
+          let toggled = chat.clone();
+          menu.item(
+            PopupMenuItem::new(tr("navThreadTools"))
+              .icon(Icon::empty().path("icons/globe.svg"))
+              .checked(tools)
+              .on_click(move |_, _, cx| toggled.update(cx, |chat, cx| chat.set_app_tools(!tools, cx))),
+          )
+        } else {
+          menu
+        };
         let (archiving, removing, discarding) = (workspace.clone(), workspace.clone(), workspace.clone());
         let has_work = super::discard_work::has_work(chat.read(cx));
         let (archive_chat, discard_chat, remove_chat) = (chat.clone(), chat.clone(), chat);

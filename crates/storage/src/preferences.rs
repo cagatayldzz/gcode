@@ -263,6 +263,9 @@ pub struct Preferences {
   pub verify_issues: bool,
   /// Ask GitHub for a newer release when the app starts.
   pub check_updates: bool,
+  /// Ask each assistant's program for its account's limits by itself. It asks no model. A file from before this setting follows
+  /// `check_updates`, which used to decide both.
+  pub check_usage: bool,
   /// The welcome dialog was shown once; it is not offered again unprompted.
   pub welcome_shown: bool,
   /// The language of the interface as a tag (`en`, `tr`); empty is English. A tag with no translation falls back to English.
@@ -296,6 +299,13 @@ pub struct Preferences {
   /// Ask the assistant for a title of each new conversation. It is a model request of its own on the user's account, so it is off
   /// until asked for; without it the first line of the message names the conversation.
   pub assistant_titles: bool,
+  /// Give every conversation the app's own tools: the built-in browser and opening other conversations. Their definitions are
+  /// part of what the model reads with each request, so a conversation costs what it does in the program alone until asked for.
+  pub app_tools: bool,
+  /// The most tokens one message, one conversation and one workflow may reach before the app asks; 0 is no limit.
+  pub cap_turn: u64,
+  pub cap_thread: u64,
+  pub cap_workflow: u64,
   /// Ask before quitting while an assistant is working.
   pub confirm_quit: bool,
   /// When the computer is kept from going to sleep by itself.
@@ -336,6 +346,7 @@ impl Default for Preferences {
       comment_on_issues: true,
       verify_issues: true,
       check_updates: true,
+      check_usage: true,
       welcome_shown: false,
       locale: String::new(),
       terminal_scrollback: DEFAULT_TERMINAL_SCROLLBACK,
@@ -351,6 +362,10 @@ impl Default for Preferences {
       notification_center: false,
       expand_tool_steps: false,
       assistant_titles: false,
+      app_tools: false,
+      cap_turn: 0,
+      cap_thread: 0,
+      cap_workflow: 0,
       confirm_quit: true,
       keep_awake: KeepAwake::default(),
       persistent_terminals: true,
@@ -428,6 +443,8 @@ impl Preferences {
       comment_on_issues: root.get("comment_on_issues").and_then(Value::as_bool).unwrap_or(true),
       verify_issues: root.get("verify_issues").and_then(Value::as_bool).unwrap_or(true),
       check_updates: root.get("check_updates").and_then(Value::as_bool).unwrap_or(true),
+      // One switch covered both before, so who turned it off keeps both off.
+      check_usage: root.get("check_usage").or_else(|| root.get("check_updates")).and_then(Value::as_bool).unwrap_or(true),
       welcome_shown: root.get("welcome_shown").and_then(Value::as_bool).unwrap_or(false),
       locale: root.get("locale").and_then(Value::as_str).unwrap_or_default().to_owned(),
       terminal_scrollback: root
@@ -443,6 +460,10 @@ impl Preferences {
       notification_center: root.get("notification_center").and_then(Value::as_bool).unwrap_or(false),
       expand_tool_steps: root.get("expand_tool_steps").and_then(Value::as_bool).unwrap_or(false),
       assistant_titles: root.get("assistant_titles").and_then(Value::as_bool).unwrap_or(false),
+      app_tools: root.get("app_tools").and_then(Value::as_bool).unwrap_or(false),
+      cap_turn: root.get("cap_turn").and_then(Value::as_u64).unwrap_or(0),
+      cap_thread: root.get("cap_thread").and_then(Value::as_u64).unwrap_or(0),
+      cap_workflow: root.get("cap_workflow").and_then(Value::as_u64).unwrap_or(0),
       confirm_quit: root.get("confirm_quit").and_then(Value::as_bool).unwrap_or(true),
       keep_awake: root.get("keep_awake").and_then(Value::as_str).map(KeepAwake::from_name).unwrap_or_default(),
       persistent_terminals: root.get("persistent_terminals").and_then(Value::as_bool).unwrap_or(true),
@@ -502,6 +523,7 @@ impl Preferences {
       "comment_on_issues": self.comment_on_issues,
       "verify_issues": self.verify_issues,
       "check_updates": self.check_updates,
+      "check_usage": self.check_usage,
       "welcome_shown": self.welcome_shown,
       "locale": self.locale,
       "conventional_commits": self.conventional_commits,
@@ -514,6 +536,10 @@ impl Preferences {
       "notification_center": self.notification_center,
       "expand_tool_steps": self.expand_tool_steps,
       "assistant_titles": self.assistant_titles,
+      "app_tools": self.app_tools,
+      "cap_turn": self.cap_turn,
+      "cap_thread": self.cap_thread,
+      "cap_workflow": self.cap_workflow,
       "confirm_quit": self.confirm_quit,
       "keep_awake": self.keep_awake.name(),
       "persistent_terminals": self.persistent_terminals,

@@ -465,6 +465,7 @@ impl Chat {
       .children(background)
       .children(later)
       .children(reply)
+      .children(self.render_preview(cx))
       .child(
         message_card_with(self.render_attachments(cx), &self.input, left, send, on_paste, on_mark_hover, window, cx)
           // The theme's own background is see-through, so the box is filled with the same color made solid: the messages must not show
@@ -539,6 +540,7 @@ impl Chat {
       .child(div().flex_1())
       // At the right end, under the send button, so that the words take no room inside the box.
       .children(self.continues_on(cx))
+      .children(self.render_spent(cx))
       .children(context)
   }
 }

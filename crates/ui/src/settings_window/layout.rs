@@ -41,7 +41,40 @@ impl SettingsWindow {
     )
   }
 
-  /// The choices about how conversations are read.
+  /// The most tokens a message, a conversation and a workflow may reach before the app asks.
+  pub(super) fn limits_card(&self, cx: &App) -> Div {
+    let palette = colors(cx);
+    let preferences = self.store.preferences(cx);
+    let limit = |id: &'static str, current: u64, set: fn(&mut ws_storage::Preferences, u64)| {
+      // A value written by hand stays offered, so that looking at the page never changes it.
+      let mut choices = vec![0, 50_000, 200_000, 1_000_000, 5_000_000, 20_000_000];
+      if !choices.contains(&current) {
+        choices.push(current);
+      }
+      let labels = choices.iter().map(|tokens| match tokens {
+        0 => tr("commonOff").into(),
+        1_000_000.. => SharedString::from(format!("{}M", *tokens as f64 / 1_000_000.)),
+        _ => SharedString::from(format!("{}k", *tokens as f64 / 1_000.)),
+      });
+      let (labels, chosen) = (labels.collect(), choices.iter().position(|tokens| *tokens == current).unwrap_or(0));
+      let store = self.store.clone();
+      let pick = std::rc::Rc::new(move |position: usize, cx: &mut App| store.update(cx, |preferences| set(preferences, choices[position])));
+      choice_menu(id, labels, chosen, pick)
+    };
+    let turn = limit("cap-turn", preferences.cap_turn, |preferences, value| preferences.cap_turn = value);
+    let thread = limit("cap-thread", preferences.cap_thread, |preferences, value| preferences.cap_thread = value);
+    let workflow = limit("cap-workflow", preferences.cap_workflow, |preferences, value| preferences.cap_workflow = value);
+    card(
+      &palette,
+      vec![
+        row("icons/gauge.svg", tr("spendingCapTurn"), tr("spendingCapTurnHint"), turn, cx),
+        row("icons/gauge.svg", tr("spendingCapThread"), tr("spendingCapThreadHint"), thread, cx),
+        row("icons/gauge.svg", tr("spendingCapWorkflow"), tr("spendingCapWorkflowHint"), workflow, cx),
+      ],
+    )
+  }
+
+  /// The choices about how conversations are read and what their assistants are given.
   pub(super) fn reading_card(&self, cx: &App) -> Div {
     let palette = colors(cx);
     let preferences = self.store.preferences(cx);
@@ -64,6 +97,15 @@ impl SettingsWindow {
           tr("conversationsAssistantTitlesHint"),
           preferences.assistant_titles,
           |preferences, value| preferences.assistant_titles = value,
+          cx,
+        ),
+        self.switch_row(
+          "icons/globe.svg",
+          "app-tools",
+          tr("conversationsAppTools"),
+          tr("conversationsAppToolsHint"),
+          preferences.app_tools,
+          |preferences, value| preferences.app_tools = value,
           cx,
         ),
       ],

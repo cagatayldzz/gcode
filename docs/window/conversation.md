@@ -95,13 +95,19 @@ project to its main branch (`switch_to_main` in `workspace/branches.rs`): uncomm
 stays while another conversation works in the same repository. The branch under the message box opens the branch menu
 (`workspace/render_menus.rs`) to pick another one.
 
-**Conversations an assistant opens** (`workspace/thread_tools.rs`). Besides the browser, the app gives an assistant the tool server
+**Conversations an assistant opens** (`workspace/thread_tools.rs`). With **Give assistants the app's tools** turned on in Settings (off by
+default, see [cost parity](../cost-parity.md)), the app gives an assistant the built-in browser and the tool server
 `app_threads` (the executable with `--thread-tools`, over the same socket): `start_thread` opens a conversation and sends it its first
 message, `list_threads` and `read_thread` show how far those it opened are and what they answered. A new one is listed like any
 other and does not take the screen. It works in the same folder with the same assistant, model, permission mode and account, and tools
 always allowed there are asked about again. `start_thread` can name another project the app lists (by name or folder); it then works
 in that project's folder, and is refused when the user has not yet agreed to start an assistant there. To keep a mistaken loop from using up the
 account, one opened this way (`started_by` in its file) gets no such tools itself, and at most five of one conversation's work at once.
+
+**Tokens** (`chat/spending.rs`). The button under the box opens what the thread used turn by turn; a line over the box says what
+the next message carries besides the words written. Token limits and their dialog are described in
+[cost parity](../cost-parity.md). **App tools in this thread** in a thread's menu overrides the setting for that thread, from its
+assistant's next start.
 
 **Refresh buttons** (`components::SpinButton`). Every refresh uses `components::REFRESH_ICON`, which turns once when clicked.
 

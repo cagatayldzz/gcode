@@ -363,7 +363,19 @@ fn told(method: &str, params: &Value) -> Vec<Event> {
     "thread/tokenUsage/updated" => {
       let used = params.pointer("/tokenUsage/last/totalTokens").and_then(Value::as_u64).map(Event::Context);
       let window = params.pointer("/tokenUsage/modelContextWindow").and_then(Value::as_u64).map(Event::Window);
-      used.into_iter().chain(window).collect()
+      let count = |key: &str| params.pointer(&format!("/tokenUsage/last/{key}")).and_then(Value::as_u64).unwrap_or_default();
+      // This program counts what was cached inside the input, and the reasoning inside the output.
+      let (input, cached) = (count("inputTokens"), count("cachedInputTokens"));
+      let spent = crate::TokenUse {
+        input: input.saturating_sub(cached),
+        cache_write: 0,
+        cache_read: cached,
+        output: count("outputTokens"),
+        reasoning: count("reasoningOutputTokens"),
+      };
+      let mark = params.pointer("/tokenUsage/total/totalTokens").and_then(Value::as_u64);
+      let spent = (spent.total() > 0).then_some(Event::Spent { used: spent, mark });
+      used.into_iter().chain(window).chain(spent).collect()
     }
     "account/rateLimits/updated" => {
       let window = |name: &str| {

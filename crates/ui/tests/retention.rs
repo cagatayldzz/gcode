@@ -397,7 +397,7 @@ fn closing_projects_and_windows_releases_what_they_own(cx: &mut TestAppContext) 
   let data = tempfile::tempdir().expect("a data directory");
   std::env::set_var(ws_product::env_name("DATA_DIR"), data.path());
   // Nothing may leave the machine or depend on it while resources are counted.
-  let preferences = ws_storage::Preferences { welcome_shown: true, check_updates: false, ..Default::default() };
+  let preferences = ws_storage::Preferences { welcome_shown: true, check_updates: false, check_usage: false, ..Default::default() };
   preferences.save(&data.path().join("preferences.json")).unwrap();
   let hosting = Hosting::start(data.path());
 

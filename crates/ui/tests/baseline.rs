@@ -133,7 +133,7 @@ fn prepare(data: &Path, windows: usize, turns: usize) -> Vec<Profile> {
     projects.add(project.clone());
     projects.save(&profile.projects_path()).unwrap();
     // No update probes, which would reach the network.
-    let mut preferences = ws_storage::Preferences { welcome_shown: true, check_updates: false, ..Default::default() };
+    let mut preferences = ws_storage::Preferences { welcome_shown: true, check_updates: false, check_usage: false, ..Default::default() };
     preferences.agents.default_agent = "claude".into();
     let claude = ws_storage::AgentProvider { command: assistant.display().to_string(), ..Default::default() };
     preferences.agents.providers.insert("claude".into(), claude);

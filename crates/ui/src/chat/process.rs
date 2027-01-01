@@ -22,7 +22,7 @@ impl Chat {
       return;
     }
     // A process of the program as it was before an update is replaced; the session goes on in the new one.
-    if (self.process.is_some() || self.connecting.is_some()) && self.program_version != self.updates_seen(cx) {
+    if (self.process.is_some() || self.connecting.is_some()) && (std::mem::take(&mut self.stale) || self.program_version != self.updates_seen(cx)) {
       self.generation += 1;
       self.drop_process();
       self.commands.clear();
@@ -39,6 +39,14 @@ impl Chat {
       cx.emit(ChatEvent::Aside(message));
       return;
     }
+    // A limit the user set is asked about before anything is spent, whatever sends the message.
+    if !std::mem::take(&mut self.allowed_over) {
+      if let Some(refusal) = self.refusal(&message, cx) {
+        cx.emit(ChatEvent::OverLimit(message, refusal));
+        return;
+      }
+    }
+    self.reserve(&message);
     self._idle = None;
     ws_activity::record("chat", || format!("sending a message of {} characters", message.chars().count()));
     let asked = Instant::now();

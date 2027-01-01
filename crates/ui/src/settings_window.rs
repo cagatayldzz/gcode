@@ -878,6 +878,8 @@ impl SettingsWindow {
         let defaults = Preferences::default();
         preferences.expand_tool_steps = defaults.expand_tool_steps;
         preferences.assistant_titles = defaults.assistant_titles;
+        preferences.app_tools = defaults.app_tools;
+        (preferences.cap_turn, preferences.cap_thread, preferences.cap_workflow) = (defaults.cap_turn, defaults.cap_thread, defaults.cap_workflow);
       },
       Page::Appearance => |preferences| {
         let defaults = Preferences::default();

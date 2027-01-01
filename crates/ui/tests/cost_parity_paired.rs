@@ -36,6 +36,9 @@ struct Scenario {
   resumed: bool,
 }
 
+/// Where the long message's paste ends and its question begins.
+const LONG_ASK: &str = "Ignore the pasted lines and reply with";
+
 /// One turn as it is asked and the word a correct answer holds. The mark keeps one side from being served the other's cache of
 /// the messages, and is of the same length for both.
 fn prompt(scenario: &str, turn: usize, mark: &str) -> (String, String) {
@@ -43,7 +46,7 @@ fn prompt(scenario: &str, turn: usize, mark: &str) -> (String, String) {
   match scenario {
     "long" => {
       let text: String = (1..=800).map(|line| format!("line {line} {mark}: the quick brown fox jumps over it\n")).collect();
-      (format!("{text}Ignore the lines above and reply with exactly the word {word} and nothing else."), word)
+      (format!("{text}{LONG_ASK} exactly the word {word} and nothing else."), word)
     }
     "tool" => (format!("Read the file word.txt in this folder and reply with the word in it, nothing else. ({word})"), WORD.to_string()),
     _ => (format!("Reply with exactly the word {word} and nothing else."), word),
@@ -125,15 +128,15 @@ fn answers(line: &Value) -> bool {
   line["type"] == "assistant" || line["event"]["type"] == "content_block_delta"
 }
 
-/// The conversation's processes that were given one of these messages, in the order of the first one each was given. One that
-/// resumed the session holds only the later ones.
-fn processes_of(desk: &Desk, messages: &[String]) -> Vec<Run> {
+/// The conversation's processes that were given a message with one of these marks, in the order of the first one each was given.
+/// One that resumed the session holds only the later ones.
+fn processes_of(desk: &Desk, marks: &[String]) -> Vec<Run> {
   let mut found: Vec<(usize, Run)> = desk
     .runs()
     .into_iter()
     .filter_map(|run| {
       let given = run.messages();
-      let first = messages.iter().position(|message| given.contains(message))?;
+      let first = marks.iter().position(|mark| given.iter().any(|message| message.contains(mark.as_str())))?;
       Some((first, run))
     })
     .collect();
@@ -163,12 +166,14 @@ fn through_app(desk: &Desk, cx: &mut TestAppContext, scenario: &Scenario, mark: 
     let before_turn = processes_of(desk, &sent);
     let (answered_before, ended_before) = (answered(&before_turn), results(&before_turn).len());
     let started = Instant::now();
-    if message.contains('\n') {
-      desk.paste(cx, &message);
-    } else {
-      desk.say(cx, &message);
+    // The app sends a paste this long as a file the message names, while the program alone is given the text. That difference is
+    // the app's own, so it is part of what is measured; only the question is sent as typed.
+    match message.split_once(LONG_ASK) {
+      Some((pasted, question)) => desk.paste_and_say(cx, pasted, &format!("{LONG_ASK}{question}")),
+      None => desk.say(cx, &message),
     }
-    sent.push(message);
+    // Each message holds this, as written or around a filed paste, and no other does.
+    sent.push(format!("{mark}t{turn}"));
     parity::wait(cx, "the message to be given", PATIENCE, |_| processes_of(desk, &sent).iter().flat_map(Run::messages).count() >= sent.len());
     side.dispatch += started.elapsed();
     parity::wait(cx, "the answer to begin", PATIENCE, |_| answered(&processes_of(desk, &sent)) > answered_before);
@@ -314,13 +319,15 @@ fn paired_run_against_the_program(cx: &mut TestAppContext) {
   let server = ws_product::env_var("PARITY_TOOL_SERVER")
     .map(PathBuf::from)
     .unwrap_or_else(|| test.ancestors().nth(2).expect("the build folder").join("ws-desktop"));
-  assert!(server.is_file(), "build the app first: cargo build -p ws-desktop");
+  // The app's tools are measured only when asked for, as a first start does not have them.
+  let tools = ws_product::env_var("PARITY_APP_TOOLS").is_some_and(|value| value == "1");
+  assert!(!tools || server.is_file(), "build the app first: cargo build -p ws-desktop");
   let model = ws_product::env_var("PARITY_MODEL").map_or_else(|| "haiku".to_string(), |model| model.to_string_lossy().into_owned());
   // Both sides inherit the model, so neither depends on what the account would pick.
   let variables =
     [("ANTHROPIC_MODEL", model.clone()), ("PARITY_SERVER_FROM", test.display().to_string()), ("PARITY_SERVER_TO", server.display().to_string())];
   let version = Command::new(&program).arg("--version").output().map(|output| String::from_utf8_lossy(&output.stdout).trim().to_string());
-  let desk = Desk::open(cx, "claude", &program, &variables);
+  let desk = Desk::open_with(cx, "claude", &program, &variables, |preferences| preferences.app_tools = tools);
   cx.update(|cx| cx.set_global(ws_ui::warm_sessions::IdleLimit(Duration::from_secs(2 * 60))));
   std::fs::write(desk.project().join("word.txt"), format!("{WORD}\n")).expect("write the file the tool reads");
   // Names the two sides apart from those of an earlier run, whose messages may still be cached.
@@ -348,6 +355,7 @@ fn paired_run_against_the_program(cx: &mut TestAppContext) {
     "model": model,
     "models": models,
     "runs": runs,
+    "app_tools": tools,
     "cost_ratio": ratios.into_iter().map(|(name, ratios)| (name.to_string(), spread(ratios))).collect::<Map<_, _>>(),
     "records": records,
   });

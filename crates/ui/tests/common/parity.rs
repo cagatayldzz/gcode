@@ -14,8 +14,12 @@ use ws_storage::Profile;
 /// The environment belongs to the whole process, so every test takes its turn here.
 static TURN: Mutex<()> = Mutex::new(());
 
-/// The options the app adds to the direct program's for Claude Code; each is followed by its value.
-pub const ADDED_OPTIONS: [&str; 2] = ["--append-system-prompt", "--mcp-config"];
+/// The options the app adds to the direct program's for Claude Code with the settings of a first start; each is followed by its
+/// value.
+pub const ADDED_OPTIONS: [&str; 1] = ["--append-system-prompt"];
+
+/// The option that brings the app's tool servers, only there for who turned them on.
+pub const TOOLS_OPTION: &str = "--mcp-config";
 
 /// The instructions the app appends, which are the whole of the text it adds to a conversation's prompt.
 pub const ADDED_INSTRUCTIONS: &str = include_str!("../../assets/shared_folder.md");
@@ -79,8 +83,19 @@ pub struct Desk {
 
 impl Desk {
   /// Opens it for the assistant `id`, played by `program` behind the recorder, with the settings of a first start. The app's
-  /// tool servers are on, as in the app. `variables` are set for the runs.
+  /// tool servers can run, as in the app. `variables` are set for the runs.
   pub fn open(cx: &mut TestAppContext, id: &str, program: &Path, variables: &[(&str, String)]) -> Self {
+    Self::open_with(cx, id, program, variables, |_| {})
+  }
+
+  /// The same with settings the user would have changed.
+  pub fn open_with(
+    cx: &mut TestAppContext,
+    id: &str,
+    program: &Path,
+    variables: &[(&str, String)],
+    change: impl FnOnce(&mut ws_storage::Preferences),
+  ) -> Self {
     let turn = TURN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let dir = tempfile::tempdir().expect("create a data directory");
     let root = dir.path();
@@ -102,6 +117,7 @@ impl Desk {
       preferences.agents.providers.insert(other.into(), provider);
     }
     preferences.agents.providers.get_mut(id).expect("a known assistant").command = fixture("parity_tap.sh").display().to_string();
+    change(&mut preferences);
     preferences.save(&root.join("preferences.json")).unwrap();
     let mut trust = ws_storage::Trust::default();
     trust.trust(&project.canonicalize().unwrap());
@@ -143,6 +159,16 @@ impl Desk {
     cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(message.to_string()));
     cx.simulate_keystrokes(self.handle, "secondary-v");
     draw(cx);
+    self.send(cx);
+  }
+
+  /// Pastes a text into the box and types words after it, then presses Enter, as one asks about a log. Only the paired run does.
+  #[allow(dead_code)]
+  pub fn paste_and_say(&self, cx: &mut TestAppContext, pasted: &str, words: &str) {
+    cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(pasted.to_string()));
+    cx.simulate_keystrokes(self.handle, "secondary-v");
+    draw(cx);
+    cx.simulate_input(self.handle, words);
     self.send(cx);
   }
 

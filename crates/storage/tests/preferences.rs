@@ -39,6 +39,7 @@ fn preferences_survive_a_save_and_load() {
     comment_on_issues: false,
     verify_issues: false,
     check_updates: false,
+    check_usage: false,
     welcome_shown: true,
     locale: "tr".into(),
     conventional_commits: true,
@@ -53,6 +54,10 @@ fn preferences_survive_a_save_and_load() {
     notification_center: true,
     expand_tool_steps: true,
     assistant_titles: true,
+    app_tools: true,
+    cap_turn: 1_000,
+    cap_thread: 2_000,
+    cap_workflow: 3_000,
     confirm_quit: false,
     keep_awake: ws_storage::KeepAwake::Agent,
     persistent_terminals: false,
@@ -124,6 +129,31 @@ fn update_checks_are_on_unless_turned_off() {
   std::fs::write(&file, r#"{"check_updates": false}"#).unwrap();
   assert!(!Preferences::load(&file).check_updates);
   std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// The app's tools cost input tokens with every request, so no profile has them until it asks.
+#[test]
+fn the_apps_tools_are_off_until_turned_on() {
+  let dir = tempfile::tempdir().unwrap();
+  let file = dir.path().join("preferences.json");
+  assert!(!Preferences::default().app_tools);
+  std::fs::write(&file, r#"{"theme": "dark"}"#).unwrap();
+  assert!(!Preferences::load(&file).app_tools, "a file from before the setting gets the economical default");
+}
+
+/// Reading limits has a switch of its own, which starts where the one it was part of stood.
+#[test]
+fn reading_account_limits_is_its_own_choice() {
+  let dir = tempfile::tempdir().unwrap();
+  let file = dir.path().join("preferences.json");
+  assert!(Preferences::default().check_usage);
+  std::fs::write(&file, r#"{"check_updates": false}"#).unwrap();
+  assert!(!Preferences::load(&file).check_usage, "who turned the checks off before keeps both off");
+  std::fs::write(&file, r#"{"check_updates": false, "check_usage": true}"#).unwrap();
+  assert!(Preferences::load(&file).check_usage);
+  std::fs::write(&file, r#"{"check_usage": false}"#).unwrap();
+  assert!(Preferences::load(&file).check_updates);
+  assert!(!Preferences::load(&file).check_usage);
 }
 
 #[test]

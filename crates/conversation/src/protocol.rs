@@ -128,6 +128,9 @@ pub enum Event {
   Withdrawn(String),
   /// The tokens the conversation now takes of the model's context.
   Context(u64),
+  /// What was used since the last report, for the running turn. A program that may repeat a report marks it with its running
+  /// total, so that it is counted once.
+  Spent { used: crate::TokenUse, mark: Option<u64> },
   /// The account's usage windows.
   Usage(Limits),
   /// A turn ended; `window` is the size of the model's context and `error` what went wrong.
@@ -289,7 +292,19 @@ pub fn parse(line: &str) -> Vec<Event> {
         }
       });
       let cost = value.get("total_cost_usd").and_then(Value::as_f64);
-      vec![Event::Finished { milliseconds: value.get("duration_ms").and_then(Value::as_u64).unwrap_or_default(), window, error, cost }]
+      // The result's `usage` is that of its own turn; `modelUsage` and the cost run over the whole process.
+      let count = |key: &str| value.pointer(&format!("/usage/{key}")).and_then(Value::as_u64).unwrap_or_default();
+      let used = crate::TokenUse {
+        input: count("input_tokens"),
+        cache_write: count("cache_creation_input_tokens"),
+        cache_read: count("cache_read_input_tokens"),
+        output: count("output_tokens"),
+        reasoning: 0,
+      };
+      // All zero is what a turn that never reached a model says as well as one that reported nothing, so it stays unknown.
+      let spent = (used.total() > 0).then_some(Event::Spent { used, mark: None });
+      let finished = Event::Finished { milliseconds: value.get("duration_ms").and_then(Value::as_u64).unwrap_or_default(), window, error, cost };
+      spent.into_iter().chain([finished]).collect()
     }
     _ => Vec::new(),
   }

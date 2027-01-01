@@ -49,7 +49,9 @@ fn measure_idle_workspace(cx: &mut TestAppContext) {
 
   let data = scratch_data_dir();
   // Keep update probes out of the measurement.
-  ws_storage::Preferences { welcome_shown: true, check_updates: false, ..Default::default() }.save(&data.path().join("preferences.json")).unwrap();
+  ws_storage::Preferences { welcome_shown: true, check_updates: false, check_usage: false, ..Default::default() }
+    .save(&data.path().join("preferences.json"))
+    .unwrap();
   let project = std::path::PathBuf::from(std::env::var_os("WS_PERF_PROJECT").expect("a repository to measure"));
   let mut projects = ws_storage::ProjectList::default();
   projects.add(project.clone());

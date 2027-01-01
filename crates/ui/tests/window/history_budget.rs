@@ -84,7 +84,7 @@ fn opening_the_app_reads_no_history_and_going_through_it_stays_bounded(cx: &mut 
   let _turn = crate::turn();
   let data = tempfile::tempdir().unwrap();
   std::env::set_var(ws_product::env_name("DATA_DIR"), data.path());
-  let preferences = ws_storage::Preferences { welcome_shown: true, check_updates: false, ..Default::default() };
+  let preferences = ws_storage::Preferences { welcome_shown: true, check_updates: false, check_usage: false, ..Default::default() };
   preferences.save(&data.path().join("preferences.json")).unwrap();
   let project = data.path().join("project");
   fs::create_dir_all(&project).unwrap();

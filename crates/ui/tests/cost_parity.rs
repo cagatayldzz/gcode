@@ -64,18 +64,38 @@ fn assert_only_known_runs(desk: &Desk) {
 
 /// The options of a conversation's process without what the app adds, after checking that what it adds is what is declared.
 fn without_additions(run: &Run) -> Vec<String> {
+  let (kept, added) = split(run, &parity::ADDED_OPTIONS);
+  assert_eq!(added, [parity::ADDED_INSTRUCTIONS.trim()]);
+  assert!(!run.arguments.iter().any(|argument| argument == parity::TOOLS_OPTION), "tool servers nobody turned on: {run:?}");
+  kept
+}
+
+/// Takes `options` and their values out of a run's arguments: the other arguments, and the values in the order of `options`.
+fn split(run: &Run, options: &[&str]) -> (Vec<String>, Vec<String>) {
   let mut words = run.arguments.iter();
   let (mut kept, mut added) = (Vec::new(), Vec::new());
   while let Some(word) = words.next() {
-    if parity::ADDED_OPTIONS.contains(&word.as_str()) {
-      added.push((word.as_str(), words.next().expect("a value").as_str()));
+    if options.contains(&word.as_str()) {
+      added.push((word.as_str(), words.next().expect("a value").clone()));
     } else {
       kept.push(word.clone());
     }
   }
-  assert_eq!(added.iter().map(|(option, _)| *option).collect::<Vec<_>>(), parity::ADDED_OPTIONS);
-  assert_eq!(added[0].1, parity::ADDED_INSTRUCTIONS.trim());
-  let servers: Value = serde_json::from_str(added[1].1).expect("the tool servers");
+  assert_eq!(added.iter().map(|(option, _)| *option).collect::<Vec<_>>(), options);
+  (kept, added.into_iter().map(|(_, value)| value).collect())
+}
+
+/// With the app's tools turned on, their servers are the one further addition.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn turning_the_apps_tools_on_adds_only_their_servers(cx: &mut TestAppContext) {
+  let desk = Desk::open_with(cx, "claude", &parity::fixture("claude_parity.sh"), &[], |preferences| preferences.app_tools = true);
+  turn(&desk, cx, "fix the build");
+  let runs = desk.runs();
+  let conversation = runs.iter().find(|run| converses(run)).expect("the conversation");
+  let (kept, added) = split(conversation, &[parity::ADDED_OPTIONS[0], parity::TOOLS_OPTION]);
+  assert_eq!(kept, parity::words(&parity::assistant("claude")["chat"]));
+  let servers: Value = serde_json::from_str(&added[1]).expect("the tool servers");
   let mut names: Vec<&str> = servers["mcpServers"].as_object().expect("the tool servers").keys().map(String::as_str).collect();
   names.sort_unstable();
   // The built-in browser is only there on macOS.
@@ -85,7 +105,32 @@ fn without_additions(run: &Run) -> Vec<String> {
   }
   expected.sort_unstable();
   assert_eq!(names, expected);
-  kept
+}
+
+/// Several windows that all want the figures of one account start one program to ask, and no question asks a model.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn several_windows_ask_about_an_account_once(cx: &mut TestAppContext) {
+  let desk = claude(cx);
+  let list = cx.update(|_| {
+    let mut list = ws_storage::ProfileList::load(&ws_storage::data_dir());
+    let added = [list.add("second"), list.add("third")];
+    added.map(|profile| profile.expect("add a profile"))
+  });
+  for profile in list {
+    // A new profile starts with the defaults, which would ask the real program.
+    let settings = ws_storage::data_dir().join("preferences.json");
+    fs::create_dir_all(profile.dir()).expect("create the profile's folder");
+    fs::copy(settings, profile.dir().join("preferences.json")).expect("copy the settings");
+    cx.update(|cx| ws_ui::open_window(profile, cx));
+    parity::draw(cx);
+  }
+  assert_eq!(cx.windows().len(), 3);
+  pass_time(cx, 1);
+  let usage = provider("claude").unwrap().usage_arguments();
+  let asked = desk.runs().iter().filter(|run| run.arguments == usage).count();
+  assert_eq!(asked, 1);
+  assert!(desk.messages().is_empty());
 }
 
 /// Short and continuing turns and a long paste: one process, each message given to it once and as written, nothing else asked.
@@ -164,7 +209,51 @@ fn a_cancelled_turn_is_never_submitted_again(cx: &mut TestAppContext) {
   assert_only_known_runs(&desk);
 }
 
-/// Codex is given the typed message once, and its thread only the instructions, tool servers and trust the app declares.
+/// A conversation at its limit sends nothing until the user says so, and then once.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn a_message_past_the_limit_waits_for_the_user(cx: &mut TestAppContext) {
+  // The stand-in reports eleven tokens for a turn.
+  let desk = Desk::open_with(cx, "claude", &parity::fixture("claude_parity.sh"), &[], |preferences| preferences.cap_thread = 15);
+  turn(&desk, cx, "first");
+  desk.say(cx, "second");
+  pass_time(cx, 1);
+  assert_eq!(desk.messages(), ["first"], "asked about, not sent");
+  // The dialog's confirming button has the keyboard.
+  cx.simulate_keystrokes(desk.handle, "enter");
+  parity::draw(cx);
+  wait_for(&desk, cx, "second");
+  assert_eq!(desk.messages(), ["first", "second"]);
+}
+
+/// A program that answers `/usage` by calling a model is asked once and never again.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn a_program_that_bills_the_usage_question_is_asked_once(cx: &mut TestAppContext) {
+  let desk = Desk::open(cx, "claude", &parity::fixture("claude_parity.sh"), &[("PARITY_BILLS_USAGE", "1".to_string())]);
+  for _ in 0..4 {
+    pass_time(cx, PAST_EVERY_TIMER);
+  }
+  std::env::remove_var("PARITY_BILLS_USAGE");
+  let usage = provider("claude").unwrap().usage_arguments();
+  assert_eq!(desk.runs().iter().filter(|run| run.arguments == usage).count(), 1);
+}
+
+/// A question that gets no answer, as offline or signed out, is repeated ever more rarely.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn an_unanswered_usage_question_is_not_repeated_at_every_look(cx: &mut TestAppContext) {
+  let desk = claude(cx);
+  for _ in 0..30 {
+    pass_time(cx, 1);
+  }
+  let usage = provider("claude").unwrap().usage_arguments();
+  let asked = desk.runs().iter().filter(|run| run.arguments == usage).count();
+  assert!((1..=4).contains(&asked), "{asked} questions in half an hour");
+  assert!(desk.messages().is_empty());
+}
+
+/// Codex is given the typed message once, and its thread only the instructions and trust the app declares.
 #[cfg(unix)]
 #[gpui_kit::test]
 fn a_codex_turn_costs_only_what_was_sent(cx: &mut TestAppContext) {
@@ -182,7 +271,7 @@ fn a_codex_turn_costs_only_what_was_sent(cx: &mut TestAppContext) {
     keys
   };
   assert_eq!(keys(&threads[0]["params"]), ["config", "cwd", "developerInstructions"]);
-  assert_eq!(keys(&threads[0]["params"]["config"]), ["mcp_servers", "projects"]);
+  assert_eq!(keys(&threads[0]["params"]["config"]), ["projects"]);
   assert_eq!(threads[0]["params"]["developerInstructions"], parity::ADDED_INSTRUCTIONS.trim());
   // Only the server and the look at the account's limits and at the models may run, and only the first is given a message.
   let codex = parity::assistant("codex");

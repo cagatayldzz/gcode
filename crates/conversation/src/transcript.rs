@@ -479,6 +479,17 @@ pub struct Conversation {
   /// What was added to messages of the user, by the time of the message, so that it can be shown.
   #[serde(skip_serializing_if = "BTreeMap::is_empty")]
   pub additions: BTreeMap<u64, crate::Added>,
+  /// What each turn used, by the time of the message that began it.
+  #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+  pub spent: BTreeMap<u64, crate::TurnUse>,
+  /// What the running turn has reported so far, and the mark of the last report that was counted.
+  #[serde(skip)]
+  pub spending: Option<crate::TokenUse>,
+  #[serde(skip)]
+  pub spent_mark: Option<u64>,
+  /// Whether this conversation's assistant gets the app's tools; `None` follows the setting.
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub app_tools: Option<bool>,
   /// Referenced conversations the session has been given, each with a stamp of what it held, so that they are not sent again.
   #[serde(skip_serializing_if = "BTreeMap::is_empty")]
   pub given: BTreeMap<String, u64>,
@@ -706,6 +717,9 @@ impl Conversation {
       self.turn_changes.entry(*turn).or_insert_with(|| changes.clone());
     }
     self.items.push(Item::event(NoticeEvent::Joined, format!("Joined with the thread \u{201c}{title}\u{201d}.")));
+    for (at, turn) in &other.spent {
+      self.spent.entry(*at).or_insert_with(|| turn.clone());
+    }
     for (at, added) in &other.additions {
       self.additions.entry(*at).or_insert(*added);
     }
@@ -1269,6 +1283,12 @@ impl Conversation {
         self.context_used = tokens;
       }
       Event::Window(tokens) => self.context_window = tokens,
+      Event::Spent { used, mark } => {
+        if mark.is_none() || mark != self.spent_mark {
+          self.spending.get_or_insert_default().add(&used);
+          self.spent_mark = mark;
+        }
+      }
       // The time is kept, as `updated` also moves for events that say nothing about the limits.
       Event::Usage(limits) => (self.limits, self.limits_at) = (limits, now()),
       Event::Finished { milliseconds, window, error, cost } => {
@@ -1277,6 +1297,7 @@ impl Conversation {
           self.session_cost = Some(self.session_cost.map_or(cost, |known| known.max(cost)));
         }
         self.stopped();
+        self.note_turn();
         // An end the program reports is its answer to the message, so nothing about it is unsure.
         self.acknowledged();
         self.close_submission();
@@ -1300,12 +1321,72 @@ impl Conversation {
           let text = if said.is_empty() { "The assistant stopped before it answered.".to_string() } else { said };
           self.items.push(Item::failure(text));
           self.unseen = true;
+          // Before the message is let go of, whose name the record keeps.
+          self.note_turn();
           self.close_submission();
         }
         self.stopped();
       }
     }
     self.updated = now();
+  }
+
+  /// Keeps what the turn that ended used, under the message that began it. A program that ends several times for one message
+  /// adds up; one that reported nothing leaves the turn's use unknown.
+  pub fn note_turn(&mut self) {
+    let said = self.items.iter().rev().find_map(|item| match item {
+      Item::User { at, .. } => Some(*at),
+      _ => None,
+    });
+    let used = self.spending.take();
+    let Some(at) = said else { return };
+    let submission = self.submission.as_ref().map(|submission| submission.id.clone());
+    let turn = self.spent.entry(at).or_default();
+    turn.assistant.clone_from(&self.assistant);
+    turn.account.clone_from(&self.account);
+    turn.model.clone_from(&self.reported_model);
+    turn.submission = submission.unwrap_or_else(|| std::mem::take(&mut turn.submission));
+    if let Some(used) = used {
+      turn.tokens.get_or_insert_default().add(&used);
+    }
+  }
+
+  /// What the turns since `since` used, with `reserved` tokens put aside for the one that runs.
+  pub fn used(&self, since: u64, reserved: u64) -> crate::Used {
+    let mut used = crate::Used::default();
+    for turn in self.spent.range(since..).map(|(_, turn)| turn) {
+      used.tokens += turn.tokens.map_or(0, |tokens| tokens.total());
+      used.unknown |= turn.tokens.is_none() && !turn.accepted;
+    }
+    if self.working {
+      used.tokens += self.spending.map_or(0, |tokens| tokens.total()).max(reserved);
+    }
+    used
+  }
+
+  /// The user goes on although turns have unknown use: they are not asked about again.
+  pub fn accept_unknown(&mut self) {
+    for turn in self.spent.values_mut() {
+      turn.accepted |= turn.tokens.is_none();
+    }
+  }
+
+  /// What the notes that wait to go with the next message would add, without using them up.
+  pub fn pending_additions(&self) -> crate::Added {
+    let mut next = self.clone();
+    if !(next.withdrawn || next.discarded || next.branch_renamed || next.carried || !next.handoff.is_empty()) {
+      return crate::Added::default();
+    }
+    // Stands in for the message, which the history that is carried over ends before.
+    next.items.push(Item::User { text: String::new(), at: 0 });
+    let size = |note: Option<String>| note.map_or(0, |note| note.chars().count());
+    let notes = size(next.take_withdrawn_note().map(str::to_owned)) + size(next.take_discard_note().map(str::to_owned));
+    crate::Added {
+      notes: notes + size(next.take_branch_note()),
+      joined: size(next.take_handoff_note()),
+      history: size(next.carried_note()),
+      ..crate::Added::default()
+    }
   }
 
   /// The latest tool call of the current turn that has not returned, as its name and what it does.

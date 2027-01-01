@@ -14,7 +14,9 @@ use std::time::{Duration, Instant};
 fn measure_workspace_during_build(cx: &mut TestAppContext) {
   let data = scratch_data_dir();
   // Keep update and usage probes out of the fixture without using any user accounts.
-  ws_storage::Preferences { welcome_shown: true, check_updates: false, ..Default::default() }.save(&data.path().join("preferences.json")).unwrap();
+  ws_storage::Preferences { welcome_shown: true, check_updates: false, check_usage: false, ..Default::default() }
+    .save(&data.path().join("preferences.json"))
+    .unwrap();
   let project = std::path::PathBuf::from(std::env::var_os("WS_PERF_PROJECT").unwrap());
   let signal = std::path::PathBuf::from(std::env::var_os("WS_PERF_SIGNAL").unwrap());
   let entry = SharedString::from(format!("entry-{}", project.join("settled.txt").display()));

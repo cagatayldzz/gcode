@@ -137,14 +137,12 @@ fn a_model_picked_during_a_turn_starts_with_the_next_message(cx: &mut TestAppCon
   say(cx, handle, "hold");
   wait(cx, "the first message", |_| data.sent() == ["hold"]);
   let models = || ws_conversation::load_all(&data.dir.path().join("conversations")).into_iter().map(|saved| saved.model).collect::<Vec<_>>();
-  for id in ["chat-model", "pick-section-model"] {
-    cx.update_window(handle, |_, window, cx| {
-      window.render_frame(cx);
-      window.click(id, cx);
-    })
-    .unwrap();
-    draw(cx);
-  }
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("chat-model", cx);
+  })
+  .unwrap();
+  draw(cx);
   // A model's row is a plain element, so it is found through the star inside it and clicked well to the left of that.
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
@@ -161,7 +159,7 @@ fn a_model_picked_during_a_turn_starts_with_the_next_message(cx: &mut TestAppCon
   // The first Escape closes the card and the second stops the turn.
   cx.simulate_keystrokes(handle, "escape");
   draw(cx);
-  assert!(!shows(cx, handle, "pick-section-model"), "the first Escape closes the card");
+  assert!(!shows(cx, handle, "pick-star-claude/Opus"), "the first Escape closes the card");
   assert!(shows(cx, handle, "chat-stop"), "and leaves the turn running");
   cx.simulate_keystrokes(handle, "escape");
   wait_for_the_turn_to_end(cx, handle);

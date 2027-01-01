@@ -112,7 +112,7 @@ fn prepare(data: &Path) -> Result<PathBuf> {
   let source: String = (0..SOURCE_LINES).map(|line| format!("pub fn value_{line}(seed: u64) -> u64 {{ seed.wrapping_add({line}) }}\n")).collect();
   std::fs::write(project.join("typed.rs"), source)?;
 
-  let mut preferences = ws_storage::Preferences { welcome_shown: true, check_updates: false, ..Default::default() };
+  let mut preferences = ws_storage::Preferences { welcome_shown: true, check_updates: false, check_usage: false, ..Default::default() };
   preferences.agents.default_agent = "claude".into();
   let replay = ws_storage::AgentProvider { command: assistant.display().to_string(), ..Default::default() };
   preferences.agents.providers.insert("claude".into(), replay);

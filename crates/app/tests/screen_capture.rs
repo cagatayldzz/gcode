@@ -83,6 +83,7 @@ fn seed(root: &Path, start: Start) {
     palette: PaletteChoice::default(),
     sidebar_width: Some(305),
     check_updates: false,
+    check_usage: false,
     ..Default::default()
   };
   if matches!(start, Start::Empty | Start::Welcome) {

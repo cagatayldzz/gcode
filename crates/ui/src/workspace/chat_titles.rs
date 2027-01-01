@@ -45,7 +45,8 @@ impl Workspace {
   /// Names a conversation that just began, only for those who turned that on: nobody asked for this request otherwise.
   pub(super) fn name_chat(&mut self, chat: &Entity<Chat>, cx: &mut Context<Self>) {
     // Naming it starts the assistant in the project too, so it waits for no permission.
-    if self.settings.read(cx).preferences.assistant_titles && chat.read(cx).permission_needed(cx).is_none() {
+    let read = chat.read(cx);
+    if self.settings.read(cx).preferences.assistant_titles && read.permission_needed(cx).is_none() && !read.over_limit(cx) {
       self.request_title(chat, None, cx);
     }
   }

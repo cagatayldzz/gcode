@@ -7,6 +7,7 @@ use crate::{
   trust_gate::Permission,
 };
 use ws_conversation::{load_listing, remove, Conversation, Observer, Start, Unreadable};
+use ws_conversation::{Refusal, Scope};
 
 /// Where conversations are saved.
 pub(super) fn conversations_dir() -> PathBuf {
@@ -167,6 +168,7 @@ impl Workspace {
         chat.update(cx, |chat, cx| chat.set_projects(projects, cx));
       }
       ChatEvent::Held(message, permission) => this.hold_message(chat.clone(), message, permission.clone(), window, cx),
+      ChatEvent::OverLimit(message, refusal) => this.hold_over_limit(chat.clone(), message, *refusal, window, cx),
       ChatEvent::Elsewhere(message) => {
         if !message.is_empty() {
           chat.update(cx, |chat, cx| chat.restore_to_box(message, window, cx));
@@ -387,6 +389,32 @@ impl Workspace {
     self.ask_permission(permission, move |_, window, cx| chat.update(cx, |chat, cx| chat.submit(window, cx)), window, cx);
   }
 
+  /// Puts a message that would pass a token limit back into its box and asks whether to send it all the same.
+  fn hold_over_limit(&mut self, chat: Entity<Chat>, message: &str, refusal: Refusal, window: &mut Window, cx: &mut Context<Self>) {
+    chat.update(cx, |chat, cx| chat.restore_to_box(message, window, cx));
+    let named = |scope| match scope {
+      Scope::Turn => tr("spendingScopeTurn"),
+      Scope::Thread => tr("spendingScopeThread"),
+      Scope::Workflow => tr("spendingScopeWorkflow"),
+    };
+    let description = SharedString::from(match refusal {
+      Refusal::Over { scope, tokens, cap } => trf("spendingOver", &[&named(scope), &tokens, &cap]),
+      Refusal::Unknown { scope } => trf("spendingUnknown", &[&named(scope)]),
+    });
+    window.open_alert_dialog(cx, move |alert, _, _| {
+      let chat = chat.clone();
+      alert.centered_modal().title(tr("spendingLimit")).description(description.clone()).confirm().ok_text(tr("spendingSendAnyway")).on_ok(
+        move |_, window, cx| {
+          chat.update(cx, |chat, cx| {
+            chat.allow_over(cx);
+            chat.submit(window, cx);
+          });
+          true
+        },
+      )
+    });
+  }
+
   /// Starts the process of a conversation, only with what the user agreed to.
   fn connect_chat(&mut self, chat: Entity<Chat>, _: &mut Window, cx: &mut Context<Self>) {
     chat.update(cx, |chat, _| chat.leave_missing_folder());
@@ -432,18 +460,22 @@ impl Workspace {
       let mut added = tools.added;
       // The app's own tools; a server the user named the same way keeps the name.
       if let Some(app) = cx.try_global::<crate::browser_tools::AppTools>() {
+        // Their definitions are read with every request, so the app's own servers are given only to who turned them on.
+        let own = conversation.app_tools.unwrap_or(self.settings.read(cx).preferences.app_tools);
         // One that an assistant opened gets no way to open more.
-        if conversation.started_by.is_none() {
+        if own && conversation.started_by.is_none() {
           added.entry(ws_browser_tools::THREADS_SERVER_NAME).or_insert_with(|| app.thread_server(&conversation.id));
         }
         // There is a web view to drive only on macOS.
         if cfg!(target_os = "macos") {
           // A user who set up the extension has assistants work in their own Chrome, so the built-in browser is not offered
           // beside it: with both, an assistant may pick the one that lacks the user's sign-ins.
+          // Setting up the extension asked for the Chrome tools, so they need no second switch.
           match app.chrome_server() {
-            Some(chrome) => added.entry(ws_browser_tools::CHROME_SERVER_NAME).or_insert(chrome),
-            None => added.entry(ws_browser_tools::SERVER_NAME).or_insert_with(|| app.server(&conversation.id)),
-          };
+            Some(chrome) => drop(added.entry(ws_browser_tools::CHROME_SERVER_NAME).or_insert(chrome)),
+            None if own => drop(added.entry(ws_browser_tools::SERVER_NAME).or_insert_with(|| app.server(&conversation.id))),
+            None => {}
+          }
         }
       }
       // Their definitions are part of what the assistant reads, so how many there are is noted.

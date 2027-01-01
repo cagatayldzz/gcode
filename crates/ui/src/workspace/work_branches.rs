@@ -95,18 +95,28 @@ struct Chosen {
 /// message of the user's can become text of the repository.
 pub(super) struct MessageWriter {
   generator: Generator,
+  /// A token limit is reached, so no model is asked.
+  limited: bool,
 }
 
 impl MessageWriter {
   /// A writer with the settings the generator was made from.
   pub(super) fn new(generator: Generator) -> Self {
-    Self { generator }
+    Self { generator, limited: false }
+  }
+
+  /// The same writer, which refuses when `limited`.
+  pub(super) fn unless(self, limited: bool) -> Self {
+    Self { limited, ..self }
   }
 
   /// The summary and description for these changes. Without a key, or when the service or agent fails, there is no message and
   /// the caller commits nothing: a stand-in such as a list of files must never reach the history.
   pub(super) fn write(self, store: &impl ws_hosting::TokenStore, diff: &str) -> Result<(String, String), String> {
     // Say what is missing before anything is asked, so that the user knows where to fix it.
+    if self.limited {
+      return Err(tr("spendingNoCommit").to_string());
+    }
     let generated = match self.generator.needs_api_key() {
       true => Err(tr("commitBoxAddApiKey").to_string()),
       // This reads the key or runs the agent, so it belongs off the interface thread.
@@ -891,7 +901,8 @@ impl Workspace {
     let conversation = &chat.read(cx).conversation;
     let (id, folder, project) = (conversation.id.clone(), conversation.folder.clone(), conversation.project.clone());
     let store = commit_key_store(cx);
-    let writer = MessageWriter::new(self.commit_generator(&project, cx));
+    // Writing the message is a model request of the app's own, so a conversation at its limit gets none.
+    let writer = MessageWriter::new(self.commit_generator(&project, cx)).unless(chat.read(cx).over_limit(cx));
     let branch = target.name.clone();
     let Chosen { whole, parts, settled } = chosen;
     let committed = parts.clone();

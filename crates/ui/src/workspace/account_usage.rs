@@ -55,15 +55,15 @@ impl UsageBoard {
 type Question = (Key, String, String, Option<PathBuf>);
 
 impl Workspace {
-  /// Asks each assistant that can say for the usage of the account new conversations use, now and every few minutes. Turned off
-  /// with the update checks, and in the simulator, so that neither starts a program by itself.
+  /// Asks each assistant that can say for the usage of the account new conversations use, now and every few minutes. Has its own
+  /// switch in Settings, and is off in the simulator, so that neither starts a program by itself.
   pub(super) fn watch_usage(first: Duration, cx: &mut Context<Self>) -> Task<()> {
     cx.spawn(async move |this, cx| {
       cx.background_executor().timer(first).await;
       loop {
         // Read again each round: the accounts, the assistants in use and the setting change in Settings.
         let Ok(asked) = this.update(cx, |this, cx| {
-          if !this.settings.read(cx).preferences.check_updates {
+          if !this.settings.read(cx).preferences.check_usage {
             return Vec::new();
           }
           let busy = this.chats.iter().any(|chat| chat.read(cx).conversation.working);
@@ -212,10 +212,13 @@ impl Workspace {
     self
       .chats
       .iter()
-      .filter_map(|chat| {
+      .flat_map(|chat| {
         let conversation = &chat.read(cx).conversation;
-        let session = conversation.session.clone().filter(|session| !session.is_empty())?;
-        (!conversation.title.is_empty()).then(|| (session, conversation.title.clone().into()))
+        let title = (!conversation.title.is_empty()).then(|| SharedString::from(conversation.title.clone()));
+        let sessions = conversation.session.iter().chain(&conversation.past_sessions).filter(|session| !session.is_empty());
+        let named: Vec<(String, SharedString)> =
+          title.into_iter().flat_map(|title| sessions.clone().map(move |session| (session.clone(), title.clone()))).collect();
+        named
       })
       .collect()
   }

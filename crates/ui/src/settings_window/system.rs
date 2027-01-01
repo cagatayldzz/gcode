@@ -101,6 +101,15 @@ impl SettingsWindow {
           |preferences, value| preferences.check_updates = value,
           cx,
         ),
+        self.switch_row(
+          "icons/gauge.svg",
+          "privacy-check-usage",
+          tr("privacyCheckUsage"),
+          tr("privacyUsageHint"),
+          preferences.check_usage,
+          |preferences, value| preferences.check_usage = value,
+          cx,
+        ),
       ],
     )
   }

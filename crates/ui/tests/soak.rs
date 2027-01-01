@@ -337,7 +337,7 @@ fn conversations_give_back_what_they_own(cx: &mut TestAppContext) {
   let project = data.path().join("project");
   fs::create_dir(&project).unwrap();
   fs::write(data.path().join("projects.json"), serde_json::json!({ "projects": [{ "path": project }], "active": project }).to_string()).unwrap();
-  let mut preferences = ws_storage::Preferences { welcome_shown: true, check_updates: false, ..Default::default() };
+  let mut preferences = ws_storage::Preferences { welcome_shown: true, check_updates: false, check_usage: false, ..Default::default() };
   preferences.agents.default_agent = "claude".into();
   let program = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/claude_soak.sh");
   let claude = ws_storage::AgentProvider { command: program.display().to_string(), ..Default::default() };
