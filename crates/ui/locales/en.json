@@ -339,7 +339,6 @@
   "submissionChecked": "It is sent only if the assistant does not have it.",
   "submissionTwice": "Sending it again may run it twice.",
   "submissionSendAgain": "Send again",
-  "submissionDismiss": "Dismiss",
   "submissionReceived": "The assistant had already received this message, so it was not sent again. Send a follow-up to have it go on.",
   "processPreparing": "Preparing…",
   "processStoppedBefore": "Stopped before the message was sent.",

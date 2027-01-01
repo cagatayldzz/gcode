@@ -131,7 +131,7 @@ impl Chat {
               Button::new("chat-submission-dismiss")
                 .small()
                 .outline()
-                .label(tr("submissionDismiss"))
+                .label(tr("commonDismiss"))
                 .on_click(cx.listener(|this, _, _, cx| this.dismiss_unconfirmed(cx))),
             )
             .child(

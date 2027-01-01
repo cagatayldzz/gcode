@@ -339,7 +339,6 @@
   "submissionChecked": "Yalnızca asistanda yoksa gönderilir.",
   "submissionTwice": "Yeniden göndermek iki kez çalıştırabilir.",
   "submissionSendAgain": "Yeniden gönder",
-  "submissionDismiss": "Kapat",
   "submissionReceived": "Asistan bu mesajı zaten almış, bu yüzden yeniden gönderilmedi. Devam etmesi için bir mesaj daha gönderin.",
   "processPreparing": "Hazırlanıyor…",
   "processStoppedBefore": "Mesaj gönderilmeden durduruldu.",
