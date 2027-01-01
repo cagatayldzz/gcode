@@ -2,9 +2,10 @@
 //! that the allocations of this work, which runs on every keystroke, can be counted by a test.
 
 use crate::attachment_marks::{drop_unmarked, marks, Kind, Mark};
+use crate::project_marks;
 use gpui_kit::component::input::{InlineToken, InputContent, TextareaState};
 use gpui_kit::{App, Entity, SharedString, Window};
-use std::{borrow::Cow, path::PathBuf};
+use std::{borrow::Cow, ops::Range, path::PathBuf};
 
 /// Takes away the attachments whose mark was deleted from the box and renumbers the other marks, leaving the cursor where it is.
 /// Called after every change of the box, before the tokens are made.
@@ -30,7 +31,7 @@ pub fn drop_deleted(input: &Entity<TextareaState>, attachments: &mut Vec<PathBuf
   });
 }
 
-/// Turns the marks of the text that name an attachment into tokens of the box. Called after every change of the box, as the tokens
+/// Turns the marks of the text that name an attachment or a project into tokens of the box. Called after every change of the box, as the tokens
 /// follow from the text.
 pub fn sync_tokens(input: &Entity<TextareaState>, attachments: &[PathBuf], cx: &mut App) {
   // Most notifications change no token, such as a move of the cursor, so that is found out without building any.
@@ -54,21 +55,42 @@ fn named<'a>(text: &'a str, attachments: &'a [PathBuf]) -> impl Iterator<Item = 
   })
 }
 
+/// One token the text asks for: where it is, what it names and, for a project, the name it shows instead of its words.
+struct Wanted<'a> {
+  range: Range<usize>,
+  id: Cow<'a, str>,
+  project: Option<String>,
+}
+
+/// Every token the text asks for, in order. It is merged as it is read, without a list: this runs on every change of the box.
+fn wanted<'a>(text: &'a str, attachments: &'a [PathBuf]) -> impl Iterator<Item = Wanted<'a>> {
+  let mut attached = named(text, attachments).map(|(mark, path)| Wanted { range: mark.range, id: path.to_string_lossy(), project: None }).peekable();
+  // A project needs no attachment: its mark carries the folder and shows only the name.
+  let mut projects = project_marks::find(text)
+    .map(|found| Wanted { range: found.range, id: Cow::Owned(found.path.display().to_string()), project: Some(found.name) })
+    .peekable();
+  std::iter::from_fn(move || match (attached.peek(), projects.peek()) {
+    (Some(file), Some(project)) if project.range.start < file.range.start => projects.next(),
+    (Some(_), _) => attached.next(),
+    (None, _) => projects.next(),
+  })
+}
+
 /// Whether the box has exactly the tokens its text asks for, so that this includes having none left to clear.
 fn are_current(input: &TextareaState, attachments: &[PathBuf]) -> bool {
   let tokens = input.tokens();
-  // Without attachments there is no mark to look for.
-  if attachments.is_empty() {
-    return tokens.is_empty();
-  }
   // Borrows the text where the box keeps it in one piece, which a message of ordinary length is.
   let text = Cow::<str>::from(input.text().slice(..));
   let mut spans = tokens.iter();
-  named(&text, attachments).all(|(mark, path)| {
+  wanted(&text, attachments).all(|wanted| {
     spans.next().is_some_and(|span| {
       let token = span.token();
-      let words = &text[mark.range.clone()];
-      span.range() == mark.range && path.to_str() == Some(token.id().as_ref()) && token.text() == words && token.label() == words
+      let words = &text[wanted.range.clone()];
+      let labelled = match &wanted.project {
+        Some(name) => token.label().strip_prefix('[').and_then(|label| label.strip_suffix(']')) == Some(name),
+        None => token.label() == words,
+      };
+      span.range() == wanted.range && token.id().as_ref() == wanted.id && token.text() == words && labelled
     })
   }) && spans.next().is_none()
 }
@@ -80,13 +102,16 @@ fn content_of(text: &SharedString, attachments: &[PathBuf]) -> InputContent {
   // A refusal uses up the content, so it is built again without that mark. This spares a copy of it for every mark.
   'build: loop {
     let mut content = InputContent::new(text.clone());
-    for (mark, path) in named(text, attachments) {
-      if refused.contains(&mark.range.start) {
+    for Wanted { range, id, project } in wanted(text, attachments) {
+      if refused.contains(&range.start) {
         continue;
       }
-      let start = mark.range.start;
-      let token = InlineToken::new(path.display().to_string(), text[mark.range.clone()].to_string());
-      match content.with_token(mark.range, token) {
+      let start = range.start;
+      let mut token = InlineToken::new(id.into_owned(), text[range.clone()].to_string());
+      if let Some(name) = project {
+        token = token.with_label(format!("[{name}]"));
+      }
+      match content.with_token(range, token) {
         Ok(with) => content = with,
         Err(_) => {
           refused.push(start);

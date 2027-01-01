@@ -499,13 +499,11 @@ impl Workspace {
   fn star_thread_branch(&mut self, project: &Path, old: &str, name: &str, choice: Option<bool>, cx: &mut Context<Self>) {
     // A thread that moved to another branch leaves the old one where it was; only a renamed branch is gone.
     let renamed = !old.is_empty() && old != name && !ws_git::has_branch(project, old);
-    let starred = |branch: &str| self.projects.favorite_branches(project).iter().any(|favorite| favorite == branch);
-    let carried = renamed && starred(old);
-    let wanted = choice.or(carried.then_some(true));
+    // A renamed branch takes its star and its pin along.
     if renamed {
-      self.projects.set_favorite_branch(project, old, false);
+      self.projects.rename_branch_marks(project, old, name);
     }
-    if let Some(wanted) = wanted {
+    if let Some(wanted) = choice {
       self.projects.set_favorite_branch(project, name, wanted);
     }
     self.persist_projects(cx);
@@ -1092,7 +1090,7 @@ impl Workspace {
         let unlinked = link_branch(&accounts, &folder, &items, &branch, &base).err();
         // Reading the login starts a system program, so it happens here.
         let credentials = credentials_for_repository(&accounts, &folder);
-        ws_git::push_branch(&folder, &branch, credentials.as_ref(), |_| {})?;
+        ws_git::publish_branch(&folder, &branch, credentials.as_ref(), |_| {}).settled(&folder, credentials.as_ref())?;
         Ok(unlinked)
       },
       move |this, unlinked: Option<String>, window, cx| {

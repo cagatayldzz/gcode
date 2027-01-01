@@ -88,8 +88,10 @@ the folder tree — on a background thread:
                   AND  the data differs              ← no needless redraws
 ```
 
-The project's watcher reports changes of its files and of `.git`, so the timer is only a fallback while it runs. A project whose
-repository lies elsewhere (a subfolder of a repository, a linked worktree) keeps the 2 s interval. The counts on a conversation's
+The project's watcher reports changes of its files and of `.git`, so the timer is only a fallback while it runs. What lies outside the
+project's folder is watched as well (`watch_plan` in `refresh_gate.rs`): the whole working tree of a project that is a subfolder of a
+repository, the Git folder of a linked worktree or submodule (`ws_index::GitWatcher`), and added folders. The 2 s interval is kept
+where that is not possible: a watcher that fails to start, or a repository that takes in the home folder. The counts on a conversation's
 card and on the rows of the sessions list follow the same rule: in a watched project they are read again only after a new read of
 the repository, or when the conversation changed.
 
@@ -227,7 +229,7 @@ folder that overlaps one already shown is refused, so a file belongs to one root
 | Git | the headings and file colors follow each repository. **Open as Project** in a heading's menu gives a folder its own Git tab |
 | Removing | **Remove Folder from Window** in the heading's menu; the folder stays on disk and its tabs stay open |
 
-Only the project's folder is watched, so a window with added folders reads them on the two-second refresh
+Added folders are watched beside the project's folder, and adding or removing one starts the watching again
 (`workspace/folders.rs`, `explorer::window_rows`). The Go to File of a conversation's side panel covers its own project only.
 
 ## Templates and favorite commands

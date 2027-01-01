@@ -71,6 +71,7 @@ use ws_storage::TerminalDock as TerminalPlace;
 use ws_storage::{ProcessKind, Profile, Project, ProjectList, WindowMode, WindowPlacement};
 
 mod account_usage;
+pub(crate) use account_usage::UsageBoard;
 mod accounts;
 mod activity;
 mod automation_groups;
@@ -283,6 +284,7 @@ const RECENT_BRANCHES: usize = 5;
 #[derive(Default)]
 pub(crate) struct CompareGroups {
   pub default: Option<BranchRef>,
+  pub pinned: Vec<BranchRef>,
   pub favorites: Vec<BranchRef>,
   pub recent: Vec<BranchRef>,
   pub other: Vec<BranchRef>,
@@ -387,7 +389,6 @@ struct ProjectStatus {
 struct RemoteWork {
   /// The project the work belongs to: the window may show another one by the time it ends.
   root: PathBuf,
-  title: SharedString,
   progress: Arc<Mutex<String>>,
   /// How far the work is, in thousandths, from the percentages git reports; it never goes back.
   fraction: Arc<AtomicU32>,
@@ -501,8 +502,6 @@ pub struct Workspace {
   device_second: Option<(Entity<crate::device_screen::DeviceScreen>, Subscription)>,
   /// Two devices stand side by side; the empty half lists the devices to choose from.
   device_split: bool,
-  /// What each account was said to have used of its limits; `None` when its assistant was asked and gave no figures.
-  usage: std::collections::HashMap<crate::agent_accounts::Key, Option<ws_conversation::Usage>>,
   /// Asks the assistants again every few minutes.
   _usage: Task<()>,
   /// The questions about every account that the Usage page asked for.
@@ -808,6 +807,8 @@ pub struct Workspace {
   issue_jobs: HashMap<String, Task<()>>,
   /// The moves that did not get through and wait to be tried again, by conversation.
   issue_holds: HashMap<String, issue_stages::IssueHold>,
+  /// The retries of closing solved issues, by conversation. Kept apart from the stages, which fail and recover on their own.
+  report_holds: HashMap<String, issue_stages::IssueHold>,
   /// The conversations whose work is on its way back into the folder, with a message waiting for it.
   returning_work: HashSet<String>,
   /// The move of work between threads that waits for conflicts to be resolved.

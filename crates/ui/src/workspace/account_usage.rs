@@ -8,16 +8,48 @@ use crate::{
   usage_window::Answer,
 };
 use std::time::Duration;
-use ws_conversation::Limits;
+use ws_conversation::{Limits, Usage, UsageRefresh, USAGE_BUSY_AGE, USAGE_IDLE_AGE};
 
 /// How long after a window opens the first question is asked, so that opening is not slowed by it.
 pub(super) const FIRST: Duration = Duration::from_secs(3);
 
-/// How long between two questions to the assistants.
-const ROUND: Duration = Duration::from_secs(300);
+/// How often each window looks whether an account is due to be asked again.
+const ROUND: Duration = USAGE_BUSY_AGE;
 
-/// The same while a conversation is at work, which uses the limit up much faster; the warning near it should not come late.
-const BUSY_ROUND: Duration = Duration::from_secs(60);
+/// What is known about each account, one record for every window: who asks it, and what it last said (`None` when it never
+/// answered).
+#[derive(Default)]
+pub(crate) struct UsageBoard(HashMap<Key, (UsageRefresh, Option<Usage>)>);
+
+// Kept by the application, not by a window.
+impl Global for UsageBoard {}
+
+// Asking an account once for all who want to know.
+impl UsageBoard {
+  /// Whether the caller is to ask about `key` now; see [`UsageRefresh::claim`].
+  pub(crate) fn claim(key: &Key, age: Duration, forced: bool, cx: &mut App) -> bool {
+    // The executor's clock, which is the one the rounds are timed by.
+    let now = cx.background_executor().now();
+    cx.default_global::<Self>().0.entry(key.clone()).or_default().0.claim(now, age, forced)
+  }
+
+  /// Keeps the answer to a claimed question and redraws the windows. No answer leaves the last one standing.
+  pub(crate) fn settle(key: Key, answer: Option<Usage>, cx: &mut App) {
+    let (refresh, known) = cx.default_global::<Self>().0.entry(key).or_default();
+    refresh.answered(answer.as_ref());
+    if answer.is_some() {
+      *known = answer;
+    }
+    cx.refresh_windows();
+  }
+
+  /// The last answer about `key`. The outer `None` means it has not been asked and answered yet, the inner one that it gave
+  /// nothing.
+  pub(crate) fn answer(key: &Key, cx: &App) -> Option<Option<Usage>> {
+    let (refresh, known) = cx.try_global::<Self>()?.0.get(key)?;
+    (known.is_some() || refresh.has_closed()).then(|| known.clone())
+  }
+}
 
 /// A question about one account: whose it is, the program to start, and the variable and folder that point it at the sign-in.
 type Question = (Key, String, String, Option<PathBuf>);
@@ -28,65 +60,54 @@ impl Workspace {
   pub(super) fn watch_usage(first: Duration, cx: &mut Context<Self>) -> Task<()> {
     cx.spawn(async move |this, cx| {
       cx.background_executor().timer(first).await;
-      // The time since the last question; the first is due at once.
-      let mut since = ROUND;
       loop {
         // Read again each round: the accounts, the assistants in use and the setting change in Settings.
         let Ok(asked) = this.update(cx, |this, cx| {
-          let by_itself = this.settings.read(cx).preferences.check_updates;
-          let due = since >= ROUND || this.chats.iter().any(|chat| chat.read(cx).conversation.working);
-          if by_itself && due {
+          if !this.settings.read(cx).preferences.check_updates {
+            return Vec::new();
+          }
+          let busy = this.chats.iter().any(|chat| chat.read(cx).conversation.working);
+          let age = if busy { USAGE_BUSY_AGE } else { USAGE_IDLE_AGE };
+          let mut asked = this.usage_questions(false, cx);
+          asked.retain(|(key, ..)| UsageBoard::claim(key, age, false, cx));
+          if !asked.is_empty() {
             // The footer names the account, which may not have been read since the window opened.
             this.read_account_names(cx);
-            this.usage_questions(false, cx)
-          } else {
-            Vec::new()
           }
+          asked
         }) else {
           break;
         };
-        if !asked.is_empty() {
-          since = Duration::ZERO;
-          Self::ask_usage(this.clone(), asked, cx).await;
-        }
-        cx.background_executor().timer(BUSY_ROUND).await;
-        since += BUSY_ROUND;
+        Self::ask_usage(this.clone(), asked, cx).await;
+        cx.background_executor().timer(ROUND).await;
       }
     })
   }
 
-  /// Puts the questions and keeps each answer as it arrives.
+  /// Puts the questions that were claimed and keeps each answer as it arrives.
   async fn ask_usage(this: WeakEntity<Self>, asked: Vec<Question>, cx: &mut AsyncApp) {
     // All are asked at once, so that one that is slow to answer does not hold the others up.
     let questions: Vec<Task<()>> = asked
       .into_iter()
       .map(|(key, program, variable, folder)| {
-        let this = this.clone();
         cx.spawn(async move |cx| {
           let agent = key.0.clone();
           let answer = cx.background_executor().spawn(async move { read_usage(&agent, &program, &variable, folder) }).await;
-          let _ = this.update(cx, |this, cx| {
-            // A question that got no answer leaves the last one standing.
-            let known = this.usage.entry(key).or_default();
-            if answer.is_some() {
-              *known = answer;
-            }
-            cx.notify();
-          });
+          cx.update(|cx| UsageBoard::settle(key, answer, cx));
         })
       })
       .collect();
     for question in questions {
       question.await;
     }
-    // With the new figures in, the chosen account may be close to its limit.
+    // With the new figures in, also those another window asked for, the chosen account may be close to its limit.
     let Ok(window) = this.read_with(cx, |this, _| this.window_handle) else { return };
     let _ = window.update(cx, |_, window, cx| this.update(cx, |this, cx| this.check_account_limit(window, cx)));
   }
 
   /// What is known about one account: the assistant's last answer, together with what a conversation on it was told since.
   pub(super) fn known_usage(&self, key: &Key, cx: &App) -> ws_conversation::Usage {
-    let answered = self.usage.get(key).cloned().flatten().unwrap_or_default();
+    let answered = UsageBoard::answer(key, cx).flatten().unwrap_or_default();
     // The time of the report decides whether it or the answer is the newer reading.
     let (reported, reported_at) = self.account_limits(&key.0, key.1.as_deref(), cx);
     answered.with_reported(reported, reported_at, crate::usage_window::now())
@@ -186,6 +207,19 @@ impl Workspace {
     assistants.flatten().collect()
   }
 
+  /// The assistant's session id and the title of each conversation that has both, to name sessions in the usage figures.
+  pub(crate) fn session_titles(&self, cx: &App) -> Vec<(String, SharedString)> {
+    self
+      .chats
+      .iter()
+      .filter_map(|chat| {
+        let conversation = &chat.read(cx).conversation;
+        let session = conversation.session.clone().filter(|session| !session.is_empty())?;
+        (!conversation.title.is_empty()).then(|| (session, conversation.title.clone().into()))
+      })
+      .collect()
+  }
+
   /// The folders whose session logs are counted, each with the added account it belongs to: the agents' own first, then those
   /// of the added accounts.
   pub(super) fn usage_homes(&self, cx: &App) -> Vec<(ws_conversation::Agent, Option<String>, PathBuf)> {
@@ -218,7 +252,8 @@ impl Workspace {
 
   /// Asks for the limits of every account again now, as showing the Usage page and its refresh button do.
   pub(crate) fn refresh_usage(&mut self, cx: &mut Context<Self>) {
-    let asked = self.usage_questions(true, cx);
+    let mut asked = self.usage_questions(true, cx);
+    asked.retain(|(key, ..)| UsageBoard::claim(key, USAGE_IDLE_AGE, true, cx));
     self._usage_now = cx.spawn(async move |this, cx| Self::ask_usage(this, asked, cx).await);
   }
 
@@ -227,10 +262,11 @@ impl Workspace {
     let now = crate::usage_window::now();
     let questions = self.usage_questions(true, cx).into_iter();
     let answers = questions.map(|(key, ..)| {
-      let answered = self.usage.get(&key);
+      let answered = UsageBoard::answer(&key, cx);
       // The time of the report decides whether it or the answer is the newer reading.
       let (reported, reported_at) = self.account_limits(&key.0, key.1.as_deref(), cx);
-      let usage = answered.cloned().flatten().unwrap_or_default().with_reported(reported, reported_at, now);
+      let known = answered.clone().flatten().unwrap_or_default();
+      let usage = known.with_reported(reported, reported_at, now);
       let answer = match (usage.limits == Limits::default(), answered) {
         (false, _) => Answer::Said(usage),
         (true, None) => Answer::Waiting,

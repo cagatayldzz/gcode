@@ -31,6 +31,9 @@ pub enum PushOutcome {
   Failed(String),
 }
 
+/// What the message of a push with an unknown result starts with, for callers that have only a message.
+pub const UNCONFIRMED: &str = "The push could not be confirmed and may have arrived; fetch before trying again.";
+
 /// What git writes when the connection broke after it began talking to the remote, so that its answer never arrived.
 const LOST_CONNECTION: [&str; 9] = [
   "the remote end hung up unexpectedly",
@@ -111,8 +114,38 @@ fn remote_has(path: &Path, destination: &Destination, credentials: Option<&Crede
 /// repeated.
 pub fn publish(path: &Path, credentials: Option<&Credentials>, on_progress: impl FnMut(&str)) -> PushOutcome {
   let destination = destination(path);
+  settle(path, destination, credentials, push(path, credentials, on_progress))
+}
+
+/// As [`publish`], for [`push_branch`]: one branch goes to `origin`, whether or not the folder shows it.
+pub fn publish_branch(path: &Path, branch: &str, credentials: Option<&Credentials>, on_progress: impl FnMut(&str)) -> PushOutcome {
+  // Read before the push, as for the checked-out branch.
+  let destination = Repository::discover(path).ok().and_then(|repository| {
+    let commit = repository.find_branch(branch, git2::BranchType::Local).ok()?.get().target()?;
+    let push_url = repository.config().ok()?.snapshot().ok()?.get_string("remote.origin.pushurl").ok();
+    Some(Destination { remote: "origin".into(), branch: format!("refs/heads/{branch}"), push_url, commit })
+  });
+  settle(path, destination, credentials, push_branch(path, branch, credentials, on_progress))
+}
+
+/// As [`publish`], for a commit sent to a branch of `origin` by name, once `pushed` says how Git ended.
+pub(crate) fn publish_commit(
+  path: &Path,
+  commit: git2::Oid,
+  target: &str,
+  credentials: Option<&Credentials>,
+  pushed: Result<String, String>,
+) -> PushOutcome {
+  let push_url =
+    Repository::discover(path).ok().and_then(|repository| repository.config().ok()?.snapshot().ok()?.get_string("remote.origin.pushurl").ok());
+  let destination = Destination { remote: "origin".into(), branch: format!("refs/heads/{target}"), push_url, commit };
+  settle(path, Some(destination), credentials, pushed)
+}
+
+/// What is known about a push to `destination` that ended with `pushed`.
+fn settle(path: &Path, destination: Option<Destination>, credentials: Option<&Credentials>, pushed: Result<String, String>) -> PushOutcome {
   let refresh = |destination: Option<Destination>| destination.filter(|destination| !tracked(path, destination));
-  match push(path, credentials, on_progress) {
+  match pushed {
     Ok(_) => PushOutcome::Published { refresh: refresh(destination) },
     Err(message) if message.starts_with(CANCELLED) => PushOutcome::Stopped,
     Err(message) if outcome_open(&message) => match destination {
@@ -124,6 +157,48 @@ pub fn publish(path: &Path, credentials: Option<&Credentials>, on_progress: impl
     },
     Err(message) => PushOutcome::Failed(message),
   }
+}
+
+// The outcome for a caller that only goes on when the push happened.
+impl PushOutcome {
+  /// `Ok` when the remote has the commit, after bringing what is known here up to date. A refresh that fails does not turn a
+  /// push into a failure, and a result nobody knows says so, so that it is not taken for a refusal and repeated blindly.
+  pub fn settled(self, path: &Path, credentials: Option<&Credentials>) -> Result<(), String> {
+    match self {
+      Self::Published { refresh } => {
+        if let Some(destination) = refresh {
+          if let Err(error) = refresh_destination(path, &destination, credentials) {
+            ws_activity::error("git", || format!("pushed, but the branch could not be fetched afterwards: {error}"));
+          }
+        }
+        Ok(())
+      }
+      Self::Unknown(error) => Err(format!("{UNCONFIRMED} {error}")),
+      Self::Stopped => Err(CANCELLED.into()),
+      Self::Failed(message) => Err(message),
+    }
+  }
+}
+
+/// Where a push of the checked-out branch goes, for saying so before and after it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PushPlace {
+  /// The name of the remote.
+  pub remote: String,
+  /// The address of the repository's remote, for the account that serves it.
+  pub url: String,
+  /// Whether the branch already follows a remote branch; without one the push publishes it.
+  pub upstream: bool,
+}
+
+/// The [`PushPlace`] of the checked-out branch, read from the repository without a status walk.
+pub fn push_place(path: &Path) -> PushPlace {
+  let upstream = Repository::discover(path).is_ok_and(|repository| {
+    let head = repository.head().ok().and_then(|head| head.name().ok().map(str::to_string));
+    head.is_some_and(|head| repository.branch_upstream_name(&head).is_ok())
+  });
+  let remote = destination(path).map_or_else(|| "origin".into(), |destination| destination.remote);
+  PushPlace { remote, url: remote_url(path).unwrap_or_default(), upstream }
 }
 
 /// Fetches only the pushed branch, which moves its tracking reference where the remote's settings have one. Nothing is pruned or

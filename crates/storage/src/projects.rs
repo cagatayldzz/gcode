@@ -80,6 +80,8 @@ pub struct Project {
   pub disabled_assistants: Vec<String>,
   /// Branches the user starred in this project: listed first in the branch menu. Kept here, not in the repository.
   pub favorite_branches: Vec<String>,
+  /// Branches the user pinned in this project, in the order they were pinned: listed right below the default branch.
+  pub pinned_branches: Vec<String>,
   /// Commits the user bookmarked in this project, by full id.
   pub bookmarked_commits: Vec<String>,
   /// Where the repository was cloned from, as it was last seen: what "Clone Again" uses when the folder is gone.
@@ -118,6 +120,7 @@ impl Project {
       pinned: false,
       disabled_assistants: Vec::new(),
       favorite_branches: Vec::new(),
+      pinned_branches: Vec::new(),
       bookmarked_commits: Vec::new(),
       remote_url: None,
       editor: ProjectEditorSettings::default(),
@@ -192,6 +195,11 @@ impl ProjectList {
                 .and_then(Value::as_array)
                 .map(|names| names.iter().filter_map(|name| name.as_str().map(str::to_owned)).collect())
                 .unwrap_or_default(),
+              pinned_branches: object
+                .get("pinned_branches")
+                .and_then(Value::as_array)
+                .map(|names| names.iter().filter_map(|name| name.as_str().map(str::to_owned)).collect())
+                .unwrap_or_default(),
               bookmarked_commits: object
                 .get("bookmarked_commits")
                 .and_then(Value::as_array)
@@ -253,6 +261,7 @@ impl ProjectList {
           "pinned": project.pinned,
           "disabled_assistants": project.disabled_assistants,
           "favorite_branches": project.favorite_branches,
+          "pinned_branches": project.pinned_branches,
           "bookmarked_commits": project.bookmarked_commits,
           "remote_url": project.remote_url,
           "editor": project.editor,
@@ -392,6 +401,41 @@ impl ProjectList {
     if favorite {
       project.favorite_branches.push(branch.to_string());
     }
+  }
+
+  /// Pins a branch of a project after those pinned before, or unpins it. The star is a separate choice and stays.
+  pub fn set_pinned_branch(&mut self, path: &Path, branch: &str, pinned: bool) {
+    let Some(project) = self.projects.iter_mut().find(|project| project.path == path) else { return };
+    let known = project.pinned_branches.iter().any(|name| name == branch);
+    if pinned && !known {
+      project.pinned_branches.push(branch.to_string());
+    } else if !pinned {
+      project.pinned_branches.retain(|name| name != branch);
+    }
+  }
+
+  /// The pinned branches of a project, in the order they were pinned.
+  pub fn pinned_branches(&self, path: &Path) -> &[String] {
+    self.projects.iter().find(|project| project.path == path).map_or(&[], |project| project.pinned_branches.as_slice())
+  }
+
+  /// Moves the star and the pin of a renamed branch to its new name; the pin keeps its place.
+  pub fn rename_branch_marks(&mut self, path: &Path, old: &str, new: &str) {
+    let Some(project) = self.projects.iter_mut().find(|project| project.path == path) else { return };
+    for names in [&mut project.favorite_branches, &mut project.pinned_branches] {
+      let Some(index) = names.iter().position(|name| name == old) else { continue };
+      if old != new && names.iter().any(|name| name == new) {
+        names.remove(index);
+      } else {
+        names[index] = new.to_string();
+      }
+    }
+  }
+
+  /// Takes the star and the pin of a deleted branch away, so that a later branch of the same name starts without them.
+  pub fn forget_branch_marks(&mut self, path: &Path, branch: &str) {
+    self.set_favorite_branch(path, branch, false);
+    self.set_pinned_branch(path, branch, false);
   }
 
   /// Bookmark a commit of a project, or take the bookmark away.

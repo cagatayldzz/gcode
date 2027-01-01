@@ -15,8 +15,14 @@ pub enum IssueReport {
   Due { commit: String },
   /// The issue is closed.
   Closed { commit: String },
-  /// The hosting service refused; the user can try again.
-  Failed { commit: String, error: String },
+  /// The issue could not be closed; the user can try again.
+  Failed {
+    commit: String,
+    error: String,
+    /// The service was not reached or could not answer, so the app tries again by itself, also after a restart.
+    #[serde(default)]
+    unreached: bool,
+  },
 }
 
 /// What is saved with the conversation about its solved issues.
@@ -63,10 +69,30 @@ impl SolvedIssues {
   /// Takes in how the report of an issue went.
   pub fn record(&mut self, number: u64, commit: String, error: Option<String>) {
     let report = match error {
-      Some(error) => IssueReport::Failed { commit, error },
+      Some(error) => IssueReport::Failed { commit, error, unreached: false },
       None => IssueReport::Closed { commit },
     };
     self.reports.insert(number, report);
+  }
+
+  /// Takes in a report that did not get through and is worth making again by itself.
+  pub fn record_unreached(&mut self, number: u64, commit: String, error: String) {
+    self.reports.insert(number, IssueReport::Failed { commit, error, unreached: true });
+  }
+
+  /// Makes failed reports due again and says whether any was. With `refused` also those the service turned down, as when the
+  /// account was connected anew.
+  pub fn retry_failed(&mut self, refused: bool) -> bool {
+    let mut any = false;
+    for report in self.reports.values_mut() {
+      if let IssueReport::Failed { commit, unreached, .. } = report {
+        if *unreached || refused {
+          *report = IssueReport::Due { commit: std::mem::take(commit) };
+          any = true;
+        }
+      }
+    }
+    any
   }
 }
 

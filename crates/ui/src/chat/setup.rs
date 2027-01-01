@@ -155,6 +155,7 @@ impl Chat {
       marked: Vec::new(),
       hovered_mark: None,
       completion: None,
+      projects: None,
       files: Vec::new(),
       skills: None,
       _scan: None,

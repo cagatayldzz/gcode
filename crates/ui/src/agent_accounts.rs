@@ -10,7 +10,7 @@ use crate::{
   settings::{SettingsModel, Store},
   settings_window::{card, look::badge, row},
   theme::{colors, FONT_SIZE_SM},
-  workspace::Workspace,
+  workspace::{UsageBoard, Workspace},
 };
 use gpui_kit::{
   component::{
@@ -23,7 +23,7 @@ use gpui_kit::{
   *,
 };
 use std::{collections::HashMap, process::Command};
-use ws_conversation::{Start, Usage};
+use ws_conversation::{Start, Usage, USAGE_IDLE_AGE};
 use ws_storage::{AgentAccount, AgentPreferences};
 
 /// What an agent says about one sign-in.
@@ -58,15 +58,13 @@ pub(crate) struct AgentAccountsPage {
   store: Store,
   workspace: Entity<Workspace>,
   statuses: HashMap<Key, Status>,
-  /// What each account has used, once its agent has said; `None` when it could not.
-  usage: HashMap<Key, Option<Usage>>,
   checks: Vec<Task<()>>,
 }
 
 impl AgentAccountsPage {
   /// Makes the page and asks every agent who is signed in.
   pub(crate) fn new(model: Entity<SettingsModel>, workspace: Entity<Workspace>, cx: &mut Context<Self>) -> Self {
-    let mut this = Self { store: Store(model), workspace, statuses: HashMap::new(), usage: HashMap::new(), checks: Vec::new() };
+    let mut this = Self { store: Store(model), workspace, statuses: HashMap::new(), checks: Vec::new() };
     this.check(cx);
     this
   }
@@ -91,16 +89,18 @@ impl AgentAccountsPage {
       let (shell, words) = Start::login_shell(&assistant.program, &commands.status);
       let folder = account.as_ref().map(AgentAccount::folder);
       let key: Key = (assistant.id.clone(), account.map(|account| account.id));
-      let (agent, program, variable, at) = (assistant.id, assistant.program, commands.variable.clone(), folder.clone());
-      let used = cx.background_executor().spawn(async move { read_usage(&agent, &program, &variable, at) });
-      let used_key = key.clone();
-      self.checks.push(cx.spawn(async move |this, cx| {
-        let usage = used.await;
-        let _ = this.update(cx, |this, cx| {
-          this.usage.insert(used_key, usage);
-          cx.notify();
-        });
-      }));
+      // Shared with the windows: a question already under way answers this page too.
+      if UsageBoard::claim(&key, USAGE_IDLE_AGE, true, cx) {
+        let (agent, program, variable, at) = (assistant.id, assistant.program, commands.variable.clone(), folder.clone());
+        let used = cx.background_executor().spawn(async move { read_usage(&agent, &program, &variable, at) });
+        let used_key = key.clone();
+        // Not tied to the page: the answer is wanted by the windows also after it is closed.
+        cx.spawn(async move |_, cx| {
+          let usage = used.await;
+          cx.update(|cx| UsageBoard::settle(used_key, usage, cx));
+        })
+        .detach();
+      }
       let work = cx.background_executor().spawn(async move {
         let mut command = Command::new(shell);
         command.args(words);
@@ -182,7 +182,7 @@ impl AgentAccountsPage {
     let chosen = agents.selected_account(&assistant.id).map(|selected| selected.id.clone()) == key.1;
     let status = self.statuses.get(&key);
     // The service's refusal wins over the agent's own word, which only tells that a sign-in is kept on disk.
-    let expired = self.usage.get(&key).and_then(Option::as_ref).is_some_and(|usage| usage.signed_out);
+    let expired = UsageBoard::answer(&key, cx).flatten().is_some_and(|usage| usage.signed_out);
     let signed_in = status.is_some_and(|status| status.signed_in) && !expired;
     let who = match status {
       None => tr("commonChecking").to_string(),
@@ -194,9 +194,9 @@ impl AgentAccountsPage {
     let plan = status.map(|status| status.plan.clone()).filter(|plan| !plan.is_empty());
     let detail = [Some(assistant.name.clone()), Some(kind), plan].into_iter().flatten().collect::<Vec<_>>().join(" · ");
     // What the agent said when asked; until then, what the latest conversation on the account was told.
-    let asked = self.usage.get(&key);
+    let asked = UsageBoard::answer(&key, cx);
     let usage = asked
-      .cloned()
+      .clone()
       .flatten()
       .unwrap_or_else(|| Usage { limits: self.workspace.read(cx).account_limits(&assistant.id, key.1.as_deref(), cx).0, ..Usage::default() });
     let windows = [("5-hour", usage.limits.five_hours, usage.five_hours_resets), (tr("commonWeekly"), usage.limits.week, usage.week_resets)];

@@ -106,8 +106,9 @@ pub fn push_work(path: &Path, branch: &str, base: &str, target: &str, credential
   };
   // Without force, so a target that moved meanwhile refuses the push.
   let refspec = format!("{id}:refs/heads/{target}");
-  crate::with_login(path, credentials, |credentials| {
+  let pushed = crate::with_login(path, credentials, |credentials| {
     crate::finish(crate::run_git(path, &["push", "origin", &refspec], credentials, |_| {})?, "git push failed.")
-  })
-  .map(drop)
+  });
+  // A lost answer is settled by asking the remote, as for every other push.
+  crate::publish_commit(path, id, target, credentials, pushed).settled(path, credentials)
 }

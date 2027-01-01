@@ -1,12 +1,11 @@
-//! The Models page: the model and effort each assistant starts with, a model typed by hand, and the one commit messages use.
+//! The Models page: the model and effort each assistant starts with, and a model typed by hand.
 
 use super::look::letter_tile;
-use super::{card, row, section};
+use super::{card, row};
 use crate::menu::MenuButton as _;
 use crate::settings::{SettingsModel, Store};
 use crate::strings::tr;
 use crate::theme::colors;
-use crate::workspace::Workspace;
 use crate::{
   agent_settings::update_agents,
   assistants::{enabled, Choice},
@@ -26,7 +25,6 @@ use ws_storage::AgentProvider;
 /// The content of the Models page.
 pub(super) struct ModelsPage {
   store: Store,
-  workspace: Entity<Workspace>,
   /// The box of each assistant's model name, by the assistant's id.
   typed: Vec<(String, Entity<InputState>)>,
   _subscriptions: Vec<Subscription>,
@@ -34,7 +32,7 @@ pub(super) struct ModelsPage {
 
 impl ModelsPage {
   /// Makes a box for every assistant that is on and takes a model.
-  pub(super) fn new(model: Entity<SettingsModel>, workspace: Entity<Workspace>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+  pub(super) fn new(model: Entity<SettingsModel>, window: &mut Window, cx: &mut Context<Self>) -> Self {
     let store = Store(model.clone());
     let agents = store.preferences(cx).agents;
     let mut typed = Vec::new();
@@ -51,7 +49,7 @@ impl ModelsPage {
       }));
       typed.push((assistant.id, input));
     }
-    Self { store, workspace, typed, _subscriptions: subscriptions }
+    Self { store, typed, _subscriptions: subscriptions }
   }
 
   /// A menu that keeps one of the choices in a text of the assistant; the empty name leaves it to the assistant.
@@ -78,7 +76,7 @@ impl ModelsPage {
 }
 
 impl Render for ModelsPage {
-  /// A card for every assistant, then the writing of commit messages.
+  /// A card for every assistant.
   fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let palette = colors(cx);
     let agents = self.store.preferences(cx).agents;
@@ -112,19 +110,6 @@ impl Render for ModelsPage {
           .child(card(&palette, rows)),
       );
     }
-    // An agent brings its own model, so the button names the agent then.
-    let settings = self.store.0.read(cx);
-    let commit = crate::workspace::commit_agent::agent_name(&settings.commitgen, &settings.preferences.agents)
-      .unwrap_or_else(|| settings.commitgen.model.clone());
-    let workspace = self.workspace.clone();
-    let change = Button::new("commit-model")
-      .small()
-      .outline()
-      .label(commit)
-      .on_click(move |_, window, cx| workspace.update(cx, |workspace, cx| workspace.open_commit_settings(window, cx)));
-    page.child(section(
-      tr("modelsGitText"),
-      card(&palette, vec![row("icons/git-commit-horizontal.svg", tr("modelsCommitModel"), tr("modelsCommitModelHint"), change, cx)]),
-    ))
+    page
   }
 }

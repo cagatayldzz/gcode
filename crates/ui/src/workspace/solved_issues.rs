@@ -1,11 +1,14 @@
 //! Commenting on and closing the issues a conversation solved, once a push brought the work to the default branch. The app asks
 //! the hosting service itself, so no assistant or model is involved and no tokens are spent.
 
+use super::issue_stages::{outcome_of, IssueHold};
 use super::work_branches::repository_of;
 use super::*;
 use crate::chat::Chat;
 use crate::inbox::data::Signed;
 use crate::strings::{tr, trf};
+use std::time::{Duration, Instant};
+use ws_conversation::{IssueOutcome, IssueStage};
 
 /// One conversation whose solved issues wait for a push.
 pub(super) struct PushLook {
@@ -151,10 +154,20 @@ impl Workspace {
       let reports = due.into_iter().map(|(issue, commit)| {
         let result = signed.as_ref().map_err(Clone::clone).and_then(|signed| {
           let Some(tracker) = signed.tracker() else { return Err(tr("branchesNoConnected").to_string()) };
+          Ok((tracker, signed))
+        });
+        // What did not get through is told apart from what was refused: only the former is asked again by itself.
+        let result = result.map_err(|error| (error, None)).and_then(|(tracker, signed)| {
           let body = comments.then(|| solved_comment(&project, &commit));
-          ws_tracker::deliver(&tracker, issue, body.as_deref().map(|body| (body, commit.as_str())), false)?;
-          ws_hosting::set_issue_status(&signed.connection, &signed.repository, issue, ws_hosting::IssueStatus::Done)
-            .map_err(|error| error.to_string())
+          // The tracker does not say what kind of failure it was, so it gets the bounded retries.
+          ws_tracker::deliver(&tracker, issue, body.as_deref().map(|body| (body, commit.as_str())), false).map_err(|error| (error, Some(None)))?;
+          ws_hosting::set_issue_status(&signed.connection, &signed.repository, issue, ws_hosting::IssueStatus::Done).map_err(|error| {
+            let wait = match outcome_of(&error) {
+              IssueOutcome::Unreached(wait) => Some(wait),
+              _ => None,
+            };
+            (error.to_string(), wait)
+          })
         });
         (issue, commit, result.err())
       });
@@ -165,11 +178,28 @@ impl Workspace {
       let reports = work.await;
       let _ = this.update_in(cx, |this, window, cx| {
         this.issue_jobs.remove(&key);
+        // The longest wait the service asked for, if any report did not get through.
+        let mut unreached = None;
+        let mut failures = Vec::new();
         for (issue, commit, error) in reports {
-          if let Some(error) = &error {
-            window.push_notification(crate::failure(trf("issueStagesNotClosed", &[&issue, error])), cx);
+          match error {
+            None => chat.update(cx, |chat, cx| chat.record_issue_report(issue, commit, None, cx)),
+            Some((error, Some(wait))) => {
+              unreached = unreached.max(Some(wait));
+              failures.push(trf("issueStagesNotClosed", &[&issue, &error]));
+              chat.update(cx, |chat, cx| chat.record_unreached_report(issue, commit, error, cx));
+            }
+            Some((error, None)) => {
+              window.push_notification(crate::failure(trf("issueStagesNotClosed", &[&issue, &error])), cx);
+              chat.update(cx, |chat, cx| chat.record_issue_report(issue, commit, Some(error), cx));
+            }
           }
-          chat.update(cx, |chat, cx| chat.record_issue_report(issue, commit, error, cx));
+        }
+        match unreached {
+          Some(wait) => this.schedule_report_retry(&chat, wait, failures, window, cx),
+          None => {
+            this.report_holds.remove(&key);
+          }
         }
         // A stage of the issue it was started from may have waited for this.
         this.report_issue_stage(chat, window, cx);
@@ -177,5 +207,46 @@ impl Workspace {
     });
     self.issue_jobs.insert(id, job);
     true
+  }
+
+  /// Schedules the next try of reports that did not get through, with the same bounded waits as the issue stages. Only the
+  /// first failure of a run is told.
+  fn schedule_report_retry(
+    &mut self,
+    chat: &Entity<Chat>,
+    wait: Option<Duration>,
+    failures: Vec<String>,
+    window: &mut Window,
+    cx: &mut Context<Self>,
+  ) {
+    let id = chat.read(cx).conversation.id.clone();
+    let mut retry = self.report_holds.get(&id).map(|hold| hold.retry).unwrap_or_default();
+    let next = retry.failed(IssueStage::Done, IssueOutcome::Unreached(wait));
+    // The timer belongs to the entry, so that forgetting the entry cancels it.
+    let timer = next.retry_in.map(|wait| {
+      let (chat, id) = (chat.downgrade(), id.clone());
+      cx.spawn_in(window, async move |this, cx| {
+        cx.background_executor().timer(wait).await;
+        let _ = this.update_in(cx, |this, window, cx| {
+          let Some(hold) = this.report_holds.get_mut(&id) else { return };
+          hold.retry.release();
+          if let Some(chat) = chat.upgrade() {
+            this.retry_reports(chat, false, window, cx);
+          }
+        });
+      })
+    });
+    self.report_holds.insert(id, IssueHold { retry, failed_at: Instant::now(), _timer: timer });
+    if next.tell {
+      for message in failures {
+        window.push_notification(crate::failure(message), cx);
+      }
+    }
+  }
+
+  /// Makes the failed reports of one conversation due and sends them.
+  pub(super) fn retry_reports(&mut self, chat: Entity<Chat>, refused: bool, window: &mut Window, cx: &mut Context<Self>) {
+    chat.update(cx, |chat, cx| chat.retry_failed_reports(refused, cx));
+    self.report_issue_stage(chat, window, cx);
   }
 }

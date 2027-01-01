@@ -369,7 +369,7 @@ impl Workspace {
       return Label::new(trf("historyReadBranchesFailed", &[&error])).px_3().py_2().text_color(theme.danger).into_any_element();
     }
     let groups = self.matching_compare_branches(cx);
-    if groups.default.is_none() && groups.favorites.is_empty() && groups.recent.is_empty() && groups.other.is_empty() {
+    if groups.default.is_none() && groups.pinned.is_empty() && groups.favorites.is_empty() && groups.recent.is_empty() && groups.other.is_empty() {
       // A repository with a single branch is said to have none to compare with, rather than that nothing matched.
       let said = if self.compare_filter.read(cx).value().trim().is_empty() { tr("gitPanelNoOtherBranches") } else { tr("commonNoMatching") };
       return Label::new(said).px_3().py_2().text_color(theme.muted_foreground).into_any_element();
@@ -378,6 +378,7 @@ impl Workspace {
     let heading = |id: SharedString, title: &'static str, cx: &mut Context<Self>| crate::components::list_heading(id, title, cx);
     // Use the matcher's saved favorites so clicking a star also moves the branch to its new section.
     let starred = self.projects.active.as_ref().map(|path| self.projects.favorite_branches(path)).unwrap_or_default();
+    let pins = self.projects.active.as_ref().map(|path| self.projects.pinned_branches(path)).unwrap_or_default();
     let row = |branch: &BranchRef, cx: &mut Context<Self>| {
       let name = branch.name.clone();
       h_flex()
@@ -396,6 +397,7 @@ impl Workspace {
         // The icon and the figures use the muted color the branch menu gives its times, so the name stands out.
         .child(Icon::empty().path("icons/git-branch.svg").size_3p5().text_color(theme.muted_foreground))
         .child(Label::new(branch.name.clone()).flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis())
+        .when(pins.contains(&branch.name), |row| row.child(branch_pin_mark(cx)))
         // The counts keep a gap from the name, so a shortened name does not run into them.
         .child(
           div()
@@ -423,7 +425,12 @@ impl Workspace {
     if let Some(branch) = &groups.default {
       list = list.child(row(branch, cx));
     }
-    for (key, title, branches) in [("favorites", tr("commonFavorites"), &groups.favorites), ("recent", tr("navRecent"), &groups.recent)] {
+    let named = [
+      ("pinned", tr("navPinned"), &groups.pinned),
+      ("favorites", tr("commonFavorites"), &groups.favorites),
+      ("recent", tr("navRecent"), &groups.recent),
+    ];
+    for (key, title, branches) in named {
       if !branches.is_empty() {
         list = list.child(heading(format!("compare-group-{key}").into(), title, cx));
         list = list.children(branches.iter().map(|branch| row(branch, cx)).collect::<Vec<_>>());

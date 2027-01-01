@@ -358,6 +358,23 @@ pub(crate) fn run(workdir: &Path, index: &Path, command: &str, args: impl IntoIt
   }
 }
 
+/// Runs a command keeping only the start and the end of what it and its hooks print, both channels together, as its `stderr`.
+fn bounded_output(mut command: std::process::Command) -> std::io::Result<Output> {
+  use std::io::Read as _;
+  let (mut output, writer) = std::io::pipe()?;
+  let mut child = command.stdout(writer.try_clone()?).stderr(writer).spawn()?;
+  // The command still holds the writing ends, and the output ends only once every one of them is closed.
+  drop(command);
+  let (mut kept, mut buffer) = (super::OutputTail::default(), [0u8; 4096]);
+  loop {
+    match output.read(&mut buffer)? {
+      0 => break,
+      read => kept.push(&buffer[..read], &mut |_| {}),
+    }
+  }
+  Ok(Output { status: child.wait()?, stdout: Vec::new(), stderr: kept.finish(&mut |_| {}).into_bytes() })
+}
+
 /// Point Git at the supplied index so its writes remain isolated until publication.
 fn execute(workdir: &Path, index: &Path, command: &str, args: impl IntoIterator<Item = impl AsRef<OsStr>>) -> Result<Output, String> {
   ws_activity::timed(
@@ -378,9 +395,9 @@ fn execute(workdir: &Path, index: &Path, command: &str, args: impl IntoIterator<
         .env("GIT_INDEX_FILE", index)
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_EDITOR", "true")
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|error| format!("Could not run git {command}: {error}"))
+        .stdin(Stdio::null());
+      // A commit runs the repository's hooks, whose output has no end in sight. Other commands answer with data read as a whole.
+      if command == "commit" { bounded_output(git) } else { git.output() }.map_err(|error| format!("Could not run git {command}: {error}"))
     },
     super::describe_output,
   )

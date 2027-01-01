@@ -412,13 +412,24 @@ pub(crate) fn hover_card(hovered: &HoveredMark, input: &Entity<TextareaState>, c
 /// The words of a sent message, which can be selected, with its marks underlined in the link color; resting on one shows its
 /// card. With `whole` all of them are painted as selected.
 pub(crate) fn marked_words(id: String, words: String, attachments: &[PathBuf], whole: bool, cx: &App) -> AnyElement {
-  let marked: Vec<_> = find(&words)
+  // A named project shows as its label, so the marks are looked for in the shortened words.
+  let projects: Vec<_> = crate::project_marks::find(&words).collect();
+  let words = crate::project_marks::readable(&words).into_owned();
+  let mut marked: Vec<_> = find(&words)
     .into_iter()
     .filter_map(|mark| {
       let path = attachments.get(mark.number - 1).filter(|path| Kind::drawn(path) == mark.kind)?;
       Some((mark.range, path.clone()))
     })
     .collect();
+  // Each label stands where its mark did, moved back by what the marks before it lost.
+  let mut lost = 0;
+  for found in projects {
+    let (start, length) = (found.range.start - lost, found.label().len());
+    lost += found.range.len() - length;
+    marked.push((start..start + length, found.path));
+  }
+  marked.sort_by_key(|(range, _)| range.start);
   let shown = SelectableText::new(SharedString::from(id.clone()), words.clone());
   // Selectable text cannot be told to select everything, so a message selected whole gets the same background by hand.
   let selection = HighlightStyle { background_color: Some(cx.theme().selection), ..HighlightStyle::default() };

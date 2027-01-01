@@ -64,7 +64,8 @@ struct PushTargets {
   entries: Vec<ws_git::BranchEntry>,
   /// Kept apart from the rows shown, so a branch stays ticked while the filter hides it.
   ticked: HashSet<String>,
-  /// The project's starred branches, as the branch menu has them.
+  /// The project's pinned and starred branches, as the branch menu has them.
+  pinned: Vec<String>,
   starred: Vec<String>,
   workspace: Entity<Workspace>,
   filter: Entity<InputState>,
@@ -78,7 +79,7 @@ impl PushTargets {
   fn new(
     entries: Vec<ws_git::BranchEntry>,
     base: &str,
-    starred: Vec<String>,
+    (pinned, starred): (Vec<String>, Vec<String>),
     workspace: Entity<Workspace>,
     window: &mut Window,
     cx: &mut Context<Self>,
@@ -93,7 +94,7 @@ impl PushTargets {
         cx.notify();
       }
     });
-    Self { entries, ticked, starred, workspace, filter, scroll: UniformListScrollHandle::new(), new_branch, _filtering: filtering }
+    Self { entries, ticked, pinned, starred, workspace, filter, scroll: UniformListScrollHandle::new(), new_branch, _filtering: filtering }
   }
 
   /// The chosen branches, each once. The base comes last: once the work is in it, there is nothing left to send elsewhere.
@@ -124,7 +125,7 @@ impl PushTargets {
     let query = self.filter.read(cx).value().trim().to_lowercase();
     let visible = self.entries.iter().filter(|entry| entry.name.to_lowercase().contains(&query)).cloned().collect();
     let mut rows = Vec::new();
-    for (label, entries) in branch_sections(visible, &self.starred) {
+    for (label, entries) in branch_sections(visible, &self.pinned, &self.starred) {
       if let Some(label) = label.filter(|_| !entries.is_empty()) {
         rows.push(PushRow::Heading(label));
       }
@@ -263,7 +264,8 @@ impl Workspace {
   ) {
     let starred = self.projects.active.as_ref().map(|path| self.projects.favorite_branches(path).to_vec()).unwrap_or_default();
     let workspace = cx.entity();
-    let form = cx.new(|cx| PushTargets::new(entries, &base, starred, workspace.clone(), window, cx));
+    let pinned = self.projects.active.as_ref().map(|path| self.projects.pinned_branches(path).to_vec()).unwrap_or_default();
+    let form = cx.new(|cx| PushTargets::new(entries, &base, (pinned, starred), workspace.clone(), window, cx));
     window.open_dialog(cx, move |dialog, _, _| {
       let (workspace, chat, chosen, base) = (workspace.clone(), chat.clone(), form.clone(), base.clone());
       let next = Button::new("push-targets-next").primary().label(tr("commonContinue")).on_click(move |_, window, cx| {
@@ -409,7 +411,8 @@ impl Workspace {
           return Err(trf("pushWorkNotCheckedOut", &[&name]));
         }
         // A plain push: a remote that moved on refuses it, and nothing there is ever replaced.
-        ws_git::push(&folder, credentials_for_repository(&accounts, &folder).as_ref(), |_| {})?;
+        let credentials = credentials_for_repository(&accounts, &folder);
+        ws_git::publish(&folder, credentials.as_ref(), |_| {}).settled(&folder, credentials.as_ref())?;
         Ok(ws_git::branch_tip(&folder, &name))
       },
       move |this, commit: Option<String>, window, cx| {

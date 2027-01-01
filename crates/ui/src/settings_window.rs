@@ -235,9 +235,9 @@ impl Page {
   fn keywords(self) -> &'static str {
     match self {
       Self::Profile => "profile activity streak tokens heatmap statistics",
-      Self::Layout => "layout sidebar terminal position preview tabs",
+      Self::Layout => "layout sidebar terminal position",
       Self::Conversations => "conversations chat steps unfold collapse",
-      Self::Models => "models model effort commit message",
+      Self::Models => "models model effort",
       Self::Skills => "skills skill claude codex",
       Self::Connectors => "connectors mcp server linear notion sentry vercel supabase stripe",
       Self::ComputerUse => "computer use desktop accessibility screen recording",
@@ -252,9 +252,9 @@ impl Page {
       Self::Shortcuts => "keyboard shortcuts keys keymap bindings commands",
       Self::Experimental => "experimental labs beta notification inbox center",
       Self::Appearance => "appearance theme opacity transparency glass carbon github vercel azure devops gitlab light dark system color mode font size text code explorer preview",
-      Self::Editor => "auto save files",
+      Self::Editor => "auto save files preview tabs open",
       Self::Terminal => "terminal shell integration history scrollback zsh bash command",
-      Self::Commits => "git commit conventional message branch merge pull request turn conversation automatic",
+      Self::Commits => "git commit conventional message model ai generate branch merge pull request turn conversation automatic",
       Self::LanguageServers => "lsp language server rust analyzer typescript python pyright go gopls swift sourcekit clangd c++ install restart",
       Self::ProjectsFolder => "folder directory location path clone new create add all repositories change reset",
       Self::Profiles => "profile window accounts separate",
@@ -874,10 +874,6 @@ impl SettingsWindow {
         let defaults = Preferences::default();
         preferences.notification_center = defaults.notification_center;
       },
-      Page::Layout => |preferences| {
-        let defaults = Preferences::default();
-        preferences.preview_editors = defaults.preview_editors;
-      },
       Page::Conversations => |preferences| {
         let defaults = Preferences::default();
         preferences.expand_tool_steps = defaults.expand_tool_steps;
@@ -897,6 +893,7 @@ impl SettingsWindow {
       Page::Editor => |preferences| {
         let defaults = Preferences::default();
         preferences.auto_save = defaults.auto_save;
+        preferences.preview_editors = defaults.preview_editors;
       },
       Page::Terminal => |preferences| {
         let defaults = Preferences::default();
@@ -930,7 +927,7 @@ impl SettingsWindow {
     }
     let (model, workspace) = (self.store.0.clone(), self.workspace.clone());
     let view: AnyView = match self.page {
-      Page::Models => cx.new(|cx| models::ModelsPage::new(model, workspace, window, cx)).into(),
+      Page::Models => cx.new(|cx| models::ModelsPage::new(model, window, cx)).into(),
       Page::Skills => cx.new(|cx| library::SkillsPage::new(workspace, cx)).into(),
       Page::Connectors => cx.new(|cx| library::ConnectorsPage::new(model, workspace, window, cx)).into(),
       Page::Storage => cx.new(|cx| storage::StoragePage::new(window, cx)).into(),

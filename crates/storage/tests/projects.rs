@@ -256,3 +256,26 @@ fn added_folders_are_kept_per_project_and_may_not_overlap() {
   loaded.remove_folder(&root, &PathBuf::from("/work/lib"));
   assert!(loaded.folders(&root).is_empty());
 }
+
+#[test]
+fn pinned_branches_keep_their_order_follow_a_rename_and_are_saved() {
+  let folder = tempfile::tempdir().unwrap();
+  let file = folder.path().join("projects.json");
+  let a = PathBuf::from("/work/a");
+  let mut list = ProjectList::default();
+  list.projects.push(ws_storage::Project::new(a.clone()));
+  list.set_pinned_branch(&a, "staging", true);
+  list.set_pinned_branch(&a, "release", true);
+  list.set_pinned_branch(&a, "staging", true);
+  list.set_favorite_branch(&a, "staging", true);
+  list.rename_branch_marks(&a, "staging", "next");
+  list.save(&file).unwrap();
+  let mut loaded = ProjectList::load(&file);
+  assert_eq!(loaded.pinned_branches(&a), ["next", "release"]);
+  assert_eq!(loaded.favorite_branches(&a), ["next"]);
+  loaded.set_pinned_branch(&a, "next", false);
+  assert_eq!(loaded.favorite_branches(&a), ["next"], "unpinning keeps the star");
+  loaded.forget_branch_marks(&a, "next");
+  loaded.forget_branch_marks(&a, "release");
+  assert!(loaded.pinned_branches(&a).is_empty() && loaded.favorite_branches(&a).is_empty());
+}

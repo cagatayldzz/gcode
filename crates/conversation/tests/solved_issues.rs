@@ -60,3 +60,30 @@ fn reports_are_saved_with_the_conversation() {
   ws_conversation::save(&saved, &conversation).unwrap();
   assert_eq!(ws_conversation::load_all(&saved)[0].solved, conversation.solved);
 }
+
+#[test]
+fn only_a_report_that_did_not_get_through_is_retried_by_itself() {
+  let mut conversation = Conversation::default();
+  conversation.solved.arm([2, 3], "abc", false);
+  conversation.solved.record_unreached(2, "abc".into(), "offline".into());
+  conversation.solved.record(3, "abc".into(), Some("forbidden".into()));
+  assert!(conversation.solved.retry_failed(false));
+  assert_eq!(conversation.solved.due(), [(2, "abc".to_string())]);
+  // Connecting the account anew also tries what the service had refused.
+  assert!(conversation.solved.retry_failed(true));
+  assert_eq!(conversation.solved.due(), [(2, "abc".to_string()), (3, "abc".to_string())]);
+  assert!(!conversation.solved.retry_failed(true));
+}
+
+#[test]
+fn a_report_that_did_not_get_through_is_retried_after_a_restart() {
+  let folder = tempfile::tempdir().unwrap();
+  let mut conversation = Conversation::new(folder.path().to_path_buf(), folder.path().to_path_buf(), "claude");
+  conversation.items.push(Item::Reply { text: "Solved issues: #2".to_string(), at: 1 });
+  conversation.solved.record_unreached(2, "abc".into(), "offline".into());
+  let saved = folder.path().join("conversations");
+  ws_conversation::save(&saved, &conversation).unwrap();
+  let mut restored = ws_conversation::load_all(&saved).remove(0);
+  assert!(restored.solved.retry_failed(false));
+  assert_eq!(restored.solved.due(), [(2, "abc".to_string())]);
+}

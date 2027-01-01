@@ -1,5 +1,6 @@
 //! Changed files: viewing, discarding and committing.
 
+use super::git_publish::CommittedPush;
 use super::*;
 use crate::strings::{tr, trf};
 
@@ -321,18 +322,15 @@ impl Workspace {
     }
     self.committing = true;
     cx.notify();
-    let (push, accounts) = {
-      let model = self.settings.read(cx);
-      (model.commitgen.git_push || after != git_panel::AfterCommit::Stay, model.accounts.clone())
-    };
-    let remote_url = self.git.as_ref().and_then(|git| git.sync.as_ref()).map(|sync| sync.url.clone()).unwrap_or_default();
+    let push = self.settings.read(cx).commitgen.git_push || after != git_panel::AfterCommit::Stay;
     let work = cx.background_executor().spawn({
       let (root, files) = (root.clone(), files.clone());
       async move {
         let commit =
           if staged { ws_git::commit_staged(&root, &summary, &description)? } else { ws_git::commit(&root, &files, &summary, &description)? };
-        let pushed = (push && commit.warning.is_none()).then(|| ws_git::push(&root, credentials_for_repository(&accounts, &root).as_ref(), |_| {}));
-        Ok::<_, String>((commit, pushed))
+        // Only where it goes is read here: the push is a job of its own, so the commit is shown without waiting for it.
+        let push = (push && commit.warning.is_none()).then(|| ws_git::push_place(&root));
+        Ok::<_, String>((commit, push))
       }
     });
     cx.spawn_in(window, async move |this, cx| {
@@ -340,7 +338,7 @@ impl Workspace {
       let _ = this.update_in(cx, |this, window, cx| {
         this.committing = false;
         match result {
-          Ok((commit, pushed)) => {
+          Ok((commit, push)) => {
             // The diff of a file that was just committed has nothing left to show.
             if let Some(open) =
               this.selected_change.clone().filter(|open| files.contains(open) && job_scope::lands_here(this.projects.active.as_deref(), &root))
@@ -358,17 +356,10 @@ impl Workspace {
             if let Some(warning) = commit.warning {
               window.push_notification(crate::failure(this.say_where(&root, warning)), cx);
             }
-            match pushed {
-              Some(Ok(_)) if after == git_panel::AfterCommit::PullRequest && job_scope::lands_here(this.projects.active.as_deref(), &root) => {
-                this.open_pull_request_form(window, cx)
-              }
-              None | Some(Ok(_)) => {}
-              Some(Err(message)) => {
-                if let Some(kind) = refusal_kind(&message) {
-                  this.flag_account_issue(&remote_url, kind, cx);
-                }
-                this.push_remote_failure(trf("changesCommittedButFailed", &[&commit.id, &message]), &remote_url, window, cx)
-              }
+            if let Some(place) = push {
+              let open_pull_request = after == git_panel::AfterCommit::PullRequest;
+              let push = CommittedPush { root: root.clone(), place, commit: commit.id, open_pull_request };
+              this.push_after_commit(push, window, cx);
             }
           }
           Err(message) => {

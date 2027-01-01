@@ -11,6 +11,9 @@ and pick the assistant, model, reasoning level and permissions. An assistant sta
 until you trust it, the message waits. A permission mode that acts without asking is shown in a warning color and confirmed once
 for each project.
 
+Type `#` and a project's name in a message to name that project: choose it from the list and `[name]` stands in the text. The
+assistant also gets the project's folder, and the thread stays in its own project.
+
 An assistant that can talk is shown as messages: you are asked before it uses a tool you have not allowed (**Allow once**, **Always
 allow** for the rest of the conversation, or deny), and you can stop it. Claude Code and Codex are shown this way; other
 assistants run in a terminal. A conversation with Codex does not load the project's own `.codex` configuration, does not wait for

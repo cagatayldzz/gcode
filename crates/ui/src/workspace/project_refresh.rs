@@ -6,6 +6,61 @@ use std::collections::HashSet;
 /// How long filesystem events are collected before they are handled together.
 const WATCH_INTERVAL: std::time::Duration = std::time::Duration::from_millis(300);
 
+/// Everything watched for the window: the project's folder and what its [`crate::refresh_gate::WatchPlan`] adds.
+struct Watching {
+  project: ws_index::ProjectWatcher,
+  folders: Vec<ws_index::ProjectWatcher>,
+  git_folders: Vec<ws_index::GitWatcher>,
+  /// Events report every change, so the timer may leave the working tree alone.
+  covers: bool,
+}
+
+// All of it is started and read together.
+impl Watching {
+  /// Starts watching, off the interface thread. `None` when the project's own folder cannot be watched; its index is opened
+  /// anyway. A further watcher that fails only leaves the timer reading.
+  fn start(root: &Path, added: &[PathBuf]) -> Option<Self> {
+    let cache = ws_storage::index_dir();
+    let failed = |folder: &Path, error| ws_activity::error("index", || format!("Could not watch {}: {error}", folder.display()));
+    let project = match ws_index::ProjectWatcher::start(&cache, root) {
+      Ok(project) => project,
+      Err(error) => {
+        failed(root, error);
+        ws_index::ProjectIndex::open(&cache, root);
+        return None;
+      }
+    };
+    let plan = crate::refresh_gate::watch_plan(root, added, std::env::home_dir().as_deref());
+    let mut watching = Self { project, folders: Vec::new(), git_folders: Vec::new(), covers: plan.is_some() };
+    let plan = plan.unwrap_or_default();
+    for folder in &plan.folders {
+      match ws_index::ProjectWatcher::start(&cache, folder) {
+        Ok(watcher) => watching.folders.push(watcher),
+        Err(error) => {
+          failed(folder, error);
+          watching.covers = false;
+        }
+      }
+    }
+    for (common, own) in &plan.git_folders {
+      match ws_index::GitWatcher::start(common, own) {
+        Ok(watcher) => watching.git_folders.push(watcher),
+        Err(error) => {
+          failed(common, error);
+          watching.covers = false;
+        }
+      }
+    }
+    Some(watching)
+  }
+
+  /// The most that anything watched was touched since the last call.
+  fn drain(&mut self) -> ws_index::Touched {
+    let folders = self.folders.iter_mut().fold(self.project.drain(), |touched, watcher| touched.max(watcher.drain()));
+    self.git_folders.iter_mut().fold(folders, |touched, watcher| touched.max(watcher.drain()))
+  }
+}
+
 impl Workspace {
   /// Makes the index of the open project ready in the background and keeps it current from the filesystem's events, showing what
   /// changed as it happens. Replacing the task stops watching the project being left. Where watching is not possible, the periodic
@@ -18,22 +73,15 @@ impl Workspace {
       crate::startup::mark("index");
       return;
     };
-    let work = cx.background_executor().spawn(async move {
-      let cache = ws_storage::index_dir();
-      let covers = crate::refresh_gate::events_cover_repository(&root);
-      ws_index::ProjectWatcher::start(&cache, &root).map(|watcher| (watcher, covers)).inspect_err(|error| {
-        ws_activity::error("index", || format!("Could not watch {}: {error}", root.display()));
-        ws_index::ProjectIndex::open(&cache, &root);
-      })
-    });
+    let added = self.added_folders().to_vec();
+    let work = cx.background_executor().spawn(async move { Watching::start(&root, &added) });
     self.index_task = cx.spawn(async move |this, cx| {
       let built = work.await;
       // A failed watcher still opened the index, so either way this part of the launch is over.
       crate::startup::mark("index");
-      let Ok((mut watcher, covers)) = built else { return };
-      // Only the project's own folder is watched: with folders added beside it the window keeps reading on the timer.
+      let Some(mut watcher) = built else { return };
       let watching = this.update(cx, |this, _| {
-        this.watched = covers && this.added_folders().is_empty();
+        this.watched = watcher.covers;
         // What changed before the watching began was not reported, so the last read cannot be relied on.
         this.full_read = None;
       });

@@ -44,6 +44,7 @@ impl Workspace {
     let panel = {
       let theme = cx.theme().clone();
       let palette = colors(cx);
+      let pinned: Vec<String> = self.projects.active.as_ref().map(|path| self.projects.pinned_branches(path).to_vec()).unwrap_or_default();
       let (filter, query, branches, starred) = {
         let this = self;
         let starred: Vec<String> = this.projects.active.as_ref().map(|path| this.projects.favorite_branches(path).to_vec()).unwrap_or_default();
@@ -56,10 +57,11 @@ impl Workspace {
       let list_height = (menu_height - px(64.)).min(BRANCH_LIST_MAX_HEIGHT);
       let visible: Vec<ws_git::BranchEntry> =
         branches.into_iter().filter(|entry| lowered.is_empty() || entry.name.to_lowercase().contains(&lowered)).collect();
-      let sections = branch_sections(visible, &starred);
+      let sections = branch_sections(visible, &pinned, &starred);
       let make_row = |entry: &ws_git::BranchEntry| -> AnyElement {
         let ws_git::BranchEntry { name, remote, time, default, gone } = entry.clone();
         let favorite = starred.contains(&name);
+        let is_pinned = pinned.contains(&name);
         let selected = name == current.as_ref() && remote.is_none();
         let workspace = workspace.clone();
         let menu_workspace = workspace.clone();
@@ -92,6 +94,7 @@ impl Workspace {
           // The default branch is marked with a house, where the others have a star, so that it stands out at the top of the list.
           .when(default, |row| row.child(branch_home_mark(cx)))
           .child(Label::new(name.clone()).flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis())
+          .when(is_pinned && !default, |row| row.child(branch_pin_mark(cx)))
           // When work last landed on the branch: its latest commit.
           .when_some(time, |row, time| row.child(Label::new(ago_short(time)).text_size(FONT_SIZE_SM).text_color(theme.muted_foreground).flex_none()))
           // A branch kept after its remote one was removed may hold the only copy of its work: say so and offer to delete it.
@@ -117,7 +120,17 @@ impl Workspace {
               let rebase = rebase.clone();
               let (rename_workspace, rename_name) = (menu_workspace.clone(), menu_name.clone());
               let (delete_workspace, delete_name, delete_remote) = (menu_workspace.clone(), menu_name.clone(), menu_remote.clone());
+              // The default branch is first anyway.
+              let (pin_workspace, pin_name) = (menu_workspace.clone(), menu_name.clone());
               menu
+                .when(!default, |menu| {
+                  let label = if is_pinned { tr("commonUnpin") } else { tr("commonPin") };
+                  menu.item(
+                    PopupMenuItem::new(label)
+                      .icon(Icon::empty().path("icons/pin.svg"))
+                      .on_click(move |_, _, cx| pin_workspace.update(cx, |this, cx| this.toggle_pinned_branch(&pin_name, cx))),
+                  )
+                })
                 .item(
                   PopupMenuItem::new(tr("menusRebaseCurrent"))
                     .disabled(selected)

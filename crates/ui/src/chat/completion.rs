@@ -1,4 +1,5 @@
-//! The list that opens above the message box when `@`, `$` or `/` is typed: files to attach, skills to name and commands to run.
+//! The list that opens above the message box when `@`, `$`, `/` or `#` is typed: files to attach, skills to name, commands to run
+//! and projects to name.
 
 use crate::strings::tr;
 use std::path::{Path, PathBuf};
@@ -17,6 +18,8 @@ pub(crate) enum Kind {
   Skill,
   /// `/`: a command to run.
   Command,
+  /// `#`: a project to name.
+  Project,
 }
 
 /// The word under the cursor that starts with a marker.
@@ -60,6 +63,7 @@ pub(crate) fn trigger(text: &str, cursor: usize) -> Option<Trigger> {
     '@' => Kind::File,
     '$' => Kind::Skill,
     '/' => Kind::Command,
+    '#' => Kind::Project,
     _ => return None,
   };
   Some(Trigger { kind, start, query: word[1..].to_string() })
@@ -99,9 +103,22 @@ pub(crate) fn read_skill(text: &str, fallback: String, group: &'static str) -> S
   Skill { name, description, group }
 }
 
-/// The rows for `trigger`, best first.
-pub(crate) fn entries(trigger: &Trigger, files: &[PathBuf], skills: &[Skill], commands: &[Command]) -> Vec<Entry> {
+/// The rows for `trigger`, best first. A project is its folder and its name.
+pub(crate) fn entries(trigger: &Trigger, files: &[PathBuf], skills: &[Skill], commands: &[Command], projects: &[(PathBuf, String)]) -> Vec<Entry> {
   match trigger.kind {
+    Kind::Project => fuzzy::rank(&trigger.query, projects.iter().map(|(_, name)| name.as_str()), LIMIT)
+      .into_iter()
+      .map(|index| {
+        let (path, name) = &projects[index];
+        Entry {
+          label: name.clone(),
+          detail: crate::components::display_path(path),
+          path: None,
+          insert: format!("{} ", crate::project_marks::mark(name, path)),
+          group: "",
+        }
+      })
+      .collect(),
     Kind::File => {
       // Matching the whole path lets a folder's name find the files in it. The names are borrowed: this runs on every key press.
       let names = files.iter().map(|file| file.to_str().unwrap_or_default());

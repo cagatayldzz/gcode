@@ -160,30 +160,26 @@ impl Workspace {
     }
   }
 
-  /// Removes the query and moves the current draft to the selected project's folder.
+  /// Writes the selected project in place of the query. The conversation stays in its own project.
   fn choose_composer_project(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
     let Some(composer) = &mut self.composer else { return };
     let Some(menu) = composer.project_menu.take() else { return };
     cx.notify();
-    let Some((project, _)) = menu.projects.get(index) else { return };
+    let Some((project, name)) = menu.projects.get(index) else { return };
     let input = self.composer_input.read(cx);
     let mut text = input.value().to_string();
     // A cursor move or an edit after the menu opened must not replace unrelated text.
     if project_query(&text, input.cursor()) != Some((menu.token.clone(), menu.query.as_str())) {
       return;
     }
-    let cursor = menu.token.start;
-    text.replace_range(menu.token, "");
+    let written = format!("{} ", crate::project_marks::mark(name, project));
+    let cursor = menu.token.start + written.len();
+    text.replace_range(menu.token, &written);
     self.composer_input.update(cx, |input, cx| {
       input.set_value(text, window, cx);
       input.set_selected_range(cursor..cursor, cx);
     });
-    // Choosing the current project should keep its assistant choices as they are.
-    if &composer.project != project {
-      self.open_composer(project.clone(), window, cx);
-    } else {
-      self.keep_draft(cx);
-    }
+    self.keep_draft(cx);
   }
 
   /// Draws the matching projects above the new-conversation box.

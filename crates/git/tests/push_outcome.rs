@@ -209,3 +209,31 @@ fn a_stopped_push_is_told_as_stopped() {
   stop.join().unwrap();
   assert_eq!(runs(&hook), 1);
 }
+
+#[test]
+fn a_branch_pushed_by_name_tells_a_lost_answer_apart_from_a_refusal() {
+  let remote = Remote::new();
+  remote.hook("pre-receive", "lose_connection.sh");
+  let outcome = ws_git::publish_branch(&remote.mine, "main", None, |_| {});
+  assert!(matches!(outcome, PushOutcome::Unknown(_)), "{outcome:?}");
+  let error = outcome.settled(&remote.mine, None).unwrap_err();
+  assert!(error.starts_with(ws_git::UNCONFIRMED), "{error}");
+}
+
+#[test]
+fn a_branch_the_remote_took_is_settled_and_tracked_although_the_answer_was_lost() {
+  let remote = Remote::new();
+  let hook = remote.hook("reference-transaction", "lose_connection.sh");
+  ws_git::publish_branch(&remote.mine, "main", None, |_| {}).settled(&remote.mine, None).unwrap();
+  assert_eq!(runs(&hook), 1, "the push is not repeated");
+  assert_eq!(remote.tracked_main(), git(&remote.mine, &["rev-parse", "main"]));
+}
+
+#[test]
+fn where_a_push_goes_is_read_before_it() {
+  let remote = Remote::new();
+  let place = ws_git::push_place(&remote.mine);
+  assert_eq!((place.remote.as_str(), place.upstream), ("origin", true));
+  git(&remote.mine, &["checkout", "-b", "topic"]);
+  assert!(!ws_git::push_place(&remote.mine).upstream);
+}

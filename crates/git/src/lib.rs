@@ -161,6 +161,14 @@ pub use command::{
 // Shared with the other modules of the crate.
 pub(crate) use command::{describe_git, describe_output, finish, last_line, overwritten_files_message, run_git, with_login};
 
+// Where a repository's files are.
+mod places;
+pub use places::{repository_places, RepositoryPlaces};
+
+// What is kept of a command's output.
+mod output_tail;
+pub use output_tail::{OutputTail, HEAD_LIMIT, LINE_LIMIT, OMITTED, TAIL_LIMIT};
+
 // The branch of a folder, read without opening the repository.
 mod folder_branch;
 pub use folder_branch::folder_branch;
@@ -176,7 +184,9 @@ pub(crate) use remote::on_remote;
 
 // A push that says whether the remote took it, apart from refreshing what is known here.
 mod publish;
-pub use publish::{publish, refresh_destination, Destination, PushOutcome};
+pub use publish::{publish, publish_branch, push_place, refresh_destination, Destination, PushOutcome, PushPlace, UNCONFIRMED};
+// Shared with the other modules of the crate.
+pub(crate) use publish::publish_commit;
 
 // Small reads of a repository: its last commit, authors, line history and where repositories are.
 mod inspect;

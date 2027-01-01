@@ -5,6 +5,9 @@
 mod attachment_marks;
 #[path = "../src/mentions.rs"]
 mod mentions;
+#[path = "../src/project_marks.rs"]
+#[allow(dead_code)]
+mod project_marks;
 
 use mentions::mentions;
 

@@ -5,7 +5,10 @@ use super::{card, row, SettingsWindow};
 use crate::components::choice_menu;
 use crate::strings::tr;
 use crate::theme::colors;
-use gpui_kit::{component::switch::Switch, *};
+use gpui_kit::{
+  component::{button::Button, switch::Switch, Sizable as _},
+  *,
+};
 use std::rc::Rc;
 use ws_storage::{KeepAwake, Preferences};
 
@@ -130,39 +133,63 @@ impl SettingsWindow {
     card(&palette, vec![row("icons/rotate-ccw-clock.svg", tr("generalTerminalHistory"), tr("generalLinesEachNew"), self.scrollback_control(cx), cx)])
   }
 
-  /// The saving settings of the editor.
+  /// How the editor opens and saves files.
   pub(super) fn files_card(&self, cx: &App) -> Div {
     let palette = colors(cx);
     let preferences = self.store.preferences(cx);
     card(
       &palette,
-      vec![self.switch_row(
-        "icons/save.svg",
-        "auto-save",
-        tr("generalAutoSave"),
-        tr("generalSaveEditedFiles"),
-        preferences.auto_save,
-        |preferences, value| preferences.auto_save = value,
-        cx,
-      )],
+      vec![
+        self.switch_row(
+          "icons/eye.svg",
+          "preview-editors",
+          tr("generalPreviewTabs"),
+          tr("generalPreviewTabsHint"),
+          preferences.preview_editors,
+          |preferences, value| preferences.preview_editors = value,
+          cx,
+        ),
+        self.switch_row(
+          "icons/save.svg",
+          "auto-save",
+          tr("generalAutoSave"),
+          tr("generalSaveEditedFiles"),
+          preferences.auto_save,
+          |preferences, value| preferences.auto_save = value,
+          cx,
+        ),
+      ],
     )
   }
 
-  /// The check of a commit message.
+  /// Who writes a commit message and how it is checked.
   pub(super) fn messages_card(&self, cx: &App) -> Div {
     let palette = colors(cx);
     let preferences = self.store.preferences(cx);
+    // An agent brings its own model, so the button names the agent then.
+    let settings = self.store.0.read(cx);
+    let writer = crate::workspace::commit_agent::agent_name(&settings.commitgen, &settings.preferences.agents)
+      .unwrap_or_else(|| settings.commitgen.model.clone());
+    let workspace = self.workspace.clone();
+    let change = Button::new("commit-model")
+      .small()
+      .outline()
+      .label(writer)
+      .on_click(move |_, window, cx| workspace.update(cx, |workspace, cx| workspace.open_commit_settings(window, cx)));
     card(
       &palette,
-      vec![self.switch_row(
-        "icons/check-check.svg",
-        "conventional-commits",
-        tr("commonConventionalCommits"),
-        tr("generalRefuseCommit"),
-        preferences.conventional_commits,
-        |preferences, value| preferences.conventional_commits = value,
-        cx,
-      )],
+      vec![
+        row("icons/git-commit-horizontal.svg", tr("generalCommitModel"), tr("generalCommitModelHint"), change, cx),
+        self.switch_row(
+          "icons/check-check.svg",
+          "conventional-commits",
+          tr("commonConventionalCommits"),
+          tr("generalRefuseCommit"),
+          preferences.conventional_commits,
+          |preferences, value| preferences.conventional_commits = value,
+          cx,
+        ),
+      ],
     )
   }
 

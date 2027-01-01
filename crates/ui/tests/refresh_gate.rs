@@ -1,7 +1,11 @@
 //! Checks that a burst of refresh requests becomes one follow-up read.
 
-use std::time::{Duration, Instant};
-use ws_ui::refresh_gate::{badge_hold, events_cover_repository, full_read_due, ChangeThrottle, RefreshGate, FALLBACK_AGE, RETURN_AGE};
+use std::{
+  path::Path,
+  process::Command,
+  time::{Duration, Instant},
+};
+use ws_ui::refresh_gate::{badge_hold, full_read_due, watch_plan, ChangeThrottle, RefreshGate, WatchPlan, FALLBACK_AGE, RETURN_AGE};
 
 #[test]
 fn requests_during_a_read_become_one_follow_up() {
@@ -44,15 +48,45 @@ fn a_stream_of_changes_is_read_rarely_and_once_after_it_stops() {
   assert!(!throttle.poll(false, at(80)));
 }
 
+/// Runs Git for a test's setup.
+fn git(dir: &Path, arguments: &[&str]) {
+  let status = Command::new("git")
+    .arg("-C")
+    .arg(dir)
+    .args(["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null"])
+    .args(arguments)
+    .output()
+    .unwrap()
+    .status;
+  assert!(status.success(), "git {arguments:?}");
+}
+
 #[test]
-fn file_events_cover_a_folder_unless_its_repository_is_elsewhere() {
+fn a_repository_folder_needs_nothing_more_and_a_subfolder_needs_the_working_tree() {
   let folder = tempfile::tempdir().unwrap();
-  let root = folder.path();
+  let root = folder.path().canonicalize().unwrap();
   std::fs::create_dir(root.join("inside")).unwrap();
-  assert!(events_cover_repository(&root.join("inside")), "without a repository there is nothing to miss");
-  std::fs::create_dir(root.join(".git")).unwrap();
-  assert!(events_cover_repository(root), "the Git folder is watched with the project");
-  assert!(!events_cover_repository(&root.join("inside")), "the Git folder of the parent is not watched");
+  assert_eq!(watch_plan(&root.join("inside"), &[], None), Some(WatchPlan::default()), "without a repository there is nothing to miss");
+  git(&root, &["init"]);
+  assert_eq!(watch_plan(&root, &[], None), Some(WatchPlan::default()));
+  let plan = watch_plan(&root.join("inside"), &[], None).unwrap();
+  assert_eq!(plan, WatchPlan { folders: vec![root.clone()], git_folders: Vec::new() });
+  assert_eq!(watch_plan(&root.join("inside"), &[], Some(&root)), None, "a repository of the whole home folder is not watched");
+}
+
+#[test]
+fn a_linked_worktree_and_an_added_folder_are_watched_where_their_files_are() {
+  let folder = tempfile::tempdir().unwrap();
+  let base = folder.path().canonicalize().unwrap();
+  let (main, linked, other) = (base.join("main"), base.join("linked"), base.join("other"));
+  std::fs::create_dir(&main).unwrap();
+  std::fs::create_dir(&other).unwrap();
+  git(&main, &["init"]);
+  git(&main, &["commit", "--allow-empty", "-m", "start"]);
+  git(&main, &["worktree", "add", linked.to_str().unwrap()]);
+  let plan = watch_plan(&linked, std::slice::from_ref(&other), None).unwrap();
+  assert_eq!(plan.folders, [other]);
+  assert_eq!(plan.git_folders, [(main.join(".git"), main.join(".git/worktrees/linked"))]);
 }
 
 #[test]

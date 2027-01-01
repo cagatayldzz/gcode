@@ -400,6 +400,8 @@ impl Workspace {
       move |this, new_name, window, cx| {
         let root = this.projects.active.clone().ok_or(tr("commonOpenProjectFirst"))?;
         ws_git::rename_branch(&root, &name, new_name)?;
+        this.projects.rename_branch_marks(&root, &name, new_name.trim());
+        this.persist_projects(cx);
         this.refresh_after_change(cx);
         window.push_notification(Notification::info(trf("branchesRenamedNameTo", &[&name, &new_name.trim()])), cx);
         Ok(())
@@ -486,7 +488,11 @@ impl Workspace {
       let _ = this.update_in(cx, |this, window, cx| {
         this.settle_job(&root, cx);
         match result {
-          Ok(()) => window.push_notification(Notification::info(this.say_where(&root, trf("branchesDeletedName", &[&name]))), cx),
+          Ok(()) => {
+            this.projects.forget_branch_marks(&root, &name);
+            this.persist_projects(cx);
+            window.push_notification(Notification::info(this.say_where(&root, trf("branchesDeletedName", &[&name]))), cx)
+          }
           Err(message) => window.push_notification(crate::failure(message), cx),
         }
         cx.notify();

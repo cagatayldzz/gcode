@@ -100,6 +100,8 @@ pub(crate) enum ChatEvent {
   Elsewhere(String),
   /// A message waits and there is no process: the workspace decides how to start one.
   Connect,
+  /// `#` was typed: only the workspace knows which projects there are to name.
+  NeedProjects,
   /// A message cannot be sent before the user agreed to something; it was not added to the conversation.
   Held(String, crate::trust_gate::Permission),
   /// A message still in its box would bring much along; the user is asked first. It carries the message, the estimated tokens
@@ -322,6 +324,8 @@ pub(crate) struct Chat {
   hovered_mark: crate::attachment_view::HoveredMark,
   /// The list open above the box while a marker is being typed.
   completion: Option<Completion>,
+  /// The projects for the list after `#`, as the workspace told them; `None` until asked for and after the list closed.
+  projects: Option<Vec<(PathBuf, String)>>,
   /// The files of the project, for the list after `@`; empty until the scan ends.
   files: Vec<PathBuf>,
   /// The skills on disk, read when the list after `$` first opens.

@@ -39,6 +39,15 @@ impl Workspace {
     cx.notify();
   }
 
+  /// Pins a branch of the open project, or unpins it: pinned branches are listed right below the default one.
+  pub(crate) fn toggle_pinned_branch(&mut self, branch: &str, cx: &mut Context<Self>) {
+    let Some(path) = self.projects.active.clone() else { return };
+    let pinned = self.projects.pinned_branches(&path).iter().any(|name| name == branch);
+    self.projects.set_pinned_branch(&path, branch, !pinned);
+    self.persist_projects(cx);
+    cx.notify();
+  }
+
   /// Changes the categories, keeps the result and draws it.
   fn change_categories(&mut self, change: impl FnOnce(&mut ProjectList), cx: &mut Context<Self>) {
     change(&mut self.projects);

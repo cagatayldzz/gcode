@@ -41,24 +41,6 @@ impl SettingsWindow {
     )
   }
 
-  /// The choices about the parts inside those panels.
-  pub(super) fn parts_card(&self, cx: &App) -> Div {
-    let palette = colors(cx);
-    let preferences = self.store.preferences(cx);
-    card(
-      &palette,
-      vec![self.switch_row(
-        "icons/eye.svg",
-        "preview-editors",
-        tr("layoutPreviewTabs"),
-        tr("layoutPreviewTabsHint"),
-        preferences.preview_editors,
-        |preferences, value| preferences.preview_editors = value,
-        cx,
-      )],
-    )
-  }
-
   /// The choices about how conversations are read.
   pub(super) fn reading_card(&self, cx: &App) -> Div {
     let palette = colors(cx);

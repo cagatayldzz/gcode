@@ -48,7 +48,7 @@ newer version. In views without the list, a round blue badge on the rail above t
 issues are open (`ws-tracker`, so pull requests are not counted), asked when the menu opens and kept for five minutes.
 
 **Usage** (`usage_window.rs`). A page of the settings with three tabs. *Limits*: the 5-hour
-and weekly limits of every account (each asked when the page is shown; the ones in use also every five minutes while the update check on launch is on; completed with what conversations on the account reported), with a mark where an even pace would be. *Cost* and *Tokens*:
+and weekly limits of every account (each asked when the page is shown; the ones in use also every five minutes, every minute while a conversation works, while the update check on launch is on; all windows share one question and one answer per account (`UsageBoard`, `ws_conversation::UsageRefresh`), a question that gets no answer is repeated ever more rarely, up to hourly, and a program that answered `/usage` with a model call is not asked again; completed with what conversations on the account reported), with a mark where an even pace would be. *Cost* and *Tokens*:
 for 24 hours to 90 days, what the session logs of Claude Code and Codex on this computer say was used, priced at list prices
 (`ws-conversation` `history`, `prices.json`); a model without a listed price is left out of the cost and said so. Nothing is sent
 anywhere and no message text is kept.
@@ -57,4 +57,5 @@ choice (the default agent and its selected account), whichever conversation is s
 is told under the message box when the next message leaves it. Starting a conversation makes its agent and account that choice. On the Usage page, **Use** on another account's card
 changes that choice (and the one being written). A conversation already held moves to it with the next message the user sends
 there: its old session is dropped, and what was said goes along with the message (`Conversation::hand_to`). Messages the app
-sends by itself, and ones queued behind a running turn, stay where the conversation is.
+sends by itself, and ones queued behind a running turn, stay where the conversation is
+The breakdown below the chart lists the figures by model, by hour or day, or by session (the fifty largest, named by their conversation where the app has it)..

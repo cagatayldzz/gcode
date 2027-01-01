@@ -78,6 +78,10 @@ An arrow beside the button opens **Fetch <remote>** and **Pull <remote>**, which
 last fetch, so it cannot know the remote moved). A push the remote turns down with "fetch first" shows a notification with a
 **Fetch origin** button; after the fetch the button reads "Pull" and the branch can be brought up to date.
 
+**Commit & Push**, in the Git panel and in the diff view, shows the commit first and then pushes it as the same kind of job, with the
+same progress, stop button and outcomes. Pushes that belong to a conversation's work (`publish_branch`, `push_work`) treat a lost
+connection the same way: the remote is asked, and a result nobody knows is told as such instead of as a refusal.
+
 A push from this button is reported as soon as Git confirms it (`ws_git::publish`); nothing is fetched after it, because Git has
 already moved the tracking reference. Only when that reference does not show the pushed commit is the pushed branch alone fetched, in
 the background. If the connection is lost before the answer arrives, the remote is asked what it has (`git ls-remote`); the push is
@@ -204,7 +208,9 @@ branch checked out here or in a worktree are kept too. A conversation waiting on
 `fetch`, `pull` and `push` go through `with_login`: run with the connected account's token; if the output looks like a refusal (403/401,
 "Authentication failed", "denied", …) run again with the user's own login; if both are refused, return one message naming both. The token
 reaches Git through environment variables read by a one-command credential helper — see [Hosting](./hosting.md). Remote commands stream
-standard output and standard error to the interface. Git runs the repository's configured pre-push hook with the user's login-shell PATH.
+standard output and standard error to the interface. Only the first 16 KiB and the last 48 KiB of a command's
+output are kept, and a line longer than 4 KiB is cut (`output_tail.rs`), so a noisy hook cannot fill the memory. The output of the commit hooks is kept the same way. A line redrawn
+without a change is reported once. Git runs the repository's configured pre-push hook with the user's login-shell PATH.
 In a project that is not trusted no hook runs and no program named in the repository's configuration is started
 (see [Hosting](./hosting.md#who-may-receive-a-stored-secret-workspace-trust)); every `git` command of the app is built by `guard.rs`.
 A failing hook stops the push, and its diagnostics can appear in the failure notification alongside Git or remote errors. When the hook's own
@@ -297,6 +303,13 @@ when HEAD is not pushed or when the selected lines of the editor buffer, saved o
 Conflict blocks written with `merge.conflictStyle=diff3` or `zdiff3` keep their `|||||||` ancestor section apart from both sides. When
 Git's state cannot be read, the Changes view says so and keeps the last known list as stale instead of showing a clean tree, and
 switching or creating a branch is refused until it can.
+
+## Pinned branches
+
+**Pin** in the context menu of a branch row keeps it right below the default branch, above **Favorites**, in the order of pinning;
+the History comparison list and the push dialog group branches the same way. A pinned branch is not listed again under Favorites
+or Recent, and keeps its star for when it is unpinned. Pins are kept per project (`pinned_branches` in `projects.json`, also in
+the workspace export), follow a rename and go with a deleted branch.
 
 ## Branches of threads in the lists
 

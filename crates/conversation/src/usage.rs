@@ -106,6 +106,8 @@ pub struct Usage {
   pub read_at: u64,
   /// The agent's service refused the sign-in, though the agent may still call itself signed in from what it keeps on disk.
   pub signed_out: bool,
+  /// The agent answered the question by calling a model, so its version cannot be asked without spending tokens.
+  pub unsupported: bool,
 }
 
 impl Usage {
@@ -136,6 +138,12 @@ impl Usage {
 /// Reads the answer of `claude -p /usage --output-format json`: a line per window, `Current session: 42% used · … · resets …`.
 pub fn parse_claude(line: &str) -> Option<Usage> {
   let value: Value = serde_json::from_str(line).ok()?;
+  // `/usage` is answered by the program itself. A version that hands it to the model instead bills the answer, whose words are
+  // not figures.
+  let spent = |pointer: &str| value.pointer(pointer).and_then(Value::as_f64).is_some_and(|spent| spent > 0.);
+  if spent("/total_cost_usd") || spent("/usage/output_tokens") {
+    return Some(Usage { unsupported: true, ..Usage::default() });
+  }
   let text = value.get("result")?.as_str()?;
   let window = |title: &str| {
     let rest = text.lines().find_map(|line| line.trim().strip_prefix(title))?;

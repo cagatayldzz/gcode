@@ -37,7 +37,7 @@ use std::{
 use ws_hosting::RepoRef;
 
 /// What the one remote job of the toolbar ended with.
-enum RemoteDone {
+pub(super) enum RemoteDone {
   /// A push, whose outcome may also be that nobody knows.
   Push(ws_git::PushOutcome),
   /// A pull or fetch.
@@ -212,7 +212,88 @@ impl Workspace {
       trf("gitFetchingRemote", &[&remote])
     };
     let pushing = sync.behind == 0 && (sync.ahead > 0 || !sync.upstream);
-    let progress = Arc::new(Mutex::new(String::from(if pushing { tr("gitPreparingPush") } else { tr("commonConnecting") })));
+    // Only a plain fetch says by itself whether the remote could be read; a pull can fail after reading it.
+    let fetching = !pushing && sync.behind == 0;
+    let published_branch = !sync.upstream;
+    let first = if pushing { tr("gitPreparingPush") } else { tr("commonConnecting") };
+    let accounts = self.settings.read(cx).accounts.clone();
+    let folder = root.clone();
+    // Use the cached branch status to choose the operation shown in the toolbar.
+    let work = move |report: &dyn Fn(&str)| {
+      let credentials = credentials_for_repository(&accounts, &folder);
+      if pushing {
+        // A push ends with its own outcome: what follows it cannot turn it into a failure.
+        return RemoteDone::Push(ws_git::publish(&folder, credentials.as_ref(), report));
+      }
+      RemoteDone::Sync(if sync.behind == 0 {
+        ws_git::fetch(&folder, credentials.as_ref(), report)
+      } else if stash {
+        ws_git::pull_over_local_changes(&folder, credentials.as_ref(), report)
+      } else {
+        ws_git::pull(&folder, credentials.as_ref(), report)
+      })
+    };
+    let job_root = root.clone();
+    let done = move |this: &mut Self, result: RemoteDone, window: &mut Window, cx: &mut Context<Self>| {
+      let result = match result {
+        RemoteDone::Push(outcome) => {
+          let push = FinishedPush { root: root.clone(), remote, url: remote_url, published_branch, commit: None };
+          this.show_push_outcome(push, outcome, window, cx);
+          return;
+        }
+        RemoteDone::Sync(result) => result,
+      };
+      match result {
+        Ok(_) => this.remote_is_current(&root),
+        // The user asked for this, so it is not a failure. A stopped pull may still report what it left behind.
+        Err(message) if message.starts_with(ws_git::CANCELLED) => {
+          window.push_notification(Notification::info(this.say_where(&root, message)), cx);
+        }
+        Err(message) => {
+          if fetching {
+            this.set_remote_stale(&root, true);
+          }
+          if let Some(kind) = refusal_kind(&message) {
+            this.flag_account_issue(&remote_url, kind, cx);
+          }
+          this.push_remote_failure(this.say_where(&root, message), &remote_url, window, cx)
+        }
+      }
+    };
+    self.start_remote_job(job_root, title, first, work, done, window, cx);
+  }
+
+  /// Runs one remote operation of `root` in the background with its progress, stop button and closing fill, then hands what it
+  /// ended with to `done`. The toolbar shows one such job at a time: while one is shown, another one (a push after a commit
+  /// made meanwhile) runs quietly beside it and only tells how it ended.
+  #[allow(clippy::too_many_arguments)]
+  pub(super) fn start_remote_job(
+    &mut self,
+    root: PathBuf,
+    title: String,
+    first: &'static str,
+    work: impl FnOnce(&dyn Fn(&str)) -> RemoteDone + Send + 'static,
+    done: impl FnOnce(&mut Self, RemoteDone, &mut Window, &mut Context<Self>) + 'static,
+    window: &mut Window,
+    cx: &mut Context<Self>,
+  ) {
+    // The start is told in a notification at the top right, not in the Git panel.
+    window.push_notification(Notification::info(format!("{title}…")), cx);
+    if self.remote_work.is_some() {
+      let work = cx.background_executor().spawn(async move { work(&|_: &str| {}) });
+      cx.spawn_in(window, async move |this, cx| {
+        let result = work.await;
+        let _ = this.update_in(cx, |this, window, cx| {
+          this.settle_job(&root, cx);
+          this.check_merged(false, cx);
+          done(this, result, window, cx);
+          cx.notify();
+        });
+      })
+      .detach();
+      return;
+    }
+    let progress = Arc::new(Mutex::new(String::from(first)));
     let fraction = Arc::new(AtomicU32::new(0));
     // The board owns the request to stop: the button, closing the project and quitting all end the `git` programs through it.
     let (job, stop) = self.jobs.start(&root.to_string_lossy(), "remote-sync");
@@ -221,44 +302,20 @@ impl Workspace {
       job,
       cancel: cancel.clone(),
       root: root.clone(),
-      title: title.into(),
       progress: progress.clone(),
       fraction: fraction.clone(),
       started: std::time::Instant::now(),
     });
-    // Only a plain fetch says by itself whether the remote could be read; a pull can fail after reading it.
-    let fetching = !pushing && sync.behind == 0;
-    let published_branch = !sync.upstream;
-    // The start is told in a notification at the top right, not in the Git panel.
-    window
-      .push_notification(Notification::info(format!("{}…", self.remote_work.as_ref().map_or_else(String::new, |work| work.title.to_string()))), cx);
     cx.notify();
-    let accounts = self.settings.read(cx).accounts.clone();
     let work = cx.background_executor().spawn({
-      let root = root.clone();
       // The fill follows the percentages of the one `git` command that runs.
       let report = move |line: &str| {
         *progress.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = line.to_string();
         let done = progress_fraction(line).unwrap_or(0.);
         fraction.fetch_max((done * 1000.) as u32, Ordering::Relaxed);
       };
-      async move {
-        let credentials = credentials_for_repository(&accounts, &root);
-        // Use the cached branch status to choose the operation shown in the toolbar. Every `git` program of it can be cancelled.
-        ws_git::with_cancel(&cancel, || {
-          if pushing {
-            // A push ends with its own outcome: what follows it cannot turn it into a failure.
-            return RemoteDone::Push(ws_git::publish(&root, credentials.as_ref(), &report));
-          }
-          RemoteDone::Sync(if sync.behind == 0 {
-            ws_git::fetch(&root, credentials.as_ref(), &report)
-          } else if stash {
-            ws_git::pull_over_local_changes(&root, credentials.as_ref(), &report)
-          } else {
-            ws_git::pull(&root, credentials.as_ref(), &report)
-          })
-        })
-      }
+      // Every `git` program of the job can be cancelled.
+      async move { ws_git::with_cancel(&cancel, || work(&report)) }
     });
     // Redraw a few times a second while git reports, so the progress text moves.
     let ticker = cx.spawn(async move |this, cx| loop {
@@ -306,31 +363,7 @@ impl Workspace {
         this.settle_job(&root, cx);
         // A pull or fetch may have brought the merge of a pushed branch.
         this.check_merged(false, cx);
-        let result = match result {
-          RemoteDone::Push(outcome) => {
-            let push = FinishedPush { root: root.clone(), remote, url: remote_url, published_branch };
-            this.show_push_outcome(push, outcome, window, cx);
-            cx.notify();
-            return;
-          }
-          RemoteDone::Sync(result) => result,
-        };
-        match result {
-          Ok(_) => this.remote_is_current(&root),
-          // The user asked for this, so it is not a failure. A stopped pull may still report what it left behind.
-          Err(message) if message.starts_with(ws_git::CANCELLED) => {
-            window.push_notification(Notification::info(this.say_where(&root, message)), cx);
-          }
-          Err(message) => {
-            if fetching {
-              this.set_remote_stale(&root, true);
-            }
-            if let Some(kind) = refusal_kind(&message) {
-              this.flag_account_issue(&remote_url, kind, cx);
-            }
-            this.push_remote_failure(this.say_where(&root, message), &remote_url, window, cx)
-          }
-        }
+        done(this, result, window, cx);
         cx.notify();
       });
       drop(ticker);

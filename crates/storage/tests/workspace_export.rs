@@ -9,6 +9,7 @@ fn sample(home: &std::path::Path) -> ProjectList {
   app.category = Some("work".into());
   app.favorite = true;
   app.favorite_branches = vec!["main".into()];
+  app.pinned_branches = vec!["staging".into(), "release".into()];
   app.remote_url = Some("https://octocat:ghp_secret@github.com/octo/app.git".into());
   let mut elsewhere = Project::new(PathBuf::from("/srv/shared"));
   elsewhere.category = Some("gone".into());

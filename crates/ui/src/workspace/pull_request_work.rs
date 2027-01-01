@@ -407,7 +407,7 @@ impl Workspace {
           Err(error) => return Ok(Err(error)),
         };
         let credentials = credentials_for_repository(&accounts, &folder);
-        ws_git::push_branch(&folder, &branch, credentials.as_ref(), |_| {})?;
+        ws_git::publish_branch(&folder, &branch, credentials.as_ref(), |_| {}).settled(&folder, credentials.as_ref())?;
         Ok(Ok(warning))
       },
       move |this, result, window, cx| {

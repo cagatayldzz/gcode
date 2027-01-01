@@ -161,6 +161,11 @@ impl Workspace {
     }
     let subscription = cx.subscribe_in(&chat, window, |this, chat, event: &ChatEvent, window, cx| match event {
       ChatEvent::Connect => this.connect_chat(chat.clone(), window, cx),
+      ChatEvent::NeedProjects => {
+        // The same list, in the same order, as the box of a new conversation offers.
+        let projects = this.navigator_projects().into_iter().map(|project| (project.path.clone(), project.name())).collect();
+        chat.update(cx, |chat, cx| chat.set_projects(projects, cx));
+      }
       ChatEvent::Held(message, permission) => this.hold_message(chat.clone(), message, permission.clone(), window, cx),
       ChatEvent::Elsewhere(message) => {
         if !message.is_empty() {
@@ -412,7 +417,11 @@ impl Workspace {
     }
     let mut arguments = assistant.chat.clone();
     // Switching the branch would change it under the user and every other conversation of the folder.
-    arguments.extend(crate::assistants::folder_instructions(&assistant));
+    let instructions = crate::assistants::folder_instructions(&assistant);
+    // The assistant reads them with every session, so their size is noted beside what is added to a message. Never their text.
+    let size: usize = instructions.iter().map(|argument| argument.chars().count()).sum();
+    ws_activity::record("chat", || format!("the assistant is given {size} characters of folder instructions and their options"));
+    arguments.extend(instructions);
     let chosen = [(&assistant.models, &conversation.model), (&assistant.modes, &conversation.mode), (&assistant.efforts, &conversation.effort)];
     for (choices, name) in chosen {
       let choice = name.as_ref().and_then(|name| choices.iter().find(|choice| &choice.name == name));
@@ -591,6 +600,7 @@ impl Workspace {
     self.chat_notices.forget(&id);
     // Dropping the entry also cancels its scheduled retry.
     self.issue_holds.remove(&id);
+    self.report_holds.remove(&id);
     self.drop_side(&super::side_panel::SideOwner::Chat(id), cx);
     self.chats.retain(|other| other != chat);
     self.run_panel.take_if(|panel| panel == chat);

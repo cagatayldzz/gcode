@@ -60,6 +60,7 @@ const PROJECT_FIELDS: Shape = Shape::Fields(&[
   ("pinned", Shape::Value),
   ("disabled_assistants", Shape::Value),
   ("favorite_branches", Shape::Value),
+  ("pinned_branches", Shape::Value),
   ("bookmarked_commits", Shape::Value),
   ("remote_url", Shape::Value),
   ("folders", Shape::Value),

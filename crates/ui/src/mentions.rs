@@ -31,7 +31,8 @@ pub(crate) fn mentions(text: &str) -> Vec<String> {
 
 /// A conversation's title as it is read: a mentioned file shows as its name, not its whole path.
 pub(crate) fn readable_title(title: &str) -> String {
-  mentions(title).into_iter().fold(title.to_string(), |text, path| {
+  let title = crate::project_marks::readable(title);
+  mentions(&title).into_iter().fold(title.to_string(), |text, path| {
     let Some(name) = std::path::Path::new(&path).file_name().map(|name| format!("@{}", name.to_string_lossy())) else { return text };
     // The closing quote is missing when the title was cut inside the path.
     text.replace(&format!("@\"{path}\""), &name).replace(&format!("@\"{path}"), &name).replace(&format!("@{path}"), &name)

@@ -42,15 +42,26 @@ pub(super) fn branch_home_mark(cx: &App) -> Div {
     .child(Icon::empty().path("icons/house.svg").size_4().text_color(colors(cx).accent))
 }
 
+/// The mark of a pinned branch.
+pub(super) fn branch_pin_mark(cx: &App) -> Icon {
+  Icon::empty().path("icons/pin.svg").size_3p5().flex_none().text_color(cx.theme().muted_foreground)
+}
+
 /// The heading over a section of branches.
 pub(super) fn branch_section_label(label: impl Into<SharedString>, cx: &App) -> Label {
   Label::new(label.into()).text_size(FONT_SIZE_SM).font_weight(FontWeight::SEMIBOLD).text_color(cx.theme().muted_foreground)
 }
 
-/// Branches as both pickers list them: the default one, the starred, the most recently changed, then the rest.
-pub(super) fn branch_sections(entries: Vec<ws_git::BranchEntry>, starred: &[String]) -> [(Option<&'static str>, Vec<ws_git::BranchEntry>); 4] {
+/// Branches as both pickers list them: the default one, the pinned, the starred, the most recently changed, then the rest.
+pub(super) fn branch_sections(
+  entries: Vec<ws_git::BranchEntry>,
+  pinned: &[String],
+  starred: &[String],
+) -> [(Option<&'static str>, Vec<ws_git::BranchEntry>); 5] {
   // The default branch is always the first section, even when it is starred.
   let (defaults, rest): (Vec<_>, Vec<_>) = entries.into_iter().partition(|entry| entry.default);
+  // A pinned branch is listed there only, also when it is starred or recent.
+  let (pins, rest) = crate::branch_groups::split_pinned(rest, |entry| &entry.name, pinned);
   let (favorites, rest): (Vec<_>, Vec<_>) = rest.into_iter().partition(|entry| starred.contains(&entry.name));
   let mut newest: Vec<&ws_git::BranchEntry> = rest.iter().collect();
   newest.sort_by_key(|entry| std::cmp::Reverse(entry.time));
@@ -59,7 +70,13 @@ pub(super) fn branch_sections(entries: Vec<ws_git::BranchEntry>, starred: &[Stri
   // The newest first, in the recent branches and among the others; a branch with no known time goes last.
   recent.sort_by_key(|entry| std::cmp::Reverse(entry.time));
   others.sort_by_key(|entry| std::cmp::Reverse(entry.time));
-  [(None, defaults), (Some(tr("commonFavorites")), favorites), (Some(tr("commonRecentBranches")), recent), (Some(tr("commonOtherBranches")), others)]
+  [
+    (None, defaults),
+    (Some(tr("navPinned")), pins),
+    (Some(tr("commonFavorites")), favorites),
+    (Some(tr("commonRecentBranches")), recent),
+    (Some(tr("commonOtherBranches")), others),
+  ]
 }
 
 /// What a failed push, pull or fetch says about the account's token, if it says anything: the host turned the token down, or

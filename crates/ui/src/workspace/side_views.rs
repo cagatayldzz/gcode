@@ -3,6 +3,7 @@
 
 use super::beside::Beside;
 use super::browser_pane::surface_tab;
+use super::git_publish::CommittedPush;
 use super::side_panel::SideOwner;
 use super::*;
 use crate::components::KeyboardStop as _;
@@ -186,7 +187,6 @@ impl Workspace {
     }
     let (CommitAsk::Generate { root: project, .. } | CommitAsk::Commit { root: project, .. }) = &ask;
     let writer = super::work_branches::MessageWriter::new(self.commit_generator(project, cx));
-    let accounts = self.settings.read(cx).accounts.clone();
     let store = super::commit_box::commit_key_store(cx);
     let generating = message.is_none();
     self.committing = true;
@@ -204,8 +204,8 @@ impl Workspace {
           return Ok::<_, String>((Some(summary), None));
         }
         let commit = ws_git::commit(&root, &files, &summary, &description)?;
-        let pushed = (push && commit.warning.is_none()).then(|| ws_git::push(&root, credentials_for_repository(&accounts, &root).as_ref(), |_| {}));
-        Ok((None, Some((commit, pushed))))
+        let place = (push && commit.warning.is_none()).then(|| ws_git::push_place(&root));
+        Ok((None, Some((commit, place))))
       }
     });
     cx.spawn_in(window, async move |this, cx| {
@@ -217,13 +217,13 @@ impl Workspace {
           Ok((Some(written), _)) => diff.update(cx, |diff, cx| diff.set_message(written, window, cx)),
           Ok((None, done)) => {
             diff.update(cx, |diff, cx| diff.set_message(String::new(), window, cx));
-            if let Some((commit, pushed)) = done {
+            if let Some((commit, place)) = done {
               if let Some(warning) = commit.warning {
                 window.push_notification(crate::failure(this.say_where(&root, warning)), cx);
               }
-              if let Some(Err(error)) = pushed {
-                let url = ws_git::remote_url(&root).unwrap_or_default();
-                this.push_remote_failure(trf("changesCommittedButFailed", &[&commit.id, &error]), &url, window, cx);
+              if let Some(place) = place {
+                let push = CommittedPush { root: root.clone(), place, commit: commit.id, open_pull_request: false };
+                this.push_after_commit(push, window, cx);
               }
             }
           }

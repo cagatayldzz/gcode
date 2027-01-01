@@ -2,15 +2,46 @@
 //! changes (a branch switch, a checkout, saving many files) costs one more read instead of one per request.
 
 use std::{
-  path::Path,
+  path::{Path, PathBuf},
   time::{Duration, Instant},
 };
 
-/// Whether watching the folder `root` reports every change of its repository: the Git folder is inside it, or there is no
-/// repository at all, in which case making one is an event too. A project that is a folder of a repository, or a linked
-/// worktree, has its Git files elsewhere, where nothing watches.
-pub fn events_cover_repository(root: &Path) -> bool {
-  root.join(".git").is_dir() || !root.ancestors().any(|folder| folder.join(".git").exists())
+/// What has to be watched beside the project's own folder so that file events report every change of what the window shows.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct WatchPlan {
+  /// Working trees and added folders outside the watched project folder.
+  pub folders: Vec<PathBuf>,
+  /// Git folders that lie outside their working tree, as (the shared folder, the working tree's own).
+  pub git_folders: Vec<(PathBuf, PathBuf)>,
+}
+
+/// The [`WatchPlan`] of a window with the project `root` and the `added` folders. A project that is a folder of a repository needs
+/// the whole working tree, and a linked worktree needs the Git folder of its repository. `None` when that is not worth watching
+/// (a repository that takes in the whole of `home`), so that the timer keeps reading.
+pub fn watch_plan(root: &Path, added: &[PathBuf], home: Option<&Path>) -> Option<WatchPlan> {
+  let real = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+  let home = home.map(real);
+  let watched = real(root);
+  let mut plan = WatchPlan::default();
+  for folder in std::iter::once(root).chain(added.iter().map(PathBuf::as_path)) {
+    let folder = real(folder);
+    let places = ws_git::repository_places(&folder);
+    let tree = places.as_ref().map_or_else(|| folder.clone(), |places| places.workdir.clone());
+    if tree != folder && home.as_deref().is_some_and(|home| home.starts_with(&tree)) {
+      return None;
+    }
+    // An added folder inside the repository is covered by its working tree.
+    if tree != watched && !plan.folders.contains(&tree) {
+      plan.folders.push(tree.clone());
+    }
+    if let Some(places) = places.filter(|places| !places.common_dir.starts_with(&tree)) {
+      let pair = (places.common_dir, places.git_dir);
+      if !plan.git_folders.contains(&pair) {
+        plan.git_folders.push(pair);
+      }
+    }
+  }
+  Some(plan)
 }
 
 /// How old the last full read may get while file events report every change. They leave a few things out (a tracked file that an

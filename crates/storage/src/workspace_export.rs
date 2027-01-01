@@ -68,6 +68,7 @@ pub fn export_workspace(list: &ProjectList, home: &Path) -> String {
         "color": project.color,
         "favorite": project.favorite,
         "favorite_branches": project.favorite_branches,
+        "pinned_branches": project.pinned_branches,
         "remote_url": project.remote_url.as_deref().map(clean_url),
       })
     })
@@ -106,6 +107,8 @@ pub fn import_workspace(text: &str, home: &Path) -> Result<Imported, String> {
     project.favorite = item.get("favorite").and_then(Value::as_bool).unwrap_or(false);
     project.favorite_branches =
       item.get("favorite_branches").and_then(Value::as_array).into_iter().flatten().filter_map(|branch| branch.as_str().map(str::to_owned)).collect();
+    project.pinned_branches =
+      item.get("pinned_branches").and_then(Value::as_array).into_iter().flatten().filter_map(|branch| branch.as_str().map(str::to_owned)).collect();
     project.remote_url = text_of(item, "remote_url").map(|url| clean_url(&url));
     if !list.projects.iter().any(|known| known.path == project.path) {
       list.projects.push(project);

@@ -6,7 +6,7 @@ use crate::components::{segmented, Segment};
 use crate::settings_window::look::{tile, Mark};
 use crate::strings::{tr, trf};
 use crate::theme::{colors, FONT_SIZE_SM};
-use crate::workspace::Workspace;
+use crate::workspace::{UsageBoard, Workspace};
 use gpui_kit::component::table::{Table, TableBody, TableCell, TableHeader, TableRow};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -56,6 +56,17 @@ pub(crate) enum Answer {
   Said(Usage),
 }
 
+/// What the rows of the breakdown stand for, in the order of the choices above it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Rows {
+  Models,
+  Times,
+  Sessions,
+}
+
+/// The most sessions the breakdown lists, the largest ones.
+const SESSIONS: usize = 50;
+
 /// What the page shows.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Page {
@@ -84,9 +95,11 @@ pub(crate) struct UsageView {
   /// The place in [`DAYS`] of the chosen period.
   period: usize,
   page: Page,
-  by_day: bool,
+  /// What the rows of the table stand for.
+  rows: Rows,
   _reading: Task<()>,
   _limits: Subscription,
+  _answers: Subscription,
 }
 
 impl UsageView {
@@ -104,6 +117,11 @@ impl UsageView {
       this.limits = workspace.read(cx).usage_answers(cx);
       cx.notify();
     });
+    // So do those another window or the Accounts page asked for, which the workspace does not hear of.
+    let answered = cx.observe_global::<UsageBoard>(|this, cx| {
+      this.limits = this.workspace.read(cx).usage_answers(cx);
+      cx.notify();
+    });
     let mut view = Self {
       workspace,
       assistants,
@@ -114,9 +132,10 @@ impl UsageView {
       report: Report::default(),
       period: 1,
       page: Page::Limits,
-      by_day: false,
+      rows: Rows::Models,
       _reading: Task::ready(()),
       _limits: heard,
+      _answers: answered,
     };
     view.read(cx);
     view
@@ -490,7 +509,22 @@ impl UsageView {
     let report = &self.report;
     let money_page = self.page == Page::Cost;
     let weight = move |sum: &Sum| if money_page { sum.cost.total() } else { sum.tokens.total() as f64 };
-    let rows: Vec<(SharedString, Option<Agent>, Sum)> = if self.by_day {
+    let rows: Vec<(SharedString, Option<Agent>, Sum)> = if self.rows == Rows::Sessions {
+      // A log may name its session with more around the id the conversation keeps.
+      let titles = self.workspace.read(cx).session_titles(cx);
+      let mut sessions: Vec<(&(Agent, String), &Sum)> = report.by_session.iter().collect();
+      sessions.sort_by(|first, second| weight(second.1).total_cmp(&weight(first.1)));
+      sessions
+        .into_iter()
+        .take(SESSIONS)
+        .map(|((agent, session), sum)| {
+          let title = titles.iter().find(|(id, _)| session.contains(id.as_str())).map(|(_, title)| title.clone());
+          // Work done in a terminal, or in a conversation that was removed, is told apart by the start of its id.
+          let name = title.unwrap_or_else(|| trf("usageWindowOtherSession", &[&session.chars().take(8).collect::<String>()]).into());
+          (name, Some(*agent), sum.clone())
+        })
+        .collect()
+    } else if self.rows == Rows::Times {
       let count = report.buckets.len();
       report
         .buckets
@@ -526,7 +560,11 @@ impl UsageView {
         .child(TableCell::new().w_20().flex_none().justify_end().child(share))
         .child(TableCell::new().w_20().flex_none().justify_end().child(tokens))
     };
-    let head = if self.by_day { tr("usageWindowWhen") } else { tr("commonModel") };
+    let head = match self.rows {
+      Rows::Models => tr("commonModel"),
+      Rows::Times => tr("usageWindowWhen"),
+      Rows::Sessions => tr("usageWindowSession"),
+    };
     let lines: Vec<TableRow> = rows
       .into_iter()
       .map(|(name, agent, sum)| {
@@ -543,11 +581,12 @@ impl UsageView {
       vec![
         Segment { label: tr("usageWindowByModel"), icon: "icons/layers.svg" },
         Segment { label: tr("usageWindowByTime"), icon: "icons/calendar.svg" },
+        Segment { label: tr("usageWindowBySession"), icon: "icons/messages-square.svg" },
       ],
-      usize::from(self.by_day),
+      self.rows as usize,
       Rc::new(move |position, cx| {
         view.update(cx, |this, cx| {
-          this.by_day = position == 1;
+          this.rows = [Rows::Models, Rows::Times, Rows::Sessions][position.min(2)];
           cx.notify();
         })
       }),

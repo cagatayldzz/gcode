@@ -1,9 +1,11 @@
 //! What follows a push from the toolbar: its outcome is told at once, and what is known about the remote is refreshed apart from it,
 //! only where the push did not already do that.
 
+use super::git::RemoteDone;
 use super::helpers::refusal_kind;
 use super::Workspace;
 use crate::connections::credentials_for_repository;
+use crate::job_scope;
 use crate::strings::{tr, trf};
 use gpui_kit::{
   component::{notification::Notification, WindowExt as _},
@@ -20,6 +22,20 @@ pub(super) struct FinishedPush {
   pub(super) url: String,
   /// The branch had no upstream, so this published it.
   pub(super) published_branch: bool,
+  /// The commit made right before, which a failed push says was kept.
+  pub(super) commit: Option<String>,
+}
+
+/// A commit that was just made and is to be pushed.
+pub(super) struct CommittedPush {
+  /// The project it was made in.
+  pub(super) root: PathBuf,
+  /// Where it goes.
+  pub(super) place: ws_git::PushPlace,
+  /// Its id.
+  pub(super) commit: String,
+  /// Open the pull request form once the remote has it.
+  pub(super) open_pull_request: bool,
 }
 
 // The outcome of a push and whether the remote information is current.
@@ -48,7 +64,7 @@ impl Workspace {
 
   /// Says how a push ended. Success, an unknown result and a failure each read differently, and nothing here pushes again.
   pub(super) fn show_push_outcome(&mut self, push: FinishedPush, outcome: ws_git::PushOutcome, window: &mut Window, cx: &mut Context<Self>) {
-    let FinishedPush { root, remote, url, published_branch } = push;
+    let FinishedPush { root, remote, url, published_branch, commit } = push;
     match outcome {
       ws_git::PushOutcome::Published { refresh } => {
         let message = trf(if published_branch { "gitPublishedToRemote" } else { "gitPushedToRemote" }, &[&remote]);
@@ -72,9 +88,45 @@ impl Workspace {
         if let Some(kind) = refusal_kind(&message) {
           self.flag_account_issue(&url, kind, cx);
         }
+        let message = match commit {
+          Some(commit) => trf("changesCommittedButFailed", &[&commit, &message]),
+          None => message,
+        };
         self.push_remote_failure(self.say_where(&root, message), &url, window, cx);
       }
     }
+  }
+
+  /// Pushes a commit the same way the toolbar does: with progress and a stop button, and an outcome told apart from any
+  /// refresh after it. Nothing is repeated, and the commit is kept whatever happens.
+  pub(super) fn push_after_commit(&mut self, push: CommittedPush, window: &mut Window, cx: &mut Context<Self>) {
+    let CommittedPush { root, place, commit, open_pull_request } = push;
+    let key = if place.upstream { "gitPushingToRemote" } else { "gitPublishingBranch" };
+    let title = trf(key, &[&place.remote]);
+    let accounts = self.settings.read(cx).accounts.clone();
+    let folder = root.clone();
+    self.start_remote_job(
+      root.clone(),
+      title,
+      tr("gitPreparingPush"),
+      move |report| {
+        let credentials = credentials_for_repository(&accounts, &folder);
+        RemoteDone::Push(ws_git::publish(&folder, credentials.as_ref(), report))
+      },
+      move |this, done, window, cx| {
+        let RemoteDone::Push(outcome) = done else { return };
+        let published = matches!(outcome, ws_git::PushOutcome::Published { .. });
+        let finished =
+          FinishedPush { root: root.clone(), remote: place.remote, url: place.url, published_branch: !place.upstream, commit: Some(commit) };
+        this.show_push_outcome(finished, outcome, window, cx);
+        // The form belongs to the project in view, which may have changed while the push ran.
+        if published && open_pull_request && job_scope::lands_here(this.projects.active.as_deref(), &root) {
+          this.open_pull_request_form(window, cx);
+        }
+      },
+      window,
+      cx,
+    );
   }
 
   /// Fetches the pushed branch in the background. The push has been reported already: a failure here only marks the remote

@@ -13,6 +13,8 @@
 //! The crate knows nothing of the interface: roles stand for colors, and the interface maps them to its theme.
 
 pub mod fuzzy;
+// A Git folder that lies outside the watched project.
+mod git_watch;
 pub mod highlight;
 mod index;
 pub mod packages;
@@ -23,5 +25,6 @@ pub mod structured;
 pub mod test_explorer;
 mod watch;
 
+pub use git_watch::{git_state, GitWatcher};
 pub use index::{FileEntry, IndexInfo, Opened, ProjectIndex};
 pub use watch::{Batch, ProjectWatcher, Touched};

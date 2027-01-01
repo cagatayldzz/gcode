@@ -479,6 +479,9 @@ pub struct Report {
   pub total: Sum,
   pub agents: BTreeMap<Agent, Sum>,
   pub models: BTreeMap<(Agent, String), Sum>,
+  /// The replies of each session, so that a costly conversation can be told from the rest. Background requests keep no session
+  /// and are counted in `calls`.
+  pub by_session: BTreeMap<(Agent, String), Sum>,
   /// One per hour or day of the period, oldest first.
   pub buckets: Vec<BTreeMap<Agent, Sum>>,
   /// The app's background requests by what they were for.
@@ -514,6 +517,9 @@ pub fn report(entries: &[Entry], count: usize, bucket: impl Fn(u64) -> Option<us
     report.agents.entry(entry.agent).or_default().add(entry);
     report.models.entry((entry.agent, entry.model.clone())).or_default().add(entry);
     report.buckets[at].entry(entry.agent).or_default().add(entry);
+    if entry.helper.is_none() {
+      report.by_session.entry((entry.agent, entry.session.clone())).or_default().add(entry);
+    }
   }
   report
 }

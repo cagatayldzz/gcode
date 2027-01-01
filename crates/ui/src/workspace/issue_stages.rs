@@ -18,9 +18,9 @@ struct IssueMoveFailure;
 
 /// The retries of one conversation's move, with the timer of the scheduled one.
 pub(super) struct IssueHold {
-  retry: IssueRetry,
-  failed_at: Instant,
-  _timer: Option<Task<()>>,
+  pub(super) retry: IssueRetry,
+  pub(super) failed_at: Instant,
+  pub(super) _timer: Option<Task<()>>,
 }
 
 /// The comment on a closed issue. It is read by others, so it is English and holds only what the commit itself says.
@@ -40,7 +40,7 @@ struct Moved {
 }
 
 /// Whether a failed request is worth making again by itself.
-fn outcome_of(error: &ws_hosting::HostingError) -> IssueOutcome {
+pub(super) fn outcome_of(error: &ws_hosting::HostingError) -> IssueOutcome {
   use ws_hosting::ErrorKind;
   match error.kind {
     ErrorKind::Auth | ErrorKind::Permission | ErrorKind::NotFound | ErrorKind::Invalid => IssueOutcome::Refused,
@@ -241,6 +241,11 @@ impl Workspace {
     for hold in self.issue_holds.values_mut() {
       hold.retry.renew();
     }
+    self.report_holds.clear();
+    // A report the service had refused may pass with the account as it is now.
+    for chat in self.chats.clone() {
+      chat.update(cx, |chat, cx| chat.retry_failed_reports(true, cx));
+    }
     self.send_pending_issue_moves(window, cx);
   }
 
@@ -253,12 +258,29 @@ impl Workspace {
     if woken {
       self.send_pending_issue_moves(window, cx);
     }
+    // Reports out of automatic retries get one more, too.
+    let mut reports = Vec::new();
+    for (id, hold) in self.report_holds.iter_mut().filter(|(_, hold)| hold.failed_at.elapsed() >= WAKE_AFTER) {
+      if hold.retry.wake() {
+        reports.push(id.clone());
+      }
+    }
+    for chat in self.chats.clone() {
+      if reports.contains(&chat.read(cx).conversation.id) {
+        self.retry_reports(chat, false, window, cx);
+      }
+    }
   }
 
   /// Looks at every conversation whose stage the service has not confirmed, as after a restart.
   pub(super) fn send_pending_issue_moves(&mut self, window: &mut Window, cx: &mut Context<Self>) {
     for chat in self.chats.clone() {
-      if chat.read(cx).conversation.pending_issue_stage().is_some() {
+      // A report that did not get through before a restart has no retry scheduled, so it is due now.
+      if !self.report_holds.contains_key(&chat.read(cx).conversation.id) {
+        chat.update(cx, |chat, cx| chat.retry_failed_reports(false, cx));
+      }
+      let conversation = &chat.read(cx).conversation;
+      if conversation.pending_issue_stage().is_some() || !conversation.solved.due().is_empty() {
         self.report_issue_stage(chat, window, cx);
       }
     }

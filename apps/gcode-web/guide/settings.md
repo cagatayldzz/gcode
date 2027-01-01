@@ -12,15 +12,15 @@ Press `⌘,`, or click your profile's mark at the bottom of the rail and choose 
 | The app | **General** | Advanced | Asking before quitting while an assistant works, the data folder and the welcome tour. |
 | The app | **General** | About | The version and data folder, [updates](#updates), [feedback](#feedback) and links to the project. |
 | The app | **Appearance** | Appearance | **Color scheme**: System (follows macOS), Light or Dark. **Themes**: GitHub (the default), Carbon, Vercel, Azure DevOps, GitLab or the app's own, each with a light and a dark look. **Customize colors**, **Window opacity**, **Font** (GitHub, Geist or Inter) and the font sizes of code (9–24 px, 13 by default) and of the Explorer (14 px by default). The terminal keeps its own size. |
-| The app | **Appearance** | Layout | The sidebar, the terminal's position, preview tabs and the band with the usage limits under a conversation. |
+| The app | **Appearance** | Layout | The sidebar, the terminal's position and the band with the usage limits under a conversation. |
 | The app | **Conversations** | Conversations | Whether finished steps stay unfolded. |
 | The app | **Keyboard shortcuts** | Keyboard shortcuts | Every command with its key, as the keymap has it. |
-| The app | **Code** | Editor | Auto Save. |
+| The app | **Code** | Editor | Preview tabs and Auto Save. |
 | The app | **Code** | Terminal | Shell integration, keeping commands running over app restarts (macOS), and history. |
 | The app | **Code** | Language servers | A switch for each server, and which are found. Each is off until you turn it on. |
-| The app | **Code** | Commits | The message check (Conventional Commits) and what happens to an assistant's work after each turn. |
+| The app | **Code** | Commits | The commit message model, the message check (Conventional Commits) and what happens to an assistant's work after each turn. |
 | Agents | **Agents** | Agents | Each coding agent with a switch, its model, effort, name and command, and how a new conversation starts ([details](#agents)). |
-| Agents | **Agents** | Models | Each agent's model and effort, a model typed by hand and the commit message model. |
+| Agents | **Agents** | Models | Each agent's model and effort, and a model typed by hand. |
 | Agents | **Agents** | Skills | The skills found on this computer and in the open project. |
 | Agents | **Usage** | Usage | Limits, cost and tokens of each account. |
 | Agents | **Connections** | Connectors | Tool servers (MCP): add one and allow it in a project. |
@@ -34,7 +34,7 @@ Press `⌘,`, or click your profile's mark at the bottom of the rail and choose 
 | System | **Data and profiles** | Profiles | Create, rename and delete [profiles](./projects.md#profiles). |
 | System | **Data and profiles** | Backup | The last backup, **Back up now**, open folder, schedule and restore. |
 
-General, Appearance, Layout, Conversations, Editor, Terminal, Commits and Advanced offer **Restore defaults** while something differs.
+General, Appearance, Conversations, Editor, Terminal, Commits and Advanced offer **Restore defaults** while something differs.
 
 ## Agents
 

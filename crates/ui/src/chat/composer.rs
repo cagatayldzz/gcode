@@ -119,6 +119,8 @@ impl Chat {
       (input.value(), input.cursor())
     };
     let Some(trigger) = completion::trigger(&text, cursor) else {
+      // The next `#` asks again, as projects may have been added or removed by then.
+      self.projects = None;
       self.completion = None;
       cx.notify();
       return;
@@ -145,7 +147,12 @@ impl Chat {
         });
       }));
     }
-    let entries = completion::entries(&trigger, &self.files, self.skills.as_deref().unwrap_or(&[]), &self.commands);
+    if trigger.kind == completion::Kind::Project && self.projects.is_none() {
+      // The list opens when the answer comes back through `set_projects`.
+      cx.emit(ChatEvent::NeedProjects);
+    }
+    let projects = self.projects.as_deref().unwrap_or(&[]);
+    let entries = completion::entries(&trigger, &self.files, self.skills.as_deref().unwrap_or(&[]), &self.commands, projects);
     // The commands are the assistant's own, so it is started to tell them when `/` is typed before the first message.
     if trigger.kind == completion::Kind::Command && self.commands.is_empty() && self.process.is_none()
       // A program that names its session first lists no commands, and an unused session could not be resumed.
@@ -158,6 +165,12 @@ impl Chat {
     cx.notify();
   }
 
+  /// Takes the projects that can be named and shows the list they were asked for.
+  pub(crate) fn set_projects(&mut self, projects: Vec<(PathBuf, String)>, cx: &mut Context<Self>) {
+    self.projects = Some(projects);
+    self.refresh_completion(cx);
+  }
+
   /// Moves the row the keys are on, stopping at the ends.
   pub(super) fn move_completion(&mut self, step: isize, cx: &mut Context<Self>) {
     if let Some(menu) = &mut self.completion {
@@ -167,7 +180,7 @@ impl Chat {
     }
   }
 
-  /// Takes a row of the list: a file becomes a chip, a skill or command replaces the word typed.
+  /// Takes a row of the list: a file becomes a chip; a skill, command or project replaces the word typed.
   pub(super) fn choose_completion(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
     let Some(menu) = self.completion.take() else { return };
     let Some(entry) = menu.entries.get(index).cloned() else { return };
@@ -199,6 +212,7 @@ impl Chat {
       let selected = index == menu.active;
       let lead = match (&entry.path, menu.trigger.kind) {
         (Some(path), _) => Some(crate::file_icons::render(path, cx).into_any_element()),
+        (_, completion::Kind::Project) => Some(Icon::empty().path("icons/folder.svg").size_4().into_any_element()),
         _ => None,
       };
       let full = entry.detail.clone();
@@ -540,7 +554,7 @@ pub(crate) fn box_strip(icon: &'static str, title: &'static str, text: &str, act
 /// The frame of such a strip, with any mark in front and nothing after the text.
 pub(super) fn strip_frame(mark: impl IntoElement, title: &'static str, text: &str, top: bool, cx: &App) -> Div {
   let muted = cx.theme().muted_foreground;
-  let preview = text.split_whitespace().collect::<Vec<_>>().join(" ");
+  let preview = crate::project_marks::readable(text).split_whitespace().collect::<Vec<_>>().join(" ");
   h_flex()
     .mx_3()
     .px_3()

@@ -100,6 +100,19 @@ impl Chat {
     }
   }
 
+  /// Takes in a report that did not get through and will be made again.
+  pub(crate) fn record_unreached_report(&mut self, number: u64, commit: String, error: String, cx: &mut Context<Self>) {
+    self.conversation.solved.record_unreached(number, commit, error);
+    self.changed(cx);
+  }
+
+  /// Makes failed reports due again; with `refused` also those the service turned down.
+  pub(crate) fn retry_failed_reports(&mut self, refused: bool, cx: &mut Context<Self>) {
+    if self.conversation.solved.retry_failed(refused) {
+      self.changed(cx);
+    }
+  }
+
   /// Takes in how the report of an issue went.
   pub(crate) fn record_issue_report(&mut self, number: u64, commit: String, error: Option<String>, cx: &mut Context<Self>) {
     // Closing the issue it was started from confirms its last stage, whichever way the report was asked for.

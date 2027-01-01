@@ -65,8 +65,9 @@ pub(crate) fn credential_options(command: &mut std::process::Command, credential
 }
 
 /// Runs the `git` program in `path` with `--progress` and hands each line it reports (git redraws progress lines with a carriage
-/// return) to `on_progress` while it runs. It never asks for input, so the user's own credentials apply and a login prompt becomes
-/// git's error message. Returns whether it succeeded and the combined output from git and its hooks.
+/// return) to `on_progress` while it runs, once when it is redrawn unchanged. It never asks for input, so the user's own credentials apply and a login prompt becomes
+/// git's error message. Returns whether it succeeded and the combined output from git and its hooks, shortened in the middle when it is
+/// long (see [`OutputTail`]), so callers must not parse it as a complete list.
 pub(crate) fn run_git(
   path: &Path,
   arguments: &[&str],
@@ -132,36 +133,23 @@ pub(crate) fn run_git_untimed(
   drop(command);
   // Watches the token while this thread reads the output; dropped (and so stopped) when the command has ended.
   let watch = token.as_ref().map(|token| token.watch(child.id()));
-  let (mut all, mut line, mut buffer) = (Vec::new(), Vec::new(), [0u8; 512]);
+  // Only the start and the end are kept, so a noisy hook cannot fill the memory.
+  let (mut kept, mut buffer) = (OutputTail::default(), [0u8; 4096]);
   loop {
     let read = output.read(&mut buffer).map_err(|error| format!("Could not read git's output: {error}"))?;
     if read == 0 {
       break;
     }
-    all.extend_from_slice(&buffer[..read]);
-    for byte in &buffer[..read] {
-      if matches!(byte, b'\r' | b'\n') {
-        let text = String::from_utf8_lossy(&line).trim().to_string();
-        if !text.is_empty() {
-          on_progress(&text);
-        }
-        line.clear();
-      } else {
-        line.push(*byte);
-      }
-    }
+    kept.push(&buffer[..read], &mut on_progress);
   }
-  let rest = String::from_utf8_lossy(&line);
-  if !rest.trim().is_empty() {
-    on_progress(rest.trim());
-  }
+  let kept = kept.finish(&mut on_progress);
   let status = child.wait().map_err(|error| format!("Could not run git: {error}"))?;
   drop(watch);
   // A command that finished in spite of the request succeeded; only a stopped one is reported as cancelled.
   if !status.success() && token.is_some_and(|token| token.is_cancelled()) {
     return Err(CANCELLED.into());
   }
-  Ok((status.success(), String::from_utf8_lossy(&all).to_string()))
+  Ok((status.success(), kept))
 }
 
 /// The last line git wrote, ignoring the redrawn progress states (`\r`-separated) before it.
