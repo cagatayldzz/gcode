@@ -7,7 +7,7 @@ use std::{
   sync::Arc,
   time::Duration,
 };
-use ws_conversation::{busy_elsewhere, Changes, Conversation, Observer};
+use ws_conversation::{background_elsewhere, busy_elsewhere, BackgroundTask, Changes, Conversation, Observer};
 
 /// How often the saved conversations are looked at.
 const INTERVAL: Duration = Duration::from_secs(1);
@@ -17,6 +17,8 @@ struct Look {
   changes: Changes,
   /// Those a running app is at work in.
   busy: HashSet<String>,
+  /// What running apps' assistants run in the background, which goes on between turns, when nothing is busy.
+  background: HashMap<String, Vec<BackgroundTask>>,
 }
 
 /// The one look at the saved conversations that all windows of the app share.
@@ -36,6 +38,17 @@ impl Global for SharedFeed {}
 fn busy(relays: &Path) -> HashSet<String> {
   let runs = std::fs::read_dir(relays).into_iter().flatten().filter_map(Result::ok);
   runs.filter(|run| busy_elsewhere(&run.path())).filter_map(|run| run.file_name().into_string().ok()).collect()
+}
+
+/// The background work of each conversation that has some, as recorded by the app that drives it.
+fn background_work(relays: &Path) -> HashMap<String, Vec<BackgroundTask>> {
+  let runs = std::fs::read_dir(relays).into_iter().flatten().filter_map(Result::ok);
+  runs
+    .filter_map(|run| {
+      let tasks = background_elsewhere(&run.path());
+      Some((run.file_name().into_string().ok()?, tasks)).filter(|(_, tasks)| !tasks.is_empty())
+    })
+    .collect()
 }
 
 /// What a window has of the feed, and what it still has to apply.
@@ -94,7 +107,7 @@ impl Workspace {
         let (returned, look) = cx
           .background_executor()
           .spawn(async move {
-            let look = Look { changes: observer.look(), busy: busy(&relays) };
+            let look = Look { changes: observer.look(), busy: busy(&relays), background: background_work(&relays) };
             (observer, look)
           })
           .await;
@@ -159,7 +172,10 @@ impl Workspace {
         self.drop_side(&super::side_panel::SideOwner::Chat(id.clone()), cx);
         cx.notify();
       }
-      chat.update(cx, |chat, cx| chat.set_elsewhere(look.busy.contains(&id), cx));
+      chat.update(cx, |chat, cx| {
+        chat.set_elsewhere(look.busy.contains(&id), cx);
+        chat.set_background_elsewhere(look.background.get(&id).cloned().unwrap_or_default(), cx);
+      });
     }
     // What is no longer listed has nothing left to remove.
     let chats = &self.chats;

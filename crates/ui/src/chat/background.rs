@@ -4,7 +4,7 @@
 use super::{composer::strip_frame, *};
 use crate::components::thinking_dots;
 use crate::strings::{tr, trf};
-use ws_conversation::{BackgroundTask, Status};
+use ws_conversation::{set_background, BackgroundTask, Status};
 
 /// How many tasks have a strip of their own; the rest are counted in one line, so that the box is never pushed off the view.
 const SHOWN_TASKS: usize = 3;
@@ -20,11 +20,28 @@ fn running_for(seconds: u64) -> String {
 
 // Keeping the list and drawing it.
 impl Chat {
-  /// What runs in the background now. It ends with the process, however that was ended, so there is none without one.
+  /// What runs in the background now. It ends with the process, however that was ended. Without a process of its own, the
+  /// conversation shows what the assistant of another running app reports.
   pub(crate) fn background_tasks(&self) -> &[BackgroundTask] {
     match self.process {
       Some(_) => &self.background,
-      None => &[],
+      None => &self.background_elsewhere,
+    }
+  }
+
+  /// Takes in what another running app's assistant runs in the background, which is looked at once a second.
+  pub(crate) fn set_background_elsewhere(&mut self, tasks: Vec<BackgroundTask>, cx: &mut Context<Self>) {
+    // A process of this app, also one still starting, reports for itself.
+    let tasks = if self.process.is_some() || self.connecting.is_some() { Vec::new() } else { tasks };
+    let changed = self.background_elsewhere != tasks;
+    // The running time moves although the list does not, and nothing else redraws this conversation between turns.
+    let timed = !tasks.is_empty();
+    self.background_elsewhere = tasks;
+    if changed {
+      cx.emit(ChatEvent::Changed);
+    }
+    if changed || timed {
+      cx.notify();
     }
   }
 
@@ -52,6 +69,9 @@ impl Chat {
     let finished = !self.background.is_empty() && tasks.is_empty();
     self.had_background |= !tasks.is_empty();
     self.background = tasks;
+    if let Some(folder) = &self.relay {
+      set_background(folder, &self.background);
+    }
     // A running turn already redraws every second.
     if !self.conversation.working {
       if began {

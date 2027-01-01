@@ -29,6 +29,7 @@ mod selection;
 mod session;
 mod setup;
 mod solved_issues;
+mod spending;
 mod stall;
 mod streaming;
 // The message on its way to the assistant, until it is confirmed.
@@ -104,6 +105,8 @@ pub(crate) enum ChatEvent {
   NeedProjects,
   /// A message cannot be sent before the user agreed to something; it was not added to the conversation.
   Held(String, crate::trust_gate::Permission),
+  /// A message would pass a token limit the user set; it was not added to the conversation.
+  OverLimit(String, ws_conversation::Refusal),
   /// A message still in its box would bring much along; the user is asked first. It carries the message, the estimated tokens
   /// and whether it is the box of an earlier message being changed.
   LargeAddition(String, usize, bool),
@@ -219,6 +222,8 @@ pub(crate) struct Chat {
   recheck: Option<submission::Recheck>,
   /// What the running assistant left working beside the conversation; see `background.rs`.
   background: Vec<ws_conversation::BackgroundTask>,
+  /// The same for the assistant another running app drives, as that app recorded it.
+  background_elsewhere: Vec<ws_conversation::BackgroundTask>,
   /// Whether this process ever had such work, after which it may begin a turn by itself.
   had_background: bool,
   /// Whether the process takes messages yet; some programs name their session first.
@@ -256,6 +261,16 @@ pub(crate) struct Chat {
   limit_paused: bool,
   /// The message the user agreed to send although it brings much along.
   confirmed_large: Option<String>,
+  /// The user agreed that the next message goes past a token limit.
+  allowed_over: bool,
+  /// The tokens put aside for the turn that runs.
+  reserved: u64,
+  /// What the notes that wait will add to the next message, and what the conversations named in the box would.
+  pending: ws_conversation::Added,
+  referenced: usize,
+  previewing: Option<Task<()>>,
+  /// The process was started with other choices than now stand, so the next message starts another.
+  stale: bool,
   /// The request for a title that is under way, so that only one runs and it ends with a stop or a deletion.
   pub(crate) naming: Option<crate::workspace::TitleRequest>,
   /// Ends the assistant if it does not answer the request to stop a stuck step; cleared when the turn ends.
@@ -585,8 +600,17 @@ impl Chat {
   pub(crate) fn changed(&mut self, cx: &mut Context<Self>) {
     // Written in the background, so that no update waits for the disk or for another app's write.
     self.save_later(cx);
+    self.record_spending(cx);
+    self.pending = self.conversation.pending_additions();
     cx.emit(ChatEvent::Changed);
     cx.notify();
+  }
+
+  /// Gives this conversation's assistant the app's tools or not, from its next start on.
+  pub(crate) fn set_app_tools(&mut self, on: bool, cx: &mut Context<Self>) {
+    self.conversation.app_tools = Some(on);
+    self.stale = true;
+    self.changed(cx);
   }
 
   /// Applies what was done in the card of the model. A new model, reasoning or mode takes effect with the next message, which starts a

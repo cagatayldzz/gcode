@@ -10,6 +10,7 @@
 //! <folder>/<run>/         input.jsonl, output.jsonl, errors.txt, alive (locked by the relay), started, done, stop
 //! ```
 
+use crate::BackgroundTask;
 use std::{
   ffi::OsString,
   fs::{self, File, OpenOptions},
@@ -50,6 +51,9 @@ const OWNER: &str = "owner";
 
 /// Marks a turn as running, beside the run folders.
 const BUSY: &str = "busy";
+
+/// The list of what the assistant left running in the background, beside the run folders. It is absent when nothing runs.
+const BACKGROUND: &str = "background.json";
 
 /// How often the relay checks that an app is still attached.
 const OWNER_CHECK: Duration = Duration::from_secs(5);
@@ -108,12 +112,40 @@ pub fn busy_elsewhere(folder: &Path) -> bool {
   folder.join(BUSY).exists() && attached_app(&folder.join(OWNER))
 }
 
+/// Records what runs in the background, for the other running apps: only the app that drives the assistant is told.
+pub fn set_background(folder: &Path, tasks: &[BackgroundTask]) {
+  let path = folder.join(BACKGROUND);
+  // Only a display depends on it, so a failure is left alone.
+  if tasks.is_empty() {
+    let _ = fs::remove_file(path);
+    return;
+  }
+  // Written whole under another name first, so that a reader never sees half a list.
+  let partial = path.with_extension("partial");
+  let _ = serde_json::to_vec(tasks).map_err(std::io::Error::from).and_then(|list| {
+    fs::write(&partial, list)?;
+    fs::rename(&partial, &path)
+  });
+}
+
+/// What an attached app's assistant runs in the background for this conversation. A list left by an app that is gone counts for
+/// nothing.
+pub fn background_elsewhere(folder: &Path) -> Vec<BackgroundTask> {
+  let Ok(list) = fs::read(folder.join(BACKGROUND)) else { return Vec::new() };
+  if !attached_app(&folder.join(OWNER)) {
+    return Vec::new();
+  }
+  serde_json::from_slice(&list).unwrap_or_default()
+}
+
 /// A new folder for one run of the assistant, after the ones of finished runs were removed.
 pub(crate) fn new_run(folder: &Path) -> std::io::Result<PathBuf> {
   fs::create_dir_all(folder)?;
   #[cfg(unix)]
   fs::set_permissions(folder, std::os::unix::fs::PermissionsExt::from_mode(0o700))?;
   let _ = fs::remove_file(folder.join(BUSY));
+  // What an earlier assistant ran ended with it.
+  let _ = fs::remove_file(folder.join(BACKGROUND));
   for entry in fs::read_dir(folder)?.filter_map(Result::ok).map(|entry| entry.path()) {
     // A run that is still ending keeps its folder until the next time.
     if entry.is_dir() && !held(&entry.join(ALIVE)) {

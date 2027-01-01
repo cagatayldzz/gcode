@@ -10,7 +10,8 @@ use std::{
   time::{Duration, Instant},
 };
 use ws_conversation::{
-  allow_line, busy_elsewhere, run_relay, set_busy, user_line, Conversation, Event, Events, Handoff, Item, Process, Relayed, Start, QUEUE_LIMIT,
+  allow_line, background_elsewhere, busy_elsewhere, run_relay, set_background, set_busy, user_line, BackgroundTask, Conversation, Event, Events,
+  Handoff, Item, Process, Relayed, Start, QUEUE_LIMIT,
 };
 
 /// Runs as the relay when started as one, else runs the test.
@@ -64,12 +65,20 @@ fn a_turn_is_taken_over_while_it_waits_for_permission() {
   process.send(&user_line("list the files")).unwrap();
   let position = follow(&mut events, &mut conversation, |conversation| !conversation.waiting.is_empty());
   assert!(busy_elsewhere(&relay));
+  // Work left in the background is told to other apps, also when no turn runs.
+  let tasks = vec![BackgroundTask { id: "b1".into(), description: "Run tests".into(), started: 5 }];
+  set_background(&relay, &tasks);
+  assert_eq!(background_elsewhere(&relay), tasks);
   process.hand_over(Handoff { position, waiting: conversation.waiting.clone(), ..Handoff::default() }).unwrap();
   drop(events);
   assert!(!busy_elsewhere(&relay), "nobody is attached between the two versions");
+  assert!(background_elsewhere(&relay).is_empty(), "a list nobody is attached to counts for nothing");
 
   let (mut process, mut events, handoff) = Process::attach(&relay, &ws_conversation::StreamJsonProtocol).expect("the turn is left to be taken over");
   assert!(Process::attach(&relay, &ws_conversation::StreamJsonProtocol).is_none(), "a turn is taken over once");
+  assert_eq!(background_elsewhere(&relay), tasks, "the next version keeps showing it");
+  set_background(&relay, &[]);
+  assert!(background_elsewhere(&relay).is_empty());
   process.send(&allow_line(&handoff.waiting[0])).unwrap();
   conversation.waiting.clear();
   follow(&mut events, &mut conversation, |conversation| !conversation.working);

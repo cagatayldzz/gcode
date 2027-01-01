@@ -23,6 +23,7 @@ impl Chat {
       } else if matches!(event, InputEvent::Change) {
         // Typing a marker opens the list; anything else closes it.
         this.refresh_completion(cx);
+        this.measure_preview(cx);
       }
     });
     // The marks of the box follow from its text, typed or put in by the app; observing covers both.
@@ -62,6 +63,11 @@ impl Chat {
         cx.notify();
       });
     });
+    // What was used before counts from the start, also for the limits of the others in its workflow.
+    cx.defer_in(window, |this: &mut Self, _, cx| {
+      this.pending = this.conversation.pending_additions();
+      this.record_spending(cx);
+    });
     // Replies, quotes and attachments change with the view and not with the text.
     cx.observe_self(|this, cx| this.keep_unsent(cx)).detach();
     // What was typed just before the view or the app goes is saved too.
@@ -97,6 +103,7 @@ impl Chat {
       saved: Instant::now(),
       queued: Vec::new(),
       background: Vec::new(),
+      background_elsewhere: Vec::new(),
       had_background: false,
       ready: false,
       turn: None,
@@ -116,6 +123,12 @@ impl Chat {
       stall_told: false,
       limit_paused: false,
       confirmed_large: None,
+      allowed_over: false,
+      reserved: 0,
+      pending: Default::default(),
+      referenced: 0,
+      previewing: None,
+      stale: false,
       naming: None,
       recheck: None,
       _stopping: None,

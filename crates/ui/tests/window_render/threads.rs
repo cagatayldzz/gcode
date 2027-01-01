@@ -386,7 +386,7 @@ fn a_conversation_on_another_account_says_where_it_goes_on(cx: &mut TestAppConte
   });
   fs::write(data.path().join("conversations/7.json"), saved.to_string()).unwrap();
   // Without the update check nothing is asked of a program.
-  let mut preferences = ws_storage::Preferences { welcome_shown: true, check_updates: false, ..Default::default() };
+  let mut preferences = ws_storage::Preferences { welcome_shown: true, check_updates: false, check_usage: false, ..Default::default() };
   preferences.agents.default_agent = "claude".into();
   preferences.agents.accounts.push(ws_storage::AgentAccount { id: "2".into(), agent: "claude".into(), name: "Account 2".into() });
   preferences.save(&data.path().join("preferences.json")).unwrap();
@@ -472,7 +472,7 @@ fn the_usage_page_lists_every_account(cx: &mut TestAppContext) {
   let data = scratch_data_dir();
   let program = data.path().join("claude_usage.sh");
   fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/claude_usage.sh"), &program).unwrap();
-  let mut preferences = ws_storage::Preferences { welcome_shown: true, check_updates: false, ..Default::default() };
+  let mut preferences = ws_storage::Preferences { welcome_shown: true, check_updates: false, check_usage: false, ..Default::default() };
   let claude = ws_storage::AgentProvider { command: program.display().to_string(), ..Default::default() };
   preferences.agents.providers.insert("claude".into(), claude);
   // Only the stand-in is asked, never a program of this computer.
@@ -524,7 +524,7 @@ fn the_model_card_of_a_new_conversation_stars_a_model(cx: &mut TestAppContext) {
   cx.dispatch_action(handle, ws_ui::NewThread);
   draw_every_window(cx);
   // Each click changes what the next frame shows, so every step draws before it clicks.
-  for id in ["composer-model", "pick-section-model", "pick-star-claude/Opus", "pick-tab-favorites"] {
+  for id in ["composer-model", "pick-star-claude/Opus", "pick-tab-favorites"] {
     cx.update_window(handle, |_, window, cx| {
       window.render_frame(cx);
       window.click(id, cx);
@@ -1744,7 +1744,7 @@ fn an_account_near_its_limit_stops_the_turn_and_offers_another(cx: &mut TestAppC
   fs::write(data.path().join("projects.json"), serde_json::json!({ "projects": [{ "path": project }], "active": project }).to_string()).unwrap();
   let program = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/claude_turns.sh");
   // Without the update check nothing is asked of a program, so the figure is the one the conversation reports.
-  let mut preferences = ws_storage::Preferences { welcome_shown: true, check_updates: false, ..Default::default() };
+  let mut preferences = ws_storage::Preferences { welcome_shown: true, check_updates: false, check_usage: false, ..Default::default() };
   preferences.agents.default_agent = "claude".into();
   preferences.agents.accounts.push(ws_storage::AgentAccount { id: "2".into(), agent: "claude".into(), name: "Account 2".into() });
   let claude = ws_storage::AgentProvider { command: program.display().to_string(), ..Default::default() };
@@ -1794,7 +1794,7 @@ fn a_turn_cut_off_by_the_limit_is_finished_on_another_account(cx: &mut TestAppCo
   fs::write(data.path().join("projects.json"), serde_json::json!({ "projects": [{ "path": project }], "active": project }).to_string()).unwrap();
   let program = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/claude_turns.sh");
   // Without the update check nothing is asked of a program, so the figure is the one the conversation reports.
-  let mut preferences = ws_storage::Preferences { welcome_shown: true, check_updates: false, ..Default::default() };
+  let mut preferences = ws_storage::Preferences { welcome_shown: true, check_updates: false, check_usage: false, ..Default::default() };
   preferences.agents.default_agent = "claude".into();
   preferences.agents.accounts.push(ws_storage::AgentAccount { id: "2".into(), agent: "claude".into(), name: "Account 2".into() });
   let claude = ws_storage::AgentProvider { command: program.display().to_string(), ..Default::default() };
@@ -2545,4 +2545,49 @@ fn a_conversation_deleted_elsewhere_leaves_the_list_once_it_is_off_screen(cx: &m
   cx.dispatch_action(handle, ws_ui::ShowFullTerminal);
   look_for_saves(cx);
   assert_eq!(chat_cards(cx, handle).len(), 0, "it leaves once the user has left it");
+}
+
+/// Background work of an assistant that another running app drives shows on the message box here, until it ends or that app goes.
+#[gpui_kit::test]
+fn background_work_of_another_app_shows_on_the_message_box(cx: &mut TestAppContext) {
+  use gpui_kit::test::TestQueryExt as _;
+  let data = scratch_data_dir();
+  let project = data.path().join("project");
+  fs::create_dir(&project).unwrap();
+  let mut projects = ws_storage::ProjectList::default();
+  projects.add(project.clone());
+  projects.save(&data.path().join("projects.json")).unwrap();
+  let conversation = ws_conversation::Conversation::new(project.clone(), project.clone(), "claude");
+  ws_conversation::save(&data.path().join("conversations"), &conversation).unwrap();
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::enable_background_chats(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  let handle = open_saved_conversation(cx);
+  let shown = |cx: &mut TestAppContext| {
+    look_for_saves(cx);
+    cx.update_window(handle, |_, window, cx| {
+      window.render_frame(cx);
+      window.elements().iter().any(|element| format!("{:?}", element.path()).contains("chat-background-b1"))
+    })
+    .unwrap()
+  };
+
+  // Stands in for the other app: it holds the owner lock as long as its assistant runs.
+  let relay = data.path().join("relays").join(&conversation.id);
+  fs::create_dir_all(&relay).unwrap();
+  let owner = fs::File::create(relay.join("owner")).unwrap();
+  owner.lock_shared().unwrap();
+  let task = ws_conversation::BackgroundTask { id: "b1".into(), description: "Run tests".into(), started: 1 };
+  ws_conversation::set_background(&relay, std::slice::from_ref(&task));
+  assert!(shown(cx), "work between turns is shown although nothing is busy");
+  ws_conversation::set_background(&relay, &[]);
+  assert!(!shown(cx));
+  ws_conversation::set_background(&relay, &[task]);
+  assert!(shown(cx));
+  drop(owner);
+  assert!(!shown(cx), "the work ended with the app that drove it");
 }

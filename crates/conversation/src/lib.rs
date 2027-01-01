@@ -24,6 +24,7 @@ mod relay;
 // The writes of one conversation, in order and away from whoever changes it.
 mod save_queue;
 mod solved_issues;
+mod spend;
 mod store;
 mod submission;
 mod transcript;
@@ -57,12 +58,13 @@ pub use protocol::{
 pub use provider::{provider, AppServerProtocol, Found, Logs, Opening, Protocol, Provider, StreamJsonProtocol, PROVIDERS};
 pub use queue::{event_queue, peak_queue_depth, EventSender, Events, COALESCE_LIMIT, QUEUE_LIMIT};
 pub use reference::{referenced_ids, Lookup, References};
-pub use relay::{busy_elsewhere, finished_runs, remove_finished_runs, run_relay, set_busy};
+pub use relay::{background_elsewhere, busy_elsewhere, finished_runs, remove_finished_runs, run_relay, set_background, set_busy};
 // Only tests of a slow disk pause a write.
 #[doc(hidden)]
 pub use save_queue::before_write;
 pub use save_queue::SaveQueue;
 pub use solved_issues::{solved_issues, IssueReport, SolvedIssues};
+pub use spend::{check as check_caps, Caps, Refusal, Scope, TokenUse, TurnUse, Used, AUTOMATION_WINDOW};
 pub use store::{saved_text, visit_saved_texts, Unreadable, TRANSCRIPT_VERSION};
 pub use submission::{Submission, SubmissionState};
 pub use transcript::{

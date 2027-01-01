@@ -208,6 +208,11 @@ editor as an unsaved edit.
   "merge_after_turn": false,
   "comment_on_issues": true,
   "check_updates": true,
+  "check_usage": true,
+  "app_tools": false,
+  "cap_turn": 0,
+  "cap_thread": 0,
+  "cap_workflow": 0,
   "conventional_commits": false,
   "terminal_scrollback": 10000,
   "activity_order": [],
@@ -539,3 +544,5 @@ The installed app and a development build share the data directory. Each looks a
 (`workspace/chat_sync.rs`) and takes in what the other saved, at most about two seconds behind during a turn. `relays/<id>/busy`,
 while another app is attached, shows the conversation as working there; sending to it from here is refused until the turn ends.
 Permission requests are answered in the app that runs the turn. Drafts are read at launch only.
+`relays/<id>/background.json` lists what that app's assistant left running in the background, so that the other apps show the
+same strips on the message box, also between turns.
