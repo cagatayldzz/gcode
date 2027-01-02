@@ -1,6 +1,6 @@
 // Which tabs the assistant may work with: those in its tab groups, one group per window. It opens its tabs in a window of its own,
 // so that showing one takes nothing from the user; the user adds or removes a tab by dragging it. A tab outside the groups is
-// neither listed nor touched.
+// neither listed nor touched, except that opening an address takes in the user's tab that is on the same site.
 
 // The groups' title, taken from the manifest so that the product's name is written there only.
 const TITLE = chrome.runtime.getManifest().short_name;
@@ -50,8 +50,28 @@ export async function isControlled(tabId) {
   return (await controlledTabs()).some((tab) => tab.id === tabId);
 }
 
+// The tabs that have been in the assistant's groups. One that no longer is was taken back by the user and is not taken in again.
+async function held() {
+  const { held: ids = [] } = await chrome.storage.session.get("held");
+  return new Set(ids);
+}
+
+// Adds a tab to those. Only called in turn, as two changes of the list at once would lose one.
+async function remember(tabId) {
+  await chrome.storage.session.set({ held: [...(await held()).add(tabId)] });
+}
+
+// A tab the user dragged into a group is remembered too.
+chrome.tabs.onUpdated.addListener((tabId, change) => {
+  if (change.groupId === undefined) return;
+  inTurn(async () => {
+    if ((await groups()).some((group) => group.id === change.groupId)) await remember(tabId);
+  });
+});
+
 // Puts a tab into the assistant's group of its window, creating the group first when the window has none. Only called in turn.
 async function control(tab) {
+  await remember(tab.id);
   const found = await groups();
   const group = found.find((one) => one.windowId === tab.windowId);
   if (group) {
@@ -97,6 +117,31 @@ export function createTab(url) {
       : await edit(() => chrome.tabs.create({ windowId: home, url, active: false }));
     await control(tab);
     if (home === null) await chrome.storage.session.set({ home: tab.windowId });
+    return tab;
+  });
+}
+
+// The site an address belongs to, or nothing for one that is not of the web.
+export function siteOf(url) {
+  return /^https?:/i.test(url || "") ? new URL(url).origin : null;
+}
+
+// Takes the user's tab on the site of an address into the group, so that the page is not open twice, and returns it as it was.
+// The tab already at the address comes first, then the one used last. A pinned tab and one in a group of the user's stay as they
+// are, as grouping would move them; a group with the assistant's title that it no longer knows, as after a restart, is its own.
+export function takeOver(url) {
+  return inTurn(async () => {
+    const site = siteOf(url);
+    if (!site) return null;
+    const taken = await held();
+    const own = new Set((await chrome.tabGroups.query({ title: TITLE })).map((group) => group.id));
+    const exact = (tab) => Number(tab.url === new URL(url).href);
+    const [tab] = (await chrome.tabs.query({ windowType: "normal" }))
+      .filter((one) => !one.pinned && !one.incognito && !taken.has(one.id))
+      .filter((one) => (one.groupId === chrome.tabGroups.TAB_GROUP_ID_NONE || own.has(one.groupId)) && siteOf(one.url) === site)
+      .sort((a, b) => exact(b) - exact(a) || (b.lastAccessed || 0) - (a.lastAccessed || 0));
+    if (!tab) return null;
+    await control(tab);
     return tab;
   });
 }

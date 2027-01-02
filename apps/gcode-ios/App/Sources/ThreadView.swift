@@ -139,7 +139,7 @@ struct ThreadView: View {
   /// Opens a changed file in the Code area; nil when the computer cannot show one.
   private func opener(_ detail: ThreadDetail) -> ((String) -> Void)? {
     guard Destination.code.needs.allSatisfy(session.supports) else { return nil }
-    return { model.navigation.show($0, of: detail.summary, among: session.overview?.projects ?? []) }
+    return { model.navigation.show($0, of: detail.summary, among: session.projects) }
   }
 
   /// Reads the conversation afresh when a notification led here: what it told of may be gone, and only what is there now is

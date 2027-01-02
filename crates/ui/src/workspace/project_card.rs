@@ -307,17 +307,8 @@ impl Workspace {
     self.open_chat_project(project.clone(), window, cx);
     match request {
       CardRequest::Run(index) => self.run_project_action(project, index, window, cx),
-      CardRequest::Edit(index) => self.edit_project_action(Some(index), window, cx),
+      CardRequest::Manage => self.manage_project_actions(window, cx),
       CardRequest::Add => self.edit_project_action(None, window, cx),
-      CardRequest::Delete(index) => self.change_actions(
-        &project,
-        |actions| {
-          if index < actions.len() {
-            actions.remove(index);
-          }
-        },
-        cx,
-      ),
       CardRequest::Open(port) => self.open_browser(format!("http://localhost:{port}/"), window, cx),
       CardRequest::Stop(port) => self.stop_listening(project, port, window, cx),
     }

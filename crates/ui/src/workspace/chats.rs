@@ -192,12 +192,17 @@ impl Workspace {
         this.see_shown_chat(window, cx);
         cx.notify();
       }
-      ChatEvent::TurnBegan => this.turn_began(chat, window, cx),
+      ChatEvent::TurnBegan => {
+        this.usage_at_turn(chat, false, cx);
+        this.turn_began(chat, window, cx);
+      }
       ChatEvent::ToolFinished(reach) => this.tool_finished(chat, reach.clone(), window, cx),
       ChatEvent::TurnEnded => {
         if chat.read(cx).conversation.stopped_short() {
           this.read_account_figures(cx);
         }
+        // The turn has spent from its account's limits.
+        this.usage_at_turn(chat, true, cx);
         this.name_automation_run(chat, cx);
         this.end_automation_run(chat, window, cx);
         this.turn_ended(chat, window, cx);

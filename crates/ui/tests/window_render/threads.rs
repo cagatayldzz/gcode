@@ -278,7 +278,8 @@ fn the_session_column_filters_by_project_and_starts_a_thread(cx: &mut TestAppCon
   assert!(!data.path().join("threads").exists());
 }
 
-/// The footer shows how much of the default agent's 5-hour limit is used, as it changes.
+/// The footer shows how much of the default agent's 5-hour limit is used. It asks at the start and no more by itself, and opening
+/// the popover asks only once the answer has aged.
 #[gpui_kit::test]
 fn the_footer_shows_the_five_hour_limit(cx: &mut TestAppContext) {
   let data = scratch_data_dir();
@@ -302,18 +303,36 @@ fn the_footer_shows_the_five_hour_limit(cx: &mut TestAppContext) {
   let handle = cx.windows()[0];
   cx.dispatch_action(handle, ws_ui::NewThread);
   draw_every_window(cx);
-  for used in ["49", "75"] {
+  let seconds = std::time::Duration::from_secs;
+  // Each step lets time pass, may open the popover, and says what the footer reads then.
+  let mut step = |used: &str, wait: u64, open: bool, expected: &str| {
     fs::write(data.path().join("used"), used).unwrap();
-    // Longer than the time between two questions, so the agent is asked again.
-    cx.executor().advance_clock(std::time::Duration::from_secs(301));
+    cx.executor().advance_clock(seconds(wait));
     draw_every_window(cx);
+    if open {
+      cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.click("footer-usage", cx);
+      })
+      .unwrap();
+      draw_every_window(cx);
+    }
     cx.update_window(handle, |_, window, cx| {
       window.render_frame(cx);
       let said = window.find("footer-usage-said").value().map(ToString::to_string).unwrap_or_default();
-      assert!(said.starts_with(&format!("{used}%")), "the footer says {used}%: {said}");
+      assert!(said.starts_with(&format!("{expected}%")), "the footer says {expected}%: {said}");
     })
     .unwrap();
-  }
+    if open {
+      cx.simulate_keystrokes(handle, "escape");
+      draw_every_window(cx);
+    }
+  };
+  step("49", 3, false, "49");
+  step("60", 301, false, "49");
+  step("60", 0, true, "60");
+  step("75", 1, true, "60");
+  step("75", 301, true, "75");
 }
 
 /// The footer's meter tells about the selected agent only; its popover lists the accounts of every connected one.

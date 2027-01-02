@@ -34,15 +34,17 @@ private struct ProjectList: View {
   @State private var adding = false
 
   var body: some View {
+    // Favorites, recent and all are those of the profile shown.
+    let shown = board.narrowed(to: Set(session.projects.map(\.path)))
     List {
       if !board.tasks.isEmpty {
         Section("Being added") {
           ForEach(board.tasks) { TaskRow(task: $0) }
         }
       }
-      rows(String(localized: "Favorites"), board.favorites)
-      rows(String(localized: "Recent"), board.recentEntries)
-      rows(String(localized: "All projects"), board.projects)
+      rows(String(localized: "Favorites"), shown.favorites)
+      rows(String(localized: "Recent"), shown.recentEntries)
+      rows(String(localized: "All projects"), shown.projects)
     }
     .toolbar {
       ToolbarItem(placement: .primaryAction) {
@@ -356,7 +358,7 @@ private struct AddProjectView: View {
   @ViewBuilder
   private var importRows: some View {
     ForEach(board.importable) { folder in
-      Button(folder.name, systemImage: "folder.badge.plus") { send(.importFolder(folder.path)) }
+      Button(folder.name, systemImage: "folder.badge.plus") { send(.importFolder(folder.path, profile: session.shownProfile?.id)) }
         .disabled(sending)
     }
     if board.importable.isEmpty {
@@ -370,8 +372,8 @@ private struct AddProjectView: View {
 
   private var request: ProjectRequest {
     way == .clone
-      ? .clone(destination: destination, url: written, task: task)
-      : .create(destination: destination, name: written, template: template, task: task)
+      ? .clone(destination: destination, url: written, task: task, profile: session.shownProfile?.id)
+      : .create(destination: destination, name: written, template: template, task: task, profile: session.shownProfile?.id)
   }
 
   private func send(_ request: ProjectRequest) {

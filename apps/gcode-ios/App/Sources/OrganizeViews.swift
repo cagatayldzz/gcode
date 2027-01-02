@@ -1,5 +1,6 @@
 import RemoteCore
 import SwiftUI
+import UIKit
 
 /// What a conversation shows over itself.
 enum ThreadSheet: Identifiable {
@@ -25,6 +26,17 @@ enum ThreadSheet: Identifiable {
     case .work: "work"
     case .continuation: "continuation"
     }
+  }
+}
+
+/// An entry of a menu with one of the desktop's icons from the asset catalog, which a button does not take by name itself.
+private struct MenuButton: View {
+  let title: LocalizedStringKey
+  let icon: String
+  let action: () -> Void
+
+  var body: some View {
+    Button(action: action) { Label(title, image: icon) }
   }
 }
 
@@ -55,7 +67,7 @@ struct OrganizeRow: ViewModifier {
   }
 
   private var pin: some View {
-    Button(thread.pinned ? "Unpin" : "Pin", systemImage: thread.pinned ? "pin.slash" : "pin") {
+    MenuButton(title: thread.pinned ? "Unpin" : "Pin", icon: thread.pinned ? "menu-pin-off" : "menu-pin") {
       Task {
         if await session.organize(thread.id, pinned: !thread.pinned) { await changed() }
       }
@@ -63,7 +75,7 @@ struct OrganizeRow: ViewModifier {
   }
 
   private var archive: some View {
-    Button(archived ? "Restore" : "Archive", systemImage: archived ? "tray.and.arrow.up" : "archivebox") {
+    MenuButton(title: archived ? "Restore" : "Archive", icon: archived ? "menu-archive-restore" : "menu-archive") {
       Task {
         if await session.organize(thread.id, archived: !archived) { await changed() }
       }
@@ -76,13 +88,16 @@ struct FoundSection: View {
   let found: FoundThreads?
   let listed: [ThreadSummary]
 
+  @Environment(Session.self) private var session
+
   var body: some View {
     let shown = Set(listed.map(\.id))
-    let others = (found?.threads ?? []).filter { !shown.contains($0.id) }
+    let others = (found?.threads ?? []).filter { !shown.contains($0.id) && session.inShownProfile($0.profiles) }
     if !others.isEmpty {
       Section("Also on your computer") {
         ForEach(others) { thread in
-          NavigationLink(value: thread.id) { ThreadRow(thread: thread) }
+          ThreadRow(thread: thread)
+            .tag(thread.id)
             .modifier(OrganizeRow(thread: thread))
         }
         if found?.more == true {
@@ -107,7 +122,7 @@ struct ArchiveView: View {
         if let problem {
           Label(problem, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(.orange)
         }
-        ForEach(found?.threads ?? []) { thread in
+        ForEach(archived) { thread in
           Button {
             model.navigation.thread = thread.id
             dismiss()
@@ -123,7 +138,7 @@ struct ArchiveView: View {
       .overlay {
         if found == nil && problem == nil {
           ProgressView()
-        } else if found?.threads.isEmpty == true {
+        } else if found != nil && archived.isEmpty {
           ContentUnavailableView("Nothing archived", systemImage: "archivebox")
         }
       }
@@ -139,6 +154,9 @@ struct ArchiveView: View {
       .task { await load() }
     }
   }
+
+  /// The archived conversations of the shown profile.
+  private var archived: [ThreadSummary] { (found?.threads ?? []).filter { session.inShownProfile($0.profiles) } }
 
   private func load() async {
     do {
@@ -161,31 +179,36 @@ struct ThreadMenu: ToolbarContent {
   var body: some ToolbarContent {
     ToolbarItem(placement: .topBarTrailing) {
       Menu("Conversation actions", systemImage: "ellipsis.circle") {
-        let summary = detail.summary
-        if session.supports(.work) {
-          Button("Review work", systemImage: "checkmark.seal") { sheet = .work }
-        }
-        if session.supports(.continuation) {
-          Button("Continue in terminal", systemImage: "terminal") { sheet = .continuation }
-        }
-        if session.supports(.organize) {
-          let archived = summary.archived == true
-          if !archived {
-            Button(summary.pinned ? "Unpin" : "Pin", systemImage: summary.pinned ? "pin.slash" : "pin") {
-              organize(pinned: !summary.pinned)
+        // Headed and drawn as the menus of the desktop app are.
+        Section("Conversation actions") {
+          let summary = detail.summary
+          if session.supports(.work) {
+            MenuButton(title: "Review work", icon: "menu-badge-check") { sheet = .work }
+          }
+          if session.supports(.continuation) {
+            MenuButton(title: "Continue in terminal", icon: "menu-square-terminal") { sheet = .continuation }
+          }
+          if session.supports(.organize) {
+            let archived = summary.archived == true
+            if !archived {
+              MenuButton(title: summary.pinned ? "Unpin" : "Pin", icon: summary.pinned ? "menu-pin-off" : "menu-pin") {
+                organize(pinned: !summary.pinned)
+              }
+            }
+            MenuButton(title: archived ? "Restore" : "Archive", icon: archived ? "menu-archive-restore" : "menu-archive") {
+              organize(archived: !archived)
             }
           }
-          Button(archived ? "Restore" : "Archive", systemImage: archived ? "tray.and.arrow.up" : "archivebox") {
-            organize(archived: !archived)
+          if session.supports(.branch) && session.supports(.start) {
+            MenuButton(title: "Branch in new thread", icon: "menu-git-fork") { sheet = .branch }
+          }
+          if session.supports(.lineage) {
+            MenuButton(title: "Origin and branches", icon: "menu-waypoints") { sheet = .lineage }
           }
         }
-        if session.supports(.branch) && session.supports(.start) {
-          Button("Branch in new thread", systemImage: "arrow.triangle.branch") { sheet = .branch }
-        }
-        if session.supports(.lineage) {
-          Button("Origin and branches", systemImage: "point.3.connected.trianglepath.dotted") { sheet = .lineage }
-        }
       }
+      // The icons of a menu take its tint, and the desktop draws them in the colour of the words.
+      .tint(.primary)
     }
   }
 
@@ -214,6 +237,7 @@ struct TranscriptActions: ViewModifier {
     switch item.kind {
     case .user:
       content.contextMenu {
+        copy
         if session.supports(.send) {
           Button("Edit and send again", systemImage: "pencil") { sheet = .edit(item) }
         }
@@ -229,6 +253,7 @@ struct TranscriptActions: ViewModifier {
       }
     case .reply:
       content.contextMenu {
+        copy
         if session.supports(.send), let text = item.text {
           Button("Quote in reply", systemImage: "quote.opening") {
             let passage = text.count > Self.quoted ? "\(text.prefix(Self.quoted))…" : text
@@ -239,6 +264,14 @@ struct TranscriptActions: ViewModifier {
       }
     default:
       content
+    }
+  }
+
+  /// Puts the words of the entry on the clipboard. It needs nothing of the computer, so it is always offered.
+  @ViewBuilder
+  private var copy: some View {
+    if let text = item.text, !text.isEmpty {
+      Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = text }
     }
   }
 }

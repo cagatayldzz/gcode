@@ -8,6 +8,8 @@ import Observation
 public final class Session: Identifiable {
   public let pairing: Pairing
   public private(set) var overview: Overview?
+  /// The profile picked on this phone; `shownProfile` says which one that comes to.
+  public var chosenProfile: String?
   /// The conversations below those of the overview, as far as they were loaded.
   public internal(set) var older = OlderThreads()
   /// Why the last look failed; nil while the computer answers.
@@ -55,6 +57,25 @@ public final class Session: Identifiable {
     let client = client
     Task { await client.close() }
   }
+
+  /// The profiles of the computer; empty for an older one.
+  public var profiles: [ProfileEntry] { overview?.profiles ?? [] }
+
+  /// The profile whose projects and conversations are shown. Only one with a window open on the computer can be read, so a
+  /// picked one that was closed gives way to the one used there last.
+  public var shownProfile: ProfileEntry? {
+    let open = profiles.filter(\.open)
+    return open.first { $0.id == chosenProfile } ?? open.first { $0.id == overview?.profile } ?? open.first
+  }
+
+  /// Whether something that names its profiles belongs to the shown one. What names none belongs to all.
+  public func inShownProfile(_ profiles: [String]?) -> Bool {
+    guard let profiles, let shown = shownProfile?.id else { return true }
+    return profiles.contains(shown)
+  }
+
+  /// The listed projects of the shown profile.
+  public var projects: [Project] { (overview?.projects ?? []).filter { inShownProfile($0.profiles) } }
 
   /// Whether a control can be offered. Everything is until the computer has said otherwise.
   public func supports(_ capability: Capability) -> Bool {

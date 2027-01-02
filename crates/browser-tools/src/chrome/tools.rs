@@ -43,7 +43,7 @@ fn definitions() -> Vec<Value> {
   vec![
     on_tab(
       "open",
-      "Open an address in your current tab and wait for it to load; a tab is made only when you have none.",
+      "Open an address in your current tab, or take over the user's tab on that site, and wait for it to load.",
       json!({ "url": text("An address; a bare port means localhost") }),
       &["url"],
     ),

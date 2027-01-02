@@ -5,6 +5,8 @@ public struct Project: Decodable, Hashable, Sendable, Identifiable {
   public let path: String
   public let name: String
   public var id: String { path }
+  /// The ids of the profiles that list it; missing from an older computer.
+  public var profiles: [String]? = nil
 }
 
 /// Where a conversation stands. A status this app does not know yet reads as open.
@@ -50,10 +52,12 @@ public struct ThreadSummary: Decodable, Hashable, Sendable, Identifiable {
   public var discarded: Bool? = nil
   public var unmerged: Bool? = nil
   public var merged: Bool? = nil
+  /// The ids of the profiles that show it; missing for one without a project, which every profile shows.
+  public var profiles: [String]? = nil
 
   private enum CodingKeys: String, CodingKey {
     case id, title, project, assistant, status, updated, waiting, pending, unseen, pinned, archived
-    case started, added, removed, discarded, unmerged, merged
+    case started, added, removed, discarded, unmerged, merged, profiles
     case pullRequest = "pull_request"
   }
 }
@@ -66,6 +70,9 @@ public struct Overview: Decodable, Equatable, Sendable {
   public let older: String?
   /// The ids of the extensions that run; missing from an older computer.
   public let extensions: [String]?
+  /// The profiles of the computer and the one used there last; missing from an older computer.
+  public var profiles: [ProfileEntry]? = nil
+  public var profile: String? = nil
 }
 
 /// One entry of a transcript.

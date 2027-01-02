@@ -116,7 +116,7 @@ impl Workspace {
       device_second: None,
       device_split: false,
       _usage: Self::watch_usage(account_usage::FIRST, cx),
-      _usage_now: Task::ready(()),
+      _usage_asks: HashMap::new(),
       limit_warned: Default::default(),
       limit_quiet: Default::default(),
       window_handle: window.window_handle(),

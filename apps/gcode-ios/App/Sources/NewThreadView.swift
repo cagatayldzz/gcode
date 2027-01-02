@@ -31,7 +31,7 @@ struct NewThreadView: View {
           LabeledContent("Runs on", value: computer)
         }
         Picker("Project", selection: $project) {
-          ForEach(session.overview?.projects ?? []) { Text($0.name).tag($0.path) }
+          ForEach(session.projects) { Text($0.name).tag($0.path) }
         }
         PromptField(title: String(localized: "What should be done?"), text: $text, selection: $selection)
           .lineLimit(4...12)
@@ -80,7 +80,7 @@ struct NewThreadView: View {
       .onChange(of: text) { model.navigation.setNewDraft(text, in: project) }
       .onAppear {
         if project.isEmpty {
-          let listed = session.overview?.projects ?? []
+          let listed = session.projects
           let current = listed.first { $0.path == preselected ?? model.navigation.project }
           project = (current ?? listed.first)?.path ?? ""
           text = model.navigation.newDraft(in: project)

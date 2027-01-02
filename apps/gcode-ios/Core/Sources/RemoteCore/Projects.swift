@@ -40,6 +40,13 @@ public struct ProjectBoard: Decodable, Equatable, Sendable {
   public let templates: [String]
   public let tasks: [Work]
 
+  /// The board with only the projects at `paths`, which are those of the profile shown.
+  public func narrowed(to paths: Set<String>) -> ProjectBoard {
+    ProjectBoard(
+      projects: projects.filter { paths.contains($0.path) }, recent: recent, destinations: destinations, importable: importable,
+      templates: templates, tasks: tasks)
+  }
+
   public var favorites: [Entry] { projects.filter(\.favorite) }
 
   /// The recent projects that are not already among the favorites.
@@ -78,9 +85,10 @@ public enum ProjectRequest: Sendable {
   /// The phone switched to this project.
   case open(String)
   /// `task` is the phone's own id, so that sending the request again starts no second clone.
-  case clone(destination: String, url: String, task: String)
-  case create(destination: String, name: String, template: String?, task: String)
-  case importFolder(String)
+  case clone(destination: String, url: String, task: String, profile: String? = nil)
+  case create(destination: String, name: String, template: String?, task: String, profile: String? = nil)
+  /// `profile` is the one that lists the new project, here and in the two above.
+  case importFolder(String, profile: String? = nil)
   case cancel(task: String)
   case actions(String)
   /// The command is the one that was on screen.
@@ -102,16 +110,22 @@ public enum ProjectRequest: Sendable {
     }
   }
 
+  /// The fields with the profile that is to list the project; none for a computer without profiles.
+  private static func placed(_ fields: [String: Any], in profile: String?) -> [String: Any] {
+    fields.merging(profile.map { ["profile": $0] } ?? [:]) { $1 }
+  }
+
   var fields: [String: Any] {
     switch self {
     case .list: [:]
     case .favorite(let project, let favorite): ["project": project, "favorite": favorite]
     case .open(let project), .actions(let project): ["project": project]
-    case .clone(let destination, let url, let task): ["destination": destination, "url": url, "task": task]
-    case .create(let destination, let name, let template, let task):
+    case .clone(let destination, let url, let task, let profile):
+      Self.placed(["destination": destination, "url": url, "task": task], in: profile)
+    case .create(let destination, let name, let template, let task, let profile):
       // A missing template is left out of the line.
-      ["destination": destination, "name": name, "task": task].merging(template.map { ["template": $0] } ?? [:]) { $1 }
-    case .importFolder(let path): ["path": path]
+      Self.placed(["destination": destination, "name": name, "task": task].merging(template.map { ["template": $0] } ?? [:]) { $1 }, in: profile)
+    case .importFolder(let path, let profile): Self.placed(["path": path], in: profile)
     case .cancel(let task): ["task": task]
     case .run(let project, let name, let command): ["project": project, "name": name, "command": command]
     case .stop(let project, let name): ["project": project, "name": name]

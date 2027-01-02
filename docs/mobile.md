@@ -16,6 +16,11 @@ not list the methods it needs. Each tab is a split view, so a wide window shows 
 conversation opens in Code, read from the folder the conversation works in; going back to Activity leads to the same conversation,
 draft and place.
 
+The round button at the bottom left of every list picks the **profile**: the conversations and projects shown are those of
+its window on the computer (conversations without a project are in every profile), and a project added from the phone is listed
+there. Only a profile with a window open can be picked; the choice changes nothing on the computer. Its menu also leads to the
+profiles and the settings. `overview` names the profiles and marks each project and conversation with them.
+
 The project is picked from the folder button. The app keeps, for each [saved computer](./mobile-connections.md) and on the phone only, the open tab and conversation,
 drafts, the line each file was left at and, per project, the folder, file and terminal. Removing the computer removes it. ⌘ and a number change the
 tab, ⌘N starts a conversation, ⌘R reads again and ⌘↩ sends.

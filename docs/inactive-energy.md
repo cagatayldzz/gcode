@@ -55,7 +55,7 @@ Read from the source, not measured. Only the repository read looks at whether th
 | What a terminal runs | 0.25 s | shell | unchanged |
 | Wait for a hosted terminal's output | 20 ms, growing to 200 ms while silent | terminal | unchanged |
 | Keep the computer awake | 3 s | app | unchanged |
-| Usage, backup, automations, inbox | 1 to 5 minutes | window or app | unchanged |
+| Backup, automations, inbox | 1 to 5 minutes | window or app | unchanged |
 
 None of the rows marked unchanged is deferred by window state: that waits for native figures which show what each costs. macOS
 may already delay the timers of an app it considers hidden (App Nap), which the native runs would show.

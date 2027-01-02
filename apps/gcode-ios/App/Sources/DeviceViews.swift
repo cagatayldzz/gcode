@@ -265,7 +265,7 @@ private struct InstallSheet: View {
   var body: some View {
     NavigationStack {
       VStack {
-        let projects = session.overview?.projects ?? []
+        let projects = session.projects
         Picker("Project", selection: $project) {
           ForEach(projects) { Text($0.name).tag($0.path) }
         }
@@ -297,7 +297,7 @@ private struct InstallSheet: View {
         ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
       }
       .onAppear {
-        if project.isEmpty { project = model.navigation.project ?? session.overview?.projects.first?.path ?? "" }
+        if project.isEmpty { project = model.navigation.project ?? session.projects.first?.path ?? "" }
       }
     }
   }

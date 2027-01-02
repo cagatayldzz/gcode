@@ -39,7 +39,7 @@ struct Asked(HashMap<String, Instant>);
 impl Global for Asked {}
 
 /// Every profile, and whether it has a window that can be read.
-fn profiles(cx: &mut App) -> Vec<ProfileEntry> {
+pub(crate) fn profiles(cx: &mut App) -> Vec<ProfileEntry> {
   let open: Vec<String> = host::windows(cx).into_iter().map(|(_, workspace)| workspace.read(cx).profile().id.clone()).collect();
   let listed = profile_list(cx).profiles.into_iter();
   listed.map(|profile| ProfileEntry { open: open.contains(&profile.id), id: profile.id, name: profile.name }).collect()

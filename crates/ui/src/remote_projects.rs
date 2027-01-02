@@ -166,19 +166,24 @@ pub(crate) fn open(project: &str, cx: &mut App) -> Result<(), String> {
   Ok(())
 }
 
-/// Lists a project in the first window.
-fn add(path: PathBuf, cx: &mut App) -> Result<(), String> {
+/// Lists a project in the window of the profile picked on the phone, else in the first window.
+fn add(path: PathBuf, profile: Option<&str>, cx: &mut App) -> Result<(), String> {
   let gone = || tr("remoteNoProject").to_string();
-  let (window, workspace) = host::windows(cx).into_iter().next().ok_or_else(gone)?;
+  let mut windows = host::windows(cx);
+  let picked = windows.iter().position(|(_, workspace)| Some(workspace.read(cx).profile().id.as_str()) == profile);
+  if windows.is_empty() {
+    return Err(gone());
+  }
+  let (window, workspace) = windows.swap_remove(picked.unwrap_or(0));
   window.update(cx, |_, window, cx| workspace.update(cx, |this, cx| this.remote_add_project(path, window, cx))).map_err(|_| gone())
 }
 
 /// Lists one of the repositories that `projects` offered.
-pub(crate) fn import(named: &str, cx: &mut App) -> Result<Value, String> {
+pub(crate) fn import(named: &str, profile: Option<&str>, cx: &mut App) -> Result<Value, String> {
   let listed: Vec<PathBuf> = host::projects(cx).into_keys().map(PathBuf::from).collect();
   let found = ws_remote::importable(&folders(), &listed).into_iter().find(|path| path.to_string_lossy() == named);
   let path = found.ok_or_else(|| tr("remoteNoImport").to_string())?;
-  add(path, cx)?;
+  add(path, profile, cx)?;
   Ok(json!({ "project": named }))
 }
 
@@ -188,6 +193,7 @@ fn start(
   id: String,
   target: PathBuf,
   cancel: Option<CancelToken>,
+  profile: Option<String>,
   work: impl FnOnce(&Mutex<String>) -> Result<PathBuf, String> + Send + 'static,
   cx: &mut App,
 ) -> Result<Value, String> {
@@ -213,7 +219,7 @@ fn start(
   cx.spawn(async move |cx| {
     let result = work.await;
     cx.update(|cx| {
-      let result = result.and_then(|path| add(path.clone(), cx).map(|()| path));
+      let result = result.and_then(|path| add(path.clone(), profile.as_deref(), cx).map(|()| path));
       let Some(task) = cx.default_global::<ProjectTasks>().0.iter_mut().find(|task| task.id == id) else { return };
       let cancelled = task.cancel.as_ref().is_some_and(CancelToken::is_cancelled);
       task.state = match result {
@@ -228,7 +234,7 @@ fn start(
 }
 
 /// Clones a repository into an approved folder, with the accounts of the window that will list it.
-pub(crate) fn clone(destination: &str, url: &str, id: String, cx: &mut App) -> Result<Value, String> {
+pub(crate) fn clone(destination: &str, url: &str, id: String, profile: Option<String>, cx: &mut App) -> Result<Value, String> {
   let approved = folders();
   let parent = ws_remote::destination(&approved, destination).map_err(words)?;
   let readable: Vec<PathBuf> = approved.into_iter().chain(host::projects(cx).into_keys().map(PathBuf::from)).collect();
@@ -248,11 +254,18 @@ pub(crate) fn clone(destination: &str, url: &str, id: String, cx: &mut App) -> R
     })
   };
   let target = Path::new(destination).join(name);
-  start(id, target, Some(token), work, cx)
+  start(id, target, Some(token), profile, work, cx)
 }
 
 /// Makes a new project in an approved folder, empty or from a template saved on the computer.
-pub(crate) fn create(destination: &str, name: String, template: Option<String>, id: String, cx: &mut App) -> Result<Value, String> {
+pub(crate) fn create(
+  destination: &str,
+  name: String,
+  template: Option<String>,
+  id: String,
+  profile: Option<String>,
+  cx: &mut App,
+) -> Result<Value, String> {
   let parent = ws_remote::destination(&folders(), destination).map_err(words)?;
   let name = name.trim().to_string();
   if name.is_empty() || name.starts_with('.') || name.contains(['/', '\\']) {
@@ -271,7 +284,7 @@ pub(crate) fn create(destination: &str, name: String, template: Option<String>, 
     Some(template) => ws_storage::create_from_template(&template, &made).map(|_| made),
     None => ws_git::create_project(&parent, &name),
   };
-  start(id, target, None, work, cx)
+  start(id, target, None, profile, work, cx)
 }
 
 /// Stops a running clone.

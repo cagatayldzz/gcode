@@ -244,8 +244,8 @@ public struct History: Equatable, Sendable {
 }
 
 extension Session {
-  /// The conversations as far as they are known, newest first.
-  public var threads: [ThreadSummary] { older.list(with: overview) }
+  /// The conversations of the shown profile as far as they are known, newest first.
+  public var threads: [ThreadSummary] { older.list(with: overview).filter { inShownProfile($0.profiles) } }
 
   /// Forgets the older pages, so that they are asked for afresh.
   public func forgetOlderThreads() {

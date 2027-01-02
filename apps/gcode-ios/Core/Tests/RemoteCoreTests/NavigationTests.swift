@@ -90,3 +90,11 @@ private func summary(project: String) throws -> ThreadSummary {
   #expect(rows(of: "abcde", limit: 2).map(\.text) == ["ab", "cd", "e"])
   #expect(rows(of: "") == [TextRow(number: 1, text: "")])
 }
+
+@Test func pickingAProfileGivesUpWhatWasOpen() {
+  var navigation = Navigation()
+  (navigation.project, navigation.thread) = ("/work/app", "t1")
+  navigation.pick(profile: "work")
+  #expect(navigation.profile == "work")
+  #expect(navigation.project == nil && navigation.thread == nil)
+}

@@ -77,7 +77,11 @@ struct SettingsView: View {
         }
       }
       .preferredColorScheme(appearance.scheme)
-      .task { allowed = await model.notificationsAllowed() }
+      .task {
+        // The computer's screens start with the profile picked on the phone.
+        host.choose(profile: session.shownProfile?.id)
+        allowed = await model.notificationsAllowed()
+      }
       .confirmationDialog("Remove this computer?", isPresented: $confirming, titleVisibility: .visible) {
         Button("Remove", role: .destructive) {
           let computer = session.pairing.pin

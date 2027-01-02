@@ -239,6 +239,24 @@ fn a_program_that_bills_the_usage_question_is_asked_once(cx: &mut TestAppContext
   assert_eq!(desk.runs().iter().filter(|run| run.arguments == usage).count(), 1);
 }
 
+/// The limits are asked about at the start and around the turns, never because time has passed.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn the_limits_are_asked_about_at_turns_not_on_a_timer(cx: &mut TestAppContext) {
+  let desk = claude(cx);
+  let usage = provider("claude").unwrap().usage_arguments();
+  let asked = || desk.runs().iter().filter(|run| run.arguments == usage).count();
+  pass_time(cx, 1);
+  pass_time(cx, PAST_EVERY_TIMER);
+  assert_eq!(asked(), 1);
+  turn(&desk, cx, "first");
+  pass_time(cx, 0);
+  let after_the_turn = asked();
+  assert!(after_the_turn > 1, "the turn asks again");
+  pass_time(cx, PAST_EVERY_TIMER);
+  assert_eq!(asked(), after_the_turn);
+}
+
 /// A question that gets no answer, as offline or signed out, is repeated ever more rarely.
 #[cfg(unix)]
 #[gpui_kit::test]

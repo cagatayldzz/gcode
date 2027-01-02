@@ -5772,6 +5772,16 @@
         }
       }
     },
+    "Manage Profiles…" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Profilleri yönet…"
+          }
+        }
+      }
+    },
     "Manage projects…" : {
       "localizations" : {
         "tr" : {
@@ -8531,6 +8541,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Profil"
+          }
+        }
+      }
+    },
+    "Profile: %@" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Profil: %@"
           }
         }
       }

@@ -435,7 +435,7 @@ private struct WorktreesView: View {
   var body: some View {
     List {
       Picker("Project", selection: $project) {
-        ForEach(session.overview?.projects ?? []) { Text($0.name).tag($0.path) }
+        ForEach(session.projects) { Text($0.name).tag($0.path) }
       }
       if let problem {
         Label(problem, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(.orange)
@@ -463,7 +463,7 @@ private struct WorktreesView: View {
     .navigationTitle("Worktrees")
     .navigationBarTitleDisplayMode(.inline)
     .onAppear {
-      if project.isEmpty { project = model.navigation.project ?? session.overview?.projects.first?.path ?? "" }
+      if project.isEmpty { project = model.navigation.project ?? session.projects.first?.path ?? "" }
     }
     .task(id: project) {
       (found, problem) = (nil, nil)

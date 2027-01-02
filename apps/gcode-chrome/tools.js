@@ -4,7 +4,7 @@ import { act, attach, detach, evaluate, inWorld, send, takeNotices } from "./deb
 import { keyEvents } from "./keys.js";
 import { amend, record } from "./log.js";
 import { pageShow } from "./overlay.js";
-import { controlledTabs, createTab, edit, reveal } from "./tabs.js";
+import { controlledTabs, createTab, edit, reveal, siteOf, takeOver } from "./tabs.js";
 
 // The longest a page is waited for after something was done to it, the pause before looking whether something started to load, and
 // the pause between two looks.
@@ -265,22 +265,31 @@ async function screenshot(tabId) {
   }
 }
 
-// Opens an address in the named or current tab. A tab is made only when the assistant has none, so that they do not pile up.
+// Opens an address in the named or current tab. When no tab is named and none of the assistant's is on that site, the user's tab
+// there is taken in instead. A tab is made only when there is neither, so that they do not pile up.
 async function open(input, note) {
   const url = addressOf(input.url);
   // A closed tab has nothing left to protect, so the address is opened anyway; an open tab outside the group stays refused.
   const closed = input.tab !== undefined && !(await isOpen(input.tab));
   const wanted = closed ? undefined : input.tab;
-  const any = wanted !== undefined || (await controlledTabs()).length > 0;
-  const existing = any ? await currentTab(wanted) : null;
-  const tab = existing ? await edit(() => chrome.tabs.update(existing.id, { url })) : await createTab(url);
+  const own = await controlledTabs();
+  const onSite = own.some((one) => siteOf(one.url) === siteOf(url));
+  const taken = wanted === undefined && !onSite ? await takeOver(url) : null;
+  const existing = taken || (wanted !== undefined || own.length ? await currentTab(wanted) : null);
+  // A tab of the user's that is already at the address is not loaded again, which keeps what they have done on the page.
+  const there = taken && taken.url === new URL(url).href;
+  const tab = there ? taken : existing ? await edit(() => chrome.tabs.update(existing.id, { url })) : await createTab(url);
   await makeCurrent(tab.id);
   await settled(tab.id);
   await notePage(note, tab.id);
   const page = await act(tab.id, { action: "snapshot" });
   await showSeen(tab.id, "Opened the page", note);
   // The assistant is told, as it would otherwise go on naming the tab that is gone.
-  const news = closed ? `Tab ${input.tab} was closed, so tab ${tab.id} was used.` : "";
+  // So is it that a tab is one the user had open, and where they were in it.
+  const news = [
+    closed && `Tab ${input.tab} was closed, so tab ${tab.id} was used.`,
+    taken && `Tab ${tab.id} was the user's, at ${taken.url}; it is now in your tab group.`,
+  ].filter(Boolean).join("\n");
   if (news) await note({ detail: news });
   return [`tab ${tab.id}`, news, page].filter(Boolean).join("\n");
 }

@@ -165,6 +165,7 @@ mod debugging;
 mod navigator_sessions;
 mod overview;
 mod profiles;
+mod project_action_list;
 mod project_actions;
 mod project_card;
 mod project_categories;
@@ -507,10 +508,10 @@ pub struct Workspace {
   device_second: Option<(Entity<crate::device_screen::DeviceScreen>, Subscription)>,
   /// Two devices stand side by side; the empty half lists the devices to choose from.
   device_split: bool,
-  /// Asks the assistants again every few minutes.
+  /// Asks the assistants once, shortly after the window opens.
   _usage: Task<()>,
-  /// The questions about every account that the Usage page asked for.
-  _usage_now: Task<()>,
+  /// The last question put about each account.
+  _usage_asks: HashMap<crate::agent_accounts::Key, Task<()>>,
   /// The accounts the user was asked about for being close to their 5-hour limit, so that each filling up asks once.
   limit_warned: std::collections::HashSet<crate::agent_accounts::Key>,
   /// The accounts whose used up limit the system was already told about.

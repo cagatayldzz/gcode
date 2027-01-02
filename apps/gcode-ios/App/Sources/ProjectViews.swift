@@ -68,7 +68,7 @@ struct ProjectMenu: ViewModifier {
 
   func body(content: Content) -> some View {
     @Bindable var model = model
-    let projects = session.overview?.projects ?? []
+    let projects = session.projects
     let name = projects.first { $0.path == model.navigation.project }?.name
     content
       .themedScreen()

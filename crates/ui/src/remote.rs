@@ -489,6 +489,7 @@ fn told_status(chat: &Chat, summary: &mut Value) {
 /// A line for every conversation there is to follow, in no particular order.
 fn listed(cx: &App) -> Vec<Value> {
   let mut threads: BTreeMap<String, (u64, bool, Value)> = BTreeMap::new();
+  let memberships = host::memberships(cx);
   for (chat, project) in host::conversations(cx) {
     let shown = chat.read(cx);
     let conversation = &shown.conversation;
@@ -501,6 +502,8 @@ fn listed(cx: &App) -> Vec<Value> {
     if !known {
       let mut summary = ws_remote::summary(conversation, &readable_title(&conversation.title), &project);
       told_status(shown, &mut summary);
+      // The phone narrows the list to the profile picked on it.
+      host::tag_profiles(&mut summary, &conversation.project, &memberships);
       threads.insert(conversation.id.clone(), (rank.0, rank.1, summary));
     }
   }
@@ -508,13 +511,21 @@ fn listed(cx: &App) -> Vec<Value> {
 }
 
 /// The listed projects and the newest conversations.
-fn overview(cx: &App) -> Value {
+fn overview(cx: &mut App) -> Value {
   let (threads, older) = ws_remote::first_page(listed(cx));
   let mut overview = ws_remote::overview(host::projects(cx), threads);
   // Named only when conversations are left out, which the phone then asks for a page at a time.
   if let Some(older) = older {
     overview["older"] = json!(older);
   }
+  // The phone picks a profile from these and narrows its lists to the projects and conversations of that one.
+  let memberships = host::memberships(cx);
+  for project in overview["projects"].as_array_mut().into_iter().flatten() {
+    let listing = project["path"].as_str().and_then(|path| memberships.get(std::path::Path::new(path))).cloned();
+    project["profiles"] = json!(listing.unwrap_or_default());
+  }
+  overview["profiles"] = json!(crate::remote_summary::profiles(cx));
+  overview["profile"] = json!(crate::profiles::profile_list(cx).last);
   // The phone offers what the running extensions add.
   overview["extensions"] = json!(crate::extensions::active_ids(cx));
   overview
@@ -585,9 +596,9 @@ fn run(method: Method, cx: &mut App) -> Result<Value, String> {
     Method::Stop { thread } => host::find(&thread, cx)?.0.update(cx, |chat, cx| chat.remote_stop(cx)).map(|()| done),
     Method::Favorite { project, favorite } => remote_projects::favorite(&project, favorite, cx).map(|()| done),
     Method::OpenProject { project } => remote_projects::open(&project, cx).map(|()| done),
-    Method::CloneProject { destination, url, task } => remote_projects::clone(&destination, &url, task, cx),
-    Method::CreateProject { destination, name, task, template } => remote_projects::create(&destination, name, template, task, cx),
-    Method::ImportProject { path } => remote_projects::import(&path, cx),
+    Method::CloneProject { destination, url, task, profile } => remote_projects::clone(&destination, &url, task, profile, cx),
+    Method::CreateProject { destination, name, task, template, profile } => remote_projects::create(&destination, name, template, task, profile, cx),
+    Method::ImportProject { path, profile } => remote_projects::import(&path, profile.as_deref(), cx),
     Method::CancelTask { task } => remote_projects::cancel(&task, cx).map(|()| done),
     Method::RunAction { project, name, command } => remote_projects::run_action(&project, &name, &command, cx).map(|()| done),
     Method::StopAction { project, name } => remote_projects::stop_action(&project, &name, cx).map(|()| done),

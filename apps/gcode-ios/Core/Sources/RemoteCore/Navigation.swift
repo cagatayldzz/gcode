@@ -62,6 +62,8 @@ public struct Selections: Codable, Equatable, Sendable {
 /// one pairing.
 public struct Navigation: Codable, Equatable, Sendable {
   public var destination = Destination.activity
+  /// The id of the profile picked on this phone; nil until one is.
+  public var profile: String?
   /// The path of the project the Code, Git and Terminal areas show; nil until one is picked.
   public var project: String?
   /// The conversation that is open.
@@ -143,6 +145,12 @@ public struct Navigation: Codable, Equatable, Sendable {
     if !listed.contains(where: { $0.path == project }) {
       project = listed.first?.path ?? project
     }
+  }
+
+  /// Moves to another profile. What was open belongs to the one left, so it is given up.
+  public mutating func pick(profile id: String) {
+    profile = id
+    (project, thread) = (nil, nil)
   }
 
   /// Leaves an area the computer cannot serve.

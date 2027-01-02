@@ -6,7 +6,6 @@ struct ThreadListView: View {
   @Environment(AppModel.self) private var model
   @Environment(Session.self) private var session
   @State private var query = ""
-  @State private var settings = false
   @State private var projects = false
   @State private var archive = false
   @State private var tasks = false
@@ -69,9 +68,6 @@ struct ThreadListView: View {
         await session.refresh()
       }
       .toolbar {
-        ToolbarItem(placement: .topBarLeading) {
-          Button("Settings", systemImage: "gearshape") { settings = true }
-        }
         ToolbarItem(placement: .topBarTrailing) {
           Menu("Lists", systemImage: "ellipsis.circle") {
             if session.supports(.findThreads) {
@@ -88,19 +84,18 @@ struct ThreadListView: View {
         if session.supports(.start) {
           ToolbarItem(placement: .topBarTrailing) {
             Button("New conversation", systemImage: "square.and.pencil") { model.composing = true }
-              .disabled(session.overview?.projects.isEmpty ?? true)
+              .disabled(session.projects.isEmpty)
           }
         }
       }
-      .sheet(isPresented: $settings) { SettingsView() }
       .sheet(isPresented: $projects) { ProjectsView() }
       .sheet(isPresented: $archive) { ArchiveView() }
       .sheet(isPresented: $tasks) { TasksView() }
     } detail: { thread in
       ThreadView(thread: thread)
     }
-    // A notification leads to its conversation, past the settings.
-    .onChange(of: model.route) { (settings, projects, archive, tasks) = (false, false, false, false) }
+    // A notification leads to its conversation, past these sheets.
+    .onChange(of: model.route) { (projects, archive, tasks) = (false, false, false) }
   }
 
   private var groups: [(group: ThreadGroup, threads: [ThreadSummary])] {

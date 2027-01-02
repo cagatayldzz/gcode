@@ -5,21 +5,23 @@ use crate::{
   account_names,
   agent_accounts::{read_status, read_usage, Key},
   assistants::enabled,
+  chat::Chat,
   usage_window::Answer,
 };
-use std::time::Duration;
+use std::{collections::HashSet, time::Duration};
 use ws_conversation::{Limits, Usage, UsageRefresh, USAGE_BUSY_AGE, USAGE_IDLE_AGE};
 
 /// How long after a window opens the first question is asked, so that opening is not slowed by it.
 pub(super) const FIRST: Duration = Duration::from_secs(3);
 
-/// How often each window looks whether an account is due to be asked again.
-const ROUND: Duration = USAGE_BUSY_AGE;
-
 /// What is known about each account, one record for every window: who asks it, and what it last said (`None` when it never
 /// answered).
 #[derive(Default)]
-pub(crate) struct UsageBoard(HashMap<Key, (UsageRefresh, Option<Usage>)>);
+pub(crate) struct UsageBoard {
+  known: HashMap<Key, (UsageRefresh, Option<Usage>)>,
+  /// The accounts a turn ended on while a question was out, whose answer may not count that turn.
+  again: HashSet<Key>,
+}
 
 // Kept by the application, not by a window.
 impl Global for UsageBoard {}
@@ -30,12 +32,12 @@ impl UsageBoard {
   pub(crate) fn claim(key: &Key, age: Duration, forced: bool, cx: &mut App) -> bool {
     // The executor's clock, which is the one the rounds are timed by.
     let now = cx.background_executor().now();
-    cx.default_global::<Self>().0.entry(key.clone()).or_default().0.claim(now, age, forced)
+    cx.default_global::<Self>().known.entry(key.clone()).or_default().0.claim(now, age, forced)
   }
 
   /// Keeps the answer to a claimed question and redraws the windows. No answer leaves the last one standing.
   pub(crate) fn settle(key: Key, answer: Option<Usage>, cx: &mut App) {
-    let (refresh, known) = cx.default_global::<Self>().0.entry(key).or_default();
+    let (refresh, known) = cx.default_global::<Self>().known.entry(key).or_default();
     refresh.answered(answer.as_ref());
     if answer.is_some() {
       *known = answer;
@@ -43,10 +45,18 @@ impl UsageBoard {
     cx.refresh_windows();
   }
 
+  /// Notes that `key` is to be asked once more when the question now out is answered; nothing without one.
+  fn ask_again_after(key: &Key, cx: &mut App) {
+    let board = cx.default_global::<Self>();
+    if board.known.get(key).is_some_and(|(refresh, _)| refresh.is_asking()) {
+      board.again.insert(key.clone());
+    }
+  }
+
   /// The last answer about `key`. The outer `None` means it has not been asked and answered yet, the inner one that it gave
   /// nothing.
   pub(crate) fn answer(key: &Key, cx: &App) -> Option<Option<Usage>> {
-    let (refresh, known) = cx.try_global::<Self>()?.0.get(key)?;
+    let (refresh, known) = cx.try_global::<Self>()?.known.get(key)?;
     (known.is_some() || refresh.has_closed()).then(|| known.clone())
   }
 }
@@ -55,33 +65,62 @@ impl UsageBoard {
 type Question = (Key, String, String, Option<PathBuf>);
 
 impl Workspace {
-  /// Asks each assistant that can say for the usage of the account new conversations use, now and every few minutes. Has its own
-  /// switch in Settings, and is off in the simulator, so that neither starts a program by itself.
+  /// Asks each assistant that can say for the usage of the account new conversations use, once, shortly after the window opens.
+  /// After that conversations bring the figures up to date, so nothing is asked on a timer.
   pub(super) fn watch_usage(first: Duration, cx: &mut Context<Self>) -> Task<()> {
     cx.spawn(async move |this, cx| {
       cx.background_executor().timer(first).await;
-      loop {
-        // Read again each round: the accounts, the assistants in use and the setting change in Settings.
-        let Ok(asked) = this.update(cx, |this, cx| {
-          if !this.settings.read(cx).preferences.check_usage {
-            return Vec::new();
-          }
-          let busy = this.chats.iter().any(|chat| chat.read(cx).conversation.working);
-          let age = if busy { USAGE_BUSY_AGE } else { USAGE_IDLE_AGE };
-          let mut asked = this.usage_questions(false, cx);
-          asked.retain(|(key, ..)| UsageBoard::claim(key, age, false, cx));
-          if !asked.is_empty() {
-            // The footer names the account, which may not have been read since the window opened.
-            this.read_account_names(cx);
-          }
-          asked
-        }) else {
-          break;
-        };
-        Self::ask_usage(this.clone(), asked, cx).await;
-        cx.background_executor().timer(ROUND).await;
-      }
+      let _ = this.update(cx, |this, cx| {
+        let asked = this.usage_questions(false, cx);
+        // Another window may have just asked, which then serves this one too.
+        this.ask_by_itself(asked, USAGE_IDLE_AGE, false, cx);
+      });
     })
+  }
+
+  /// Brings the figures of the account that holds `chat` up to date as one of its turns begins or ends. An ending turn has just
+  /// spent from the limits, so it asks however new the last answer is; a beginning one accepts a recent answer.
+  pub(super) fn usage_at_turn(&mut self, chat: &Entity<Chat>, ended: bool, cx: &mut Context<Self>) {
+    let conversation = &chat.read(cx).conversation;
+    let held: Key = (conversation.assistant.clone(), conversation.account.clone());
+    let mut asked = self.usage_questions(true, cx);
+    asked.retain(|(key, ..)| *key == held);
+    // A short reply can end before the question of its beginning is answered, which would leave its share uncounted.
+    if ended {
+      UsageBoard::ask_again_after(&held, cx);
+    }
+    self.ask_by_itself(asked, USAGE_BUSY_AGE, ended, cx);
+  }
+
+  /// Puts the questions nobody asked for on screen, which the switch in Settings turns off.
+  fn ask_by_itself(&mut self, asked: Vec<Question>, age: Duration, forced: bool, cx: &mut Context<Self>) {
+    if self.settings.read(cx).preferences.check_usage {
+      self.ask_if_due(asked, age, forced, cx);
+    }
+  }
+
+  /// Asks those of `asked` that are due; see [`UsageRefresh::claim`]. Each question has a task of its own, so that a later
+  /// request does not cancel one that is still under way.
+  fn ask_if_due(&mut self, asked: Vec<Question>, age: Duration, forced: bool, cx: &mut Context<Self>) {
+    for question in asked {
+      let key = question.0.clone();
+      if !UsageBoard::claim(&key, age, forced, cx) {
+        continue;
+      }
+      // The footer names the account, which may not have been read since the window opened.
+      self.read_account_names(cx);
+      let asked = key.clone();
+      let task = cx.spawn(async move |this, cx| {
+        Self::ask_usage(this.clone(), vec![question.clone()], cx).await;
+        // A turn that ended meanwhile is counted by one more question.
+        let _ = this.update(cx, |this, cx| {
+          if cx.default_global::<UsageBoard>().again.remove(&asked) {
+            this.ask_by_itself(vec![question], age, true, cx);
+          }
+        });
+      });
+      self._usage_asks.insert(key, task);
+    }
   }
 
   /// Puts the questions that were claimed and keeps each answer as it arrives.
@@ -276,9 +315,15 @@ impl Workspace {
 
   /// Asks for the limits of every account again now, as showing the Usage page and its refresh button do.
   pub(crate) fn refresh_usage(&mut self, cx: &mut Context<Self>) {
-    let mut asked = self.usage_questions(true, cx);
-    asked.retain(|(key, ..)| UsageBoard::claim(key, USAGE_IDLE_AGE, true, cx));
-    self._usage_now = cx.spawn(async move |this, cx| Self::ask_usage(this, asked, cx).await);
+    let asked = self.usage_questions(true, cx);
+    self.ask_if_due(asked, USAGE_IDLE_AGE, true, cx);
+  }
+
+  /// Asks only about the accounts whose last answer has aged, as opening the meter's popover does: opening it again and again
+  /// starts no new questions.
+  pub(super) fn refresh_old_usage(&mut self, cx: &mut Context<Self>) {
+    let asked = self.usage_questions(true, cx);
+    self.ask_if_due(asked, USAGE_IDLE_AGE, false, cx);
   }
 
   /// What is known about the limits of each account of each assistant that can be asked.

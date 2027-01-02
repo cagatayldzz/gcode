@@ -1083,7 +1083,14 @@ pub enum Method {
   OpenProject { project: String },
   /// Clones a repository into an approved folder. The phone names the task, so that sending the request again starts no second one.
   #[serde(rename = "clone_project")]
-  CloneProject { destination: String, url: String, task: String },
+  CloneProject {
+    destination: String,
+    url: String,
+    task: String,
+    /// The profile that lists the new project; the first open one without it.
+    #[serde(default)]
+    profile: Option<String>,
+  },
   /// Makes a new project in an approved folder, empty or copied from one of the computer's templates.
   #[serde(rename = "create_project")]
   CreateProject {
@@ -1092,10 +1099,18 @@ pub enum Method {
     task: String,
     #[serde(default)]
     template: Option<String>,
+    /// The profile that lists the new project, as for a clone.
+    #[serde(default)]
+    profile: Option<String>,
   },
   /// Lists a repository that `projects` offered for import.
   #[serde(rename = "import_project")]
-  ImportProject { path: String },
+  ImportProject {
+    path: String,
+    /// The profile that lists the project, as for a clone.
+    #[serde(default)]
+    profile: Option<String>,
+  },
   /// Stops a running clone.
   #[serde(rename = "cancel_task")]
   CancelTask { task: String },

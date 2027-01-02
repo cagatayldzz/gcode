@@ -184,8 +184,8 @@ impl Workspace {
   }
 
   /// The meter of the limits of the selected agent, which opens the popover about every account. It follows what conversations
-  /// report and the regular questions, so it has no refresh button; opening it asks again. `None` when the selected agent cannot
-  /// say what its limits are.
+  /// report and the questions at their turns, so it has no refresh button; opening it asks about figures that have aged. `None`
+  /// when the selected agent cannot say what its limits are.
   pub(super) fn render_footer_usage(&self, cx: &mut Context<Self>) -> Option<Div> {
     // The agent the next message goes to: that of the conversation being written, else the one chosen for the app.
     let (selected, _) = self.new_conversation_account(cx)?;
@@ -266,9 +266,9 @@ impl Workspace {
           let open = *open;
           workspace.update(cx, |this, cx| {
             *(if of_automation { &mut this.automation_usage } else { &mut this.footer_usage }) = open;
-            // Looking is a request for current figures of every account.
+            // Looking wants figures of every account, but not a new question each time it is opened.
             if open {
-              this.refresh_usage(cx);
+              this.refresh_old_usage(cx);
               // Every opening starts from an empty search, with the cursor in it.
               this.account_filter.update(cx, |input, cx| input.set_value("", window, cx));
               // The search field is made on the next frame, so the focus is asked for after it.
@@ -421,26 +421,24 @@ impl Workspace {
       .dropdown_caret(true)
       .tooltip(tr("commonActions"));
     let workspace = cx.entity().downgrade();
-    let menu = button.native_dropdown_menu_with_anchor(anchor, move |menu, window, cx| {
-      let item = |action: &ProjectAction, request: fn(usize) -> CardRequest, at: usize| {
+    let menu = button.native_dropdown_menu_with_anchor(anchor, move |menu, _, _| {
+      let item = |action: &ProjectAction, at: usize| {
         let (workspace, project) = (workspace.clone(), project.clone());
         let icon = Icon::empty().path(crate::project_action_form::action_icon(&action.icon));
         PopupMenuItem::new(action.name.clone()).icon(icon).on_click(move |_, window, cx| {
-          let _ = workspace.update(cx, |this, cx| this.card_request(project.clone(), request(at), window, cx));
+          let _ = workspace.update(cx, |this, cx| this.card_request(project.clone(), CardRequest::Run(at), window, cx));
         })
       };
-      let menu = actions.iter().enumerate().fold(menu, |menu: Menu, (at, action)| menu.item(item(action, CardRequest::Run, at)));
+      let menu = actions.iter().enumerate().fold(menu, |menu: Menu, (at, action)| menu.item(item(action, at)));
       let menu = if actions.is_empty() { menu } else { menu.separator() };
-      // Only the user's own actions can be changed here; the others belong to the project's `tasks.json`.
+      // Only the user's own actions can be changed; the others belong to the project's `tasks.json`.
       let menu = if saved == 0 {
         menu
       } else {
-        let menu = menu.submenu_with_icon(Some(Icon::empty().path("icons/pencil.svg")), tr("footerEditAction"), window, cx, |menu, _, _| {
-          actions[..saved].iter().enumerate().fold(menu, |menu, (at, action)| menu.item(item(action, CardRequest::Edit, at)))
-        });
-        menu.submenu_with_icon(Some(Icon::empty().path("icons/trash.svg")), tr("commonDelete"), window, cx, |menu, _, _| {
-          actions[..saved].iter().enumerate().fold(menu, |menu, (at, action)| menu.item(item(action, CardRequest::Delete, at)))
-        })
+        let (workspace, project) = (workspace.clone(), project.clone());
+        menu.item(PopupMenuItem::new(tr("footerEditActions")).icon(Icon::empty().path("icons/pencil.svg")).on_click(move |_, window, cx| {
+          let _ = workspace.update(cx, |this, cx| this.card_request(project.clone(), CardRequest::Manage, window, cx));
+        }))
       };
       let (workspace, project) = (workspace.clone(), project.clone());
       menu.item(PopupMenuItem::new(tr("componentsAddAction")).icon(Icon::empty().path("icons/plus.svg")).on_click(move |_, window, cx| {

@@ -29,12 +29,12 @@ struct RootView: View {
     TabView(selection: tab(grouped: grouped, extras: extras)) {
       ForEach(grouped ? offeredAreas.filter(Self.primary.contains) : offeredAreas, id: \.self) { destination in
         screen(destination)
-          .tabItem { Label(destination.title, systemImage: destination.icon) }
+          .tabItem { Label(destination.title, image: destination.icon) }
           .tag(Tab.area(destination))
       }
       if grouped {
         more(extras)
-          .tabItem { Label("More", systemImage: "square.grid.2x2") }
+          .tabItem { Label("More", image: "ellipsis") }
           .tag(Tab.more)
       }
     }
@@ -51,6 +51,8 @@ struct RootView: View {
         try? await Task.sleep(for: session.pause)
       }
     }
+    // Before the first arrival, so that it settles on a project of the picked profile.
+    .onChange(of: model.navigation.profile, initial: true) { session.chosenProfile = model.navigation.profile }
     .onChange(of: session.overview, initial: true) { arrive() }
     .onChange(of: model.link) { arrive() }
     // The computer lists the projects switched to as its recent ones.
@@ -99,7 +101,12 @@ struct RootView: View {
             Button {
               model.navigation.destination = destination
             } label: {
-              Label(destination.title, systemImage: destination.icon)
+              Label {
+                Text(destination.title)
+              } icon: {
+                // The tab bar takes the drawing's own size; beside a pill's small text it is scaled down.
+                Image(destination.icon).resizable().frame(width: 16, height: 16)
+              }
                 .font(.footnote.weight(.medium))
                 .padding(.horizontal, 12)
                 .padding(.vertical, 7)
@@ -143,11 +150,18 @@ struct RootView: View {
       if let project = link.project, !project.isEmpty, !overview.projects.contains(where: { $0.path == project }) {
         session.failure = String(localized: "That project is not open on your computer.")
       } else {
+        // A link into another profile's project moves to that profile, or settling would lead away from it again.
+        if let project = link.project, !session.projects.contains(where: { $0.path == project }),
+          let other = overview.projects.first(where: { $0.path == project })?.profiles?.first
+        {
+          model.navigation.pick(profile: other)
+          session.chosenProfile = other
+        }
         model.navigation.open(link)
         model.navigation.hide(unless: session.supports)
       }
     }
-    model.navigation.settle(on: overview.projects)
+    model.navigation.settle(on: session.projects)
     // An extension switched off on the computer takes its tab away.
     if !offered(model.navigation.destination) { model.navigation.destination = .activity }
   }
@@ -181,17 +195,18 @@ extension Destination {
     }
   }
 
+  /// The drawing in the asset catalog: the Lucide icon the desktop app shows for the same area.
   var icon: String {
     switch self {
-    case .activity: "bubble.left.and.bubble.right"
-    case .code: "chevron.left.forwardslash.chevron.right"
-    case .git: "arrow.triangle.branch"
+    case .activity: "radar"
+    case .code: "layout-grid"
+    case .git: "git-branch"
     case .terminal: "terminal"
     case .preview: "globe"
-    case .browser: "macwindow"
-    case .notes: "note.text"
-    case .devices: "iphone"
-    case .automations: "calendar.badge.clock"
+    case .browser: "app-window"
+    case .notes: "notebook-pen"
+    case .devices: "smartphone"
+    case .automations: "calendar-clock"
     }
   }
 }
@@ -208,7 +223,9 @@ struct Split<Selection: Hashable, Sidebar: View, Detail: View>: View {
 
   var body: some View {
     NavigationSplitView(preferredCompactColumn: $column) {
+      // Only the list carries the profile button, so that it never covers what is picked, such as a message box.
       sidebar()
+        .safeAreaInset(edge: .bottom, alignment: .leading, spacing: 0) { ProfileButton() }
     } detail: {
       if let selection {
         // Told apart by what is picked, so that another pick does not keep what was loaded.

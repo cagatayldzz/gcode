@@ -11,6 +11,7 @@ license.
 | Inter font | SIL Open Font License 1.1 | [INTER-OFL.txt](crates/ui/assets/fonts/INTER-OFL.txt) |
 | Seti file icons and theme mappings | MIT | [LICENSE.txt](crates/ui/assets/seti/LICENSE.txt) |
 | Lucide interface icons, from `gpui-kit-assets` | ISC | `LICENSE-LUCIDE` in `DEPENDENCIES.txt` |
+| Lucide icons of the iOS app's tabs and menus | ISC | [LICENSE-LUCIDE](apps/gcode-ios/LICENSE-LUCIDE) |
 
 ## Rust dependencies
 

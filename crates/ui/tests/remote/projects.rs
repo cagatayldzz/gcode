@@ -96,6 +96,7 @@ fn a_phone_clones_runs_an_action_and_returns_to_it(cx: &mut TestAppContext) {
     destination: folder.to_string_lossy().into_owned(),
     url: fixture.to_string_lossy().into_owned(),
     task: task.into(),
+    profile: None,
   };
   assert!(ask(cx, clone(&work, "refused")).is_err(), "a folder the computer did not approve");
   ws_remote::save_approved_folders(&root.join("remote-folders.json"), &[work.clone(), other_work.clone()]).unwrap();

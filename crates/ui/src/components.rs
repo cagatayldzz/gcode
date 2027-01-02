@@ -937,10 +937,10 @@ pub(crate) fn running_terminal_mark(color: Hsla) -> impl IntoElement {
 /// What a row of the project card asks for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CardRequest {
-  /// Run, change or delete the action at this place in the list.
+  /// Run the action at this place in the list.
   Run(usize),
-  Edit(usize),
-  Delete(usize),
+  /// Order, change and delete the saved actions.
+  Manage,
   Add,
   /// Show the server on this port.
   Open(u16),

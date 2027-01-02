@@ -48,6 +48,11 @@ impl UsageRefresh {
     true
   }
 
+  /// Whether a question is out and has not been answered.
+  pub fn is_asking(&self) -> bool {
+    self.asking.is_some()
+  }
+
   /// Whether a question has come back at least once, with or without an answer.
   pub fn has_closed(&self) -> bool {
     self.asked.is_some() && (self.asking.is_none() || self.failures > 0)

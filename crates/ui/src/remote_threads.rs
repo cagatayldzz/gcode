@@ -5,6 +5,7 @@
 use crate::{chat::Chat, host, mentions::readable_title, remote_views::Job, strings::tr, strings::trf};
 use gpui_kit::*;
 use serde_json::{json, Value};
+use std::path::PathBuf;
 use std::{collections::BTreeMap, collections::HashMap, sync::Arc};
 use ws_conversation::{Conversation, Item};
 use ws_remote::Method;
@@ -88,9 +89,10 @@ fn distinct(cx: &App) -> BTreeMap<String, (Entity<Chat>, String)> {
 }
 
 /// The line of a found or related conversation, shaped like the phone's list.
-fn line(conversation: &Conversation, project: &str) -> Value {
+fn line(conversation: &Conversation, project: &str, memberships: &BTreeMap<PathBuf, Vec<String>>) -> Value {
   let mut summary = ws_remote::summary(conversation, &readable_title(&conversation.title), project);
   summary["archived"] = conversation.archived.into();
+  host::tag_profiles(&mut summary, &conversation.project, memberships);
   summary
 }
 
@@ -105,6 +107,7 @@ pub(crate) fn find(query: &str, archived: bool, cx: &mut App) -> Result<Job, Str
   let wanted = query.trim().to_lowercase();
   let mut searched = std::mem::take(&mut cx.default_global::<Searched>().0);
   let mut candidates: Vec<(u64, Value, String, Said)> = Vec::new();
+  let memberships = host::memberships(cx);
   for (id, (chat, project)) in distinct(cx) {
     let conversation = &chat.read(cx).conversation;
     // Words are looked for everywhere unless archived ones were left out; without words only the archive is listed.
@@ -126,7 +129,7 @@ pub(crate) fn find(query: &str, archived: bool, cx: &mut App) -> Result<Job, Str
       Said::Unread(Box::new(conversation.clone()))
     };
     let named = format!("{}\n{project}", readable_title(&conversation.title));
-    candidates.push((conversation.updated, line(conversation, &project), named, said));
+    candidates.push((conversation.updated, line(conversation, &project, &memberships), named, said));
   }
   cx.default_global::<Searched>().0 = searched;
   Ok(Box::new(move || {
@@ -162,14 +165,16 @@ fn parent_of(conversation: &Conversation, known: &BTreeMap<String, (Entity<Chat>
 /// Where a conversation came from and what was branched off it, with where it works and the session its assistant goes on with.
 fn lineage(thread: &str, cx: &mut App) -> Result<Value, String> {
   let all = distinct(cx);
+  let memberships = host::memberships(cx);
   let (chat, _) = all.get(thread).ok_or_else(|| tr("remoteGone").to_string())?;
   let conversation = &chat.read(cx).conversation;
-  let parent = parent_of(conversation, &all).and_then(|id| all.get(&id)).map(|(chat, project)| line(&chat.read(cx).conversation, project));
+  let parent =
+    parent_of(conversation, &all).and_then(|id| all.get(&id)).map(|(chat, project)| line(&chat.read(cx).conversation, project, &memberships));
   let mut children: Vec<(u64, Value)> = all
     .values()
     .map(|(chat, project)| (&chat.read(cx).conversation, project))
     .filter(|(other, _)| parent_of(other, &all).as_deref() == Some(thread))
-    .map(|(other, project)| (other.updated, line(other, project)))
+    .map(|(other, project)| (other.updated, line(other, project, &memberships)))
     .collect();
   children.sort_by_key(|(updated, _)| std::cmp::Reverse(*updated));
   let more = children.len() > FOUND;

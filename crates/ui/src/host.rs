@@ -30,6 +30,27 @@ pub(crate) fn projects(cx: &App) -> BTreeMap<String, String> {
   windows(cx).into_iter().flat_map(|(_, workspace)| workspace.read(cx).remote_projects()).collect()
 }
 
+/// The ids of the profiles whose windows list each project, by path.
+pub(crate) fn memberships(cx: &App) -> BTreeMap<PathBuf, Vec<String>> {
+  let mut found: BTreeMap<PathBuf, Vec<String>> = BTreeMap::new();
+  for (_, workspace) in windows(cx) {
+    let workspace = workspace.read(cx);
+    let profile = workspace.remote_profile();
+    for (path, _) in workspace.remote_projects() {
+      found.entry(PathBuf::from(path)).or_default().push(profile.clone());
+    }
+  }
+  found
+}
+
+/// Says on a conversation's line which profiles show it: those listing its project. One without a project belongs to every
+/// profile and is left unmarked.
+pub(crate) fn tag_profiles(line: &mut serde_json::Value, project: &Path, memberships: &BTreeMap<PathBuf, Vec<String>>) {
+  if project != crate::workspace::threads_dir() {
+    line["profiles"] = serde_json::json!(memberships.get(project).cloned().unwrap_or_default());
+  }
+}
+
 /// Every copy of every conversation with the name of its project. Each window holds its own copy.
 pub(crate) fn conversations(cx: &App) -> Vec<(Entity<Chat>, String)> {
   windows(cx)

@@ -97,6 +97,31 @@ fn an_action_can_open_its_terminal_at_the_right(cx: &mut TestAppContext) {
   .unwrap();
 }
 
+/// The menu's entry for changing actions opens the list of the saved ones, each with its buttons.
+#[gpui_kit::test]
+fn the_saved_actions_are_listed_to_be_changed(cx: &mut TestAppContext) {
+  let actions = serde_json::json!([{ "name": "hello", "command": "echo hello" }]);
+  let (_data, handle) = open_window_with_actions(cx, true, serde_json::json!([]), actions);
+  cx.dispatch_action(handle, ws_ui::NewThread);
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("footer-action", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  // Past the action's own row to the entry under the separator.
+  cx.simulate_keystrokes(handle, "down down enter");
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("action-row-hello-echo hello").is_some(), "the action has a row");
+    assert!(window.try_find("action-edit-hello-echo hello").is_some(), "it can be edited");
+    assert!(window.try_find("action-delete-hello-echo hello").is_some(), "it can be deleted");
+  })
+  .unwrap();
+}
+
 /// The footer offers the commands of the project's `tasks.json`, also when the user has saved none of their own.
 #[gpui_kit::test]
 fn the_footer_runs_a_command_of_the_project_file(cx: &mut TestAppContext) {
