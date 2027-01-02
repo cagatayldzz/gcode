@@ -1,13 +1,15 @@
-//! Saving several boards and pictures of a design into one folder.
+//! Saving several boards and pictures of a design into one zip file.
 
 use crate::{
   assets::{decode, Assets},
   render::Renderer,
 };
 use serde_json::Value;
-use std::path::{Path, PathBuf};
+use std::{collections::BTreeSet, fs::File, io::Write as _, path::Path};
+use zip::{write::SimpleFileOptions, CompressionMethod, ZipWriter};
 
-/// A file name made of a name from the design, which may hold anything, so that it cannot leave the folder it is put in.
+/// A file name made of a name from the design, which may hold anything, so that it cannot leave the folder it is
+/// unpacked into.
 fn plain(name: &str) -> String {
   let cleaned: String = name.chars().map(|letter| if matches!(letter, '/' | '\\' | ':') || letter.is_control() { '-' } else { letter }).collect();
   match cleaned.trim_start_matches('.') {
@@ -16,29 +18,54 @@ fn plain(name: &str) -> String {
   }
 }
 
-/// A path in `folder` for `name` where no file is yet, numbering the name if needed, so that nothing is overwritten.
-fn free(folder: &Path, name: &str) -> PathBuf {
+/// A name for `name` that no entry of the archive has yet, numbering it if needed, since a zip cannot hold two of one
+/// name.
+fn free(taken: &mut BTreeSet<String>, name: &str) -> String {
   let name = plain(name);
   let (stem, extension) = name.rsplit_once('.').map_or((name.as_str(), String::new()), |(stem, extension)| (stem, format!(".{extension}")));
-  let mut path = folder.join(&name);
+  let mut candidate = name.clone();
   let mut number = 1;
-  while path.exists() {
+  // Names that differ only in case would overwrite each other when unpacked on most Macs and on Windows.
+  while !taken.insert(candidate.to_lowercase()) {
     number += 1;
-    path = folder.join(format!("{stem}-{number}{extension}"));
+    candidate = format!("{stem}-{number}{extension}");
   }
-  path
+  candidate
 }
 
 /// Saves the `boards` as drawn, named after the design `stem` and their ids, and the pictures `images` as they were taken
-/// in. Gives the number of files written; the first failure stops it and says which file it was.
-pub fn save_all(renderer: &Renderer, assets: &Assets, stem: &str, boards: &[Value], images: &[String], folder: &Path) -> Result<usize, String> {
+/// in, into the zip file `to`. Gives the number of files in it; the first failure stops it and says which file it was.
+pub fn save_zip(renderer: &Renderer, assets: &Assets, stem: &str, boards: &[Value], images: &[String], to: &Path) -> Result<usize, String> {
+  // The archive is written beside the file and moved over, so that a failure cannot leave half of it.
+  let partial = to.with_extension("zip.partial");
+  let written =
+    write(renderer, assets, stem, boards, images, &partial).and_then(|()| std::fs::rename(&partial, to).map_err(|error| error.to_string()));
+  if written.is_err() {
+    // What was left unfinished is of no use; the failure that is reported is the first one.
+    let _ = std::fs::remove_file(&partial);
+  }
+  written.map(|()| boards.len() + images.len())
+}
+
+/// Writes the archive of `save_zip` into `file`.
+fn write(renderer: &Renderer, assets: &Assets, stem: &str, boards: &[Value], images: &[String], file: &Path) -> Result<(), String> {
+  let mut archive = ZipWriter::new(File::create(file).map_err(|error| error.to_string())?);
+  // Pictures are compressed already, so they are only stored.
+  let options = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+  let mut taken = BTreeSet::new();
+  let mut add = |name: &str, bytes: &[u8]| -> Result<(), String> {
+    archive.start_file(free(&mut taken, name), options).map_err(|error| format!("{name}: {error}"))?;
+    archive.write_all(bytes).map_err(|error| format!("{name}: {error}"))
+  };
   for board in boards {
     let name = format!("{stem}-{}.png", board["id"].as_str().unwrap_or("board"));
-    renderer.export(board, &free(folder, &name)).map_err(|error| format!("{name}: {error}"))?;
+    let bytes = renderer.png(board).map_err(|error| format!("{name}: {error}"))?;
+    add(&name, &bytes)?;
   }
   for name in images {
     let (_, bytes) = assets.get(name).and_then(|url| decode(url)).ok_or_else(|| format!("{name}: the picture is damaged."))?;
-    std::fs::write(free(folder, name), bytes).map_err(|error| format!("{name}: {error}"))?;
+    add(name, &bytes)?;
   }
-  Ok(boards.len() + images.len())
+  archive.finish().map_err(|error| error.to_string())?;
+  Ok(())
 }

@@ -1,7 +1,9 @@
 // What each tool of the assistant does. All of them work on the tabs the assistant controls and no other.
 
-import { act, attach, detach, evaluate, send, takeNotices } from "./debug.js";
+import { act, attach, detach, evaluate, inWorld, send, takeNotices } from "./debug.js";
 import { keyEvents } from "./keys.js";
+import { amend, record } from "./log.js";
+import { pageShow } from "./overlay.js";
 import { controlledTabs, createTab, edit, reveal } from "./tabs.js";
 
 // The longest a page is waited for after something was done to it, the pause before looking whether something started to load, and
@@ -10,7 +12,49 @@ const LOAD_LIMIT = 15000;
 const SETTLE = 400;
 const POLL = 100;
 
+// The time the shown cursor is given to arrive before the page is acted on, so that the user sees what is about to happen.
+const MOVE = 320;
+
+// Where the shown cursor was last in each tab, so that it moves on from there, also on a new page.
+const positions = new Map();
+
 const pause = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
+
+// Shows one step of the assistant's cursor on the page. It only informs the user, so a page that cannot be drawn on is no failure.
+async function draw(tabId, request) {
+  const from = positions.get(tabId);
+  const to = request.to || from;
+  if (to) positions.set(tabId, to);
+  const name = chrome.runtime.getManifest().short_name;
+  await inWorld(tabId, pageShow, { ...request, name, from, to }).catch(() => {});
+}
+
+// A short, one-line form of a value for a label or the log.
+function brief(value, length = 40) {
+  const text = String(value ?? "").replace(/\s+/g, " ").trim();
+  return text.length > length ? `${text.slice(0, length)}…` : text;
+}
+
+// The log's first words for a call, replaced where more is learnt from the page. Typed text is left out until the field is known
+// not to hold a password.
+function describe(tool, input) {
+  if (tool === "open") return `Open ${brief(input.url, 120)}`;
+  if (tool === "tabs") return `${{ select: "Select", close: "Close" }[input.action] || "List"} tabs`;
+  if (tool === "click") return `Click element ${input.ref}`;
+  if (tool === "type") return `Type into element ${input.ref}`;
+  if (tool === "press") return `Press ${input.key}`;
+  if (tool === "scroll") return `Scroll ${input.ref ? "to an element" : input.direction || "down"}`;
+  if (tool === "history") return `Go ${input.action}`;
+  if (tool === "wait") return input.text ? `Wait for “${brief(input.text)}”` : "Wait";
+  if (tool === "evaluate") return "Run a script";
+  return { snapshot: "Look at the page", read: "Read the text", links: "Read the links", screenshot: "Take a screenshot" }[tool] || tool;
+}
+
+// Puts the page a call works on into its log entry.
+async function notePage(note, tabId) {
+  const tab = await chrome.tabs.get(tabId).catch(() => null);
+  if (tab) await note({ tabId, windowId: tab.windowId, title: tab.title, url: tab.url || tab.pendingUrl });
+}
 
 // The tab the assistant used last. Kept in the session, as the worker may be restarted.
 async function currentTab(wanted) {
@@ -73,36 +117,78 @@ async function press(tabId, key) {
   for (const event of keyEvents(key)) await send(tabId, "Input.dispatchKeyEvent", event);
 }
 
+// Marks on the page what a snapshot told the assistant about, and logs how much that was.
+async function showSeen(tabId, label, note) {
+  const { boxes, count } = await act(tabId, { action: "marks" }).catch(() => ({ boxes: [], count: 0 }));
+  await draw(tabId, { label, marks: boxes, sweep: true });
+  // A snapshot stops at 500 lines, so the assistant did not get the rest of such a page.
+  const cut = count >= 490;
+  await note({ detail: `Saw ${count} elements${cut ? "; the page has more, which were left out" : ""}`, ...(cut && { warn: true }) });
+}
+
+// Moves the shown cursor to an element and gives it time to get there.
+async function approach(tabId, { x, y, box }, label) {
+  await draw(tabId, { label, box, to: { x, y } });
+  await pause(MOVE);
+}
+
 // Clicks, types or presses a key, then says whether that opened another tab.
-async function interact(tool, tabId, input) {
+async function interact(tool, tabId, input, note) {
   const before = new Set((await controlledTabs()).map((tab) => tab.id));
   await show(tabId);
   await attach(tabId);
+  const { url: address } = await chrome.tabs.get(tabId);
   let done;
+  // What the cursor and the log say once it is done.
+  let told;
   if (tool === "click") {
+    // Named first, so that a refused click says what it was meant for.
+    const target = await act(tabId, { action: "where", ref: input.ref });
+    await note({ text: `Click “${target.name}”` });
+    await draw(tabId, { box: target.box, to: { x: target.x, y: target.y } });
+    const aim = await act(tabId, { action: "point", ref: input.ref });
+    await approach(tabId, aim, `Clicking “${brief(aim.name)}”`);
+    // Asked again, as the page may have moved while the cursor did.
     const { x, y, name, covered } = await act(tabId, { action: "point", ref: input.ref });
+    await draw(tabId, { to: { x, y }, click: true });
     const mouse = { x, y, button: "left", clickCount: 1 };
     await send(tabId, "Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
     await send(tabId, "Input.dispatchMouseEvent", { ...mouse, type: "mousePressed", buttons: 1 });
     await send(tabId, "Input.dispatchMouseEvent", { ...mouse, type: "mouseReleased", buttons: 0 });
     done = covered ? `Clicked where "${name}" is, but "${covered}" lies on top of it.` : `Clicked "${name}".`;
+    told = `Clicked “${brief(name)}”`;
+    if (covered) await note({ detail: done, warn: true });
   } else if (tool === "type") {
     const text = String(input.text ?? "");
+    const aim = await act(tabId, { action: "where", ref: input.ref });
+    const shown = aim.secret ? "a password" : `“${brief(text)}”`;
+    await note({ text: `Type ${aim.secret ? shown : `“${brief(text, 200)}”`} into “${aim.name}”` });
+    await approach(tabId, aim, `Typing ${shown}`);
     const field = await act(tabId, { action: "focus", ref: input.ref, text });
     // The field's content is selected, so inserting replaces it; nothing to insert means deleting it.
     if (!field.done && text) await send(tabId, "Input.insertText", { text });
     if (!field.done && !text) await press(tabId, "Backspace");
     if (input.submit) await press(tabId, "Enter");
     done = "Typed.";
+    told = `Typed ${shown}${input.submit ? " and pressed Enter" : ""}`;
   } else {
-    if (input.ref) await act(tabId, { action: "aim", ref: input.ref });
+    if (input.ref) {
+      await approach(tabId, await act(tabId, { action: "where", ref: input.ref }), `Pressing ${input.key}`);
+      await act(tabId, { action: "aim", ref: input.ref });
+    }
     await press(tabId, input.key);
     done = `Pressed ${input.key}.`;
+    told = `Pressed ${input.key}`;
   }
   // What was done may have led to another page or opened a tab.
   await loaded(tabId);
+  const { url } = await chrome.tabs.get(tabId);
+  if (url !== address) await note({ detail: `The page went to ${url}` });
+  await draw(tabId, { label: told });
   const opened = (await controlledTabs()).filter((tab) => !before.has(tab.id));
-  return [done, ...opened.map((tab) => `It opened tab ${tab.id}: ${tab.url || tab.pendingUrl}`)].join("\n");
+  const news = opened.map((tab) => `It opened tab ${tab.id}: ${tab.url || tab.pendingUrl}`);
+  if (news.length) await note({ detail: news.join("\n") });
+  return [done, ...news].join("\n");
 }
 
 // Waits for a text to appear, or for some seconds.
@@ -127,12 +213,18 @@ async function screenshot(tabId) {
   const { cssVisualViewport: view } = await send(tabId, "Page.getLayoutMetrics");
   const ratio = await evaluate(tabId, "devicePixelRatio");
   const clip = { x: view.pageX, y: view.pageY, width: view.clientWidth, height: view.clientHeight, scale: 1 / Number(ratio) };
-  const { data } = await send(tabId, "Page.captureScreenshot", { format: "jpeg", quality: 75, clip });
-  return data;
+  // The assistant is to see the page, not its own cursor.
+  await draw(tabId, { hidden: true });
+  try {
+    const { data } = await send(tabId, "Page.captureScreenshot", { format: "jpeg", quality: 75, clip });
+    return data;
+  } finally {
+    await draw(tabId, { hidden: false, label: "Took a screenshot", flash: true });
+  }
 }
 
 // Opens an address in the current tab, or in a new one when asked or when there is none.
-async function open(input) {
+async function open(input, note) {
   const url = addressOf(input.url);
   const existing = input.new_tab ? null : await currentTab(input.tab).catch((error) => {
     if (input.tab !== undefined) throw error;
@@ -141,15 +233,19 @@ async function open(input) {
   const tab = existing ? await edit(() => chrome.tabs.update(existing.id, { url })) : await createTab(url);
   await makeCurrent(tab.id);
   await loaded(tab.id);
-  return `tab ${tab.id}\n${await act(tab.id, { action: "snapshot" })}`;
+  await notePage(note, tab.id);
+  const page = await act(tab.id, { action: "snapshot" });
+  await showSeen(tab.id, "Opened the page", note);
+  return `tab ${tab.id}\n${page}`;
 }
 
 // Lists, selects or closes the assistant's tabs.
-async function tabs(input) {
+async function tabs(input, note) {
   const action = input.action || "list";
   if (action !== "list") {
     if (input.tab === undefined) throw new Error("`tab` is missing.");
     const { id } = await currentTab(input.tab);
+    await notePage(note, id);
     if (action === "select") {
       await makeCurrent(id);
       // A tab that has to stay hidden can still be read, so selecting it is no failure.
@@ -165,31 +261,82 @@ async function tabs(input) {
 }
 
 // The tools that work on the current tab.
-async function onTab(tool, tabId, input) {
-  if (tool === "click" || tool === "type" || tool === "press") return interact(tool, tabId, input);
+async function onTab(tool, tabId, input, note) {
+  if (tool === "click" || tool === "type" || tool === "press") return interact(tool, tabId, input, note);
   if (tool === "history") {
     const travel = { back: () => chrome.tabs.goBack(tabId), forward: () => chrome.tabs.goForward(tabId), reload: () => chrome.tabs.reload(tabId) };
     if (!travel[input.action]) throw new Error(`Unknown action: ${input.action}`);
     await travel[input.action]();
     await loaded(tabId);
-    return act(tabId, { action: "snapshot" });
+    const page = await act(tabId, { action: "snapshot" });
+    await showSeen(tabId, `Went ${input.action}`, note);
+    return page;
   }
   await loaded(tabId);
-  if (tool === "snapshot" || tool === "read" || tool === "links" || tool === "scroll") return act(tabId, { ...input, action: tool });
-  if (tool === "wait") return wait(tabId, input);
-  if (tool === "evaluate") return evaluate(tabId, input.script);
+  if (tool === "snapshot") {
+    const result = await act(tabId, { action: tool });
+    await showSeen(tabId, describe(tool, input), note);
+    return result;
+  }
+  if (tool === "read" || tool === "links") {
+    const result = await act(tabId, { ...input, action: tool });
+    await draw(tabId, { label: describe(tool, input), sweep: true });
+    // The answer ends by saying so when only a part fitted.
+    const rest = /\n… (\d+) more characters;[^\n]*$/.exec(result);
+    if (rest) await note({ detail: `${rest[1]} characters were not read yet`, warn: true });
+    return result;
+  }
+  if (tool === "scroll") {
+    // Said before, so that the user knows why the page moves.
+    await draw(tabId, { label: describe(tool, input) });
+    return act(tabId, { ...input, action: tool });
+  }
+  // Shown before the work, which may take long.
+  if (tool === "wait") {
+    await draw(tabId, { label: describe(tool, input) });
+    return wait(tabId, input);
+  }
+  if (tool === "evaluate") {
+    await note({ detail: brief(input.script, 300) });
+    await draw(tabId, { label: "Running a script" });
+    return evaluate(tabId, input.script);
+  }
   if (tool === "screenshot") return screenshot(tabId);
   throw new Error("Unknown tool.");
 }
 
-// Runs one tool and returns its text.
-export async function run(tool, input) {
-  if (tool === "open") return open(input);
-  if (tool === "tabs") return tabs(input);
+// Does what one call asks, telling its log entry what is learnt on the way.
+async function perform(tool, input, note) {
+  if (tool === "open") return open(input, note);
+  if (tool === "tabs") return tabs(input, note);
   const tab = await currentTab(input.tab);
   await makeCurrent(tab.id);
-  const result = await onTab(tool, tab.id, input);
+  await notePage(note, tab.id);
+  const result = await onTab(tool, tab.id, input, note);
   const notices = takeNotices(tab.id);
+  if (notices) await note({ detail: notices, warn: true });
   // A picture is data, so nothing is added to it.
   return notices && tool !== "screenshot" ? `${result}\n\n${notices}` : result;
+}
+
+// Runs one tool, logs it and returns its text. A failure is also shown on the page it happened on.
+export async function run(tool, input) {
+  const known = { text: describe(tool, input) };
+  const id = await record(known);
+  // Details add up, as one call can have several things to say.
+  const note = ({ detail, ...fields }) => {
+    Object.assign(known, fields, detail && { detail: known.detail ? `${known.detail}\n${detail}` : detail });
+    return amend(id, known);
+  };
+  const started = Date.now();
+  try {
+    const result = await perform(tool, input, note);
+    await note({ status: known.warn ? "warn" : "ok", ms: Date.now() - started });
+    return result;
+  } catch (error) {
+    const reason = String(error.message || error);
+    await note({ status: "error", detail: reason, ms: Date.now() - started });
+    if (known.tabId !== undefined) await draw(known.tabId, { label: `Failed: ${brief(known.text)} (${brief(reason, 60)})`, failed: true });
+    throw error;
+  }
 }

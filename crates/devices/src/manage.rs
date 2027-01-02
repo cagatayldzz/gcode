@@ -244,6 +244,18 @@ pub struct AvdManager {
 }
 
 impl AvdManager {
+  /// The managers of the SDK whose emulator this machine has; `None` without one.
+  pub fn system() -> Option<Self> {
+    // A desktop app may not inherit the shell's variables, so the documented places of the SDK are looked at too.
+    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from);
+    let usual = home.as_ref().map(|home| home.join(if cfg!(target_os = "macos") { "Library/Android/sdk" } else { "Android/Sdk" }));
+    let named = ["ANDROID_HOME", "ANDROID_SDK_ROOT"].into_iter().filter_map(|name| std::env::var_os(name).map(PathBuf::from));
+    let executable = if cfg!(windows) { "emulator.exe" } else { "emulator" };
+    let root = named.chain(usual).find(|root| root.join("emulator").join(executable).is_file())?;
+    let avd_home = std::env::var_os("ANDROID_AVD_HOME").map(PathBuf::from).or_else(|| home.map(|home| home.join(".android/avd")))?;
+    Some(Self::at(root, avd_home))
+  }
+
   /// The managers of the SDK in `root`, with the virtual devices defined in `avd_home`.
   pub fn at(root: PathBuf, avd_home: PathBuf) -> Self {
     Self { root, avd_home }

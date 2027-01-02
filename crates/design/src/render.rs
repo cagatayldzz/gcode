@@ -94,6 +94,11 @@ impl Renderer {
 
   /// Saves a board at its own size as a PNG without transparency, which the stores refuse in a screenshot.
   pub fn export(&self, board: &Value, file: &Path) -> Result<(), String> {
+    std::fs::write(file, self.png(board)?).map_err(|error| error.to_string())
+  }
+
+  /// The bytes of the PNG that `export` writes, for putting into an archive.
+  pub fn png(&self, board: &Value) -> Result<Vec<u8>, String> {
     let picture = self.draw(board, 1.)?;
     // What is see-through lies on black.
     let rgb: Vec<u8> = picture
@@ -107,6 +112,8 @@ impl Renderer {
       })
       .collect();
     let image = image::RgbImage::from_raw(picture.width, picture.height, rgb).ok_or("The picture could not be made.")?;
-    image.save_with_format(file, image::ImageFormat::Png).map_err(|error| error.to_string())
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    image.write_to(&mut bytes, image::ImageFormat::Png).map_err(|error| error.to_string())?;
+    Ok(bytes.into_inner())
   }
 }

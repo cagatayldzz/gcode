@@ -58,10 +58,11 @@ function valueOf({ result, exceptionDetails }) {
   return result.value;
 }
 
-// Runs `pageAct` in the tab's own world and returns what it did. The world goes away with its document, so it is made again.
-export async function act(tabId, request) {
+// Runs a self-contained function in the extension's own world of the tab. The world goes away with its document, so it is made
+// again.
+export async function inWorld(tabId, work, request) {
   await attach(tabId);
-  const expression = `(${pageAct})(${JSON.stringify(request)})`;
+  const expression = `(${work})(${JSON.stringify(request)})`;
   for (let attempt = 0; ; attempt += 1) {
     let contextId = attached.get(tabId);
     if (!contextId) {
@@ -71,14 +72,20 @@ export async function act(tabId, request) {
       attached.set(tabId, contextId);
     }
     try {
-      const outcome = valueOf(await send(tabId, "Runtime.evaluate", { expression, contextId, returnByValue: true }));
-      if (outcome.error) throw new Error(outcome.error);
-      return outcome.ok;
+      const outcome = valueOf(await send(tabId, "Runtime.evaluate", { expression, contextId, returnByValue: true, awaitPromise: true }));
+      return outcome;
     } catch (error) {
       if (attempt > 0 || !/context/i.test(String(error.message))) throw error;
       attached.set(tabId, null);
     }
   }
+}
+
+// Runs `pageAct` in the tab and returns what it did.
+export async function act(tabId, request) {
+  const outcome = await inWorld(tabId, pageAct, request);
+  if (outcome.error) throw new Error(outcome.error);
+  return outcome.ok;
 }
 
 // Runs the assistant's script in the page's own world and returns the value of its last expression as text.

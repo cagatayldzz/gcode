@@ -153,18 +153,25 @@ fn branches_merge_into_main() {
   assert!(!branch.exists());
 }
 
-/// Several boards and pictures are saved into a folder without overwriting what is there or leaving it.
+/// Several boards and pictures are saved into one archive, under names that neither collide nor leave its folder.
 #[test]
-fn several_things_are_saved_without_overwriting() {
+fn several_things_are_saved_into_one_archive() {
   let folder = tempfile::tempdir().expect("a folder");
   let mut document = sample();
   let assets = std::sync::Arc::make_mut(&mut document.assets);
   assets.insert("../dot.png".into(), "data:image/png;base64,aGVsbG8=".into());
-  std::fs::write(folder.path().join("app-b.png"), "kept").expect("a file");
+  assets.insert("app-B.png".into(), "data:image/png;base64,aGVsbG8=".into());
   let renderer = Renderer::new(&folder.path().join("app.design"), &document.assets);
-  let saved = export::save_all(&renderer, &document.assets, "app", document.boards(), &["../dot.png".to_string()], folder.path());
-  assert_eq!(saved, Ok(2));
-  assert_eq!(std::fs::read_to_string(folder.path().join("app-b.png")).expect("the file"), "kept");
-  assert!(folder.path().join("app-b-2.png").is_file());
-  assert_eq!(std::fs::read(folder.path().join("-dot.png")).expect("the picture"), b"hello");
+  let to = folder.path().join("app.zip");
+  let images = ["../dot.png".to_string(), "app-B.png".to_string()];
+  assert_eq!(export::save_zip(&renderer, &document.assets, "app", document.boards(), &images, &to), Ok(3));
+
+  let mut archive = zip::ZipArchive::new(std::fs::File::open(&to).expect("the file")).expect("an archive");
+  let mut names: Vec<String> = archive.file_names().map(|name| name.expect("a name").into_owned()).collect();
+  names.sort();
+  assert_eq!(names, ["-dot.png", "app-B-2.png", "app-b.png"]);
+  let mut picture = Vec::new();
+  std::io::Read::read_to_end(&mut archive.by_name("-dot.png").expect("the picture"), &mut picture).expect("its bytes");
+  assert_eq!(picture, b"hello");
+  assert!(!folder.path().join("app.zip.partial").exists());
 }

@@ -1,7 +1,7 @@
 // The part that runs inside a page, in a world of its own that the page's scripts cannot reach. The background worker sends this
 // function's source through the debugger, so it must not use anything outside its own body.
 
-// Does one thing to the page and returns `{ ok }` or `{ error }`. Elements found by a snapshot are kept under their number until
+// Does one thing to the page and resolves to `{ ok }` or `{ error }`. Elements found by a snapshot are kept under their number until
 // the next snapshot, so that a later call can act on them.
 export function pageAct(request) {
   const interactive = 'a[href],button,input,textarea,select,summary,[contenteditable=""],[contenteditable="true"],[onclick],' +
@@ -56,25 +56,72 @@ export function pageAct(request) {
     return found;
   };
 
-  // Where to click an element, in the coordinates of the tab. The click itself is sent by the debugger, as a user's would be.
-  const point = () => {
-    const target = element();
-    if (target.disabled) throw new Error("The element is disabled.");
-    target.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
-    const at = target.getClientRects()[0];
-    if (!at) throw new Error("The element is not on screen.");
-    let x = at.x + at.width / 2;
-    let y = at.y + at.height / 2;
-    // Whatever lies on top at that point receives the click, so the assistant is told when it is not the element.
-    const hit = target.getRootNode().elementFromPoint(x, y);
-    const covered = hit && !target.contains(hit) && !hit.contains(target) && hit.closest("label")?.control !== target;
-    // Coordinates inside a frame are relative to it, so the frames around it are added.
+  // Where a rectangle of an element's document lies in the tab: coordinates inside a frame are relative to it, so the frames
+  // around it are added.
+  const inTab = (target, rect) => {
+    let { x, y } = rect;
     for (let frame = target.ownerDocument.defaultView.frameElement; frame; frame = frame.ownerDocument.defaultView.frameElement) {
       const around = frame.getBoundingClientRect();
       x += around.x + frame.clientLeft;
       y += around.y + frame.clientTop;
     }
-    return { x, y, name: nameOf(target), covered: covered ? nameOf(hit) || hit.tagName.toLowerCase() : "" };
+    return { x, y, width: rect.width, height: rect.height };
+  };
+
+  // Scrolls so that the user can follow: smoothly, waiting until `position` stops changing, and then instantly to the same place,
+  // which makes sure of it where Chrome draws no frames. A hidden page is scrolled at once, as nothing moves there.
+  const glide = async (scrollTo, position) => {
+    if (document.visibilityState === "visible") {
+      scrollTo("smooth");
+      let last = position();
+      let still = 0;
+      for (let waited = 0; waited < 1500 && still < 3; waited += 50) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        const now = position();
+        still = now === last ? still + 1 : 0;
+        last = now;
+      }
+    }
+    scrollTo("instant");
+  };
+
+  // Brings an element to the middle of the view.
+  const center = (target) => glide(
+    (behavior) => target.scrollIntoView({ block: "center", inline: "nearest", behavior }),
+    () => {
+      const { x, y } = inTab(target, target.getBoundingClientRect());
+      return `${x},${y}`;
+    },
+  );
+
+  // Brings an element into view and says where it is, for the cursor shown to the user.
+  const where = async () => {
+    const target = element();
+    await center(target);
+    const box = inTab(target, target.getBoundingClientRect());
+    return { box, x: box.x + box.width / 2, y: box.y + box.height / 2, name: nameOf(target), secret: target.type === "password" };
+  };
+
+  // Where to click an element, in the coordinates of the tab. The click itself is sent by the debugger, as a user's would be.
+  const point = async () => {
+    const target = element();
+    if (target.disabled) throw new Error("The element is disabled.");
+    await center(target);
+    const at = target.getClientRects()[0];
+    if (!at) throw new Error("The element is not on screen.");
+    const x = at.x + at.width / 2;
+    const y = at.y + at.height / 2;
+    // Whatever lies on top at that point receives the click, so the assistant is told when it is not the element.
+    const hit = target.getRootNode().elementFromPoint(x, y);
+    const covered = hit && !target.contains(hit) && !hit.contains(target) && hit.closest("label")?.control !== target;
+    const box = inTab(target, at);
+    return {
+      x: box.x + box.width / 2,
+      y: box.y + box.height / 2,
+      box,
+      name: nameOf(target),
+      covered: covered ? nameOf(hit) || hit.tagName.toLowerCase() : "",
+    };
   };
 
   // Readies a field for typing: what can take inserted text is focused with its content selected, so that the text the debugger
@@ -106,15 +153,26 @@ export function pageAct(request) {
     return { done: true };
   };
 
-  const scroll = () => {
+  const scroll = async () => {
     if (request.ref) {
-      element().scrollIntoView({ block: "center", behavior: "instant" });
+      await center(element());
       return "Scrolled to the element.";
     }
     const page = window.innerHeight * 0.8;
-    const to = { top: -1e9, bottom: 1e9, up: -page, down: page }[request.direction || "down"];
-    window.scrollBy({ top: to, behavior: "instant" });
+    const by = { top: -1e9, bottom: 1e9, up: -page, down: page }[request.direction || "down"];
+    const end = document.documentElement.scrollHeight - window.innerHeight;
+    const top = Math.max(0, Math.min(end, window.scrollY + by));
+    await glide((behavior) => window.scrollTo({ top, behavior }), () => window.scrollY);
     return `Scrolled; ${Math.round(window.scrollY)} of ${document.documentElement.scrollHeight} pixels.`;
+  };
+
+  // Where the elements of the last snapshot lie on screen, to show the user what the assistant was told about, and how much was
+  // left out of it.
+  const marks = () => {
+    const found = globalThis.agentElements || [];
+    const boxes = found.map((one) => inTab(one, one.getBoundingClientRect()))
+      .filter((box) => box.y + box.height > 0 && box.y < innerHeight && box.x + box.width > 0 && box.x < innerWidth);
+    return { boxes: boxes.slice(0, 150), count: found.length };
   };
 
   // A part of a long text, saying where the rest starts.
@@ -128,6 +186,8 @@ export function pageAct(request) {
   const actions = {
     snapshot,
     point,
+    where,
+    marks,
     focus,
     scroll,
     // Focuses the element a key is meant for.
@@ -142,9 +202,8 @@ export function pageAct(request) {
     },
     contains: () => (document.body?.innerText || "").includes(request.text),
   };
-  try {
-    return { ok: actions[request.action]() };
-  } catch (error) {
-    return { error: String(error.message || error) };
-  }
+  return new Promise((resolve) => resolve(actions[request.action]())).then(
+    (ok) => ({ ok }),
+    (error) => ({ error: String(error.message || error) }),
+  );
 }

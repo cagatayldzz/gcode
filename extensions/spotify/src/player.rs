@@ -286,6 +286,16 @@ impl Spotify {
     (track.position_ms + passed).min(track.duration_ms)
   }
 
+  /// What plays now, for a paired phone; `None` while nothing was played in this window.
+  pub fn now_playing(&self) -> Option<(bool, String, String)> {
+    self.track.as_ref().map(|(track, _)| (track.playing, track.title.clone(), track.artist.clone()))
+  }
+
+  /// Presses `toggle`, `next` or `previous` for a paired phone.
+  pub fn press(&mut self, button: &'static str) {
+    self.control(button);
+  }
+
   /// Sends a button of the page to the player page.
   pub(crate) fn control(&mut self, action: &str) {
     self.script(&format!("window.control('{action}')"));

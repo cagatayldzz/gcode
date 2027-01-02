@@ -14,5 +14,18 @@ async function send(action, extra = {}) {
   statusLine.textContent = state.connected ? `Connected. ${chrome.runtime.getManifest().short_name} tabs: ${state.count}` : `Not connected: ${state.failure}`;
 }
 
+// The activity panel stays open beside the page, unlike this popup. The window is asked for ahead, as Chrome opens the panel only
+// before the first wait of a click.
+let windowId;
+chrome.windows.getCurrent().then((current) => (windowId = current.id));
+document.getElementById("activity").addEventListener("click", async () => {
+  try {
+    await chrome.sidePanel.open({ windowId });
+    window.close();
+  } catch (error) {
+    statusLine.textContent = String(error.message || error);
+  }
+});
+
 nameField.addEventListener("change", () => send("rename", { name: nameField.value }));
 send("state");

@@ -14,7 +14,7 @@ pub use assets::Assets;
 /// Copies of a design that are changed beside it and merged back.
 pub mod branches;
 
-/// Saving several boards and pictures into a folder.
+/// Saving several boards and pictures into one zip file.
 pub mod export;
 
 /// Drawing a board into pixels.

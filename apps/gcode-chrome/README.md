@@ -40,6 +40,16 @@ Chrome you started yourself shows it unless it was given the same switch. To tak
 The tools are `open`, `tabs`, `snapshot`, `read`, `links`, `click`, `type`, `press`, `scroll`, `history`, `wait`, `evaluate` and
 `screenshot`.
 
+## Follow what it does
+
+The assistant has a cursor of its own on the pages it works with: it moves to what is clicked or typed into, marks the element and
+says what it is doing. Pages scroll smoothly while they are visible, what a snapshot reported is outlined for a moment, and a
+call that failed says so in red. It is hidden from the assistant's screenshots. **Show activity** on the extension's button opens a side
+panel with every call as it happens, its page, how long it took and why it failed. Click an entry, or **Show its tab**, to bring
+that tab to the front; with **Follow** on, that happens whenever the assistant moves to another tab. Red entries failed and
+yellow ones need a look (a click that landed on something on top, a dismissed dialog, a page only partly read); **Problems only**
+leaves just those. The log is kept until Chrome is closed.
+
 After updating the extension's files, press its reload button on `chrome://extensions`, and use a build of the app that is at least
 as new.
 
@@ -67,4 +77,7 @@ reach the host's socket while Chrome is open.
 | `tabs.js` | the tab groups that say which tabs are the assistant's |
 | `debug.js` | the debugger connection, dialogs and scripts |
 | `page.js` | the part that runs inside a page |
+| `overlay.js` | the cursor shown over a page |
+| `log.js` | what was done, kept for the session |
+| `panel.*` | the activity panel |
 | `keys.js` | key names to debugger events |

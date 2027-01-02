@@ -11,7 +11,8 @@ body {
   margin: 12px;
 }
 
-input {
+input,
+button {
   font: inherit;
   padding: 6px 8px;
 }

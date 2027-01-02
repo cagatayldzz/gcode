@@ -588,11 +588,17 @@ impl DesignView {
 
   /// Saves the selected board, or the board of the selected node, as a picture where the user says.
   fn export(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    let Some(document) = &self.document else { return };
+    let chosen = self.selection.as_ref().and_then(|target| document.board(&target.board));
+    let Some(board) = chosen.or_else(|| document.boards().iter().find(|board| board["page"] == self.page.as_str())).cloned() else { return };
+    self.export_board(board, window, cx);
+  }
+
+  /// Saves one board as a picture where the user says.
+  fn export_board(&mut self, board: Value, window: &mut Window, cx: &mut Context<Self>) {
     let (Some(document), Some(file)) = (&self.document, &self.file) else { return };
     let (renderer, assets) = (self.renderer_for(&document.assets), document.assets.clone());
     let design = file.clone();
-    let chosen = self.selection.as_ref().and_then(|target| document.board(&target.board));
-    let Some(board) = chosen.or_else(|| document.boards().iter().find(|board| board["page"] == self.page.as_str())).cloned() else { return };
     let name = format!("{}-{}.png", file.file_stem().and_then(|stem| stem.to_str()).unwrap_or("design"), board["id"].as_str().unwrap_or("board"));
     let downloads = self.downloads();
     let picked = cx.prompt_for_new_path(&downloads, Some(&name));

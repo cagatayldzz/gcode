@@ -1,0 +1,101 @@
+:root {
+  color-scheme: light dark;
+  font: 13px system-ui, sans-serif;
+}
+
+body {
+  margin: 0;
+}
+
+header {
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  background: Canvas;
+  border-bottom: 1px solid #8884;
+}
+
+button {
+  font: inherit;
+}
+
+#empty {
+  margin: 12px;
+  opacity: 0.6;
+}
+
+ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+li {
+  display: grid;
+  grid-template-columns: 8px 1fr auto;
+  column-gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid #8882;
+  cursor: pointer;
+}
+
+li:hover {
+  background: #8881;
+}
+
+.dot {
+  width: 8px;
+  height: 8px;
+  margin-top: 4px;
+  border-radius: 50%;
+  background: #22c55e;
+}
+
+.running .dot {
+  background: #f97316;
+  animation: pulse 1s infinite alternate;
+}
+
+.warn .dot {
+  background: #eab308;
+}
+
+.error .dot {
+  background: #ef4444;
+}
+
+@keyframes pulse {
+  to {
+    opacity: 0.3;
+  }
+}
+
+.text,
+.detail,
+.page {
+  overflow-wrap: anywhere;
+}
+
+.time {
+  font-size: 11px;
+  opacity: 0.6;
+  white-space: nowrap;
+}
+
+.detail,
+.page {
+  grid-column: 2 / -1;
+  font-size: 11px;
+  opacity: 0.7;
+  white-space: pre-wrap;
+}
+
+.error .detail {
+  color: #ef4444;
+  opacity: 1;
+}

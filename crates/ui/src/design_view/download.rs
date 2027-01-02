@@ -1,13 +1,16 @@
-//! Choosing several boards and pictures of the design and saving them into one folder.
+//! Choosing several boards and pictures of the design and saving them into one zip file.
 
 use super::*;
 use crate::components::CenteredModal as _;
+use gpui_kit::component::h_flex;
 use gpui_kit::component::{
   button::{Button, ButtonVariants as _},
   checkbox::Checkbox,
   dialog::DialogFooter,
   label::Label,
   scroll::ScrollableElement as _,
+  spinner::Spinner,
+  Sizable as _,
 };
 use std::collections::BTreeSet;
 
@@ -162,7 +165,8 @@ impl DesignView {
     });
   }
 
-  /// Asks for a folder and saves the picked boards and pictures into it, off the interface thread.
+  /// Saves the picked boards and pictures where the user says: several go into one zip file, made off the interface
+  /// thread behind a dialog that says so, and a single one is saved as it is.
   pub(super) fn save_picks(&mut self, picks: Vec<Pick>, window: &mut Window, cx: &mut Context<Self>) {
     let (Some(document), Some(file)) = (&self.document, &self.file) else { return };
     let (renderer, assets) = (self.renderer_for(&document.assets), document.assets.clone());
@@ -175,26 +179,45 @@ impl DesignView {
         Pick::Image(name) => images.push(name),
       }
     }
-    if boards.is_empty() && images.is_empty() {
-      return;
+    // An archive of one file would only be something more to unpack.
+    match (boards.as_slice(), images.as_slice()) {
+      ([], []) => return,
+      ([board], []) => {
+        let board = board.clone();
+        return self.export_board(board, window, cx);
+      }
+      ([], [name]) => return self.save_image(name.clone(), window, cx),
+      _ => {}
     }
-    let picked =
-      cx.prompt_for_paths(PathPromptOptions { files: false, directories: true, multiple: false, prompt: Some(tr("designDownload").into()) });
-    cx.spawn_in(window, async move |this, cx| {
-      let Ok(Ok(Some(folders))) = picked.await else { return };
-      let Some(folder) = folders.into_iter().next() else { return };
-      let shown = folder.display().to_string();
+    let stem = design.file_stem().and_then(|stem| stem.to_str()).unwrap_or("design").to_string();
+    let picked = cx.prompt_for_new_path(&self.downloads(), Some(&format!("{stem}.zip")));
+    cx.spawn_in(window, async move |_, cx| {
+      let Ok(Ok(Some(to))) = picked.await else { return };
+      let shown = to.display().to_string();
+      // The dialog cannot be dismissed: it is closed below, once the file is there or could not be made.
+      let opened = cx.update(|window, cx| {
+        window.open_dialog(cx, |dialog, _, _| {
+          let preparing = h_flex().gap_2().items_center().justify_center().child(Spinner::new().small()).child(Label::new(tr("processPreparing")));
+          dialog.centered_modal().close_button(false).overlay_closable(false).keyboard(false).p_5().child(preparing)
+        });
+      });
+      if opened.is_err() {
+        return;
+      }
       let done = cx
         .background_executor()
         .spawn(async move {
           let renderer = renderer.unwrap_or_else(|| Arc::new(Renderer::new(&design, &assets)));
-          let stem = design.file_stem().and_then(|stem| stem.to_str()).unwrap_or("design");
-          ws_design::export::save_all(&renderer, &assets, stem, &boards, &images, &folder)
+          ws_design::export::save_zip(&renderer, &assets, &stem, &boards, &images, &to)
         })
         .await;
-      let _ = this.update_in(cx, |_, window, cx| match done {
-        Ok(count) => window.push_notification(Notification::info(trf("designSavedPictures", &[&count, &shown])), cx),
-        Err(error) => window.push_notification(crate::failure(error), cx),
+      // Through the window, not the view, so that the dialog is closed even if the view is gone by now.
+      let _ = cx.update(|window, cx| {
+        window.close_dialog(cx);
+        match done {
+          Ok(count) => window.push_notification(Notification::info(trf("designSavedPictures", &[&count, &shown])), cx),
+          Err(error) => window.push_notification(crate::failure(error), cx),
+        }
       });
     })
     .detach();
