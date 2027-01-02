@@ -75,6 +75,22 @@ use ws_conversation::{
   Process, Protocol, References, Request, Start, StreamJsonProtocol, SubmissionState, PLAN_TOOL, QUESTION_TOOL,
 };
 
+/// Marks extra context beside a message or its composer, with the same detail for hover and assistive technology.
+fn context_indicator(id: impl Into<ElementId>, detail: String, cx: &App) -> impl IntoElement {
+  let detail = SharedString::from(detail);
+  h_flex()
+    .id(id)
+    .test_support()
+    .role(gpui_kit::accesskit::Role::Label)
+    .aria_label(detail.clone())
+    .size_6()
+    .flex_none()
+    .justify_center()
+    .items_center()
+    .child(Icon::empty().path("icons/layers.svg").size_3p5().text_color(cx.theme().muted_foreground))
+    .tooltip(move |window, cx| Tooltip::new(detail.clone()).max_w(rems(24.)).build(window, cx))
+}
+
 /// A message that waits for the conversations it names to be read.
 struct Preparing {
   message: String,

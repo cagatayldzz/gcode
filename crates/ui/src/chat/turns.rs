@@ -49,8 +49,8 @@ fn read_only_menu(menu: Menu, copy: PopupMenuItem, select_all: PopupMenuItem) ->
     .item(select_all)
 }
 
-/// What the app added to the message above, by where it came from, with an estimate of its tokens.
-fn added_line(at: usize, added: &Added, cx: &App) -> AnyElement {
+/// The indicator for what the app added to a sent message, with token estimates in its tooltip.
+fn added_indicator(when: u64, added: &Added, cx: &App) -> impl IntoElement {
   let sized = |key: &'static str, characters: usize| trf(key, &[&estimated_tokens(characters)]);
   let mut parts = Vec::new();
   if added.history > 0 {
@@ -68,15 +68,7 @@ fn added_line(at: usize, added: &Added, cx: &App) -> AnyElement {
   if added.left_out > 0 {
     parts.push(trf("turnsAddedLeftOut", &[&added.left_out]));
   }
-  h_flex()
-    .id(SharedString::from(format!("chat-added-{at}")))
-    .test_support()
-    .w_full()
-    .justify_end()
-    .text_xs()
-    .text_color(cx.theme().muted_foreground)
-    .child(div().min_w_0().child(SharedString::from(trf("turnsAdded", &[&parts.join(" · ")]))))
-    .into_any_element()
+  context_indicator(SharedString::from(format!("chat-added-{when}")), trf("turnsAdded", &[&parts.join(" · ")]), cx)
 }
 
 /// Something that happened to the conversation, such as a move to another project: a quiet line across the transcript with what
@@ -236,11 +228,7 @@ impl Chat {
     let working = last && self.conversation.working;
     match part {
       Part::Asked => match items.first()? {
-        Item::User { text, at } => {
-          let asked = self.render_asked(start, text, *at, cx);
-          let added = self.conversation.additions.get(at).map(|added| added_line(start, added, cx));
-          Some(v_flex().w_full().gap_1().child(asked).children(added).into_any_element())
-        }
+        Item::User { text, at } => Some(self.render_asked(start, text, *at, cx)),
         _ => None,
       },
       Part::Work { folds } => {
@@ -395,34 +383,43 @@ impl Chat {
         .tooltip(tr("turnsRestoreFiles"))
         .on_click(cx.listener(move |_, _, _, cx| cx.emit(ChatEvent::Restore(at))))
     });
-    // While the message is being changed, the box for that stands in its place.
+    let added = self.conversation.additions.get(&when).map(|added| added_indicator(when, added, cx));
+    // While the editor replaces the message and its actions, keep its original context available alongside it.
     if let Some(editor) = self.render_edit(at, cx) {
-      return editor;
+      return v_flex().w_full().items_end().gap_1().child(editor).children(added).into_any_element();
     }
     let group = SharedString::from(format!("chat-message-{at}"));
     v_flex()
       .id(group.clone())
       .group(group.clone())
+      .w_full()
       .items_end()
       .gap_1()
       // Pictures and videos are a block of their own above the text bubble, so that many of them sit side by side.
       .children(gallery)
       .when(!tiles.is_empty(), |column| column.child(h_flex().gap_2().flex_wrap().justify_end().children(tiles)))
       .when(!words.is_empty(), |column| column.child(self.render_words(at, &words, &attached, cx)))
-      // Out of sight until the message is pointed at. They keep their room, so that nothing moves when they show.
+      // Keep the context indicator visible so it can be discovered without revealing the message actions first.
       .child(
         h_flex()
           .gap_0p5()
           .items_center()
           .text_color(muted)
-          .opacity(0.)
-          .group_hover(group, |row| row.opacity(1.))
-          .child(div().pr_1().child(said(format!("chat-said-{at}"), when, cx)))
-          .child(self.copy_button(format!("chat-copy-{at}"), move |chat| chat.sent_message(at), cx))
-          .child(edit)
-          .child(reply)
-          .children(restore)
-          .children(undo),
+          // The message actions keep their room while hidden so that nothing moves on hover.
+          .child(
+            h_flex()
+              .gap_0p5()
+              .items_center()
+              .opacity(0.)
+              .group_hover(group, |row| row.opacity(1.))
+              .child(div().pr_1().child(said(format!("chat-said-{at}"), when, cx)))
+              .child(self.copy_button(format!("chat-copy-{at}"), move |chat| chat.sent_message(at), cx))
+              .child(edit)
+              .child(reply)
+              .children(restore)
+              .children(undo),
+          )
+          .children(added),
       )
       .into_any_element()
   }

@@ -141,8 +141,8 @@ impl Chat {
     }));
   }
 
-  /// The line over the box that says what the next message carries besides the user's words; nothing when it carries nothing.
-  pub(super) fn render_preview(&self, cx: &App) -> Option<AnyElement> {
+  /// The indicator for what the next message carries besides the user's words, shown only when there is extra context.
+  pub(super) fn render_preview(&self, cx: &App) -> Option<impl IntoElement> {
     let pending = self.pending;
     let parts = [
       ("turnsAddedHistory", pending.history),
@@ -151,18 +151,10 @@ impl Chat {
       ("spendingThreads", self.referenced),
     ];
     let said: Vec<String> = parts.into_iter().filter(|(_, size)| *size > 0).map(|(key, size)| trf(key, &[&estimated_tokens(size)])).collect();
-    (!said.is_empty()).then(|| {
-      div()
-        .id("chat-adds")
-        .test_support()
-        .text_xs()
-        .text_color(cx.theme().muted_foreground)
-        .child(trf("spendingNextAdds", &[&said.join(" · ")]))
-        .into_any_element()
-    })
+    (!said.is_empty()).then(|| context_indicator("chat-adds", trf("spendingNextAdds", &[&said.join(" · ")]), cx))
   }
 
-  /// The button under the box with what the conversation used, which opens it turn by turn.
+  /// The button under the box shows total token use on hover and opens the turn-by-turn breakdown on click.
   pub(super) fn render_spent(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
     if self.conversation.spent.is_empty() {
       return None;
@@ -171,7 +163,12 @@ impl Chat {
     // A turn that reported nothing makes the sum a lower bound.
     let label = if thread.unknown { "spendingAtLeast" } else { "spendingTokens" };
     let chat = cx.entity();
-    let trigger = Button::new("chat-spent").ghost().xsmall().label(trf(label, &[&short(thread.tokens)])).tooltip(tr("spendingTitle"));
+    let trigger = Button::new("chat-spent")
+      .ghost()
+      .xsmall()
+      .icon(Icon::empty().path("icons/chart-no-axes-column.svg").text_color(cx.theme().muted_foreground))
+      .accessibility_label(tr("spendingTitle"))
+      .tooltip(trf(label, &[&short(thread.tokens)]));
     Some(
       Popover::new("chat-spent-popover")
         .anchor(Anchor::BottomRight)
