@@ -1,7 +1,7 @@
 # Mobile access
 
-The mobile app (`apps/gcode-ios`, iOS 17 or later) follows and continues the conversations of the desktop app: it lists them by what
-they ask of the user, shows a transcript as it is written, sends messages, answers permission requests, questions and plans, stops a
+The mobile app (`apps/gcode-ios`, iOS 17 or later) follows and continues the conversations of the desktop app: it lists them as the
+desktop's thread list does (pinned, recent, working, then finished by day), shows a transcript as it is written, sends messages, answers permission requests, questions and plans, stops a
 turn and starts a conversation in a listed project. The assistants, the files and the credentials stay on the computer.
 
 ## Moving around

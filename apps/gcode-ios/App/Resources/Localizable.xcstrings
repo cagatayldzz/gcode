@@ -825,6 +825,26 @@
         }
       }
     },
+    "%lldh" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld sa"
+          }
+        }
+      }
+    },
+    "%lldm" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld dk"
+          }
+        }
+      }
+    },
     "+%lld" : {
       "localizations" : {
         "tr" : {
@@ -3694,6 +3714,16 @@
         }
       }
     },
+    "Discarded" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Atıldı"
+          }
+        }
+      }
+    },
     "Disconnect" : {
       "localizations" : {
         "tr" : {
@@ -5340,6 +5370,16 @@
         }
       }
     },
+    "Last 7 days" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Son 7 gün"
+          }
+        }
+      }
+    },
     "Last attempt failed" : {
       "localizations" : {
         "tr" : {
@@ -6375,6 +6415,16 @@
         }
       }
     },
+    "No Project" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Projesiz"
+          }
+        }
+      }
+    },
     "No actions. Add them to the project on your computer." : {
       "localizations" : {
         "tr" : {
@@ -7327,6 +7377,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Öneriler"
+          }
+        }
+      }
+    },
+    "Older" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Daha eski"
           }
         }
       }
@@ -12286,6 +12346,16 @@
         }
       }
     },
+    "Today" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bugün"
+          }
+        }
+      }
+    },
     "Toggle breakpoint on this line" : {
       "localizations" : {
         "tr" : {
@@ -12632,6 +12702,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bilinmiyor"
+          }
+        }
+      }
+    },
+    "Unmerged" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Birleştirilmedi"
           }
         }
       }
@@ -13341,6 +13421,16 @@
         }
       }
     },
+    "Yesterday" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dün"
+          }
+        }
+      }
+    },
     "Your changes could not be kept on this phone: %@" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -13782,6 +13872,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "planlanmadı"
+          }
+        }
+      }
+    },
+    "now" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "şimdi"
           }
         }
       }

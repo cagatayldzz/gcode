@@ -1,7 +1,7 @@
 import RemoteCore
 import SwiftUI
 
-/// The conversations, grouped by what they ask of the user.
+/// The conversations, grouped as the thread list of the computer groups them.
 struct ThreadListView: View {
   @Environment(AppModel.self) private var model
   @Environment(Session.self) private var session
@@ -23,12 +23,16 @@ struct ThreadListView: View {
         if !session.supports(.start) {
           UnsupportedNote(String(localized: "start conversations"))
         }
-        ForEach(groups, id: \.title) { group in
-          Section(group.title) {
+        ForEach(groups, id: \.group) { group in
+          Section {
             ForEach(group.threads) { thread in
               NavigationLink(value: thread.id) { ThreadRow(thread: thread) }
                 .modifier(OrganizeRow(thread: thread))
+                // The room around the rows parts them, as on the computer.
+                .listRowSeparator(.hidden)
             }
+          } header: {
+            ThreadGroupHeading(group: group.group)
           }
         }
         FoundSection(found: found, listed: groups.flatMap(\.threads))
@@ -38,6 +42,7 @@ struct ThreadListView: View {
           Text("Still older conversations are on your computer.").font(.footnote).foregroundStyle(.secondary)
         }
       }
+      .listStyle(.plain)
       .overlay {
         if session.overview == nil && session.problem == nil {
           ProgressView("Connecting…")
@@ -95,95 +100,192 @@ struct ThreadListView: View {
     .onChange(of: model.route) { (settings, projects, archive, tasks) = (false, false, false, false) }
   }
 
-  private var groups: [(title: String, threads: [ThreadSummary])] {
-    let all = session.threads.filter {
-      query.isEmpty || $0.title.localizedCaseInsensitiveContains(query) || $0.project.localizedCaseInsensitiveContains(query)
-    }
-    let pinned = all.filter { $0.pinned && !$0.status.needsUser }
-    let rest = all.filter { !$0.pinned || $0.status.needsUser }
-    return [
-      (String(localized: "Waiting for you"), rest.filter { $0.status == .approval }),
-      (String(localized: "Review"), rest.filter { $0.status == .changed || $0.status == .pullRequest }),
-      (String(localized: "Pinned"), pinned),
-      (String(localized: "Working"), rest.filter { $0.status == .working }),
-      (String(localized: "Open"), rest.filter { $0.status == .open || $0.status == .draft }),
-      (String(localized: "Done"), rest.filter { $0.status == .done }),
-    ].filter { !$0.threads.isEmpty }
+  private var groups: [(group: ThreadGroup, threads: [ThreadSummary])] {
+    threadGroups(
+      session.threads.filter {
+        query.isEmpty || $0.title.localizedCaseInsensitiveContains(query) || $0.project.localizedCaseInsensitiveContains(query)
+      })
   }
 }
 
-/// One conversation in the list.
-struct ThreadRow: View {
-  let thread: ThreadSummary
-  @ScaledMetric private var dot = 8.0
+/// The plain label over a line that heads a group.
+private struct ThreadGroupHeading: View {
+  let group: ThreadGroup
 
-  /// What the conversation asks of the user, said in a word beside it.
-  private var asks: (String, Color)? {
-    switch thread.status {
-    case .approval: (String(localized: "Needs answer"), .orange)
-    case .changed: (String(localized: "Review"), .orange)
-    case .pullRequest: (String(localized: "Pull request"), .purple)
-    case .draft, .working, .done, .open: nil
+  private var title: String {
+    switch group {
+    case .pinned: String(localized: "Pinned")
+    case .recent: String(localized: "Recent")
+    case .working: String(localized: "Working")
+    case .today: String(localized: "Today")
+    case .yesterday: String(localized: "Yesterday")
+    case .lastWeek: String(localized: "Last 7 days")
+    case .older: String(localized: "Older")
     }
   }
 
   var body: some View {
-    HStack(alignment: .top, spacing: 10) {
-      StatusIcon(status: thread.status)
-        .padding(.top, 2)
-      VStack(alignment: .leading, spacing: 4) {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-          Text(thread.title.isEmpty ? String(localized: "New conversation") : thread.title)
-            .font(.subheadline.weight(thread.unseen ? .semibold : .regular))
-            .lineLimit(2)
-          Spacer(minLength: 0)
-          Text(Date(timeIntervalSince1970: TimeInterval(thread.updated)), format: .relative(presentation: .numeric, unitsStyle: .narrow))
-            .font(.caption2)
-            .foregroundStyle(.secondary)
+    VStack(alignment: .leading, spacing: 6) {
+      Text(title).font(.footnote.weight(.semibold)).foregroundStyle(.secondary).textCase(nil)
+      Divider()
+    }
+  }
+}
+
+/// One conversation in the list, on three lines as on the computer: the mark of its status and its project with the last
+/// update, then its title, then its project's letter with its changed lines, pull request and the word that asks for attention.
+struct ThreadRow: View {
+  let thread: ThreadSummary
+  @ScaledMetric private var dot = 7.0
+  @ScaledMetric private var letterBox = 20.0
+
+  /// Whether the last answer ended and was not looked at yet.
+  private var unread: Bool { thread.unseen && thread.status != .working && thread.status != .approval }
+
+  /// The word at the end of the third line, in the order the computer decides it.
+  private var corner: (String, Color)? {
+    if thread.status == .draft { return (String(localized: "Draft"), .secondary) }
+    if thread.discarded == true { return (String(localized: "Discarded"), .secondary) }
+    if thread.unmerged == true { return (String(localized: "Unmerged"), .orange) }
+    switch thread.status {
+    case .approval: return (String(localized: "Waiting"), .orange)
+    case .changed: return (String(localized: "Review"), .primary)
+    case .pullRequest: return (String(localized: "Review"), .purple)
+    case .draft, .working, .done, .open: break
+    }
+    if unread { return (String(localized: "Unread"), .blue) }
+    if thread.merged == true { return (String(localized: "Merged"), .secondary) }
+    return nil
+  }
+
+  private var project: String { thread.project.isEmpty ? String(localized: "No Project") : thread.project }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 6) {
+      HStack(spacing: 8) {
+        StatusIcon(status: thread.status)
+        Text(project).lineLimit(1)
+        Spacer(minLength: 0)
+        if thread.pinned {
+          Image(systemName: "pin").accessibilityLabel("Pinned")
         }
-        HStack(spacing: 6) {
-          if let (words, color) = asks {
-            Text(words)
-              .font(.caption2.weight(.semibold))
-              .foregroundStyle(color)
-              .padding(.horizontal, 6)
-              .padding(.vertical, 2)
-              .background(color.opacity(0.14), in: Capsule())
+        Text(age)
+        if unread {
+          Circle().fill(.blue).frame(width: dot, height: dot).accessibilityHidden(true)
+        }
+      }
+      .font(.caption)
+      .foregroundStyle(.secondary)
+      Text(thread.title.isEmpty ? String(localized: "New conversation") : thread.title)
+        .font(.subheadline.weight(.semibold))
+        .lineLimit(1)
+      HStack(spacing: 8) {
+        letter
+        Spacer(minLength: 0)
+        if let added = thread.added, let removed = thread.removed {
+          HStack(spacing: 4) {
+            Text(verbatim: "+\(added)").foregroundStyle(.green)
+            Text(verbatim: "-\(removed)").foregroundStyle(.red)
           }
-          Text(thread.project)
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            .lineLimit(1)
-          Spacer(minLength: 0)
-          if thread.unseen {
-            Circle().fill(.tint).frame(width: dot, height: dot).accessibilityLabel("Unread")
+          .monospacedDigit()
+        }
+        if let number = thread.pullRequest {
+          chip {
+            Image(systemName: thread.merged == true ? "arrow.triangle.merge" : "arrow.triangle.pull")
+            Text(verbatim: "#\(number)")
+          }
+          .foregroundStyle(thread.merged == true ? .purple : .green)
+        }
+        if let (words, color) = corner {
+          chip {
+            Circle().fill(color).frame(width: dot, height: dot)
+            Text(words).foregroundStyle(.secondary)
           }
         }
       }
+      .font(.caption)
     }
-    .padding(.vertical, 2)
+    .padding(.vertical, 4)
+  }
+
+  /// The project told by its first letter, and a conversation without one by a speech bubble.
+  private var letter: some View {
+    Group {
+      if let first = thread.project.first {
+        Text(verbatim: first.uppercased()).font(.caption2.weight(.medium))
+      } else {
+        Image(systemName: "bubble.left").font(.caption2)
+      }
+    }
+    .foregroundStyle(.secondary)
+    .frame(width: letterBox, height: letterBox)
+    .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 5))
+    .accessibilityHidden(true)
+  }
+
+  private func chip(@ViewBuilder _ content: () -> some View) -> some View {
+    HStack(spacing: 4, content: content)
+      .padding(.horizontal, 7)
+      .padding(.vertical, 3)
+      .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 5))
+  }
+
+  /// How long ago it last did anything, as short as the computer says it.
+  private var age: String {
+    let seconds = max(0, Int(Date.now.timeIntervalSince1970) - Int(thread.updated))
+    return switch seconds {
+    case ..<60: String(localized: "now")
+    case ..<3600: String(localized: "\(seconds / 60)m")
+    case ..<86400: String(localized: "\(seconds / 3600)h")
+    default: String(localized: "\(seconds / 86400)d")
+    }
   }
 }
 
-/// The mark of a status.
+/// The mark of a status, with the shapes and colors of the computer.
 struct StatusIcon: View {
   let status: ThreadStatus
   /// Grows with the text beside it.
-  @ScaledMetric private var width = 22.0
+  @ScaledMetric private var width = 16.0
 
   var body: some View {
     switch status {
-    case .working: ProgressView().accessibilityLabel("Working")
-    case .approval: icon("exclamationmark.circle.fill", .orange, String(localized: "Waits for your answer"))
-    case .changed: icon("plusminus.circle.fill", .orange, String(localized: "Changes need approval"))
-    case .pullRequest: icon("arrow.triangle.pull", .purple, String(localized: "Pull request"))
-    case .done: icon("checkmark.circle.fill", .green, String(localized: "Done"))
-    case .draft, .open: icon("bubble.left", .secondary, String(localized: "Open"))
+    case .working: ThinkingDots(width: width).accessibilityLabel("Working")
+    case .approval: icon("exclamationmark.circle", .orange, String(localized: "Waits for your answer"))
+    case .changed: icon("circle.inset.filled", .primary, String(localized: "Changes need approval"))
+    case .pullRequest: icon("circle.inset.filled", .purple, String(localized: "Pull request"))
+    case .done: icon("checkmark.circle", .green, String(localized: "Done"))
+    case .draft: icon("circle.dashed", .secondary, String(localized: "Draft"))
+    case .open: icon("circle", .blue, String(localized: "Open"))
     }
   }
 
   private func icon(_ name: String, _ color: Color, _ label: String) -> some View {
     Image(systemName: name).foregroundStyle(color).frame(width: width).accessibilityLabel(label)
+  }
+}
+
+/// The grid of dots of a busy assistant, which light up one after the other.
+private struct ThinkingDots: View {
+  let width: CGFloat
+  @Environment(\.accessibilityReduceMotion) private var still
+
+  var body: some View {
+    TimelineView(.animation(minimumInterval: 0.12, paused: still)) { context in
+      let step = Int(context.date.timeIntervalSinceReferenceDate / 0.12)
+      Grid(horizontalSpacing: width / 8, verticalSpacing: width / 8) {
+        ForEach(0..<3, id: \.self) { row in
+          GridRow {
+            ForEach(0..<3, id: \.self) { column in
+              // The light runs along the diagonals.
+              Circle().fill(.orange).frame(width: width / 5, height: width / 5)
+                .opacity(still || (row + column) % 5 == step % 5 ? 1 : 0.4)
+            }
+          }
+        }
+      }
+    }
+    .frame(width: width, height: width)
   }
 }
 

@@ -17,6 +17,7 @@
         "waiting": 3,
         "unseen": false,
         "pinned": false,
+        "started": 1700000000,
         "pending": [
           "permission-1",
           "question-1",
@@ -36,6 +37,7 @@
       "waiting": 3,
       "unseen": false,
       "pinned": false,
+      "started": 1700000000,
       "pending": [
         "permission-1",
         "question-1",
@@ -164,6 +166,7 @@
       "waiting": 3,
       "unseen": false,
       "pinned": false,
+      "started": 1700000000,
       "pending": [
         "permission-1",
         "question-1",

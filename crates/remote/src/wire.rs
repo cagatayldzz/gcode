@@ -36,7 +36,7 @@ pub fn status_name(status: Status) -> &'static str {
 
 /// One line of the phone's list. `title` is the conversation's title as it is read.
 pub fn summary(conversation: &Conversation, title: &str, project: &str) -> Value {
-  json!({
+  let mut summary = json!({
     "id": conversation.id,
     "title": title,
     "project": project,
@@ -48,7 +48,24 @@ pub fn summary(conversation: &Conversation, title: &str, project: &str) -> Value
     "pending": conversation.waiting.iter().map(|request| &request.id).collect::<Vec<_>>(),
     "unseen": conversation.unseen,
     "pinned": conversation.pinned,
-  })
+    "started": conversation.started(),
+  });
+  // What became of the work is only said when it holds, as the row of the computer says it: a finished conversation tells
+  // whether its work reached the base, since one status stands for all of these.
+  let done = conversation.board_status() == Status::Done;
+  if let Some(number) = conversation.branch.as_ref().and_then(|branch| branch.pull_request) {
+    summary["pull_request"] = number.into();
+  }
+  if conversation.discarded {
+    summary["discarded"] = true.into();
+  }
+  if done && conversation.unmerged() {
+    summary["unmerged"] = true.into();
+  }
+  if done && (conversation.delivered.is_some() || conversation.branch.as_ref().is_some_and(|branch| branch.merged)) {
+    summary["merged"] = true.into();
+  }
+  summary
 }
 
 /// What a phone reviews of a request and what its answer is held against. A plan is sent whole beside its input.

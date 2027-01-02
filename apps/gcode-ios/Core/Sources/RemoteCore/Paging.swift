@@ -152,9 +152,11 @@ public struct OlderThreads: Equatable, Sendable {
 extension ThreadSummary {
   /// The same line once nothing of it waits.
   var answered: ThreadSummary {
-    ThreadSummary(
-      id: id, title: title, project: project, assistant: assistant, status: status == .approval ? .open : status, updated: updated,
-      waiting: 0, pending: [], unseen: unseen, pinned: pinned)
+    // A copy, so that nothing else the computer told of the line is lost.
+    var line = self
+    if line.status == .approval { line.status = .open }
+    (line.waiting, line.pending) = (0, [])
+    return line
   }
 }
 

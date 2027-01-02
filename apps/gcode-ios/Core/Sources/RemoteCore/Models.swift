@@ -29,16 +29,33 @@ public struct ThreadSummary: Decodable, Hashable, Sendable, Identifiable {
   public let title: String
   public let project: String
   public let assistant: String
-  public let status: ThreadStatus
+  public internal(set) var status: ThreadStatus
   /// Seconds since 1970.
   public let updated: UInt64
-  public let waiting: Int
+  public internal(set) var waiting: Int
   /// The ids of the waiting requests; missing from an older computer.
-  public let pending: [String]?
+  public internal(set) var pending: [String]?
   public let unseen: Bool
   public let pinned: Bool
   /// Set for one that was set aside, which only a search, its branches and its own screen show.
   public var archived: Bool? = nil
+  /// When it began, in seconds since 1970; missing from an older computer, as are the fields below.
+  public var started: UInt64? = nil
+  /// The lines its work added and removed that wait on the computer.
+  public var added: Int? = nil
+  public var removed: Int? = nil
+  /// The number of the pull request of its branch.
+  public var pullRequest: UInt64? = nil
+  /// What became of its work; each is only sent when it holds.
+  public var discarded: Bool? = nil
+  public var unmerged: Bool? = nil
+  public var merged: Bool? = nil
+
+  private enum CodingKeys: String, CodingKey {
+    case id, title, project, assistant, status, updated, waiting, pending, unseen, pinned, archived
+    case started, added, removed, discarded, unmerged, merged
+    case pullRequest = "pull_request"
+  }
 }
 
 /// The projects and conversations of the computer.

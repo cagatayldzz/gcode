@@ -474,9 +474,13 @@ fn watch(id: &str, changes: Signal, cx: &mut App) {
   remote.watches.push((watching, subscriptions));
 }
 
-/// Puts the status the window tells into a summary for the phone, which the saved conversation alone does not know while work
-/// runs in the background.
+/// Puts what only the window knows into a summary for the phone: that work runs in the background, and the changed lines its
+/// thread list has counted.
 fn told_status(chat: &Chat, summary: &mut Value) {
+  if let Some((added, removed)) = chat.changed_lines {
+    summary["added"] = json!(added);
+    summary["removed"] = json!(removed);
+  }
   if chat.shown_status() == Status::Working {
     summary["status"] = json!(ws_remote::status_name(Status::Working));
   }
