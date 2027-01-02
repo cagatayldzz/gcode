@@ -7,6 +7,7 @@
     "dev": "bash scripts/build/app.sh --dev",
     "simulator": "bash scripts/dev/simulator.sh",
     "ios:install": "bash scripts/dev/ios.sh install",
+    "ios:pair": "bash scripts/dev/ios.sh pair",
     "build": "bash scripts/build/app.sh release --build",
     "update": "bash scripts/dev/update.sh",
     "release": "bash scripts/release/release.sh",

@@ -1,12 +1,13 @@
 #!/bin/bash
-# Builds the iOS app for a simulator.
-#   scripts/dev/ios.sh install [launch arguments]   build, install and start it
+# Builds the iOS app for a simulator and pairs it.
+#   scripts/dev/ios.sh install [launch arguments]   build, install, start it and pair it if the code is on screen
+#   scripts/dev/ios.sh pair                         read the pairing code off the Mac's screen and open it in the simulator
 # The simulator is an iPhone 15; IOS_SIMULATOR names another one (its name or identifier).
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 app="$root/apps/gcode-ios"
-usage="Usage: scripts/dev/ios.sh install [launch arguments]"
+usage="Usage: scripts/dev/ios.sh install [launch arguments] | pair"
 
 # The identifier of the first available simulator on the lines that contain the text. Nothing when there is none.
 find_simulator() {
@@ -45,9 +46,44 @@ install() {
       break
     fi
   done
+
+  pair "$udid"
+}
+
+# A simulator has no camera, so the code is read from pictures of the Mac's screens instead. The app asks before it pairs.
+pair() {
+  local target="$1" prefix link=""
+  prefix="$("$root/scripts/lib/product.sh" slug)://pair?"
+  # Global, so that the trap still finds it: the pictures show whatever is on screen and must not stay behind.
+  work="$(mktemp -d)"
+  trap 'rm -rf "$work"' EXIT
+  xcrun swiftc -O "$root/scripts/dev/qr.swift" -o "$work/qr"
+
+  # A minute by the clock, since reading whole screens takes seconds, so that the settings can still be opened; a simulator that is already paired needs nothing here.
+  echo "Looking for the pairing code: open Settings → Mobile on the computer and keep the code visible."
+  local deadline=$((SECONDS + 60))
+  while ((SECONDS < deadline)); do
+    # One file for each display; those without a display are not written and are skipped by the reader.
+    # A refused recording permission fails here; the message after the loop says what to allow.
+    screencapture -x "$work/1.png" "$work/2.png" "$work/3.png" "$work/4.png" 2>/dev/null || true
+    if link="$("$work/qr" "$prefix" "$work"/*.png)"; then
+      break
+    fi
+    sleep 1
+  done
+  # Not a failure: after an install the app usually keeps its pairing and no code is on screen.
+  [[ -n "$link" ]] || {
+    echo "No pairing code found, so nothing was paired. To pair, keep the code visible and allow this terminal to record" \
+      "the screen (System Settings → Privacy & Security → Screen & System Audio Recording)."
+    return 0
+  }
+  # The link holds the pairing secret, so it is not printed.
+  xcrun simctl openurl "$target" "$link"
+  echo "Found it. Confirm with Pair in the simulator."
 }
 
 case "${1:-}" in
+  pair) pair "${IOS_SIMULATOR:-booted}" ;;
   install) shift; install "$@" ;;
   *) echo "$usage" >&2; exit 2 ;;
 esac

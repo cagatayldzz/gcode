@@ -925,6 +925,10 @@ swift test --package-path apps/gcode-ios/Core
 `bun run ios:install` builds the app, installs it on an iPhone 15 simulator and starts it, with no signing team. `IOS_SIMULATOR`
 names another simulator, by its name or identifier.
 
+A simulator has no camera. After starting the app, `ios:install` therefore looks for a minute for the [pairing](#pairing) code on the Mac's screen and opens
+its link in the simulator, where the app asks before it pairs. `bun run ios:pair` does only this step, in the booted simulator. The
+terminal needs the Screen Recording permission.
+
 ## Tests
 
 | What | Where |
