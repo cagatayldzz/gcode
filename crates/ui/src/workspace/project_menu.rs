@@ -65,8 +65,33 @@ impl Workspace {
       // The search field is made on the next frame, so the focus is asked for after it.
       let filter = self.project_filter.clone();
       window.defer(cx, move |window, cx| filter.read(cx).focus_handle(cx).focus(window, cx));
+      self.read_projects_changes(cx);
     }
     cx.notify();
+  }
+
+  /// Reads which projects have uncommitted changes, off the interface thread. The badges of the window cover the open projects
+  /// only, while the menu lists all of them.
+  fn read_projects_changes(&mut self, cx: &mut Context<Self>) {
+    let paths: Vec<PathBuf> = self.navigator_projects().into_iter().map(|project| project.path.clone()).collect();
+    // Every project is read on its own, so that a slow repository does not hold back the marks of the others.
+    self._projects_changes_reads = paths
+      .into_iter()
+      .map(|path| {
+        cx.spawn(async move |this, cx| {
+          let read = path.clone();
+          let status = cx.background_executor().spawn(async move { ws_git::quick_status(&read) }).await;
+          // A state that could not be read gets no mark.
+          let changed = status.is_some_and(|(files, _)| files > 0);
+          let _ = this.update(cx, |this, cx| {
+            let differs = if changed { this.projects_with_changes.insert(path) } else { this.projects_with_changes.remove(&path) };
+            if differs {
+              cx.notify();
+            }
+          });
+        })
+      })
+      .collect();
   }
 
   /// The menu: the starred projects first, then the others. The popover of the button that opened it holds it.
@@ -92,7 +117,7 @@ impl Workspace {
     let visible: Vec<&Project> =
       self.navigator_projects().into_iter().filter(|project| query.is_empty() || project.name().to_lowercase().contains(&query)).collect();
     let (favorites, others): (Vec<&Project>, Vec<&Project>) = visible.into_iter().partition(|project| project.favorite);
-    // One row: the star, the avatar, the name and, at the right, the settings.
+    // One row: the star, the avatar, the name and, at the right, the mark of uncommitted changes or the settings.
     let make_row = |project: &Project| -> AnyElement {
       let path = project.path.clone();
       let selected = chosen.contains(&path);
@@ -100,6 +125,11 @@ impl Workspace {
       let workspace = workspace.clone();
       let settings = workspace.clone();
       let settings_path = path.clone();
+      // The window already follows the open project's files, so its mark is as current as the Git panel.
+      let changed = match &self.git {
+        Some(git) if self.projects.active.as_ref() == Some(&path) && git.is_known() => git.changed() > 0,
+        _ => self.projects_with_changes.contains(&path),
+      };
       h_flex()
         .id(SharedString::from(format!("project-menu-{}", path.display())))
         .group("project-menu-row")
@@ -137,25 +167,43 @@ impl Workspace {
             .child(look.letter),
         )
         .child(Label::new(project.name().to_owned()).flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis())
-        // The project's settings, shown while the pointer is on the row. They are the title band's menu only; the activity list's rows are a
-        // box, an avatar and a name.
+        // At the right end, a dot says that the project has uncommitted changes; the project's settings take its place while the
+        // pointer is on the row. Both are the title band's menu only; the activity list's rows are a box, an avatar and a name.
         .children((!from_column).then(|| {
-          div().flex_none().invisible().group_hover("project-menu-row", |gear| gear.visible()).child(
-            Button::new(SharedString::from(format!("project-menu-settings-{}", settings_path.display())))
-              .ghost()
-              .xsmall()
-              .size_6()
-              .icon(Icon::empty().path("icons/settings.svg").size_3p5().text_color(theme.muted_foreground))
-              .tooltip(tr("commonProjectSettings"))
-              .on_click(move |_, window, cx| {
-                cx.stop_propagation();
-                let path = settings_path.clone();
-                settings.update(cx, |this, cx| {
-                  this.projects_menu_open = false;
-                  this.open_project_modal(path, window, cx);
-                })
-              }),
-          )
+          div()
+            .relative()
+            .flex_none()
+            .size_6()
+            .children(changed.then(|| {
+              div()
+                .id(SharedString::from(format!("project-menu-changes-{}", path.display())))
+                .test_support()
+                .absolute()
+                .inset_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .group_hover("project-menu-row", |mark| mark.invisible())
+                .child(div().size_2().rounded_full().bg(palette.modified))
+            }))
+            .child(
+              div().invisible().group_hover("project-menu-row", |gear| gear.visible()).child(
+                Button::new(SharedString::from(format!("project-menu-settings-{}", settings_path.display())))
+                  .ghost()
+                  .xsmall()
+                  .size_6()
+                  .icon(Icon::empty().path("icons/settings.svg").size_3p5().text_color(theme.muted_foreground))
+                  .tooltip(tr("commonProjectSettings"))
+                  .on_click(move |_, window, cx| {
+                    cx.stop_propagation();
+                    let path = settings_path.clone();
+                    settings.update(cx, |this, cx| {
+                      this.projects_menu_open = false;
+                      this.open_project_modal(path, window, cx);
+                    })
+                  }),
+              ),
+            )
         }))
         .on_click(move |_, window, cx| {
           workspace.update(cx, |this, cx| {

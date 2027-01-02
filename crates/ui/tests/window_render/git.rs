@@ -2030,3 +2030,40 @@ fn the_git_view_tabs_fit_the_narrowest_sidebar(cx: &mut TestAppContext) {
   })
   .unwrap();
 }
+
+/// The title band's project menu marks the projects that have uncommitted changes, open or not, and leaves clean ones unmarked.
+#[gpui_kit::test]
+fn the_project_menu_marks_projects_with_changes(cx: &mut TestAppContext) {
+  let data = scratch_data_dir();
+  let (changed, clean) = (data.path().join("changed"), data.path().join("clean"));
+  git2::Repository::init(&changed).unwrap();
+  git2::Repository::init(&clean).unwrap();
+  fs::write(changed.join("example.txt"), "new\n").unwrap();
+  // The clean project is added last, so the marked one is not the open one.
+  let mut projects = ws_storage::ProjectList::default();
+  projects.add(changed);
+  projects.add(clean);
+  let paths: Vec<_> = projects.projects.iter().map(|project| project.path.clone()).collect();
+  projects.save(&data.path().join("projects.json")).unwrap();
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  draw_every_window(cx);
+  let handle = cx.windows()[0];
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    window.click("title-projects-filter", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    let marked = |path: &std::path::Path| window.try_find(SharedString::from(format!("project-menu-changes-{}", path.display()))).is_some();
+    assert!(marked(&paths[0]), "the project with an untracked file is marked");
+    assert!(!marked(&paths[1]), "the clean project is not marked");
+  })
+  .unwrap();
+}

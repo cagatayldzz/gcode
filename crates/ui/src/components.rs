@@ -279,7 +279,7 @@ pub(crate) const MODAL_WIDTH: Pixels = px(480.);
 /// The width of a modal that shows lists, code or tables.
 pub(crate) const MODAL_WIDE: Pixels = px(720.);
 
-/// The width of a modal that searches and picks.
+/// The width of a modal that searches and picks, or shows settings under tabs.
 pub(crate) const PICKER_WIDTH: Pixels = px(560.);
 
 /// Shares the fade transition for centered dialogs and alerts.

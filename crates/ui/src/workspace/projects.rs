@@ -301,7 +301,9 @@ impl Workspace {
     let choices = crate::project_modal::Choices { categories, assistants };
     let modal = cx.new(|cx| crate::project_modal::ProjectModal::new(project, servers, choices, workspace, window, cx));
     // The content has its own close button beside its heading.
-    window.open_dialog(cx, move |dialog, _, _| dialog.centered_modal().close_button(false).p_0().child(modal.clone()));
+    window.open_dialog(cx, move |dialog, _, _| {
+      dialog.centered_modal().width(crate::components::PICKER_WIDTH).close_button(false).p_0().child(modal.clone())
+    });
   }
 
   /// Keeps what was chosen in the project's settings dialog.

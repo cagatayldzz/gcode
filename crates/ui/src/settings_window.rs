@@ -807,15 +807,17 @@ pub(crate) fn group(title: &'static str, card: Div) -> Div {
 /// The widest the column of a settings page gets.
 const PAGE_WIDTH: Rems = Rems(44.);
 
-/// A setting: its mark, its name and what it does at the left, its control at the right.
+/// A setting: its mark, its name and what it does at the left, its control at the right. A setting whose name says it all
+/// has an empty description, which takes no line.
 pub(crate) fn row(
   mark: impl Into<Option<Mark>>,
-  title: &'static str,
+  title: impl Into<SharedString>,
   description: impl Into<SharedString>,
   control: impl IntoElement,
   cx: &App,
 ) -> Div {
   let palette = colors(cx);
+  let description: SharedString = description.into();
   h_flex()
     .gap_3()
     .px_4()
@@ -829,7 +831,8 @@ pub(crate) fn row(
         .flex_1()
         .min_w_0()
         .child(Label::new(title).font_weight(FontWeight::MEDIUM))
-        .child(Label::new(description.into()).text_size(FONT_SIZE_SM).text_color(palette.text_secondary)),
+        // Only a description with words gets the second line.
+        .children((!description.is_empty()).then(|| Label::new(description).text_size(FONT_SIZE_SM).text_color(palette.text_secondary))),
     )
     .child(div().flex_none().ml_3().child(control))
 }

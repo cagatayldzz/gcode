@@ -204,6 +204,8 @@ impl Workspace {
       projects_menu_column_bounds: Rc::default(),
       projects_menu_from_column: false,
       project_filter: project_filter.clone(),
+      projects_with_changes: HashSet::new(),
+      _projects_changes_reads: Vec::new(),
       navigator_project_filter: Vec::new(),
       navigator_statuses: HashSet::new(),
       navigator_period: Default::default(),

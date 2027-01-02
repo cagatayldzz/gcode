@@ -641,6 +641,11 @@ pub struct Workspace {
   projects_menu_from_column: bool,
   /// The search field of the project menu.
   project_filter: Entity<InputState>,
+  /// The projects with uncommitted changes, which the menu of the title band marks. It is kept between openings, so the marks
+  /// are there at once while they are read again.
+  projects_with_changes: HashSet<PathBuf>,
+  /// The reads of that state, one per project; opening the menu again replaces them.
+  _projects_changes_reads: Vec<Task<()>>,
   /// The projects the sessions of that column are narrowed to, in the order they were chosen; empty lists every project.
   navigator_project_filter: Vec<PathBuf>,
   /// The statuses the sessions of that column are narrowed to; empty lists every status.
