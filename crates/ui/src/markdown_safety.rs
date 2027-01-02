@@ -14,6 +14,44 @@ pub fn is_safe_link(url: &str) -> bool {
   ["https://", "http://", "mailto:"].iter().any(|scheme| url.get(..scheme.len()).is_some_and(|start| start.eq_ignore_ascii_case(scheme)))
 }
 
+/// Interprets a clicked assistant link as a local path, relative to the conversation when needed.
+pub fn reply_file_path(folder: &Path, uri: &str) -> Option<PathBuf> {
+  // A file URL may name this machine explicitly. Other authorities and network paths are never downloaded as local files.
+  let uri = uri.trim();
+  if uri.starts_with('#') {
+    return None;
+  }
+  let file_url = uri.get(..7).is_some_and(|prefix| prefix.eq_ignore_ascii_case("file://"));
+  let raw = if file_url {
+    let location = uri[7..].split(['?', '#']).next()?;
+    let location = location.strip_prefix("localhost").unwrap_or(location);
+    if !location.starts_with('/') {
+      return None;
+    }
+    location
+  } else {
+    uri
+  };
+  let decoded = percent_decoded(raw)?;
+  // File URLs put a leading slash before a Windows drive letter. Only a drive prefix may contain a colon on Windows.
+  let local = if cfg!(windows) && file_url { decoded.strip_prefix('/').unwrap_or(&decoded) } else { &decoded };
+  let path = Path::new(local);
+  let colon = if cfg!(windows) && path.is_absolute() { local.get(2..).unwrap_or(local) } else { local };
+  if local.is_empty()
+    || local.contains('\0')
+    || local.starts_with("//")
+    || local.starts_with('\\')
+    || local.starts_with("/\\")
+    || (cfg!(windows) && local.starts_with('/') && !path.is_absolute())
+    || (file_url && !path.is_absolute())
+    || ((!path.is_absolute() || cfg!(windows)) && colon.contains(':'))
+  {
+    return None;
+  }
+  path.file_name()?;
+  Some(folder.join(path))
+}
+
 /// The file an image of a document in `folder` names, if it is inside that folder. Remote addresses, absolute paths and paths
 /// that climb out, directly or through a symbolic link, give `None`.
 pub fn local_image(folder: &Path, uri: &str) -> Option<PathBuf> {

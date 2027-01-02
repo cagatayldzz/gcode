@@ -1,6 +1,6 @@
 //! Checks which links and images a Markdown preview may follow.
 
-use ws_ui::markdown_safety::{is_safe_link, local_image, reply_image};
+use ws_ui::markdown_safety::{is_safe_link, local_image, reply_file_path, reply_image};
 
 #[test]
 fn only_web_and_mail_links_are_opened() {
@@ -9,6 +9,34 @@ fn only_web_and_mail_links_are_opened() {
   assert!(is_safe_link("mailto:a@example.com"));
   for url in ["file:///etc/passwd", "javascript:alert(1)", "vscode://x", "../other.md", "#section", "", "é"] {
     assert!(!is_safe_link(url), "{url}");
+  }
+}
+
+/// Assistant links can name artifacts outside the project, including paths with spaces and parentheses.
+#[test]
+fn replies_resolve_local_download_links() {
+  let dir = tempfile::tempdir().unwrap();
+  let folder = dir.path().join("project");
+  let name = "Clip (04m25s-04m41s).mp3";
+  let path = dir.path().join(name);
+  assert_eq!(reply_file_path(&folder, path.to_str().unwrap()), Some(path.clone()));
+  assert_eq!(reply_file_path(&folder, "Clip%20%2804m25s-04m41s%29.mp3"), Some(folder.join(name)));
+  #[cfg(unix)]
+  assert_eq!(reply_file_path(&folder, &format!("file://{}", path.display())), Some(path));
+
+  // Schemes, fragments and network locations never reach the local save dialog.
+  for uri in [
+    "https://example.com/clip.mp3",
+    "mailto:a@example.com",
+    "javascript:alert(1)",
+    "file://server/clip.mp3",
+    "//server/clip.mp3",
+    "%2f%2fserver/clip.mp3",
+    "#notes",
+    "",
+    "%00",
+  ] {
+    assert_eq!(reply_file_path(&folder, uri), None, "{uri}");
   }
 }
 

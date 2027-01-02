@@ -188,6 +188,7 @@ impl Chat {
     state.update(cx, |state, cx| state.set_text(text, cx));
     let chat = cx.entity().downgrade();
     let folder = folder.to_path_buf();
+    let link_folder = folder.clone();
     // The Kit's base view: the component one does not report what is selected.
     let view = gpui_kit::base::TextView::new(&state)
       .selectable(true)
@@ -195,6 +196,21 @@ impl Chat {
       .style(crate::components::transcript_text_style(cx))
       .code_block_actions(crate::components::code_block_actions)
       .image_source(move |uri| crate::markdown_safety::reply_image_source(folder.clone(), uri.to_string()))
+      .on_link_click(move |url, event, window, cx| {
+        // Match the Kit's default activation gestures and save local files through the system dialog.
+        let activated = match event {
+          ClickEvent::Mouse(click) => matches!(click.up.button, MouseButton::Left | MouseButton::Middle),
+          ClickEvent::Keyboard(_) => true,
+          ClickEvent::Touch(click) => !click.long_press,
+        };
+        if activated {
+          if crate::markdown_safety::is_safe_link(url) {
+            cx.open_url(url.trim());
+          } else if let Some(path) = crate::markdown_safety::reply_file_path(&link_folder, url) {
+            crate::download::save_copy(path, "editorSaveSaveCopyFailed", window, cx);
+          }
+        }
+      })
       .on_selection_change(move |selection, _, cx| {
         let selected = selection.filter(|found| !found.text.is_empty()).and_then(|found| Some((found.text.clone(), found.position?)));
         let _ = chat.update(cx, |chat, cx| {

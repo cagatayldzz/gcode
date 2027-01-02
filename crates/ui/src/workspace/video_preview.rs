@@ -99,7 +99,7 @@ impl Workspace {
         cx.notify();
       }
       // The save panel and the other program are the system's, so the player stays as it is.
-      "download" => Self::download_copy(path, "videoPlayerSaveFailed", window, cx),
+      "download" => crate::download::save_copy(path, "videoPlayerSaveFailed", window, cx),
       "external" => {
         self.close_video(window, cx);
         cx.open_with_system(&path);

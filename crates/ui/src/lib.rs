@@ -61,6 +61,7 @@ mod diff_table;
 mod diff_view;
 pub mod disk_seen;
 mod dock_skin;
+mod download;
 mod editor;
 mod explorer;
 mod extensions;

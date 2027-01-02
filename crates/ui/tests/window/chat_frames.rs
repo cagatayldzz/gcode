@@ -89,6 +89,35 @@ fn only_the_messages_in_sight_are_drawn(cx: &mut TestAppContext) {
   .unwrap();
 }
 
+/// A saved reply's file link opens the save dialog and copies the artifact to the chosen location.
+#[gpui_kit::test]
+fn a_reply_downloads_a_file_outside_the_project(cx: &mut TestAppContext) {
+  let items = vec![
+    serde_json::json!({ "kind": "user", "text": "Make a clip", "at": 1 }),
+    serde_json::json!({ "kind": "reply", "text": "[Download the clip](<../Clip (04m25s-04m41s).mp3>)", "at": 2 }),
+  ];
+  let (handle, data, _turn) = open_items(items, cx);
+  let source = data.path().join("Clip (04m25s-04m41s).mp3");
+  let target = data.path().join("Saved clip.mp3");
+  fs::write(&source, b"artifact bytes").unwrap();
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    // The link is the only line in the reply and starts at the left of its text area.
+    let bounds = window.find("chat-reply-1-menu").bounds();
+    let at = gpui_kit::point(bounds.left() + gpui_kit::px(16.), bounds.center().y);
+    window.pointer_move(at, None, cx);
+    window.pointer_down(at, gpui_kit::MouseButton::Left, cx);
+    window.pointer_up(at, gpui_kit::MouseButton::Left, cx);
+  })
+  .unwrap();
+  draw(cx);
+  assert!(cx.did_prompt_for_new_path());
+  cx.simulate_new_path_selection(|_| Some(target.clone()));
+  draw(cx);
+  assert_eq!(fs::read(&target).unwrap(), b"artifact bytes");
+  assert_eq!(fs::read(&source).unwrap(), b"artifact bytes");
+}
+
 /// Prints the time of a frame for short and long conversations. Run with
 /// `cargo test --release -p ws-ui --test window chat_frames -- --ignored --nocapture`.
 #[gpui_kit::test]

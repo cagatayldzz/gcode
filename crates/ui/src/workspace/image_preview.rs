@@ -78,7 +78,7 @@ impl Workspace {
     }
     match command {
       ImageCommand::Copy => Self::copy_image(path, window, cx),
-      ImageCommand::Download => Self::download_copy(path, "imagePreviewSavePictureFailed", window, cx),
+      ImageCommand::Download => crate::download::save_copy(path, "imagePreviewSavePictureFailed", window, cx),
       ImageCommand::OpenTab => {
         match self.shown_chat.clone() {
           Some(chat) => {
@@ -117,28 +117,6 @@ impl Workspace {
         Ok(bytes) => cx.write_to_clipboard(ClipboardItem::new_image(&Image::from_bytes(format, bytes))),
         Err(error) => window.push_notification(crate::failure(trf("imagePreviewCopyPictureFailed", &[&error])), cx),
       });
-    })
-    .detach();
-  }
-
-  /// Asks where to save a copy of a picture or a video, starting in the downloads folder, and writes it there. `failed` is the key
-  /// of the text that says it could not be written.
-  pub(super) fn download_copy(path: PathBuf, failed: &'static str, window: &mut Window, cx: &mut Context<Self>) {
-    let folder = std::env::var_os("HOME").map(|home| PathBuf::from(home).join("Downloads")).unwrap_or_else(std::env::temp_dir);
-    let chosen = cx.prompt_for_new_path(&folder, Some(&crate::attachment_view::display_name(&path)));
-    cx.spawn_in(window, async move |this, cx| {
-      // A dismissed dialog asks for nothing.
-      let Ok(Ok(Some(target))) = chosen.await else { return };
-      // Copying a file onto itself would empty it.
-      if target == path {
-        return;
-      }
-      let copied = cx.background_executor().spawn(async move { std::fs::copy(path, target) }).await;
-      if let Err(error) = copied {
-        let _ = this.update_in(cx, |_, window, cx| {
-          window.push_notification(crate::failure(trf(failed, &[&error])), cx);
-        });
-      }
     })
     .detach();
   }
