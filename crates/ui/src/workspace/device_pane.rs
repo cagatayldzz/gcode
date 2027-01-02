@@ -311,6 +311,16 @@ impl Workspace {
     true
   }
 
+  /// Asks the extension to show the default device, if the user chose one. A screen that is already up stays as it is.
+  pub(super) fn open_default_device(&mut self, cx: &mut Context<Self>) {
+    if self.device_screen.is_some() {
+      return;
+    }
+    if let Some(page) = self.device_page() {
+      page.update(cx, |page, cx| page.open_default_device(cx));
+    }
+  }
+
   /// Shows the screen of a device in the place of the list of devices; the list comes back when the screen is left. With two halves,
   /// a device that is not on screen yet takes the empty one, or else the second.
   pub(super) fn show_device(&mut self, id: String, name: SharedString, detail: SharedString, window: &mut Window, cx: &mut Context<Self>) {

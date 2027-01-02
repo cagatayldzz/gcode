@@ -22,13 +22,14 @@ impl Host for NoHost {
 struct Devices {
   android_available: bool,
   android_running: bool,
+  default: Mutex<Option<String>>,
   log: Mutex<Vec<String>>,
 }
 
 impl Devices {
   /// A stand-in with one iOS device and, when `android_available`, one Android device.
   fn new(android_available: bool) -> Arc<Self> {
-    Arc::new(Self { android_available, android_running: false, log: Mutex::default() })
+    Arc::new(Self { android_available, android_running: false, default: Mutex::default(), log: Mutex::default() })
   }
 
   /// What was done so far.
@@ -90,6 +91,15 @@ impl Backend for Devices {
 
   fn delete_android(&self, name: &str) -> Result<(), String> {
     self.log.lock().unwrap().push(format!("delete android:{name}"));
+    Ok(())
+  }
+
+  fn default_device(&self) -> Option<String> {
+    self.default.lock().unwrap().clone()
+  }
+
+  fn set_default_device(&self, id: Option<&str>) -> Result<(), String> {
+    *self.default.lock().unwrap() = id.map(str::to_string);
     Ok(())
   }
 
@@ -248,7 +258,7 @@ fn a_device_button_marks_its_row_while_it_works() {
 /// A running Android device can be stopped and restarted from its row, and is not offered for deletion.
 #[test]
 fn a_running_android_device_is_stopped_and_restarted() {
-  let devices = Arc::new(Devices { android_available: true, android_running: true, log: Mutex::default() });
+  let devices = Arc::new(Devices { android_available: true, android_running: true, default: Mutex::default(), log: Mutex::default() });
   let mut panel = SimulatorPanel::new(devices.clone());
   send(&mut panel, Event::Init);
   let mut buttons = Vec::new();
@@ -264,4 +274,20 @@ fn a_running_android_device_is_stopped_and_restarted() {
   let effects = send(&mut panel, Event::Click("restart:android:Pixel_API_35".into()));
   assert!(matches!(effects.as_slice(), [Effect::ShowDevice { id, .. }] if id == "android:Pixel_API_35"));
   assert_eq!(devices.log(), ["stop android:Pixel_API_35", "stop android:Pixel_API_35"]);
+}
+
+/// A row's star keeps the default device, which opening the pane shows; pressed again, there is none.
+#[test]
+fn the_default_device_is_kept_and_shown_when_the_pane_opens() {
+  let devices = Devices::new(true);
+  let mut panel = SimulatorPanel::new(devices.clone());
+  assert!(send(&mut panel, Event::Click("open-default".into())).is_empty());
+  send(&mut panel, Event::Click("default:android:Pixel_API_35".into()));
+  assert_eq!(devices.default_device().as_deref(), Some("android:Pixel_API_35"));
+  // A panel made later reads the choice back.
+  let mut later = SimulatorPanel::new(devices.clone());
+  let effects = send(&mut later, Event::Click("open-default".into()));
+  assert!(matches!(effects.as_slice(), [Effect::ShowDevice { id, .. }] if id == "android:Pixel_API_35"));
+  send(&mut later, Event::Click("default:android:Pixel_API_35".into()));
+  assert_eq!(devices.default_device(), None);
 }

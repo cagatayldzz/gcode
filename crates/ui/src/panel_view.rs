@@ -1273,6 +1273,11 @@ impl PanelPage {
   pub(crate) fn reload(&mut self, cx: &mut Context<Self>) {
     self.view.update(cx, |view, cx| view.send_event(Event::Click("refresh".into()), cx));
   }
+
+  /// Tells the Simulator's panel that its pane was opened, so that it asks for the default device.
+  pub(crate) fn open_default_device(&mut self, cx: &mut Context<Self>) {
+    self.view.update(cx, |view, cx| view.send_event(Event::Click("open-default".into()), cx));
+  }
 }
 
 impl Render for PanelPage {

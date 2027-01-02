@@ -45,6 +45,14 @@ pub trait Backend: Send + Sync {
   fn avd_manager(&self) -> Option<AvdManager> {
     None
   }
+  /// The id of the row of the device the user made the default, if there is one.
+  fn default_device(&self) -> Option<String> {
+    None
+  }
+  /// Keeps the default device; `None` leaves none.
+  fn set_default_device(&self, _id: Option<&str>) -> Result<(), String> {
+    Err("A default device cannot be kept here.".into())
+  }
   /// The job that sets up the Android emulator.
   fn android_setup(&self) -> Result<Arc<dyn Task>, String>;
   /// Whether this machine can run an APK without an emulator.
@@ -143,6 +151,21 @@ impl Backend for System {
     android::delete(&android::emulator_path(), name)
   }
 
+  fn default_device(&self) -> Option<String> {
+    let id = std::fs::read_to_string(default_device_file()).ok()?;
+    Some(id.trim().to_string()).filter(|id| !id.is_empty())
+  }
+
+  fn set_default_device(&self, id: Option<&str>) -> Result<(), String> {
+    let file = default_device_file();
+    let written = match id {
+      Some(id) => std::fs::create_dir_all(file.parent().unwrap_or(Path::new("."))).and_then(|()| std::fs::write(&file, id)),
+      // Nothing to remove is the state that was asked for.
+      None => std::fs::remove_file(&file).or_else(|error| if error.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(error) }),
+    };
+    written.map_err(|error| format!("Could not save the default device: {error}"))
+  }
+
   fn simctl(&self) -> Option<Simctl> {
     cfg!(target_os = "macos").then(Simctl::default)
   }
@@ -162,6 +185,11 @@ impl Backend for System {
   }
 }
 
+/// Where the default device is kept: the devices belong to the machine, so one choice serves every project.
+fn default_device_file() -> PathBuf {
+  ws_storage::data_dir().join("simulator").join("default-device")
+}
+
 /// The prefix that tells an Android row from an iOS row; Android devices are named, so their ids need it to avoid colliding with UDIDs.
 const ANDROID_PREFIX: &str = "android:";
 
@@ -176,6 +204,12 @@ const RESTART_PREFIX: &str = "restart:";
 
 /// The prefix of the id of the button that deletes the device of a row of the page.
 const DELETE_PREFIX: &str = "delete:";
+
+/// The prefix of the id of the button that makes the device of a row the default one, or no longer so.
+const DEFAULT_PREFIX: &str = "default:";
+
+/// The event the window sends when the pane opens, which shows the default device.
+const OPEN_DEFAULT: &str = "open-default";
 
 /// The id of the button that asks for an APK, and of the file that is chosen for it.
 const APK: &str = "apk";
@@ -201,6 +235,8 @@ pub struct SimulatorPanel {
   loaded: bool,
   /// The id of the row that was last opened.
   selected: String,
+  /// The id of the row of the default device; empty when there is none.
+  default: String,
   /// Whether an APK can be run here without an emulator.
   apk_runner: bool,
   /// The newest APK the project built.
@@ -228,6 +264,7 @@ impl SimulatorPanel {
       android_error: String::new(),
       loaded: false,
       selected: String::new(),
+      default: String::new(),
       apk_runner: false,
       apk_built: None,
       apk_running: None,
@@ -260,6 +297,7 @@ impl SimulatorPanel {
   /// Reads both platforms; a missing Android SDK must not hide the devices of the other platform.
   fn load(&mut self) {
     self.loaded = true;
+    self.default = self.backend.default_device().unwrap_or_default();
     self.apk_runner = self.backend.apk_runner();
     (self.ios, self.error) = match self.backend.ios_devices() {
       Ok(devices) => (devices, String::new()),
@@ -312,6 +350,18 @@ impl SimulatorPanel {
         vec![Effect::ShowDevice { id: device.id.clone(), name: device.name.clone(), detail: format!("This machine · {}", device.runtime_label()) }]
       }
       None => Vec::new(),
+    }
+  }
+
+  /// Makes the device of a row the default one; chosen again, there is none.
+  fn toggle_default(&mut self, id: &str) -> Vec<Effect> {
+    let next = (self.default != id).then_some(id);
+    match self.backend.set_default_device(next) {
+      Ok(()) => {
+        self.default = next.unwrap_or_default().to_string();
+        Vec::new()
+      }
+      Err(message) => vec![Effect::Error(message)],
     }
   }
 
@@ -387,9 +437,11 @@ impl SimulatorPanel {
   }
 
   /// One device of the page: its name over its system, and the icons that start or show it, turn it off and delete it.
+  /// `default` marks the device the pane opens with.
   /// `stoppable` is for the devices that can be turned off from here, `deletable` for those that can be removed; `configure` are
   /// the buttons that rename or wipe it.
-  fn page_row(id: &str, name: &str, detail: String, running: bool, stoppable: bool, deletable: bool, configure: Vec<Node>) -> Node {
+  #[allow(clippy::too_many_arguments)]
+  fn page_row(id: &str, name: &str, detail: String, default: bool, running: bool, stoppable: bool, deletable: bool, configure: Vec<Node>) -> Node {
     let mut buttons = Vec::new();
     if running && stoppable {
       buttons
@@ -401,6 +453,13 @@ impl SimulatorPanel {
         // A running device is shown in this panel, not in a window of its own: the icon says that, not "opens elsewhere".
         .tooltip(if running { "Show the device in this panel" } else { "Start the device" })
         .icon(if running { "icons/panel-right-open.svg" } else { "icons/play.svg" })
+        .button_style(ButtonStyle::Ghost),
+    );
+    // The filled star is the default device; pressing it again leaves none.
+    buttons.push(
+      Node::button(format!("{DEFAULT_PREFIX}{id}"))
+        .icon(if default { "icons/star-fill.svg" } else { "icons/star.svg" })
+        .tooltip(if default { "Remove as default device" } else { "Set as default device" })
         .button_style(ButtonStyle::Ghost),
     );
     buttons.extend(configure);
@@ -486,7 +545,7 @@ impl SimulatorPanel {
       } else {
         // The running devices come first: they are the ones to go back to.
         let mut ios: Vec<_> = self.ios.iter().collect();
-        ios.sort_by_key(|device| device.state != "Booted");
+        ios.sort_by_key(|device| (device.state != "Booted", device.id != self.default));
         ios
           .into_iter()
           .map(|device| {
@@ -495,7 +554,7 @@ impl SimulatorPanel {
             // A running device is turned off first.
             let deletable = can_delete && !running && ios::is_device_id(&device.id);
             let configure = if ios_tool { manage::row_buttons(&device.id, &device.name, true, !running) } else { Vec::new() };
-            Self::page_row(&device.id, &device.name, detail, running, true, deletable, configure)
+            Self::page_row(&device.id, &device.name, detail, device.id == self.default, running, true, deletable, configure)
           })
           .collect()
       },
@@ -512,13 +571,16 @@ impl SimulatorPanel {
       if !self.android.iter().any(|name| name == setup::DEVICE_NAME) {
         android.push(Self::api_row());
       }
-      android.extend(self.android.iter().map(|name| {
+      // The default device leads its platform.
+      let mut names: Vec<_> = self.android.iter().collect();
+      names.sort_by_key(|name| self.default.strip_prefix(ANDROID_PREFIX) != Some(name.as_str()));
+      android.extend(names.into_iter().map(|name| {
         let running = self.android_running.contains(name);
         let detail = if running { "Running · Virtual device" } else { "Virtual device" };
         // A running device is turned off before it can be renamed, wiped or deleted.
         let id = format!("{ANDROID_PREFIX}{name}");
         let configure = if avd_tool { manage::row_buttons(&id, name, !running, !running) } else { Vec::new() };
-        Self::page_row(&id, name, detail.into(), running, true, !running, configure)
+        Self::page_row(&id, name, detail.into(), id == self.default, running, true, !running, configure)
       }));
     }
     sections.push(Self::page_group(Self::page_section("Android", self.android.len(), self.loaded && self.android_error.is_empty()), android));
@@ -617,6 +679,14 @@ impl Panel for SimulatorPanel {
       Event::Select(id) => self.open(id),
       // The device page's buttons: "open:<row id>" starts the device the row names, as choosing it in the sidebar does.
       Event::Click(id) if id.starts_with(OPEN_PREFIX) => return self.show(&id[OPEN_PREFIX.len()..]),
+      Event::Click(id) if id.starts_with(DEFAULT_PREFIX) => return self.toggle_default(&id[DEFAULT_PREFIX.len()..]),
+      // A default device that is gone shows nothing, and the list stays.
+      Event::Click(id) if id == OPEN_DEFAULT => {
+        if !self.loaded {
+          self.load();
+        }
+        return self.show(&self.default.clone());
+      }
       Event::Click(id) if id.starts_with(STOP_PREFIX) => return self.stop(&id[STOP_PREFIX.len()..]),
       Event::Click(id) if id.starts_with(RESTART_PREFIX) => return self.restart(&id[RESTART_PREFIX.len()..]),
       Event::Menu { item, action } if action == "delete" => return self.delete(item),

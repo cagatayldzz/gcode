@@ -434,11 +434,14 @@ impl Workspace {
         // With two editors shown the devices take the second one's place, as the terminals do; otherwise they are in the side panel.
         // The devices open in the second editor group, or in the panel of an open conversation.
         if self.open_device_pane(id.clone(), cx) {
+          self.open_default_device(cx);
           return;
         }
         // With one editor, the second group is made first, so the devices always open beside the code.
         self.toggle_editor_split(&crate::ToggleEditorSplit, window, cx);
-        self.open_device_pane(id, cx);
+        if self.open_device_pane(id, cx) {
+          self.open_default_device(cx);
+        }
       }
       None => window.push_notification(Notification::info(tr("panelsTurnSimulator")), cx),
     }

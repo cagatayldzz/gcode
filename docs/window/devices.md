@@ -14,6 +14,9 @@ Starting a device says what it is doing and can be cancelled, which ends only an
 runs already is used as it is. A failed start tells the emulator's own reason. Running devices can be restarted or turned off, and the
 devices the user made are never reconfigured on their own.
 
+**Default device.** A row's star makes that device the default, one for the machine (`simulator/default-device` in the data
+directory). It leads its platform's card, and opening the device pane shows it (which starts it) unless a screen is already up.
+
 **Creating and configuring** (`extensions/simulator/src/manage.rs` over `ws-devices` `manage.rs`). The page's **New device** and
 **Runtimes** buttons, and each row's rename and wipe buttons, open screens in the place of the list. Simulators go through `simctl`
 (`create`, `rename`, `erase`, `runtime delete`) and runtimes are downloaded by `xcodebuild -downloadPlatform iOS`; virtual devices go
