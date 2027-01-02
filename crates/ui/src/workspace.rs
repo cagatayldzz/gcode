@@ -577,8 +577,6 @@ pub struct Workspace {
   composer_attachments: Vec<PathBuf>,
   /// Which of them had their mark in the message at its last change; one that loses its mark is taken away.
   composer_marked: Vec<PathBuf>,
-  /// The mark under the pointer in that box, whose preview shows.
-  composer_hovered_mark: crate::attachment_view::HoveredMark,
   /// The long pastes behind the marks in the box of a new conversation (see `pasted.rs`).
   composer_pasted: Vec<String>,
   /// The issue or pull request added to the message of a new conversation.

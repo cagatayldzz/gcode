@@ -112,9 +112,10 @@ fn all_dependencies(manifest: &str) -> Vec<String> {
   names
 }
 
-// All the Rust source of a package, concatenated.
+// All the Rust source of a package, concatenated: its sources and its build script, which is where build dependencies are used.
 fn source_of(root: &Path, folder: &str) -> String {
-  let mut text = String::new();
+  // A package without a build script adds nothing here.
+  let mut text = fs::read_to_string(root.join(folder).join("build.rs")).unwrap_or_default();
   let mut pending = vec![root.join(folder).join("src")];
   while let Some(directory) = pending.pop() {
     for entry in fs::read_dir(&directory).into_iter().flatten().flatten() {

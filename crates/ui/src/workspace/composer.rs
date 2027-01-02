@@ -15,7 +15,7 @@ use crate::{
   assistants::{command_line, default_mode, enabled, named, quoted, Assistant, Choice},
   project_setup::SetupMode,
 };
-use gpui_kit::component::input::{Copy, Cut, Enter, Escape, InlineTokenHoverEvent, MoveDown, MoveUp};
+use gpui_kit::component::input::{Copy, Cut, Enter, Escape, MoveDown, MoveUp};
 use gpui_kit::component::{
   menu::PopupMenuItem,
   resizable::{h_resizable, resizable_panel},
@@ -798,13 +798,6 @@ impl Workspace {
         .collect();
       h_flex().gap_2().flex_wrap().items_center().pb_1().children(tiles).into_any_element()
     });
-    let hovering = cx.entity().downgrade();
-    let on_mark_hover = move |event: &InlineTokenHoverEvent, _: &mut Window, cx: &mut App| {
-      let _ = hovering.update(cx, |this, cx| {
-        this.composer_hovered_mark = crate::attachment_view::hovered_after(&this.composer_hovered_mark, event);
-        cx.notify();
-      });
-    };
     let pasting = cx.entity().downgrade();
     let on_paste = move |clipboard: &ClipboardItem, window: &mut Window, cx: &mut App| {
       let folded = pasting.update(cx, |this, cx| {
@@ -864,7 +857,7 @@ impl Workspace {
       }))
       .children(self.render_composer_projects(composer, cx))
       .children(context)
-      .child(message_card_with(attached, &self.composer_input, left, send, on_paste, on_mark_hover, window, cx));
+      .child(message_card_with(attached, &self.composer_input, left, send, on_paste, window, cx));
     // Said before the first message, which would start the work from old files.
     let behind = self.base_checks.behind.get(&composer.project).map(|behind| {
       let (folder, base) = (composer.project.clone(), behind.base.clone());
@@ -894,7 +887,6 @@ impl Workspace {
           .child(message)
           .child(self.render_places(composer, cx)),
       )
-      .children(crate::attachment_view::hover_card(&self.composer_hovered_mark, &self.composer_input, cx))
       .into_any_element()
   }
 }

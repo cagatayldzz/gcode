@@ -1,0 +1,12 @@
+{"packages": [
+  {"name": "ws-ui", "targets": [
+    {"name": "ws_ui", "kind": ["lib"]},
+    {"name": "window", "kind": ["test"]},
+    {"name": "window_render", "kind": ["test"]},
+    {"name": "remote", "kind": ["test"]},
+    {"name": "inbox", "kind": ["test"]},
+    {"name": "explorer", "kind": ["test"]}
+  ]},
+  {"name": "ws-app", "targets": [{"name": "keymap", "kind": ["test"]}]},
+  {"name": "ws-storage", "targets": [{"name": "inbox", "kind": ["test"]}]}
+]}

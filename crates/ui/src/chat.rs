@@ -335,8 +335,6 @@ pub(crate) struct Chat {
   attachments: Vec<PathBuf>,
   /// Which of them had their mark in the box at its last change; one that loses its mark is taken away.
   marked: Vec<PathBuf>,
-  /// The mark under the pointer in the box, whose preview shows.
-  hovered_mark: crate::attachment_view::HoveredMark,
   /// The list open above the box while a marker is being typed.
   completion: Option<Completion>,
   /// The projects for the list after `#`, as the workspace told them; `None` until asked for and after the list closed.

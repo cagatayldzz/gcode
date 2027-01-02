@@ -166,7 +166,6 @@ impl Chat {
       copied_reset: None,
       attachments: Vec::new(),
       marked: Vec::new(),
-      hovered_mark: None,
       completion: None,
       projects: None,
       files: Vec::new(),

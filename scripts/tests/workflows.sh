@@ -51,8 +51,10 @@ assert_contains "bash scripts/release/release.sh reserve" "$release" "the tag is
 assert_contains "contents: write" "$prepare_job" "preparation may push the tag"
 assert_contains "needs: prepare" "$release" "platform builds wait for preparation only; publishing waits for the tests"
 assert_contains "needs: [prepare, test, release]" "$release" "publishing waits for the version, every test and every platform build"
-assert_contains "target: macos, runner: macos-15" "$test_job" "the release tests on macOS 15, the oldest system the app supports (LSMinimumSystemVersion)"
-assert_contains "bash scripts/ci/test-workspace.sh full" "$tests" "the release runs the full workspace, interface included"
+for part in macos-windows macos-interface macos-packages; do
+  assert_contains "target: $part, runner: macos-15" "$test_job" "the release runs $part on macOS 15, the oldest system the app supports (LSMinimumSystemVersion)"
+done
+assert_contains 'bash scripts/ci/test-workspace.sh "$COVERAGE"' "$tests" "the release runs the part of the workspace its job names"
 for target in linux windows core; do
   assert_contains "target: $target," "$test_job" "the release tests $target"
 done

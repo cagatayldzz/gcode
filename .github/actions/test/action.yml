@@ -5,7 +5,7 @@ name: Test one target
 description: Run the tests that the release needs on one runner.
 inputs:
   target:
-    description: What to test (macos, linux, windows or core).
+    description: What to test (macos-windows, macos-interface, macos-packages, linux, windows or core).
     required: true
 runs:
   using: composite
@@ -19,28 +19,35 @@ runs:
       # With no name, rustup installs what rust-toolchain.toml says (version and components).
       run: rustup toolchain install
 
-    # macOS: the full workspace, interface included. The cache is saved after a failure only once everything has compiled (the
+    # macOS: the full workspace, interface included, split into three parts that run side by side (see
+    # scripts/ci/test-workspace.sh), because one job took 16 to 24 minutes. The cache is saved after a failure only once everything has compiled (the
     # second step below): a run cancelled while compiling used to save a partial cache, and a cache is never written again under
     # the same key, so every later release compiled most dependencies again.
     - uses: Swatinem/rust-cache@v2
-      if: inputs.target == 'macos'
+      if: startsWith(inputs.target, 'macos-')
       with:
+        # One cache for the three parts, which build the same dependencies. Only one of them writes it.
         shared-key: test-macos
+        save-if: ${{ inputs.target == 'macos-packages' }}
         # The workspace's own crates are left out of the cache: restoring them took longer than building them.
         cache-workspace-crates: false
-    - name: Compile the full workspace and its tests
-      if: inputs.target == 'macos'
+    - name: Compile this part of the workspace's tests
+      if: startsWith(inputs.target, 'macos-')
       shell: bash
-      run: bash scripts/ci/test-workspace.sh full build
+      env:
+        COVERAGE: ${{ inputs.target }}
+      run: bash scripts/ci/test-workspace.sh "$COVERAGE" build
     # What rust-cache reads when the job ends: from here on a failing test still leaves a complete cache.
     - name: Keep the compiled dependencies if a test fails
-      if: inputs.target == 'macos'
+      if: startsWith(inputs.target, 'macos-')
       shell: bash
       run: echo "CACHE_ON_FAILURE=true" >> "$GITHUB_ENV"
-    - name: Test the full workspace, including the headless interface
-      if: inputs.target == 'macos'
+    - name: Test this part of the workspace, including the headless interface
+      if: startsWith(inputs.target, 'macos-')
       shell: bash
-      run: bash scripts/ci/test-workspace.sh full
+      env:
+        COVERAGE: ${{ inputs.target }}
+      run: bash scripts/ci/test-workspace.sh "$COVERAGE"
 
     # Core packages. Restore the cache that CI saves from main, so the release compiles only what changed. CI saves one cache per
     # test shard, under the name of the shard's job index; the first shard holds the packages with the heaviest dependencies. The

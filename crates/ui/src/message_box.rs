@@ -8,7 +8,7 @@ use gpui_kit::{
   component::{
     button::{Button, ButtonCustomVariant, ButtonVariants as _},
     h_flex,
-    input::{InlineTokenHoverEvent, Textarea, TextareaState},
+    input::{Textarea, TextareaState},
     menu::PopupMenuItem,
     v_flex, ActiveTheme as _, Disableable as _, Icon, Sizable as _, Size, WindowExt as _,
   },
@@ -78,7 +78,6 @@ pub(crate) fn message_card_with(
   left: impl IntoElement,
   right: impl IntoElement,
   on_paste: impl Fn(&ClipboardItem, &mut Window, &mut App) -> bool + 'static,
-  on_mark_hover: impl Fn(&InlineTokenHoverEvent, &mut Window, &mut App) + 'static,
   window: &Window,
   cx: &App,
 ) -> impl IntoElement + Styled {
@@ -99,14 +98,14 @@ pub(crate) fn message_card_with(
     .bg(crate::theme::raised(palette.background, cx))
     .children(top)
     // A long paste is taken over by the owner of the box before the field would lay all of it out.
-    // The marks of attachments are underlined tokens of the field, and resting on one shows what it stands for.
+    // The marks of attachments are underlined tokens of the field.
     // The field pads its words by its own size even without a frame. The holder is widened by as much and then pads them a little
     // again: bare words need more room from the frame than the filled buttons below, so they start over the plus icon.
     .child(
       div()
         .mx(-Size::default().input_px())
         .px_1p5()
-        .child(Textarea::new(input).appearance(false).on_paste(on_paste).token(crate::attachment_view::mark_token).on_token_hover(on_mark_hover)),
+        .child(Textarea::new(input).appearance(false).on_paste(on_paste).token(crate::attachment_view::mark_token)),
     )
     // In a narrow box the buttons at the left wrap onto lines of their own, so that none is pushed past the frame; the one at
     // the right keeps its size and stays on the last line.

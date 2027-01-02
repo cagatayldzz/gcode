@@ -65,6 +65,20 @@ for coverage in core full; do
   done
 done
 
+# The three macOS parts of the release select the whole workspace and together name every test target.
+assert_part() {
+  local part="$1" expected="$2"
+  run_shard targets.json "$part" ""
+  assert_eq "0" "$status" "$part passes"
+  assert_eq "$expected" "$(cat "$log")" "$part runs its test targets"
+}
+assert_part macos-windows "test --locked --workspace --test remote --test window --test window_render"
+assert_part macos-interface "test --locked --workspace --test explorer --test inbox"
+assert_part macos-packages "test --locked --workspace --lib --bins --test inbox --test keymap"
+run_shard no_output.json macos-windows "" 101
+assert_eq "yes" "$([[ $status -ne 0 ]] && echo yes || echo no)" "a failing cargo metadata fails a macOS part"
+assert_eq "" "$(cat "$log")" "a macOS part runs no tests without the list of targets"
+
 run_shard packages.json core 8/8
 assert_contains "Shard 8/8 has no packages." "$output" "a shard beyond the package count says that it is empty"
 assert_eq "" "$(cat "$log")" "an empty shard runs no tests"

@@ -31,7 +31,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { label: macOS, target: macos, runner: macos-15 }
+          - { label: macOS windows, target: macos-windows, runner: macos-15 }
+          - { label: macOS interface, target: macos-interface, runner: macos-15 }
+          - { label: macOS packages, target: macos-packages, runner: macos-15 }
           - { label: Linux, target: linux, runner: ubuntu-24.04 }
           - { label: Windows, target: windows, runner: windows-2025 }
           - { label: core, target: core, runner: ubuntu-24.04 }

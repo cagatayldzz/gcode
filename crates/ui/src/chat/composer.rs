@@ -4,7 +4,7 @@ use super::*;
 use crate::attachment_marks::Kind;
 use crate::model_card::OnAction;
 use crate::strings::{tr, trf};
-use gpui_kit::component::{input::InlineTokenHoverEvent, progress::ProgressCircle};
+use gpui_kit::component::progress::ProgressCircle;
 
 impl Chat {
   /// Puts a file or folder above the text, once, and types its mark where the cursor is.
@@ -375,13 +375,6 @@ impl Chat {
       });
       folded.unwrap_or(false)
     };
-    let hovering = cx.entity().downgrade();
-    let on_mark_hover = move |event: &InlineTokenHoverEvent, _: &mut Window, cx: &mut App| {
-      let _ = hovering.update(cx, |chat, cx| {
-        chat.hovered_mark = crate::attachment_view::hovered_after(&chat.hovered_mark, event);
-        cx.notify();
-      });
-    };
     // What waits to be sent once the assistant is done, each of which can be taken back. The messages go one at a time from the top,
     // each after the turn before it, so none can cut in ahead. While no turn runs, the queue did not go on by itself, and the top
     // message can be sent from here to set it going again.
@@ -460,14 +453,13 @@ impl Chat {
           cx.stop_propagation();
         }
       }))
-      .children(crate::attachment_view::hover_card(&self.hovered_mark, &self.input, cx))
       .children(self.render_completion(cx))
       .children(background)
       .children(later)
       .children(reply)
       .children(self.render_preview(cx))
       .child(
-        message_card_with(self.render_attachments(cx), &self.input, left, send, on_paste, on_mark_hover, window, cx)
+        message_card_with(self.render_attachments(cx), &self.input, left, send, on_paste, window, cx)
           // The theme's own background is see-through, so the box is filled with the same color made solid: the messages must not show
           // through it.
           .bg(Hsla { a: 1., ..cx.theme().background }),

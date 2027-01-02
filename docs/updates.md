@@ -138,7 +138,7 @@ run on the default branch does not block it. A desktop release runs the **Tests*
 `mobile.yml`, without its simulator job, and uploads to TestFlight only if they pass. The Chrome extension has no tests. No release runs the dependency and secret scans of **Security**.
 
 The rest of this section describes a desktop release. It is started by hand from the default branch. **Prepare** chooses the version and writes the notes. The **Tests** matrix (*macOS*: the full workspace,
-interface included; *Linux* and *Windows*: the parts that differ between systems; *core*) and the **Build** matrix run beside and
+interface included, in three parallel jobs: *windows*, *interface* and *packages*; *Linux* and *Windows*: the parts that differ between systems; *core*) and the **Build** matrix run beside and
 after it; publication waits for all of them. **CI** runs on Linux only and compiles the interface without running its tests. **Verify and publish** compares every archive with the checksum its build recorded, writes `SHA256SUMS.txt` and a
 CycloneDX SBOM, signs build provenance for all of them and publishes. The assets are `<name>-desktop-v<version>-macos-arm64.zip` (signed and notarized),
 `-linux-x86_64.tar.gz`, `-linux-aarch64.tar.gz` and `-windows-x86_64.zip` (unsigned), `-sbom.cdx.json` and `SHA256SUMS.txt`.

@@ -1,18 +1,17 @@
-//! How attachments are shown: the tiles above a message box and under a sent message, the underlined marks in the text, and the
-//! small preview over a mark. A conversation and the window of a new one share all of it.
+//! How attachments are shown: the tiles above a message box and under a sent message, and the underlined
+//! marks in the text. A conversation and the window of a new one share all of it.
 
 use crate::attachment_marks::{find, insertion, Kind};
 // Re-exported so that the views of attachments keep one place to take these from.
 pub(crate) use crate::attachment_tokens::{drop_deleted, sync_tokens};
-use crate::theme::colors;
 // Two globs below export the derive of `IntoElement`, so it is named here.
 use gpui_kit::IntoElement;
 use gpui_kit::{
   base::SelectableText,
   component::{
     attachment::{Attachment, AttachmentMedia},
-    input::{InlineTokenContext, InlineTokenHoverEvent, TextareaState},
-    v_flex, ActiveTheme as _, Icon, Sizable as _,
+    input::{InlineTokenContext, TextareaState},
+    ActiveTheme as _, Icon, Sizable as _,
   },
   prelude::*,
   *,
@@ -20,12 +19,6 @@ use gpui_kit::{
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
-
-/// How long the pointer rests on a mark of a message box before its card shows, so that passing over it opens nothing.
-const CARD_DELAY: std::time::Duration = std::time::Duration::from_millis(400);
-
-/// The mark under the pointer in a message box: the attachment it names and where it starts on the screen.
-pub(crate) type HoveredMark = Option<(PathBuf, Point<Pixels>)>;
 
 /// What a click on a tile does.
 pub(crate) type TileAction = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
@@ -238,76 +231,6 @@ impl RenderOnce for Preview {
   }
 }
 
-/// The small card shown over a mark: the preview with the name under it.
-#[derive(IntoElement)]
-pub(crate) struct PreviewCard {
-  path: PathBuf,
-}
-
-impl RenderOnce for PreviewCard {
-  /// Pictures and videos are shown larger than the icon of a file, which says nothing more when it is big.
-  fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-    let media = matches!(Kind::drawn(&self.path), Kind::Image | Kind::Video);
-    let name = display_name(&self.path);
-    let preview = div().rounded_sm().overflow_hidden().child(Preview::new(self.path));
-    v_flex()
-      .w_40()
-      .p_1()
-      .gap_1()
-      .rounded_md()
-      .border_1()
-      .border_color(colors(cx).border)
-      // Solid, so that what is under the card does not show through it.
-      .bg(Hsla { a: 1., ..cx.theme().background })
-      .shadow_md()
-      .child(if media { preview.h_24() } else { preview.h_12() })
-      .child(div().text_xs().text_color(cx.theme().muted_foreground).truncate().child(name))
-  }
-}
-
-/// Whether the pointer has rested on a mark long enough, and the wait for it.
-struct CardWait {
-  ready: bool,
-  _timer: Task<()>,
-}
-
-/// A card that appears only after [`CARD_DELAY`].
-#[derive(IntoElement)]
-struct DelayedCard {
-  path: PathBuf,
-}
-
-impl RenderOnce for DelayedCard {
-  /// Draws nothing until the wait is over. The wait lives as long as the card is asked for on every frame: leaving the mark drops it
-  /// with its timer, and the next visit waits anew.
-  fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-    let key = SharedString::from(format!("mark-card-{}", self.path.display()));
-    let wait = window.use_keyed_state(key, cx, |_, cx| CardWait {
-      ready: false,
-      _timer: cx.spawn(async move |wait, cx| {
-        cx.background_executor().timer(CARD_DELAY).await;
-        // The state is gone if the pointer left in the meantime.
-        let _ = wait.update(cx, |wait: &mut CardWait, cx| {
-          wait.ready = true;
-          cx.notify();
-        });
-      }),
-    });
-    let ready = wait.read(cx).ready;
-    div().when(ready, |card| card.pb_1().child(PreviewCard { path: self.path }))
-  }
-}
-
-/// The card as a view of its own, which the tooltip of a sent message asks for.
-struct CardView(PathBuf);
-
-impl Render for CardView {
-  /// Draws the card of its attachment.
-  fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-    PreviewCard { path: self.0.clone() }
-  }
-}
-
 /// The number of an attachment in the corner of its tile, the same as in its mark. Dark under white, to be read over any picture.
 pub(crate) fn number_badge(number: usize) -> Div {
   div()
@@ -388,29 +311,8 @@ pub(crate) fn type_mark(input: &Entity<TextareaState>, path: &Path, number: usiz
   });
 }
 
-/// What the pointer now rests on after a mark was entered or left.
-pub(crate) fn hovered_after(hovered: &HoveredMark, event: &InlineTokenHoverEvent) -> HoveredMark {
-  let path = PathBuf::from(event.token().id().as_ref());
-  if event.is_hovered() {
-    return Some((path, event.bounds().origin));
-  }
-  // Leaving one mark must not take away the card of the mark that was entered just before.
-  hovered.clone().filter(|(shown, _)| shown != &path)
-}
-
-/// The card over the mark under the pointer, after a short rest on it; nothing once that mark is gone from the box.
-pub(crate) fn hover_card(hovered: &HoveredMark, input: &Entity<TextareaState>, cx: &App) -> Option<AnyElement> {
-  let (path, at) = hovered.as_ref()?;
-  let id = path.display().to_string();
-  if !input.read(cx).tokens().iter().any(|span| span.token().id().as_ref() == id) {
-    return None;
-  }
-  let card = DelayedCard { path: path.clone() };
-  Some(deferred(anchored().position(*at).anchor(Anchor::BottomLeft).snap_to_window().child(card)).with_priority(3).into_any_element())
-}
-
-/// The words of a sent message, which can be selected, with its marks underlined in the link color; resting on one shows its
-/// card. With `whole` all of them are painted as selected.
+/// The words of a sent message, which can be selected, with its marks underlined in the link color.
+/// With `whole` all of them are painted as selected.
 pub(crate) fn marked_words(id: String, words: String, attachments: &[PathBuf], whole: bool, cx: &App) -> AnyElement {
   // A named project shows as its label, so the marks are looked for in the shortened words.
   let projects: Vec<_> = crate::project_marks::find(&words).collect();
@@ -444,19 +346,7 @@ pub(crate) fn marked_words(id: String, words: String, attachments: &[PathBuf], w
   };
   // Highlights may not overlap, so the marks are merged into the background of the selection.
   let highlights: Vec<_> = combine_highlights(selected, marked.iter().map(|(range, _)| (range.clone(), style))).collect();
-  // Selectable text has no tooltips of its own. An unseen copy of the words, laid out the same way right over them, tells which
-  // mark the pointer rests on; it does not block the pointer, so dragging still selects the words under it.
-  let hover = InteractiveText::new(SharedString::from(format!("{id}-marks")), StyledText::new(words)).tooltip(move |index, _, cx| {
-    let (_, path) = marked.iter().find(|(range, _)| range.contains(&index))?;
-    let path = path.clone();
-    Some(cx.new(|_| CardView(path)).into())
-  });
-  div()
-    .relative()
-    .cursor_text()
-    .child(shown.highlights(highlights))
-    .child(div().absolute().inset_0().text_color(transparent_black()).child(hover))
-    .into_any_element()
+  div().cursor_text().child(shown.highlights(highlights)).into_any_element()
 }
 
 /// Copies the pictures and videos among `paths` into the app's folder of attachments, in the background so that a big one does not

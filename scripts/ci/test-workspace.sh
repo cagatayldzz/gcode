@@ -4,11 +4,15 @@ set -euo pipefail
 
 # The core runners lack the native GUI dependencies, so these packages have their own selection.
 interface=(ws-app ws-desktop ws-simulations ws-spotify ws-ui)
+# The release splits the full coverage on macOS into three jobs that run side by side. `macos-windows` is the interface's test
+# binaries that drive whole windows, which take the longest to run; `macos-interface` the rest of the interface's;
+# `macos-packages` every other package's.
+window_tests=(window window_render remote)
 excluded=()
 case "$1" in
   core) excluded=("${interface[@]}") ;;
-  full | interface) ;;
-  *) echo "Expected core, interface or full workspace coverage." >&2; exit 2 ;;
+  full | interface | macos-windows | macos-interface | macos-packages) ;;
+  *) echo "Expected core, interface, full or a macOS part of the workspace coverage." >&2; exit 2 ;;
 esac
 selection=(--workspace)
 if [[ "$1" == interface ]]; then
@@ -17,6 +21,35 @@ if [[ "$1" == interface ]]; then
 fi
 # An empty array is unbound in the Bash 3.2 that macOS ships, so expand it only when it has elements.
 for name in ${excluded[@]+"${excluded[@]}"}; do selection+=(--exclude "$name"); done
+
+# The macOS parts all select the whole workspace and then name test targets: Cargo picks features by the selected packages, so
+# with the same selection the three jobs build their dependencies alike and share one cache. Selecting with `-p` or `--exclude`
+# would rebuild part of the window toolkit.
+if [[ "$1" == macos-* ]]; then
+  # One line per test target: the package, then the target. Read in full first, so that a failed discovery fails the job.
+  if ! targets="$(cargo metadata --no-deps --format-version 1 --locked |
+    jq -r '.packages[] | .name as $package | .targets[] | select(.kind == ["test"]) | "\($package) \(.name)"' |
+    LC_ALL=C sort -k2)" || [[ -z "$targets" ]]; then
+    echo "Could not list the test targets of the workspace." >&2; exit 1
+  fi
+  names=()
+  previous=""
+  while read -r package name; do
+    case "$1" in
+      macos-windows) [[ "$package" == ws-ui && " ${window_tests[*]} " == *" $name "* ]] || continue ;;
+      macos-interface) [[ "$package" == ws-ui && " ${window_tests[*]} " != *" $name "* ]] || continue ;;
+      macos-packages) [[ "$package" != ws-ui ]] || continue ;;
+    esac
+    # A name that two packages share is given once; Cargo runs it in both.
+    if [[ "$name" != "$previous" ]]; then names+=(--test "$name"); fi
+    previous="$name"
+  done <<<"$targets"
+  if (( ${#names[@]} == 0 )); then echo "No test target is eligible for $1 coverage." >&2; exit 1; fi
+  # The unit tests of libraries and programs belong to one part only. There are no documentation tests in the interface, and
+  # those of the core packages run in the core tests.
+  if [[ "$1" == macos-packages ]]; then names=(--lib --bins "${names[@]}"); fi
+  selection=(--workspace "${names[@]}")
+fi
 
 # An optional shard such as 1/2 keeps every n-th package of the selection, so parallel jobs together cover each package once. The
 # list comes from the workspace itself, so new members are assigned to a shard without editing this file.
