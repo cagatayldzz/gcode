@@ -3,6 +3,7 @@ import SwiftUI
 
 /// One conversation: what was said and done, what waits for the user, and the field to go on.
 struct ThreadView: View {
+  @Environment(\.horizontalSizeClass) private var sizeClass
   let thread: String
 
   @Environment(AppModel.self) private var model
@@ -68,6 +69,8 @@ struct ThreadView: View {
     }
     .navigationTitle(detail?.summary.title ?? "")
     .navigationBarTitleDisplayMode(.inline)
+    // Inside a conversation the message field has the bottom of a phone to itself.
+    .toolbar(sizeClass == .compact ? .hidden : .automatic, for: .tabBar)
     .toolbar {
       if let detail {
         ThreadMenu(detail: detail, sheet: $sheet) { await look() }
@@ -126,7 +129,7 @@ struct ThreadView: View {
         Text("\(detail.earlier) earlier entries are on your computer.").font(.caption).foregroundStyle(.secondary)
       }
     } else if let request = history.older(thread: thread, detail) {
-      LoadButton("Load earlier entries") {
+      LoadButton(String(localized: "Load earlier entries")) {
         let first = history.items.first?.position ?? detail.items.first?.position
         await session.load(request, into: feed)
         // What was at the top stays there, with the new entries above it.
@@ -136,7 +139,7 @@ struct ThreadView: View {
     // One list for both, so that an entry which moves into the history stays the same view. Positions tell entries apart.
     ForEach(history.items + detail.items) { item in
       if item.position == detail.earlier, session.supports(.entries), let request = history.newer(thread: thread, detail) {
-        LoadButton("Load the entries in between") { await session.load(request, into: feed) }
+        LoadButton(String(localized: "Load the entries in between")) { await session.load(request, into: feed) }
       }
       ItemView(item: item, thread: thread)
         .modifier(TranscriptActions(item: item, thread: thread, working: detail.working, draft: draft, sheet: $sheet) { await look() })
@@ -165,10 +168,10 @@ struct ThreadView: View {
   private var composer: some View {
     VStack(alignment: .leading, spacing: 8) {
       if !session.supports(.send) {
-        UnsupportedNote("take messages")
+        UnsupportedNote(String(localized: "take messages"))
       }
       if detail?.working == true && !session.supports(.stop) {
-        UnsupportedNote("stop a turn")
+        UnsupportedNote(String(localized: "stop a turn"))
       }
       AttachmentList(place: .thread(thread))
       input.modifier(
@@ -188,7 +191,7 @@ struct ThreadView: View {
         AttachButton(place: .thread(thread))
           .font(.title2)
       }
-      PromptField(title: detail?.working == true ? "Message for after this turn" : "Message", text: $draft.text, selection: $selection)
+      PromptField(title: detail?.working == true ? String(localized: "Message for after this turn") : String(localized: "Message"), text: $draft.text, selection: $selection)
         .lineLimit(1...6)
         .padding(.horizontal, 12)
         .padding(.vertical, 8)

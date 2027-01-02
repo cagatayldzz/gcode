@@ -27,6 +27,13 @@ pub struct Identity {
   /// Whether paired phones may add, change and switch on tool servers. Off until the user says so.
   #[serde(default)]
   pub tool_servers: bool,
+  /// Whether paired phones may change the computer's settings. Off until the user says so.
+  #[serde(default)]
+  pub settings: bool,
+  /// Whether paired phones are trusted with everything: it stands for every switch above and also lets them trust projects,
+  /// allow full access and reset a branch. Off until the user says so.
+  #[serde(default)]
+  pub trusted: bool,
   pub port: u16,
   /// The pairing secret, as hex.
   pub token: String,
@@ -44,6 +51,8 @@ impl Identity {
       terminals: false,
       merge: false,
       tool_servers: false,
+      settings: false,
+      trusted: false,
       port,
       token: new_token()?,
       certificate: hex(made.cert.der()),

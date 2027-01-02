@@ -55,3 +55,11 @@ private func fixture<Value: Decodable & Sendable>(_ name: String, as type: Value
   #expect(sent["method"] as? String == "rerun_run")
   #expect(sent["attempt"] as? Int == 1 && sent["job"] as? Int == 41)
 }
+
+@Test func aMergeNamesTheCommitThatWasRead() throws {
+  let line = try Request.hosted(.merge(project: "/p", number: 7, head: "abc")).line(id: 1)
+  let sent = try #require(try JSONSerialization.jsonObject(with: line) as? [String: Any])
+  #expect(sent["method"] as? String == "merge_pull")
+  #expect(sent["head"] as? String == "abc" && sent["number"] as? Int == 7)
+  #expect(MergeCheck.ready.mergeable && !MergeCheck.conflicts.mergeable && !MergeCheck.unknown.mergeable)
+}

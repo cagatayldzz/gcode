@@ -114,10 +114,10 @@ public struct ShellList: Decodable, Equatable, Sendable {
     /// How the last run stands, in words.
     public var status: String? {
       switch state {
-      case "running": "Running"
-      case "stopping": "Stopping"
-      case "stopped": "Stopped"
-      case "exited": code.map { $0 == 0 ? "Succeeded" : "Failed with status \($0)" } ?? "Ended"
+      case "running": String(localized: "Running")
+      case "stopping": String(localized: "Stopping")
+      case "stopped": String(localized: "Stopped")
+      case "exited": code.map { $0 == 0 ? String(localized: "Succeeded") : String(localized: "Failed with status \($0)") } ?? String(localized: "Ended")
       default: nil
       }
     }

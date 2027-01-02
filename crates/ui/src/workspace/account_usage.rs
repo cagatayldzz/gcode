@@ -3,7 +3,7 @@
 use super::*;
 use crate::{
   account_names,
-  agent_accounts::{read_usage, Key},
+  agent_accounts::{read_status, read_usage, Key},
   assistants::enabled,
   usage_window::Answer,
 };
@@ -250,7 +250,28 @@ impl Workspace {
     // Showing the page is a request for the figures: every account is asked, also with the questions by itself turned off.
     self.refresh_usage(cx);
     let limits = self.usage_answers(cx);
-    cx.new(|cx| crate::usage_window::UsageView::new(workspace, assistants, limits, homes, logs, cx))
+    let sign_ins = self.sign_ins(cx);
+    cx.new(|cx| crate::usage_window::UsageView::new(workspace, assistants, limits, sign_ins, homes, logs, cx))
+  }
+
+  /// Asks, off the interface thread, whether each account of each assistant is signed in. An assistant that is not installed
+  /// cannot answer and so counts as not signed in.
+  pub(crate) fn sign_ins(&self, cx: &App) -> Vec<(Key, Task<bool>)> {
+    let preferences = &self.settings.read(cx).preferences;
+    enabled(&preferences.agents)
+      .into_iter()
+      .filter_map(|assistant| Some((assistant.account.clone()?, assistant)))
+      .flat_map(|(commands, assistant)| {
+        let added = preferences.agents.accounts.iter().filter(|account| account.agent == assistant.id).map(Some);
+        let asked = std::iter::once(None).chain(added).map(|account| {
+          let (id, folder) = (account.map(|account| account.id.clone()), account.map(ws_storage::AgentAccount::folder));
+          let (program, commands) = (assistant.program.clone(), commands.clone());
+          let work = cx.background_executor().spawn(async move { read_status(&program, &commands, folder).is_some_and(|status| status.signed_in) });
+          ((assistant.id.clone(), id), work)
+        });
+        asked.collect::<Vec<_>>()
+      })
+      .collect()
   }
 
   /// Asks for the limits of every account again now, as showing the Usage page and its refresh button do.

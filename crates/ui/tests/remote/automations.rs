@@ -148,7 +148,16 @@ fn a_phone_reads_a_run_it_was_not_there_for(cx: &mut TestAppContext) {
   for method in [save("UTC"), Method::RunAutomation { automation: "1".into() }, Method::SwitchAutomation { automation: "1".into(), enabled: false }] {
     assert!(ask(cx, method).is_err());
   }
+  assert!(ask(cx, Method::DeleteAutomation { automation: "1".into() }).is_err());
   assert_eq!(automation(cx), tokyo);
+
+  // Deleted for good; asking again, as after a lost answer, is no error.
+  switch_extension(cx, root, true);
+  draw(cx);
+  for _ in 0..2 {
+    ask(cx, Method::DeleteAutomation { automation: "1".into() }).unwrap();
+  }
+  assert!(ask(cx, Method::Automations).unwrap()["automations"].as_array().unwrap().is_empty());
 }
 
 /// A phone names only listed projects and known zones.

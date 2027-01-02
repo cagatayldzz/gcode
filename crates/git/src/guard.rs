@@ -46,6 +46,8 @@ pub(crate) fn is_trusted(path: &Path) -> bool {
 pub(crate) fn git_command(path: &Path) -> Result<Command, String> {
   let mut command = Command::new("git");
   crate::shell_path::apply(&mut command);
+  // Git runs often and in the background; on Windows each run would otherwise open a console window.
+  ws_process::hide_console(&mut command);
   command.arg("-C").arg(path);
   if is_trusted(path) {
     return Ok(command);
@@ -73,6 +75,8 @@ struct Entry {
 fn read_config(path: &Path) -> Result<Vec<Entry>, String> {
   let mut command = Command::new("git");
   crate::shell_path::apply(&mut command);
+  // Git runs often and in the background; on Windows each run would otherwise open a console window.
+  ws_process::hide_console(&mut command);
   let output = command
     .arg("-C")
     .arg(path)

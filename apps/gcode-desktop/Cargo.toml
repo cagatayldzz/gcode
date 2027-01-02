@@ -16,6 +16,10 @@ workspace = true
 [dependencies]
 ws-app.workspace = true
 
+# Puts the icon into the Windows executable.
+[build-dependencies]
+embed-resource = "3"
+
 [[bin]]
 name = "ws-desktop"
 path = "src/main.rs"

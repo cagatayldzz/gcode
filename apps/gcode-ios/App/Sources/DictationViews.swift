@@ -102,7 +102,7 @@ private struct DictationSheet: View {
         }
         Section {
           if state.capturing {
-            Text(state.transcript.isEmpty ? "Speak now." : state.transcript)
+            Text(state.transcript.isEmpty ? String(localized: "Speak now.") : state.transcript)
               .foregroundStyle(state.transcript.isEmpty ? .secondary : .primary)
           } else {
             TextField("Transcript", text: Binding(get: { state.transcript }, set: { recorder.edit($0) }), axis: .vertical)

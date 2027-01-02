@@ -22,15 +22,15 @@ struct TerminalsView: View {
 
   var body: some View {
     @Bindable var model = model
-    Split(selection: $model.navigation.selections.terminal, empty: "Pick a terminal") {
+    Split(selection: $model.navigation.selections.terminal, empty: String(localized: "Pick a terminal")) {
       List(selection: $model.navigation.selections.terminal) {
         if let problem {
           Label(problem, systemImage: "wifi.exclamationmark").font(.footnote).foregroundStyle(.orange)
         }
         if let project = model.navigation.project {
-          sections("Project", of: project)
+          sections(String(localized: "Project"), of: project)
         }
-        sections("Home folder", of: "")
+        sections(String(localized: "Home folder"), of: "")
         if session.supports(.shells), lists.values.contains(where: { !$0.granted }) {
           Text("To type and open terminals here, allow it on your computer under Settings → Mobile.")
             .font(.footnote).foregroundStyle(.secondary)
@@ -57,8 +57,7 @@ struct TerminalsView: View {
       } message: { saved in
         // Where it goes, before anything starts: the phone reaches only the computer, which makes the connection itself.
         Text(
-          "Phone → \(model.catalog.current?.title ?? "your computer") → \(saved.name). The computer connects with its saved SSH "
-            + "settings and keys, in a new terminal there.")
+          String(localized: "Phone → \(model.catalog.current?.title ?? String(localized: "your computer")) → \(saved.name). The computer connects with its saved SSH settings and keys, in a new terminal there."))
       }
       .confirmationDialog(
         "Close this terminal? What runs in it is ended.", isPresented: Binding(get: { closing != nil }, set: { if !$0 { closing = nil } }),
@@ -203,9 +202,9 @@ struct TerminalsView: View {
   }
 
   private func subtitle(of terminal: ShellList.Shell) -> String {
-    guard session.supports(.shells) else { return terminal.program.map { "Running \($0)" } ?? "Waiting" }
-    let place = terminal.tab.map { "Tab \($0 + 1)" + (terminal.pane.map { $0 > 0 ? ", pane \($0 + 1)" : "" } ?? "") } ?? "Beside a conversation"
-    return terminal.program.map { "\(place) · Running \($0)" } ?? place
+    guard session.supports(.shells) else { return terminal.program.map { String(localized: "Running \($0)") } ?? String(localized: "Waiting") }
+    let place = terminal.tab.map { String(localized: "Tab \($0 + 1)") + (terminal.pane.map { $0 > 0 ? String(localized: ", pane \($0 + 1)") : "" } ?? "") } ?? String(localized: "Beside a conversation")
+    return terminal.program.map { String(localized: "\(place) · Running \($0)") } ?? place
   }
 }
 
@@ -246,7 +245,7 @@ struct ConsoleView: View {
         entry
       }
     }
-    .navigationTitle(feed.screen?.title ?? "Terminal")
+    .navigationTitle(feed.screen?.title ?? String(localized: "Terminal"))
     .navigationBarTitleDisplayMode(.inline)
     .toolbar {
       ToolbarItem(placement: .topBarTrailing) { options }
@@ -359,12 +358,12 @@ struct ConsoleView: View {
         Toggle("Ctrl", isOn: $control).toggleStyle(.button)
         Button("Esc") { send(Typed(key: "escape")) }
         Button("Tab") { send(Typed(key: "tab")) }
-        key("arrow.up", "up", "Up")
-        key("arrow.down", "down", "Down")
-        key("arrow.left", "left", "Left")
-        key("arrow.right", "right", "Right")
-        key("delete.left", "backspace", "Delete")
-        key("return", "enter", "Return")
+        key("arrow.up", "up", String(localized: "Up"))
+        key("arrow.down", "down", String(localized: "Down"))
+        key("arrow.left", "left", String(localized: "Left"))
+        key("arrow.right", "right", String(localized: "Right"))
+        key("delete.left", "backspace", String(localized: "Delete"))
+        key("return", "enter", String(localized: "Return"))
       }
       .buttonStyle(.bordered)
       .font(.footnote.monospaced())

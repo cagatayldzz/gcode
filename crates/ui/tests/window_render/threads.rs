@@ -466,6 +466,45 @@ fn the_usage_page_explains_missing_limits(cx: &mut TestAppContext) {
   .unwrap();
 }
 
+/// The Usage page has no card for an account that is not signed in, and gets one when it is read again after signing in.
+#[gpui_kit::test]
+fn the_usage_page_leaves_out_accounts_not_signed_in(cx: &mut TestAppContext) {
+  let data = scratch_data_dir();
+  let program = data.path().join("claude_usage.sh");
+  fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/claude_usage.sh"), &program).unwrap();
+  let mut preferences = ws_storage::Preferences { welcome_shown: true, check_updates: false, check_usage: false, ..Default::default() };
+  let claude = ws_storage::AgentProvider { command: program.display().to_string(), ..Default::default() };
+  preferences.agents.providers.insert("claude".into(), claude);
+  // Only the stand-in is asked, never a program of this computer.
+  preferences.agents.providers.insert("codex".into(), ws_storage::AgentProvider { disabled: true, ..Default::default() });
+  preferences.save(&data.path().join("preferences.json")).unwrap();
+  fs::write(data.path().join("used"), "?").unwrap();
+  fs::write(data.path().join("signed_out"), "").unwrap();
+  allow_shell_threads(cx);
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  draw_every_window(cx);
+  let handle = cx.windows()[0];
+  open_usage_page(handle, cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("limit-silent-claude").is_none(), "no card without a sign-in");
+    assert!(window.try_find("usage-no-account").is_some(), "the page says that no account is connected");
+    fs::remove_file(data.path().join("signed_out")).unwrap();
+    window.click("usage-refresh", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("limit-silent-claude").is_some(), "the signed-in account has its card");
+  })
+  .unwrap();
+}
+
 /// The Usage page tells about every account, also with the update checks and so the questions by itself turned off.
 #[gpui_kit::test]
 fn the_usage_page_lists_every_account(cx: &mut TestAppContext) {

@@ -147,7 +147,10 @@ impl Android {
 
   /// Starts recording the screen on the device; Android ends a recording by itself after three minutes.
   pub fn record(&self, serial: &str, scratch: &Path) -> Result<Recording, String> {
-    let child = Command::new(&self.adb)
+    let mut command = Command::new(&self.adb);
+    // Recording goes on in the background without a console window.
+    ws_process::hide_console(&mut command);
+    let child = command
       .args(["-s", serial, "shell", "screenrecord", REMOTE_RECORDING])
       .stdin(Stdio::null())
       .stdout(Stdio::null())

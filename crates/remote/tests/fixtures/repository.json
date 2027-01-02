@@ -8,7 +8,7 @@
   },
   "search": {"commits": [{"id": "aaaaaaaaaa", "summary": "Fix", "author": "Test", "time": 1700000000}]},
   "commit": {"id": "aaaaaaaaaa", "summary": "Fix", "body": "", "author": "Test", "time": 1700000000, "parents": [], "additions": 1, "deletions": 0, "files": [{"path": "a.txt", "kind": "M"}], "truncated": false, "bookmarked": false},
-  "branches": {"current": "main", "dirty": false, "branches": [{"name": "topic", "remote": null, "time": 1700000000, "default": false, "gone": false}]},
+  "branches": {"current": "main", "head": "aaa", "dirty": false, "branches": [{"name": "topic", "remote": null, "time": 1700000000, "default": false, "gone": false}]},
   "compare": {"current": "main", "head": "aaa", "target": "bbb", "ahead": 1, "behind": 1, "ahead_commits": [], "behind_commits": [{"id": "bbbbbbbbbb", "summary": "Topic", "author": "Test", "time": 1700000000}], "conflicts": ["a.txt"]},
   "operation": {"operation": "merge", "label": "Merge", "branch": "main", "token": "t", "resumable": true, "skippable": false, "files": [{"path": "a.txt", "ours": true, "theirs": true}]},
   "conflict": {"path": "a.txt", "kind": "both_modified", "ours_exists": true, "theirs_exists": true, "base": "base\n", "ours": "main\n", "theirs": "topic\n", "result": "<<<<<<< HEAD\nmain\n=======\ntopic\n>>>>>>> topic\n", "editable": true, "token": "t", "revision": "r"}

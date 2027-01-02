@@ -65,7 +65,7 @@ final class AppModel {
     catalog.pair(new)
     let kept = store()
     enter(leaving: left)
-    if !kept { session?.failure = "The pairing could not be kept and will be gone after the app closes." }
+    if !kept { session?.failure = String(localized: "The pairing could not be kept and will be gone after the app closes.") }
   }
 
   /// Works with another saved computer. What is on screen of the one before is given up with its session.
@@ -267,14 +267,14 @@ final class AppModel {
   /// Asks the computer where a tapped push notification leads; the screens then read the conversation anew.
   private func follow(_ tapped: PushRoute) async {
     guard let pairing = session?.pairing, push.accepts(tapped) else {
-      session?.failure = "That notification is from a computer this phone is not working with now."
+      session?.failure = String(localized: "That notification is from a computer this phone is not working with now.")
       return
     }
     if let found = await push.resolve(tapped, pairing: pairing) {
       route = found
     } else {
       navigation.destination = .activity
-      session?.failure = "The computer could not say what that notification was about."
+      session?.failure = String(localized: "The computer could not say what that notification was about.")
     }
   }
 

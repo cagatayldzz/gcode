@@ -102,11 +102,11 @@ public enum AttachmentRules {
 
   /// Why the file cannot be attached; nil when it can.
   public static func problem(with data: Data) -> String? {
-    if data.isEmpty { return "The file is empty." }
-    if data.count > size { return "The file is larger than \(size / 1024 / 1024) MB." }
+    if data.isEmpty { return String(localized: "The file is empty.") }
+    if data.count > size { return String(localized: "The file is larger than \(size / 1024 / 1024) MB.") }
     if isPicture(data) || data.starts(with: Array("%PDF-".utf8)) { return nil }
     if !data.contains(0), String(data: data, encoding: .utf8) != nil { return nil }
-    return "Only pictures, PDF and text files can be attached."
+    return String(localized: "Only pictures, PDF and text files can be attached.")
   }
 }
 
@@ -126,7 +126,7 @@ public final class AttachmentTray {
 
   /// Adds bytes of the phone and starts sending them. Returns why they cannot be attached.
   public func add(name: String, data: Data, session: Session) -> String? {
-    if items.count >= AttachmentRules.count { return "A message can carry at most \(AttachmentRules.count) files." }
+    if items.count >= AttachmentRules.count { return String(localized: "A message can carry at most \(AttachmentRules.count) files.") }
     if let problem = AttachmentRules.problem(with: data) { return problem }
     items.append(Attachment(id: UUID().uuidString, name: name, source: .data(data), sent: 0, state: .waiting))
     upload(through: session)
@@ -136,7 +136,7 @@ public final class AttachmentTray {
   /// Names a file of the folder on the computer; nothing is sent for it.
   public func add(file path: String) -> String? {
     if items.contains(where: { $0.source == .file(path) }) { return nil }
-    if items.count >= AttachmentRules.count { return "A message can carry at most \(AttachmentRules.count) files." }
+    if items.count >= AttachmentRules.count { return String(localized: "A message can carry at most \(AttachmentRules.count) files.") }
     let name = path.split(separator: "/").last.map(String.init) ?? path
     items.append(Attachment(id: UUID().uuidString, name: name, source: .file(path), sent: 0, state: .ready))
     return nil

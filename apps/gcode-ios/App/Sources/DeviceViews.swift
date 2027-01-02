@@ -7,7 +7,7 @@ struct DevicesView: View {
 
   var body: some View {
     @Bindable var model = model
-    Split(selection: $model.navigation.device, empty: "Pick a device") {
+    Split(selection: $model.navigation.device, empty: String(localized: "Pick a device")) {
       RemoteContent(request: .devices, every: .seconds(3)) { (list: DeviceList) in
         List(selection: $model.navigation.device) {
           ForEach(list.devices) { device in
@@ -70,7 +70,7 @@ private struct DeviceScreenView: View {
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .safeAreaInset(edge: .top) { notes }
     .safeAreaInset(edge: .bottom) { keys }
-    .navigationTitle(viewer?.info?.name ?? "Device")
+    .navigationTitle(viewer?.info?.name ?? String(localized: "Device"))
     .navigationBarTitleDisplayMode(.inline)
     .toolbar {
       ToolbarItem(placement: .topBarTrailing) { menu }
@@ -139,7 +139,7 @@ private struct DeviceScreenView: View {
     } else {
       VStack(spacing: 8) {
         ProgressView()
-        Text(viewer?.info?.step ?? "Connecting…").foregroundStyle(.secondary)
+        Text(viewer?.info?.step ?? String(localized: "Connecting…")).foregroundStyle(.secondary)
         if viewer?.info?.failed == true {
           Button("Try again") { act(.start) }
         }

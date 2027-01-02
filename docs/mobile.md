@@ -26,6 +26,12 @@ A link leads to a place; it never sends or answers anything:
 | `git?project=…` | a project's branch and changes |
 | `terminal?project=…&id=…` | a project's [terminals](#terminals); `id` is optional and lasts as long as the computer's app runs |
 
+## Trusted phones
+
+**Settings → Mobile → Trust paired phones with everything** (`trusted` in the identity file, off until used) stands for every
+switch of that page and also lets a phone trust a listed project and confirm full access for it (`trust_project`) and reset a
+branch hard. Whoever holds an unlocked paired phone can then do on the computer what its user can.
+
 ## Looking at files, Git and terminals
 
 `folder`, `file` and `git` name a listed `project` or a `thread`, whose working folder is then meant; the phone never names a folder of
@@ -48,8 +54,42 @@ All of it is one method, `repository`, with an `action` (`ws-remote`, `repositor
 repository names what was on screen: the current branch, the compared commits, the operation's `token` and the file's `revision`;
 anything that moved meanwhile is refused. A resolution with conflict markers is refused, as is one for a file with unsaved text in
 a desktop editor. Only a path with a conflict can be written, and not through a link that leads out of the repository. Text over
-200,000 bytes and binary files are resolved by taking a side. Deleting and renaming branches and resetting are not
-offered.
+200,000 bytes and binary files are resolved by taking a side.
+
+A commit's menu reverts it, copies it onto another branch, resets the current branch to it (soft, mixed or hard) and, for the
+last one no remote has, undoes it; a local branch is renamed or deleted from its own menu. These are `history_edit`, and each
+names the branch and commit the phone showed. A hard reset needs a [trusted phone](#trusted-phones). Amending and force-pushing
+stay on the computer.
+
+The last commit's message is rewritten from the same menu (`amend`), while no remote has the commit.
+
+## Small tools
+
+A project's **Packages** (`packages`) show what depends on what. **Settings** on the phone lists the computer's **Running
+commands** (`running_commands`; `stop_command` sends Ctrl+C or, after a confirmation, ends the shell), its **Notification
+history** (`notices`, `dismiss_notice`) and **Send feedback** (`feedback`, the address only; the phone opens it). The editor
+inserts the computer's **snippets** (`snippets`) and shows the file's **Outline** (the `outline` action of `language`).
+
+## Debugger
+
+**Debugger**, under a project's tests, shows the session of the computer's own debugger panel (`debug`, with an `action`): a test
+of a trusted project is started from either, and continued, paused, stepped and stopped from either. The call stack, the variables
+and the last 8 KB of output are shown with what looks like a secret replaced, and breakpoints are the editors'.
+
+## Managing the computer
+
+**Settings** on the phone has the computer's pages: **Profiles** (`profiles`), **Trusted projects** (`trust_list`, `distrust`),
+**Secrets** (`secrets`), **Skills** (`skills`), **Storage** (`storage`) and the **Workspace file** (`workspace_export`,
+`workspace_import`); a project has **Environments** (`environment`). The **Backup** section sets when backups are made (through
+`change_setting`) and checks, previews, restores and undoes the newest one (`backup`). Values of secrets and variables only travel
+to the computer. Anything that removes or replaces needs a [trusted phone](#trusted-phones), except taking trust back. A restore
+leaves the secrets out and is loaded when the app on the computer next starts.
+
+**Git accounts** (`hosting_accounts`) connects GitHub, GitLab or Azure DevOps with a token the computer checks and keeps, and
+**Assistant accounts** (`agent_accounts`) adds, signs in and out and removes sign-ins. Those ask their questions in the computer's
+terminal, which a trusted phone reads and types into (`computer_terminal`). **Set up devices** (`device_setup`) makes simulators
+and emulators and starts downloads in that terminal. A project's **Designs** (`design`) are shown board by board as pictures, and
+**Spotify** (`spotify`) has the buttons of the computer's player. **Search commands** on the phone finds any of these pages.
 
 ## Maintenance and recovery
 
@@ -192,7 +232,7 @@ the server reads what is on disk.
 - `language` names a place, a file, the `version` the phone was sent (the hash that is also the file's `revision`) and an `action`.
   Lines and columns start at 0 and columns count UTF-16 units, as on the computer. A version the file no longer has is refused,
   problems are answered only when they were reported for exactly that text, and the phone drops an answer about another version.
-- It is served for a project the computer trusts, with the servers its profile switched on. Taking trust back stops them.
+- **Format document** previews the server's formatting, applied like a rename. It is served for a project the computer trusts, with the servers its profile switched on. Taking trust back stops them.
 - The servers are the phone's own (`ws-remote`, `language.rs`, on `ws-language`), so unsaved text in the desktop's editors is
   neither read nor touched. At most four run, each stops after five minutes without a request, and switching mobile access off
   stops them all.
@@ -205,7 +245,8 @@ the server reads what is on disk.
 
 ## Changing and searching a project
 
-The **Code** tab makes files and folders, renames, moves and deletes them, and searches and replaces across the project. All of
+**Go to file** finds a file by a few letters of its path (`find_files`, ranked as on the computer), and a file's menu jumps
+to a line. The **Code** tab makes files and folders, renames, moves and deletes them, and searches and replaces across the project. All of
 it stays below a listed project or a conversation's folder, and `.git` is neither searched nor changed.
 
 - A change is planned first (`plan_change`): what is in its way, a free name when the one asked for is taken, and how many
@@ -241,7 +282,11 @@ A phone adds projects only inside the folders approved under Settings → Mobile
 replaced. `run_action` names the command that was on screen, so that one that changed since is not run; it runs in a terminal behind
 the one in view, and `stop_action` stops it.
 
-None of this trusts a project. A new one is not trusted, and until it is on the computer, actions and conversations are refused
+**Tests** lists the tests a project's files declare (`project_tests`, found as the desktop's list finds them, 500 at most) and
+runs one (`run_test`) in a terminal of a trusted project; it is stopped with `stop_action` by its id.
+
+None of this trusts a project by itself. A new one is not trusted, and until it is on the computer or by a
+[trusted phone](#trusted-phones), actions and conversations are refused
 (`ws_ui`, `remote_projects.rs`; the rules for folders and addresses are `ws-remote`, `projects.rs`).
 
 ## Tool servers
@@ -270,9 +315,9 @@ for listed projects (`ws-remote`, `tool_servers.rs`; `ws_ui`, `remote_tool_serve
 ## Automations
 
 The **Automations** tab lists the computer's scheduled tasks while its Automations extension is on. A new one is written blank or from
-a ready-made task; its words, project, agent and schedule can be changed; it can be paused, resumed and run now. Its runs are listed
+a ready-made task; its words, project, agent and schedule can be changed; it can be paused, resumed, run now and deleted (after a confirmation; the conversations of its runs stay). Its runs are listed
 with their try, duration and failure, and each leads to its conversation, which is the run's log. Models and reasoning are chosen on
-the computer, and deleting stays there.
+the computer.
 
 The computer keeps the schedule and starts every run (`ws_ui`, `remote_automations.rs`, with `workspace/automations.rs`), so nothing
 depends on the phone being connected; the phone reads what happened when it next asks, every five seconds while the tab is open. The
@@ -288,9 +333,8 @@ zone moves the next run to the written time there.
 
 The pull request button on the **Git** tab shows what the hosting service has for the selected project: its open pull requests, and on
 GitHub its workflow runs. A pull request can be opened for a branch that is already on the service ([push it first](#staging-and-publishing)). On
-GitHub a pull request shows its merge check, reviews, checks, changes and comments, and takes a review with comments on lines. A run
-shows its jobs and each ended job's log, loaded from the end, and a finished run or a failed job can be started again. Merging is not
-offered. GitLab and Azure DevOps pull requests are listed and opened here and read in the browser.
+GitHub a pull request shows its merge check, reviews, checks, changes and comments, and takes a review with comments on lines. A pull request the service can merge is merged after a confirmation, if **Let paired phones merge reviewed work** is on (`merge_pull`, at the commit that was read). A run
+shows its jobs and each ended job's log, loaded from the end, and a finished run or a failed job can be started again. GitLab and Azure DevOps pull requests are listed and opened here and read in the browser.
 
 The computer asks the service with its own account for the project's remote, off the interface thread, so no token reaches the phone
 (`ws-remote`, `hosting.rs`; the account is picked in `ws_ui`, `remote_views.rs`). What the phone changes is confirmed there first and
@@ -332,7 +376,7 @@ phone. There is nothing to switch on: the Inbox of the desktop app has no extens
 ## Usage and settings of the computer
 
 The app's own settings hold what is this device's: its appearance and a list of its keyboard shortcuts. Under **On your computer** are
-two read-only screens, for one profile at a time.
+two screens, for one profile at a time.
 
 - **Usage and limits** (`usage`): the limit windows of each account with the time they start again, and the tokens and estimated cost
   of the last 24 hours or 7, 30 or 90 days, in all, per assistant and per account. The computer adds them up with the function its own
@@ -340,7 +384,15 @@ two read-only screens, for one profile at a time.
   list prices. A figure the computer does not have (no session logs, no price, no reset time) is said to be missing, not zero. The
   logs are the computer's, so the tokens of a period are not those of one profile; the limits follow what its conversations were told.
 - **Settings** (`settings`): what new conversations start with, how the computer behaves and whether each language server is on,
-  installed and running. Only the fields of `host_summary.rs` are sent: no token, path, command line or environment variable.
+  installed and running, and the spending limits. Only the fields of `host_summary.rs` are sent: no token, path, command line or environment variable.
+
+- **Changing** (`change_setting`) needs Settings → Mobile → **Let paired phones change settings**, which is off until used
+  (`settings` in the identity file). It takes the behaviour switches, keeping awake, the three spending limits, which account new conversations of an
+  assistant use (from **Usage and limits**) and which language servers are on; merging after
+  a turn also needs the merge switch. Permission modes, the assistant, adding or signing in accounts and the programs of language servers stay on the computer.
+
+The settings screen also says how the computer's backups stand (`backup_status`) and makes one there (`back_up_now`). The
+file stays on the computer; restoring and backup settings are done there.
 
 The profile is picked on the phone and changes nothing on the computer. Only a profile with a window open there can be read, and
 picking another drops what was read at once. Opening the usage screen asks the assistants for their limits, at most once a minute.
@@ -493,7 +545,10 @@ line; a subscription (below) has a connection of its own:
 ← {"id":2,"unchanged":true}            or {"id":2,"ok":{…},"revision":"…"}   or {"id":2,"error":"…"}
 ```
 
-Methods: `automations`, `save_automation`, `switch_automation`, `run_automation`, `overview`, `thread`, `watch`, `send`, `start`, `start_options`, `input`, `answer`, `reply`, `stop`, `folder`, `file`, `git`, `terminals`, `screen`, `previews`, `tunnel`, `attach`, `devices`, `device`, `frame`, `touch`, `browser_tabs`, `browser`, `browser_frame`, `browser_input`, `language`, `apply_edit`, `search`, `replace_preview`, `replace`, `plan_change`, `change_file`, `threads`, `entries`, `tool_output`, `organize`, `find_threads`, `lineage`, `edit_queued`, `cancel_queued`, `regenerate`, `branch`, `repository`, `git_status`, `git_diff`, `git_stage`, `git_run`, `git_task`, `shells`, `open_shell`, `close_shell`, `shell_input`, `console`, `upload_begin`, `upload_chunk`, `upload_cancel`, `submit`, `repositories`, `issues`, `issue`, `create_issue`, `edit_issue`, `comment_issue`, `set_issue_state`, `push_register`, `push_revoke`, `push_event`, `usage`,
+Methods: `automations`, `save_automation`, `switch_automation`, `run_automation`, `delete_automation`, `overview`, `thread`, `watch`, `send`, `start`, `start_options`, `input`, `answer`, `reply`, `stop`, `folder`, `file`, `git`, `terminals`, `screen`, `previews`, `tunnel`, `attach`, `devices`, `device`, `frame`, `touch`, `browser_tabs`, `browser`, `browser_frame`, `browser_input`, `language`, `apply_edit`, `search`, `replace_preview`, `replace`, `plan_change`, `change_file`, `threads`, `entries`, `tool_output`, `organize`, `find_threads`, `lineage`, `edit_queued`, `cancel_queued`, `regenerate`, `branch`, `repository`, `git_status`, `git_diff`, `git_stage`, `git_run`, `git_task`, `shells`, `open_shell`, `close_shell`, `shell_input`, `console`, `upload_begin`, `upload_chunk`, `upload_cancel`, `submit`, `repositories`, `issues`, `issue`, `create_issue`, `edit_issue`, `comment_issue`, `set_issue_state`, `push_register`, `push_revoke`, `push_event`, `usage`, `change_setting`, `backup_status`, `back_up_now`, `trust_project`, `find_files`, `project_tests`, `run_test`, `packages`, `running_commands`, `stop_command`, `notices`, `dismiss_notice`, `snippets`,
+`feedback`, `debug`, `trust_list`, `distrust`, `environment`, `secrets`, `profiles`, `skills`, `storage`, `backup`,
+`workspace_export`, `workspace_import`, `hosting_accounts`, `agent_accounts`, `computer_terminal`, `device_setup`, `design`,
+`spotify`,
 `tasks`, `worktrees`, `task_review`, `task_merge`, `work`, `tool_servers`, `change_tool_server`, `continuation`, `settings` (`crates/remote/src/protocol.rs`, and `apps/gcode-ios/Core` for the other end). The list of conversations is asked for
 again every three seconds while the app is in front; an
 unchanged answer costs a few bytes. Connections, line length, waiting times and requests in flight are limited (`server.rs`).
@@ -829,7 +884,8 @@ handshakes in `crates/remote/tests/fixtures/handshake.json`.
 `ws-remote` knows nothing about the interface. `ws_ui` (`remote.rs`) runs each request on the interface thread against the windows:
 `chat/remote.rs` acts on a conversation as its controls would, and `ws-remote` (`wire.rs`) turns conversations into what is sent.
 Nothing the
-phone does opens a dialog on the computer: what would need one (trusting a project, full access) is refused and said on the phone.
+phone does opens a dialog on the computer: what would need one is refused and said on the phone, unless a
+[trusted phone](#trusted-phones) confirmed it itself.
 
 ## Availability
 
@@ -875,7 +931,7 @@ swift test --package-path apps/gcode-ios/Core
 | two saved computers kept apart, probing and backoff, a slow link, a lost connection, a wrong certificate, the exported report | `HostTests.swift` |
 | handshakes of old and new peers | `fixtures/handshake.json`, read by both sides |
 | the phone's workflows end to end: streaming across a lost network, a lost answer, approval, queue races, one hunk committed, a save conflict, revocation, switching computers, idle bytes and silence | `EndToEndTests.swift` against `remote-fixture` |
-| pairing, sending, going to the back and approving on screen | `apps/gcode-ios/UITests` |
+| pairing, sending, going to the back, approving, opening a file and seeing the changes to stage on screen | `apps/gcode-ios/UITests` |
 | language requests, a Unicode symbol resolved as on the computer, late problems, edits that are applied or refused | `tests/language.rs`, `LanguageTests.swift`, `fixtures/language.json`; trust in `ws-ui`, `tests/remote_language.rs` |
 
 ```bash
@@ -909,3 +965,11 @@ APPLE_TEAM_ID=<team> scripts/release/testflight.sh
 
 The app record in App Store Connect, with the bundle identifier of `product.toml` followed by `.ios`, has to exist before the first
 upload.
+
+## Languages of the phone app
+
+The iOS app follows the language iOS gives it: English, or Turkish from the String Catalogs in `apps/gcode-ios/App/Resources`.
+A key is the English text as the code writes it. SwiftUI looks up literals by itself; a text that is a `String`, in the app or
+in `RemoteCore`, is written as `String(localized:)`, and reads the app's catalog. Words the computer sends (names, messages,
+errors) and the connection report stay as they come. The simulator test runs in English and fails when a text the compiler
+found has no translation (`scripts/ci/check-mobile-strings.sh`).

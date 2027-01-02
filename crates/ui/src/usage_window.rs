@@ -88,6 +88,10 @@ pub(crate) struct UsageView {
   workspace: Entity<Workspace>,
   assistants: Vec<Assistant>,
   limits: HashMap<Key, Answer>,
+  /// Whether each account is signed in; one that has not answered yet is absent.
+  signed_in: HashMap<Key, bool>,
+  /// The questions about who is signed in that are still under way.
+  _sign_ins: Vec<Task<()>>,
   homes: Vec<(Agent, PathBuf)>,
   logs: Arc<Mutex<Cache>>,
   /// The replies of the last 90 days; `None` while they are first being read.
@@ -109,6 +113,7 @@ impl UsageView {
     workspace: Entity<Workspace>,
     assistants: Vec<Assistant>,
     limits: HashMap<Key, Answer>,
+    sign_ins: Vec<(Key, Task<bool>)>,
     homes: Vec<(Agent, PathBuf)>,
     logs: Arc<Mutex<Cache>>,
     cx: &mut Context<Self>,
@@ -127,6 +132,8 @@ impl UsageView {
       workspace,
       assistants,
       limits,
+      signed_in: HashMap::new(),
+      _sign_ins: Vec::new(),
       homes,
       logs,
       entries: None,
@@ -139,7 +146,24 @@ impl UsageView {
       _answers: answered,
     };
     view.read(cx);
+    view.await_sign_ins(sign_ins, cx);
     view
+  }
+
+  /// Keeps each answer about who is signed in as it arrives. Earlier answers stand until the new ones are in.
+  fn await_sign_ins(&mut self, sign_ins: Vec<(Key, Task<bool>)>, cx: &mut Context<Self>) {
+    self._sign_ins = sign_ins
+      .into_iter()
+      .map(|(key, work)| {
+        cx.spawn(async move |this, cx| {
+          let signed_in = work.await;
+          let _ = this.update(cx, |this, cx| {
+            this.signed_in.insert(key, signed_in);
+            cx.notify();
+          });
+        })
+      })
+      .collect();
   }
 
   /// Reads the logs that changed since the last time.
@@ -231,12 +255,15 @@ impl UsageView {
         view.update(cx, |this, cx| {
           this.read(cx);
           this.workspace.update(cx, |workspace, cx| workspace.refresh_usage(cx));
+          // A sign-in or sign-out made since the page opened shows too.
+          let sign_ins = this.workspace.read(cx).sign_ins(cx);
+          this.await_sign_ins(sign_ins, cx);
         })
       });
     h_flex().flex_none().gap_2().items_center().flex_wrap().child(page).child(div().flex_1()).children(period).child(refresh)
   }
 
-  /// A card for each account of the assistants, with a line for each of its limits.
+  /// A card for each signed-in account of the assistants, with a line for each of its limits.
   fn limits_page(&self, cx: &mut Context<Self>) -> AnyElement {
     let palette = colors(cx);
     let now = now();
@@ -246,6 +273,8 @@ impl UsageView {
     let cards: Vec<Div> = self
       .assistants
       .iter()
+      // Only a connected account has limits to tell about.
+      .filter(|assistant| self.signed_in.get(&(assistant.id.clone(), assistant.account.clone())) == Some(&true))
       .filter_map(|assistant| {
         let head = h_flex()
           .gap_2()
@@ -322,7 +351,10 @@ impl UsageView {
       })
       .collect();
     if cards.is_empty() {
-      return div().py_6().text_color(palette.text_secondary).child(tr("usageWindowNoAssistant")).into_any_element();
+      // Nothing is claimed about the accounts before all of them have answered.
+      let checking = self.assistants.iter().any(|assistant| !self.signed_in.contains_key(&(assistant.id.clone(), assistant.account.clone())));
+      let text = if checking { tr("commonChecking") } else { tr("usageWindowNoAccount") };
+      return div().id("usage-no-account").test_support().py_6().text_color(palette.text_secondary).child(text).into_any_element();
     }
     let note = tr("usageWindowMarkBar");
     v_flex().gap_3().children(cards).child(div().text_size(FONT_SIZE_SM).text_color(palette.text_secondary).child(note)).into_any_element()

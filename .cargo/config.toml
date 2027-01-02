@@ -14,3 +14,8 @@ MACOSX_DEPLOYMENT_TARGET = { value = "15.0", force = true }
 # written, which the compact table holds. Setting `RUSTFLAGS` in the environment replaces this list.
 [target.'cfg(target_os = "macos")']
 rustflags = ["-Cforce-unwind-tables=no"]
+
+# The C runtime is linked into the executable, so the portable Windows build starts on a computer without the Visual C++
+# redistributable.
+[target.'cfg(target_os = "windows")']
+rustflags = ["-Ctarget-feature=+crt-static"]

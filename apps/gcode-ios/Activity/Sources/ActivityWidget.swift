@@ -18,7 +18,7 @@ struct WorkActivity: Widget {
       Label {
         VStack(alignment: .leading) {
           Text(headline(context.state)).font(.headline)
-          Text(context.isStale ? "May be out of date" : detail(context.state)).font(.subheadline).foregroundStyle(.secondary)
+          Text(context.isStale ? String(localized: "May be out of date") : detail(context.state)).font(.subheadline).foregroundStyle(.secondary)
         }
       } icon: {
         Image(systemName: icon(context))
@@ -29,7 +29,7 @@ struct WorkActivity: Widget {
       DynamicIsland {
         DynamicIslandExpandedRegion(.center) {
           Text(headline(context.state)).font(.headline)
-          Text(context.isStale ? "May be out of date" : detail(context.state)).font(.subheadline)
+          Text(context.isStale ? String(localized: "May be out of date") : detail(context.state)).font(.subheadline)
         }
       } compactLeading: {
         Image(systemName: icon(context))
@@ -43,12 +43,12 @@ struct WorkActivity: Widget {
   }
 
   private func headline(_ state: WorkState) -> String {
-    if state.waiting > 0 { return "Waiting for your answer" }
-    return state.working > 0 ? "Working" : "Work finished"
+    if state.waiting > 0 { return String(localized: "Waiting for your answer") }
+    return state.working > 0 ? String(localized: "Working") : String(localized: "Work finished")
   }
 
   private func detail(_ state: WorkState) -> String {
-    "\(state.working) working, \(state.waiting) waiting"
+    String(localized: "\(state.working) working, \(state.waiting) waiting")
   }
 
   private func icon(_ context: ActivityViewContext<WorkAttributes>) -> String {

@@ -3,6 +3,37 @@ import Foundation
 /// What the computer can be asked to do, named as in the request. A name this app does not know is ignored.
 public enum Capability: String, CaseIterable, Sendable {
   case overview, thread, watch, send, start, input, answer, reply, stop, folder, file, git, terminals, screen, usage, settings
+  case changeSetting = "change_setting"
+  case backupStatus = "backup_status"
+  case backUpNow = "back_up_now"
+  case trustProject = "trust_project"
+  case findFiles = "find_files"
+  case projectTests = "project_tests"
+  case runTest = "run_test"
+  case packages
+  case runningCommands = "running_commands"
+  case stopCommand = "stop_command"
+  case notices
+  case dismissNotice = "dismiss_notice"
+  case snippets
+  case feedback
+  case debug
+  case trustList = "trust_list"
+  case distrust
+  case environment
+  case secrets
+  case profiles
+  case skills
+  case storage
+  case backup
+  case workspaceExport = "workspace_export"
+  case workspaceImport = "workspace_import"
+  case hostingAccounts = "hosting_accounts"
+  case agentAccounts = "agent_accounts"
+  case computerTerminal = "computer_terminal"
+  case deviceSetup = "device_setup"
+  case design
+  case spotify
   case devices, device, frame, touch
   /// The browser tabs the computer's user shares, their pictures and touches on them.
   case browser
@@ -20,6 +51,7 @@ public enum Capability: String, CaseIterable, Sendable {
   case openPull = "open_pull"
   case pullDiff = "pull_diff"
   case pullReview = "pull_review"
+  case mergePull = "merge_pull"
   case runJobs = "run_jobs"
   case jobLog = "job_log"
   case rerunRun = "rerun_run"
@@ -28,6 +60,7 @@ public enum Capability: String, CaseIterable, Sendable {
   case saveAutomation = "save_automation"
   case switchAutomation = "switch_automation"
   case runAutomation = "run_automation"
+  case deleteAutomation = "delete_automation"
 
   /// The development servers the computer shares, the pipe to one, and a message with a picture.
   case previews, tunnel, attach
@@ -73,6 +106,8 @@ public enum Capability: String, CaseIterable, Sendable {
   case operations
   /// Not a method: `repository` also takes maintenance and recovery.
   case maintenance
+  /// Not a method: `repository` also changes history and deletes and renames branches.
+  case historyEdit = "history_edit"
 
   /// Organizing conversations, their queue and their branches.
   case organize, lineage, regenerate, branch
@@ -151,7 +186,10 @@ public func decodeHello(_ line: Data) throws -> HostInfo {
   let version = versioned.version ?? 1
   guard HostInfo.supported.contains(version) else {
     let older = version < HostInfo.supported.lowerBound
-    throw RemoteError.incompatible("Update the app on your \(older ? "computer" : "phone"): the two versions do not work together.")
+    throw RemoteError.incompatible(
+      older
+        ? String(localized: "Update the app on your computer: the two versions do not work together.")
+        : String(localized: "Update the app on your phone: the two versions do not work together."))
   }
   guard case .value(let hello, _) = try decodeAnswer(line, as: Hello.self) else { throw RemoteError.garbled }
   // A missing list is an earlier computer; an empty one is taken at its word.
@@ -194,6 +232,18 @@ public enum Request: Sendable {
   case usage(profile: String?, days: Int)
   /// The settings of the computer in force for a profile.
   case settings(profile: String?)
+  /// How the computer's backups stand, and making one there now.
+  case backupStatus
+  case backUpNow
+  /// Trusts a project on the computer, which only a trusted phone may.
+  case trustProject(project: String, fullAccess: Bool)
+  /// The files of a place whose path matches the words.
+  case findFiles(Place, query: String)
+  /// The tests a project's files declare.
+  case projectTests(project: String)
+  case runTest(project: String, file: String, name: String, line: Int)
+  /// Changes one setting, which the computer allows only once its user switched that on.
+  case changeSetting(profile: String?, setting: String, value: SettingValue)
   /// The computer's extensions, with the ones the project recommends marked.
   case extensions(project: String?)
   case toggle(extension: String, enabled: Bool)
@@ -227,6 +277,8 @@ public enum Request: Sendable {
   case switchAutomation(id: String, enabled: Bool)
   /// Starts one run now, on the computer.
   case runAutomation(id: String)
+  /// Removes an automation; the conversations of its runs stay.
+  case deleteAutomation(id: String)
 
   /// Asks the language server about a file as it was read, named by its version.
   case language(Place, path: String, version: String, LanguageAction)
@@ -259,6 +311,8 @@ public enum Request: Sendable {
 
   /// Something about the history and branches of a project's repository.
   case repository(RepositoryRequest)
+  /// One of the computer's small tools.
+  case tool(ToolRequest)
 
   /// Something about the repositories and issues of the listed projects.
   case tracker(IssueRequest)
@@ -299,6 +353,7 @@ public enum Request: Sendable {
     case .continuation: .continuation
     case .toolServers(let request): request.capability
     case .repository(let request): request.capability
+    case .tool(let request): request.capability
     case .changes(let request): request.capability
     case .browser(let request): request.capability
     case .overview: .overview
@@ -321,6 +376,13 @@ public enum Request: Sendable {
     case .attach: .attach
     case .usage: .usage
     case .settings: .settings
+    case .changeSetting: .changeSetting
+    case .backupStatus: .backupStatus
+    case .backUpNow: .backUpNow
+    case .trustProject: .trustProject
+    case .findFiles: .findFiles
+    case .projectTests: .projectTests
+    case .runTest: .runTest
     case .devices: .devices
     case .device: .device
     case .frame: .frame
@@ -341,6 +403,7 @@ public enum Request: Sendable {
     case .saveAutomation: .saveAutomation
     case .switchAutomation: .switchAutomation
     case .runAutomation: .runAutomation
+    case .deleteAutomation: .deleteAutomation
     case .language: .language
     case .applyEdit: .applyEdit
     }
@@ -388,6 +451,9 @@ public enum Request: Sendable {
       object.merge(request.fields) { current, _ in current }
       object["method"] = request.capability.rawValue
     case .changes(let request):
+      object.merge(request.fields) { current, _ in current }
+      object["method"] = request.capability.rawValue
+    case .tool(let request):
       object.merge(request.fields) { current, _ in current }
       object["method"] = request.capability.rawValue
     case .repository(let request):
@@ -470,6 +536,24 @@ public enum Request: Sendable {
       object["method"] = "usage"
       object["profile"] = profile
       object["days"] = days
+    case .backupStatus:
+      object["method"] = "backup_status"
+    case .backUpNow:
+      object["method"] = "back_up_now"
+    case .trustProject(let project, let fullAccess):
+      (object["method"], object["project"], object["full_access"]) = ("trust_project", project, fullAccess)
+    case .findFiles(let place, let query):
+      (object["method"], object["query"]) = ("find_files", query)
+      object[place.key] = place.value
+    case .projectTests(let project):
+      (object["method"], object["project"]) = ("project_tests", project)
+    case .runTest(let project, let file, let name, let line):
+      (object["method"], object["project"], object["file"], object["name"], object["line"]) = ("run_test", project, file, name, line)
+    case .changeSetting(let profile, let setting, let value):
+      object["method"] = "change_setting"
+      object["profile"] = profile
+      object["setting"] = setting
+      object["value"] = value.object
     case .settings(let profile):
       object["method"] = "settings"
       object["profile"] = profile
@@ -569,6 +653,9 @@ public enum Request: Sendable {
     case .runAutomation(let id):
       object["method"] = "run_automation"
       object["automation"] = id
+    case .deleteAutomation(let id):
+      object["method"] = "delete_automation"
+      object["automation"] = id
     }
     object["known"] = known
     object["operation"] = operation
@@ -607,16 +694,16 @@ public enum RemoteError: LocalizedError, Equatable {
   public var errorDescription: String? {
     switch self {
     case .refused(let reason): reason
-    case .unpaired: "This phone is no longer paired. Scan the code on your computer again."
+    case .unpaired: String(localized: "This phone is no longer paired. Scan the code on your computer again.")
     case .incompatible(let reason): reason
-    case .unsupported: "The app on your computer cannot do this. Update it there."
+    case .unsupported: String(localized: "The app on your computer cannot do this. Update it there.")
     case .unreachable:
-      "The computer cannot be reached. It may be asleep or offline, or mobile access is off there. Your pairing is kept."
+      String(localized: "The computer cannot be reached. It may be asleep or offline, or mobile access is off there. Your pairing is kept.")
     case .untrusted:
-      "Something else answered at your computer's address: its certificate is not the paired one. Nothing was sent to it."
-    case .garbled: "The answer of the computer is not understood. Update both apps."
-    case .uncertain: "The computer did not confirm this yet. Try again to find out: it is not done twice."
-    case .unconfirmed: "The computer did not confirm this and cannot say whether it happened. Check there before trying again."
+      String(localized: "Something else answered at your computer's address: its certificate is not the paired one. Nothing was sent to it.")
+    case .garbled: String(localized: "The answer of the computer is not understood. Update both apps.")
+    case .uncertain: String(localized: "The computer did not confirm this yet. Try again to find out: it is not done twice.")
+    case .unconfirmed: String(localized: "The computer did not confirm this and cannot say whether it happened. Check there before trying again.")
     }
   }
 }

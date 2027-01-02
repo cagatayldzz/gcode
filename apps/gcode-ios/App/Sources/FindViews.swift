@@ -38,12 +38,17 @@ struct FileManaging: ViewModifier {
 
   @Environment(Session.self) private var session
   @State private var searching = false
+  @State private var finding = false
 
   func body(content: Content) -> some View {
     content
       .toolbar {
         if project != nil {
           ToolbarItemGroup(placement: .topBarTrailing) {
+            if session.supports(.findFiles) {
+              Button("Go to file", systemImage: "doc.text.magnifyingglass") { finding = true }
+                .keyboardShortcut("p")
+            }
             if session.supports(.search) {
               Button("Search project", systemImage: "magnifyingglass") { searching = true }
                 .keyboardShortcut("f", modifiers: [.command, .shift])
@@ -58,12 +63,67 @@ struct FileManaging: ViewModifier {
           }
         }
       }
+      .sheet(isPresented: $finding) {
+        if let project { FileFinder(project: project) }
+      }
       .sheet(isPresented: $searching) {
         if let project { ProjectSearchView(project: project) }
       }
       .sheet(item: $pending) { pending in
         if let project { ChangeView(project: project, change: pending.change) }
       }
+  }
+}
+
+/// The files whose path matches what is typed, the best first.
+private struct FileFinder: View {
+  let project: String
+
+  private struct Found: Decodable, Sendable {
+    let files: [String]
+    let truncated: Bool
+  }
+
+  @Environment(AppModel.self) private var model
+  @Environment(Session.self) private var session
+  @Environment(\.dismiss) private var dismiss
+  @State private var query = ""
+  @State private var found: Found?
+  @State private var problem: String?
+
+  var body: some View {
+    NavigationStack {
+      List {
+        if let problem { Text(problem).foregroundStyle(.orange) }
+        ForEach(found?.files ?? [], id: \.self) { path in
+          Button {
+            model.navigation.selections.file = FileRef(place: .project(project), path: path)
+            dismiss()
+          } label: {
+            Text(path).lineLimit(2).truncationMode(.head)
+          }
+          .tint(.primary)
+        }
+        if found?.truncated == true { Text("Type more to narrow the list.").foregroundStyle(.secondary) }
+      }
+      .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "File name")
+      .autocorrectionDisabled()
+      .textInputAutocapitalization(.never)
+      .navigationTitle("Go to file")
+      .navigationBarTitleDisplayMode(.inline)
+      .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
+      // Typing cancels the search before it, and a short pause keeps one request for each word.
+      .task(id: query) {
+        try? await Task.sleep(for: .milliseconds(250))
+        guard !Task.isCancelled else { return }
+        do {
+          if let answer = try await session.read(.findFiles(.project(project), query: query), as: Found.self) { found = answer.value }
+          problem = nil
+        } catch {
+          if !Task.isCancelled { problem = error.localizedDescription }
+        }
+      }
+    }
   }
 }
 
@@ -137,10 +197,10 @@ private struct ChangeView: View {
 
   private var title: String {
     switch change {
-    case .file: "New file"
-    case .folder: "New folder"
-    case .move: "Rename or move"
-    case .delete: "Delete"
+    case .file: String(localized: "New file")
+    case .folder: String(localized: "New folder")
+    case .move: String(localized: "Rename or move")
+    case .delete: String(localized: "Delete")
     }
   }
 
@@ -156,7 +216,7 @@ private struct ChangeView: View {
         }
       }
     } else if plan.folder {
-      Text("A folder with \(plan.more ? "more than " : "")\(plan.entries) entries.").foregroundStyle(.secondary)
+      Text(plan.more ? String(localized: "A folder with more than \(plan.entries) entries.") : String(localized: "A folder with \(plan.entries) entries.")).foregroundStyle(.secondary)
     } else {
       Text("Nothing is in the way.").foregroundStyle(.secondary)
     }
@@ -253,7 +313,7 @@ private struct ProjectSearchView: View {
           Text(
             summary.occurrences == 0
               ? "No matches"
-              : "\(summary.occurrences) matches in \(summary.files) files\(summary.truncated ? ", not all shown" : "")"
+              : "\(summary.occurrences) matches in \(summary.files) files\(summary.truncated ? String(localized: ", not all shown") : "")"
           )
           .font(.footnote).foregroundStyle(.secondary)
         }
@@ -463,7 +523,7 @@ private struct ReplaceView: View {
       model.refresh()
     } catch {
       // Some files may have been written before the answer was lost, so the preview is no longer offered.
-      problem = "\(error.localizedDescription) Preview again to see what changed."
+      problem = String(localized: "\(error.localizedDescription) Preview again to see what changed.")
       preview = nil
     }
   }

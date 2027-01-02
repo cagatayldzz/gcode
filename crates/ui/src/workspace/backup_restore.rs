@@ -31,7 +31,7 @@ fn seconds_now() -> u64 {
 }
 
 /// The home folder and the clock the engine needs, with the real credential stores.
-fn run_engine<T>(work: impl FnOnce(&Environment) -> Result<T, String>) -> Result<T, String> {
+pub(crate) fn run_engine<T>(work: impl FnOnce(&Environment) -> Result<T, String>) -> Result<T, String> {
   let (store, points) = (secrets_store(), points_store());
   let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from).unwrap_or_default();
   work(&Environment { data_dir: ws_storage::data_dir(), home, store: &store, points: &points, now: seconds_now() })

@@ -5,6 +5,11 @@ use crate::strings::{tr, trf};
 use crate::{editor::EditorPanel, theme::FONT_SIZE_SM};
 
 impl Workspace {
+  /// Where this profile's own snippets are kept.
+  pub(crate) fn remote_snippets_file(&self, cx: &App) -> std::path::PathBuf {
+    self.settings.read(cx).profile.preferences_path().with_file_name("snippets.json")
+  }
+
   /// Offer the snippets for the focused file and insert the chosen one.
   pub(crate) fn insert_snippet(&mut self, _: &crate::InsertSnippet, window: &mut Window, cx: &mut Context<Self>) {
     let editor = self.focused_editor(window, cx);

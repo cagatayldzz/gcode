@@ -13,7 +13,7 @@ extension Request {
   /// What sending it does. Every case is listed, so that a new request has to be sorted here.
   var effect: Effect {
     switch self {
-    case .hello, .overview, .thread, .watch, .input, .folder, .file, .git, .terminals, .screen, .previews, .tunnel, .usage, .settings,
+    case .hello, .overview, .thread, .watch, .input, .folder, .file, .git, .terminals, .screen, .previews, .tunnel, .usage, .settings, .backupStatus, .findFiles, .projectTests,
       .extensions, .startOptions, .notes, .note, .buffer, .history, .version, .devices, .frame, .automations, .language,
       .paged:
       .read
@@ -29,6 +29,12 @@ extension Request {
     case .saveAutomation: .write(lane: "automations", keeps: true)
     case .switchAutomation: .write(lane: "automations", keeps: false)
     case .runAutomation(let id): .write(lane: "automation:\(id)", keeps: true)
+    // Removing what is already gone changes nothing, so a lost answer needs no kept id.
+    case .deleteAutomation: .write(lane: "automations", keeps: false)
+    case .changeSetting: .write(lane: "settings", keeps: false)
+    // The computer starts none while one is under way.
+    case .backUpNow: .write(lane: "backup", keeps: false)
+    case .trustProject, .runTest: .write(lane: "projects", keeps: false)
     case .touch(let device, _, _, _, _): .live(lane: "device:\(device)")
     case .device(let device, let action):
       switch action {
@@ -44,6 +50,7 @@ extension Request {
       }
     case .tracker(let request): request.effect
     case .repository(let request): request.effect
+    case .tool(let request): request.effect
     case .changes(let request): request.effect
     case .browser(let request): request.effect
     case .upload(let request): request.effect
@@ -72,7 +79,8 @@ extension Request {
     case .hosted(let request):
       switch request {
       case .pulls, .pullDraft, .pull, .pullDiff, .runs, .jobs, .log: .read
-      case .openPull(let project, _, _, _, _, _), .review(let project, _, _, _, _, _), .rerun(let project, _, _, _):
+      case .openPull(let project, _, _, _, _, _), .review(let project, _, _, _, _, _), .rerun(let project, _, _, _),
+        .merge(let project, _, _):
         .write(lane: "hosting:\(project)", keeps: true)
       }
     }

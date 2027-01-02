@@ -146,7 +146,7 @@ public final class FileEditor {
     do {
       try drafts.save(draft)
     } catch {
-      problem = "Your changes could not be kept on this phone: \(error.localizedDescription)"
+      problem = String(localized: "Your changes could not be kept on this phone: \(error.localizedDescription)")
     }
   }
 
@@ -186,7 +186,7 @@ public final class FileEditor {
         keep()
       }
     } catch {
-      if !Task.isCancelled { problem = "\(error.localizedDescription) Your changes are kept on this phone." }
+      if !Task.isCancelled { problem = String(localized: "\(error.localizedDescription) Your changes are kept on this phone.") }
     }
   }
 

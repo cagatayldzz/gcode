@@ -38,6 +38,8 @@ public enum HostingRequest: Sendable {
   case pullDiff(project: String, number: Int)
   /// A review of the commit `head`; the computer refuses it when the pull request has moved past that commit.
   case review(project: String, number: Int, head: String, verdict: Verdict, body: String, comments: [LineNote])
+  /// Merges while the branch is still at `head`. The computer refuses it unless the user lets phones merge.
+  case merge(project: String, number: Int, head: String)
   case runs(project: String, pages: Int)
   case jobs(project: String, run: Int)
   /// The part of a job's log before the byte `before`, or its end.
@@ -53,6 +55,7 @@ public enum HostingRequest: Sendable {
     case .pull: .pull
     case .pullDiff: .pullDiff
     case .review: .pullReview
+    case .merge: .mergePull
     case .runs: .runs
     case .jobs: .runJobs
     case .log: .jobLog
@@ -72,6 +75,8 @@ public enum HostingRequest: Sendable {
     case .review(let project, let number, let head, let verdict, let body, let comments):
       let notes = comments.map { ["path": $0.path, "line": $0.line, "old": $0.old, "body": $0.body] as [String: Any] }
       return ["project": project, "number": number, "head": head, "verdict": verdict.rawValue, "body": body, "comments": notes]
+    case .merge(let project, let number, let head):
+      return ["project": project, "number": number, "head": head]
     case .runs(let project, let pages):
       return ["project": project, "pages": pages]
     case .jobs(let project, let run):
@@ -106,15 +111,18 @@ public enum MergeCheck: String, Decodable, Sendable {
     self = MergeCheck(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .unknown
   }
 
+  /// Whether merging is worth offering; the service still judges the request.
+  public var mergeable: Bool { self == .ready || self == .unstable }
+
   public var words: String {
     switch self {
-    case .ready: "Ready to merge"
-    case .conflicts: "Has merge conflicts"
-    case .blocked: "Blocked by a rule of the repository"
-    case .behind: "The target branch has moved on"
-    case .draft: "Still a draft"
-    case .unstable: "Mergeable, but a check has not passed"
-    case .unknown: "The service has not said yet whether it can merge"
+    case .ready: String(localized: "Ready to merge")
+    case .conflicts: String(localized: "Has merge conflicts")
+    case .blocked: String(localized: "Blocked by a rule of the repository")
+    case .behind: String(localized: "The target branch has moved on")
+    case .draft: String(localized: "Still a draft")
+    case .unstable: String(localized: "Mergeable, but a check has not passed")
+    case .unknown: String(localized: "The service has not said yet whether it can merge")
     }
   }
 }
@@ -176,10 +184,10 @@ public struct PullStatus: Decodable, Equatable, Sendable {
   /// The checks in one line. A list that was cut short never reads as all passed.
   public var summary: String {
     let count = { (state: CheckState) in checks.filter { $0.state == state }.count }
-    var parts = [(CheckState.failed, "failed"), (.pending, "pending"), (.incomplete, "without a result"), (.passed, "passed")]
+    var parts = [(CheckState.failed, "failed"), (.pending, "pending"), (.incomplete, String(localized: "without a result")), (.passed, "passed")]
       .compactMap { state, word in count(state) > 0 ? "\(count(state)) \(word)" : nil }
-    if incomplete { parts.append("some could not be read") }
-    return parts.isEmpty ? "No checks" : parts.joined(separator: ", ")
+    if incomplete { parts.append(String(localized: "some could not be read")) }
+    return parts.isEmpty ? String(localized: "No checks") : parts.joined(separator: ", ")
   }
 }
 
@@ -209,9 +217,9 @@ public struct PullDiff: Decodable, Equatable, Sendable {
     public var outdated: Bool { line == nil }
 
     public var place: String {
-      if let line { return "\(path), line \(line)" }
-      if let originalLine { return "\(path), outdated (was line \(originalLine))" }
-      return "\(path), outdated"
+      if let line { return String(localized: "\(path), line \(line)") }
+      if let originalLine { return String(localized: "\(path), outdated (was line \(originalLine))") }
+      return String(localized: "\(path), outdated")
     }
   }
 

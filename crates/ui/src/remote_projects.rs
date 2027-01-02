@@ -335,3 +335,33 @@ pub(crate) fn stop_action(project: &str, name: &str, cx: &mut App) -> Result<(),
   }
   Err(tr("remoteTaskOver").to_string())
 }
+
+/// The work that answers `project_tests`: how the runs stand is read here, the files off the interface thread.
+pub(crate) fn tests(project: &str, cx: &App) -> Result<Job, String> {
+  let (_, workspace) = window_of(project, cx)?;
+  let root = PathBuf::from(project);
+  let trusted = workspace.read(cx).remote_trusted(&root, cx);
+  // A test runs as an action of its own name, so its state is found among the actions' runs.
+  let mut runs = std::collections::BTreeMap::new();
+  for (_, workspace) in host::windows(cx) {
+    runs.extend(workspace.read(cx).remote_action_runs(&root, cx));
+  }
+  Ok(Box::new(move || {
+    let (found, truncated) = ws_remote::project_tests(&root);
+    let tests: Vec<Value> = found
+      .into_iter()
+      .map(|(id, test)| json!({ "id": id, "file": test.file.to_string_lossy(), "name": test.name, "line": test.line, "run": runs.get(&id) }))
+      .collect();
+    Ok(json!({ "trusted": trusted, "truncated": truncated, "tests": tests }))
+  }))
+}
+
+/// Runs one test in a terminal of the project, if its file still declares it. It is stopped like an action of the same name.
+pub(crate) fn run_test(project: &str, file: &str, name: &str, line: usize, cx: &mut App) -> Result<(), String> {
+  let (window, workspace) = window_of(project, cx)?;
+  let root = PathBuf::from(project);
+  let (id, command) = ws_remote::test_run(&root, file, name, line).ok_or_else(|| tr("remoteNoAction").to_string())?;
+  let action = ws_storage::ProjectAction { name: id, command, ..Default::default() };
+  let ran = window.update(cx, |_, window, cx| workspace.update(cx, |this, cx| this.remote_run_action(root, action, window, cx)));
+  ran.map_err(|_| tr("remoteNoProject").to_string())?
+}

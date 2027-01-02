@@ -66,17 +66,17 @@ struct ToolServersScreen: View {
       }
     }
     .confirmationDialog(
-      "Switch on \(allowing?.name ?? "this server")?", isPresented: presented($allowing), titleVisibility: .visible,
+      "Switch on \(allowing?.name ?? String(localized: "this server"))?", isPresented: presented($allowing), titleVisibility: .visible,
       presenting: allowing
     ) { server in
       Button("Switch on") {
         if let list { Task { await send(.enable(server: server.id), revision: list.revision) } }
       }
     } message: { server in
-      Text("Your computer will run or contact this as you:\n\(([server.runs] + server.settings).joined(separator: "\n"))")
+      Text(String(localized: "Your computer will run or contact this as you:\n\(([server.runs] + server.settings).joined(separator: "\n"))"))
     }
     .confirmationDialog(
-      "Remove \(removing?.name ?? "this server")?", isPresented: presented($removing), titleVisibility: .visible,
+      "Remove \(removing?.name ?? String(localized: "this server"))?", isPresented: presented($removing), titleVisibility: .visible,
       presenting: removing
     ) { server in
       Button("Remove", role: .destructive) {
@@ -204,7 +204,7 @@ private struct ToolServerForm: View {
           )
         }
       }
-      .navigationTitle(server?.name ?? "New server")
+      .navigationTitle(server?.name ?? String(localized: "New server"))
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {

@@ -149,3 +149,49 @@ impl Workspace {
     &self.chats
   }
 }
+
+// What the settings pages of a paired phone need from a window.
+impl Workspace {
+  /// The project folders this window's profile trusts.
+  pub(crate) fn remote_trust_list(&self, cx: &App) -> Vec<std::path::PathBuf> {
+    self.settings.read(cx).trust.projects.to_vec()
+  }
+
+  /// The project list as the exported file holds it.
+  pub(crate) fn remote_export_workspace(&self) -> String {
+    let home = std::env::home_dir().unwrap_or_default();
+    ws_storage::export_workspace(&self.projects, &home)
+  }
+
+  /// Adds the categories and projects of an imported list that are not here yet, and returns how many projects were added.
+  pub(crate) fn remote_import_projects(&mut self, imported: ws_storage::Imported, cx: &mut Context<Self>) -> usize {
+    let before = self.projects.projects.len();
+    for category in imported.list.categories {
+      if !self.projects.categories.iter().any(|known| known.id == category.id) {
+        self.projects.categories.push(category);
+      }
+    }
+    for project in imported.list.projects {
+      if !self.projects.projects.iter().any(|known| known.path == project.path) {
+        self.projects.projects.push(project);
+      }
+    }
+    self.persist_projects(cx);
+    cx.notify();
+    self.projects.projects.len() - before
+  }
+}
+
+// What the account screens of a paired phone need from a window.
+impl Workspace {
+  /// The terminal of the home folder in front, where sign-ins and downloads run.
+  pub(crate) fn remote_computer_terminal(&self, _: &App) -> Option<Entity<crate::terminal::Terminal>> {
+    let tabs = self.terminal_tabs.get(&std::env::home_dir()?)?;
+    tabs.tabs.get(tabs.active).and_then(|tab| tab.panes().first().cloned().cloned())
+  }
+
+  /// This window's Spotify player.
+  pub(crate) fn remote_spotify(&self) -> Entity<ws_spotify::Spotify> {
+    self.spotify.clone()
+  }
+}

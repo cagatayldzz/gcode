@@ -84,7 +84,7 @@ private struct ComputerView: View {
         form(host)
       }
     }
-    .navigationTitle(model.catalog[computer]?.title ?? "Computer")
+    .navigationTitle(model.catalog[computer]?.title ?? String(localized: "Computer"))
     .navigationBarTitleDisplayMode(.inline)
   }
 
@@ -106,7 +106,7 @@ private struct ComputerView: View {
       Section("Identity and route") {
         LabeledContent("Certificate", value: String(host.id.prefix(16)))
         ForEach(host.pairing.hosts, id: \.self) { address in
-          LabeledContent(address, value: ConnectionRoute(address: address).rawValue)
+          LabeledContent(address, value: routeWord(ConnectionRoute(address: address)))
         }
         LabeledContent("Port", value: String(host.pairing.port))
       }
@@ -126,7 +126,7 @@ private struct ComputerView: View {
       }
     }
     .alert("Name this computer", isPresented: $renaming) {
-      TextField(host.computer.isEmpty ? "Name" : host.computer, text: $name)
+      TextField(host.computer.isEmpty ? String(localized: "Name") : host.computer, text: $name)
       Button("Save") { model.rename(computer, to: name) }
       Button("Cancel", role: .cancel) {}
     }
@@ -156,8 +156,8 @@ struct ConnectionDiagnosticsView: View {
         Section {
           LabeledContent("Status", value: host.state.title)
           LabeledContent("Network", value: network)
-          LabeledContent("Last success", value: taken?.lastSuccess?.formatted(date: .omitted, time: .standard) ?? "None yet")
-          LabeledContent("Greeting round trip", value: taken?.roundTrip.map { "\($0) ms" } ?? "Unknown")
+          LabeledContent("Last success", value: taken?.lastSuccess?.formatted(date: .omitted, time: .standard) ?? String(localized: "None yet"))
+          LabeledContent("Greeting round trip", value: taken?.roundTrip.map { String(localized: "\($0) ms") } ?? String(localized: "Unknown"))
           LabeledContent("Sent", value: bytes(taken?.bytesSent))
           LabeledContent("Received", value: bytes(taken?.bytesReceived))
         } footer: {
@@ -194,8 +194,8 @@ struct ConnectionDiagnosticsView: View {
   }
 
   private var network: String {
-    guard let kind = model.network.kind else { return "Unknown" }
-    return kind.rawValue + (model.network.vpn ? " with VPN" : "")
+    guard let kind = model.network.kind else { return String(localized: "Unknown") }
+    return networkWord(kind) + (model.network.vpn ? String(localized: " with VPN") : "")
   }
 
   private func bytes(_ count: Int?) -> String {
@@ -205,5 +205,26 @@ struct ConnectionDiagnosticsView: View {
   private func report(_ host: SavedHost) -> String {
     let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown"
     return model.log(of: computer).report(for: host, includeAddresses: addresses, app: version)
+  }
+}
+
+/// How an address is reached, in the phone's language.
+private func routeWord(_ route: ConnectionRoute) -> String {
+  switch route {
+  case .privateNetwork: String(localized: "private network (Tailscale)")
+  case .localName: String(localized: "local name")
+  case .localNetwork: String(localized: "local network")
+  case .other: String(localized: "other")
+  }
+}
+
+/// The kind of network the phone is on.
+private func networkWord(_ kind: NetworkKind) -> String {
+  switch kind {
+  case .none: String(localized: "no network")
+  case .wifi: String(localized: "Wi-Fi")
+  case .cellular: String(localized: "cellular")
+  case .wired: String(localized: "wired")
+  case .other: String(localized: "other")
   }
 }

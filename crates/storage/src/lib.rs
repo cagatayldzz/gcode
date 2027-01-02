@@ -85,7 +85,7 @@ pub use layout::{data_file, organize_data_dir};
 pub use leftovers::Leftover;
 pub use local_history::{LocalHistory, Version, KEPT_VERSIONS, LARGEST_VERSIONED};
 pub use notifications::{Notice, NotificationHistory, KEPT_NOTIFICATIONS, LONGEST_MESSAGE};
-pub use paths::{data_dir, index_dir, make_private, migrate_legacy_data_dir};
+pub use paths::{data_dir, index_dir, make_private, migrate_legacy_data_dir, portable_data_dir};
 pub use preferences::{
   FontChoice, KeepAwake, PaletteChoice, Preferences, TerminalDock, ThemeChoice, DEFAULT_CODE_FONT_SIZE, DEFAULT_EXPLORER_FONT_SIZE,
   DEFAULT_TERMINAL_SCROLLBACK, FONT_SIZES, MAX_WINDOW_OPACITY, MIN_WINDOW_OPACITY, TERMINAL_SCROLLBACK,

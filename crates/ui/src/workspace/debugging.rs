@@ -13,6 +13,9 @@ use ws_process::CancelToken;
 /// How much of the program's output is kept.
 const MAX_OUTPUT: usize = 64 * 1024;
 
+/// How much of it a paired phone is sent.
+const REMOTE_OUTPUT: usize = 8 * 1024;
+
 /// What a session is doing.
 #[derive(Clone, PartialEq)]
 pub(super) enum Status {
@@ -84,6 +87,92 @@ impl Drop for Debugging {
 }
 
 impl Workspace {
+  /// The debugger of this window as a paired phone shows it; `None` when it debugs nothing of the project at `root`.
+  pub(crate) fn remote_debug_state(&self, root: &Path) -> Option<serde_json::Value> {
+    let debugging = self.debugging.as_ref().filter(|debugging| debugging.root == root)?;
+    let (status, reason) = match &debugging.status {
+      Status::Preparing => ("preparing", None),
+      Status::Running => ("running", None),
+      Status::Paused(reason) => ("paused", Some(reason.to_string())),
+      Status::Ended(reason) => ("ended", Some(reason.to_string())),
+    };
+    let below = |path: &Path| path.strip_prefix(root).ok().map(|path| path.to_string_lossy().into_owned());
+    let frames: Vec<serde_json::Value> = debugging
+      .frames
+      .iter()
+      .map(|frame| serde_json::json!({ "id": frame.id, "name": frame.name, "file": frame.path.as_deref().and_then(below), "line": frame.line }))
+      .collect();
+    // The open rows of the variables tree, each followed by what is inside it.
+    let mut rows = Vec::new();
+    let mut waiting: Vec<(String, String, Option<String>, i64, usize, bool)> =
+      debugging.scopes.iter().rev().map(|scope| (scope.name.clone(), scope.name.clone(), None, scope.reference, 0, !scope.expensive)).collect();
+    while let Some((key, name, value, reference, depth, open_at_start)) = waiting.pop() {
+      let open = reference != 0 && debugging.is_open(&key, open_at_start);
+      let value = value.map(|value| ws_activity::redact_text(&value));
+      rows.push(serde_json::json!({ "key": key, "name": name, "value": value, "depth": depth, "open": open, "expandable": reference != 0 }));
+      if let Some(variables) = debugging.children.get(&reference).filter(|_| open) {
+        waiting.extend(variables.iter().rev().map(|variable| {
+          let inner = format!("{key}/{}", variable.name);
+          (inner, variable.name.clone(), Some(variable.value.clone()), variable.reference, depth + 1, false)
+        }));
+      }
+    }
+    // The end of the output is what a phone has room for.
+    let mut start = debugging.output.len().saturating_sub(REMOTE_OUTPUT);
+    while !debugging.output.is_char_boundary(start) {
+      start += 1;
+    }
+    Some(serde_json::json!({
+      "status": status,
+      "reason": reason,
+      "title": debugging.title.to_string(),
+      "frames": frames,
+      "selected": debugging.selected,
+      "rows": rows,
+      "output": ws_activity::redact_text(&debugging.output[start..]),
+    }))
+  }
+
+  /// Carries out what a paired phone asks of the debugger. Nothing is asked on the computer: an untrusted project is refused.
+  pub(crate) fn remote_debug(
+    &mut self,
+    root: PathBuf,
+    action: &ws_remote::DebugAction,
+    window: &mut Window,
+    cx: &mut Context<Self>,
+  ) -> Result<(), String> {
+    use ws_remote::DebugAction;
+    if let DebugAction::Start { file, name } = action {
+      if !self.project_trusted(&root, cx) {
+        return Err(tr("remoteNeedsPermission").to_string());
+      }
+      let file = PathBuf::from(file);
+      // Only a test of a file below the project is built.
+      let inside = file.components().all(|part| matches!(part, std::path::Component::Normal(_)));
+      if !inside || Language::of(&file).is_none() || !root.join(&file).is_file() {
+        return Err(tr("debuggingPutCursorRust").to_string());
+      }
+      self.start_debugging(root, file, name.clone(), window, cx);
+      return Ok(());
+    }
+    // Everything else is about the session of this project.
+    if self.debugging.as_ref().is_none_or(|debugging| debugging.root != root) {
+      return Err(tr("remoteTaskOver").to_string());
+    }
+    match action {
+      DebugAction::Continue => self.debug_command(Command::Continue),
+      DebugAction::Pause => self.debug_command(Command::Pause),
+      DebugAction::StepOver => self.debug_command(Command::StepOver),
+      DebugAction::StepInto => self.debug_command(Command::StepInto),
+      DebugAction::StepOut => self.debug_command(Command::StepOut),
+      DebugAction::Stop => self.close_debugging(cx),
+      DebugAction::Select { frame } => self.select_debug_frame(*frame, window, cx),
+      DebugAction::Toggle { key } => self.toggle_debug_row(key.clone(), cx),
+      DebugAction::Look | DebugAction::Start { .. } | DebugAction::Breakpoint { .. } => {}
+    }
+    Ok(())
+  }
+
   /// Sets or removes a breakpoint on the cursor's line of the focused editor.
   pub(super) fn toggle_breakpoint(&mut self, _: &crate::ToggleBreakpoint, window: &mut Window, cx: &mut Context<Self>) {
     if !self.focused_editor(window, cx).update(cx, |editor, cx| editor.toggle_breakpoint_at_cursor(cx)) {

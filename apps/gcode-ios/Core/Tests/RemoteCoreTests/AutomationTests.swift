@@ -38,6 +38,7 @@ private func list() throws -> AutomationList {
   draft.zone = "Europe/London"
   let requests: [Request] = [
     .automations, .saveAutomation(id: "1", draft: draft), .switchAutomation(id: "1", enabled: false), .runAutomation(id: "1"),
+    .deleteAutomation(id: "1"),
   ]
   let wire = try #require(try JSONSerialization.jsonObject(with: try fixture("wire.json")) as? [String: Any])
   let lines = try #require(wire["requests"] as? [[String: Any]])

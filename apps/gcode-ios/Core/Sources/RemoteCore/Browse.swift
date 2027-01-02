@@ -78,11 +78,11 @@ public struct GitState: Decodable, Equatable, Sendable {
     /// The letter in words, for VoiceOver.
     public var kindName: String {
       switch kind {
-      case "A": "Added"
-      case "D": "Deleted"
-      case "R": "Renamed"
-      case "!": "Conflicted"
-      default: "Modified"
+      case "A": String(localized: "Added")
+      case "D": String(localized: "Deleted")
+      case "R": String(localized: "Renamed")
+      case "!": String(localized: "Conflicted")
+      default: String(localized: "Modified")
       }
     }
   }

@@ -204,9 +204,9 @@ public struct ReplacementResult: Decodable, Equatable, Sendable {
     /// The reason in words.
     public var words: String {
       switch reason {
-      case "changed": "changed since the preview"
-      case "unsaved": "has unsaved changes on the computer"
-      default: "could not be written"
+      case "changed": String(localized: "changed since the preview")
+      case "unsaved": String(localized: "has unsaved changes on the computer")
+      default: String(localized: "could not be written")
       }
     }
   }

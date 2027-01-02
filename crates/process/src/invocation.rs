@@ -170,6 +170,16 @@ impl Failure {
 
 impl std::error::Error for Failure {}
 
+/// Keep a console program from opening a window of its own on Windows, which it does when the app that starts it has no console.
+/// The programs it starts in turn share its hidden console. Does nothing elsewhere.
+pub fn hide_console(command: &mut Command) {
+  // `CREATE_NO_WINDOW` of the system's process creation flags.
+  #[cfg(windows)]
+  std::os::windows::process::CommandExt::creation_flags(command, 0x0800_0000);
+  #[cfg(not(windows))]
+  let _ = command;
+}
+
 /// Make the command the leader of a new process group, where the system has them, so that stopping it also stops its helpers.
 pub fn own_group(command: &mut Command) {
   #[cfg(unix)]
@@ -253,6 +263,8 @@ fn run_untimed(invocation: &Invocation, cancel: Option<&CancelToken>) -> Result<
   }
   // Its own group lets a stop reach the helpers it started.
   own_group(&mut command);
+  // A console window must not flash up for a program whose output is read here.
+  hide_console(&mut command);
   let mut child = command.spawn().map_err(|error| Failure::NotStarted(error.to_string()))?;
   let id = child.id();
   // Written on a thread of its own, so that a program that does not read cannot hold up the time limit.

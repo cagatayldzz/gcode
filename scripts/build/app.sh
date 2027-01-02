@@ -55,7 +55,7 @@ run_check() {
 }
 
 
-# Render icon.svg at every size macOS expects and pack it into AppIcon.icns.
+# Render icon.svg at every size macOS and Windows expect and pack it into AppIcon.icns and app.ico.
 make_icon() {
   local work iconset
   work="$(mktemp -d)"
@@ -73,6 +73,16 @@ make_icon() {
   iconutil -c icns "$iconset" -o "$resources/AppIcon.icns"
   # The picture the welcome screens show: the same icon, with its rounded corners and shadow on a clear background.
   cp "$iconset/icon_256x256@2x.png" "$resources/icon.png"
+  # Windows draws its icons edge to edge, so its copy leaves out the margin macOS keeps around the tile (100 of 1024).
+  sed '1s/viewBox="0 0 1024 1024"/viewBox="100 100 824 824"/' "$resources/icon.svg" >"$work/windows.svg"
+  "$chrome" --headless=new --disable-gpu --hide-scrollbars --default-background-color=00000000 \
+    --window-size=1024,1024 --screenshot="$work/windows.png" "file://$work/windows.svg" >/dev/null 2>&1
+  local sizes=()
+  for size in 16 20 24 32 40 48 64 256; do
+    sips -z "$size" "$size" "$work/windows.png" --out "$work/windows_$size.png" >/dev/null
+    sizes+=("$work/windows_$size.png")
+  done
+  "$(dirname "${BASH_SOURCE[0]}")/ico.sh" "$resources/app.ico" "${sizes[@]}"
   # Draw the development ribbon over the same rendered icon without a Swift toolchain.
   {
     printf '%s' '<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024"><image width="1024" height="1024" href="data:image/png;base64,'
@@ -91,7 +101,7 @@ SVG
   done
   iconutil -c icns "$iconset" -o "$resources/DevIcon.icns"
   rm -rf "$work"
-  echo "Ready: $resources/AppIcon.icns and $resources/DevIcon.icns"
+  echo "Ready: $resources/AppIcon.icns, $resources/DevIcon.icns and $resources/app.ico"
 }
 
 # Build the binary. The running development app removes the old build output, so a build does not wait for it.

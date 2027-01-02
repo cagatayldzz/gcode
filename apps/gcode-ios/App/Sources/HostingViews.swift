@@ -57,7 +57,7 @@ private struct PullListView: View {
             } label: {
               VStack(alignment: .leading) {
                 Text("#\(pull.number) \(pull.title)")
-                Text("\(pull.author) · \(pull.source) → \(pull.target)\(pull.draft ? " · draft" : "")")
+                Text("\(pull.author) · \(pull.source) → \(pull.target)\(pull.draft ? String(localized: " · draft") : "")")
                   .font(.caption).foregroundStyle(.secondary)
               }
             }
@@ -82,6 +82,7 @@ private struct PullView: View {
   @State private var confirming: Verdict?
   @State private var sending = false
   @State private var generation = 0
+  @State private var confirmingMerge = false
 
   var body: some View {
     Group {
@@ -90,7 +91,7 @@ private struct PullView: View {
           list(status)
             .onChange(of: status.head, initial: true) {
               if draft.adopt(head: status.head) {
-                notice = "The pull request has new commits. Your line comments were removed; add them again on the new changes."
+                notice = String(localized: "The pull request has new commits. Your line comments were removed; add them again on the new changes.")
               }
             }
         }
@@ -139,7 +140,33 @@ private struct PullView: View {
         }
       }
       if session.supports(.pullReview) { review(status) }
+      if session.supports(.mergePull) && status.merge.mergeable { merge(status) }
     }
+  }
+
+  private func merge(_ status: PullStatus) -> some View {
+    Section {
+      Button("Merge pull request", systemImage: "arrow.triangle.merge") { confirmingMerge = true }
+        .disabled(sending)
+    }
+    .confirmationDialog(
+      "Merge commit \(status.head.prefix(7)) into \(pull.target)? \(status.merge.words).", isPresented: $confirmingMerge,
+      titleVisibility: .visible
+    ) {
+      Button("Merge", role: .destructive) { Task { await merge(head: status.head) } }
+    }
+  }
+
+  private func merge(head: String) async {
+    sending = true
+    defer { sending = false }
+    do {
+      _ = try await session.read(.hosted(.merge(project: project, number: pull.number, head: head)), as: Nothing.self)
+      notice = String(localized: "The pull request was merged.")
+    } catch {
+      notice = error.localizedDescription
+    }
+    generation += 1
   }
 
   private func review(_ status: PullStatus) -> some View {
@@ -147,14 +174,14 @@ private struct PullView: View {
       TextField("Message", text: $draft.body, axis: .vertical).lineLimit(2...8)
       ForEach(draft.comments, id: \.self) { note in
         VStack(alignment: .leading) {
-          Text("\(note.path), line \(note.line)\(note.old ? " (removed)" : "")").font(.caption).foregroundStyle(.secondary)
+          Text("\(note.path), line \(note.line)\(note.old ? String(localized: " (removed)") : "")").font(.caption).foregroundStyle(.secondary)
           Text(note.body)
         }
         .swipeActions { Button("Delete", role: .destructive) { draft.remove(note) } }
       }
-      button("Approve", .approve)
-      button("Request changes", .changes)
-      button("Comment", .comment)
+      button(String(localized: "Approve"), .approve)
+      button(String(localized: "Request changes"), .changes)
+      button(String(localized: "Comment"), .comment)
     }
     .confirmationDialog(
       "Send this review of commit \(status.head.prefix(7))? Everyone on the pull request can see it.",
@@ -179,7 +206,7 @@ private struct PullView: View {
         .hosted(.review(project: project, number: pull.number, head: head, verdict: verdict, body: draft.body, comments: draft.comments)),
         as: Nothing.self)
       draft.clear()
-      notice = "The review was sent."
+      notice = String(localized: "The review was sent.")
     } catch {
       notice = error.localizedDescription
     }
@@ -357,7 +384,7 @@ private struct RunView: View {
         Section {
           StateRow(
             state: state.run.state, title: state.run.title.isEmpty ? state.run.name : state.run.title,
-            detail: "Attempt \(state.run.attempt) · \(state.run.detail)")
+            detail: String(localized: "Attempt \(state.run.attempt) · \(state.run.detail)"))
           if let notice { Text(notice).foregroundStyle(.orange) }
           if rerunnable {
             Button("Rerun all jobs") { confirming = Rerun(attempt: state.run.attempt, job: nil) }.disabled(sending)
@@ -400,7 +427,7 @@ private struct RunView: View {
     do {
       _ = try await session.read(
         .hosted(.rerun(project: project, run: run, attempt: rerun.attempt, job: rerun.job?.id)), as: Nothing.self)
-      notice = "The rerun was requested."
+      notice = String(localized: "The rerun was requested.")
     } catch {
       notice = error.localizedDescription
     }
@@ -538,7 +565,7 @@ struct HostingButton: ViewModifier {
     content
       .toolbar {
         if let project, session.supports(.pulls) {
-          ToolbarItem(placement: .topBarTrailing) {
+          ToolbarItem(placement: .secondaryAction) {
             Button("Pull requests", systemImage: "arrow.triangle.pull") { shown = Shown(id: project) }
           }
         }

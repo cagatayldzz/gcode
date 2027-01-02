@@ -162,7 +162,11 @@ fn keep_private(path: &Path) {
 /// Opens the database at `path` and makes its tables.
 async fn create(path: &str) -> turso::Result<Database> {
   // Without the multiprocess log the first app would lock every other one out.
-  let database = Builder::new_local(path).experimental_multiprocess_wal(true).build().await?;
+  let builder = Builder::new_local(path).experimental_multiprocess_wal(true);
+  // The default file access of the engine on Windows cannot share that log between processes and refuses to open; its completion
+  // port backend can.
+  let builder = if cfg!(windows) { builder.with_io("experimental_win_iocp") } else { builder };
+  let database = builder.build().await?;
   let connection = database.connect()?;
   connection.busy_timeout(BUSY)?;
   connection.execute(CREATE_CONVERSATIONS, ()).await?;

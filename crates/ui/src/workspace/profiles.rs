@@ -128,6 +128,17 @@ impl Workspace {
     });
   }
 
+  /// Deletes a profile a trusted phone names; the default one and one with an open window stay.
+  pub(crate) fn remote_delete_profile(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
+    let profile = profile_list(cx).get(id).cloned().filter(|profile| !profile.is_default());
+    let profile = profile.ok_or_else(|| tr("remoteNoProject").to_string())?;
+    if self.profile.id == id || other_open_profiles(cx).iter().any(|open| open == id) {
+      return Err(trf("profilesCloseWindows", &[&profile.name]));
+    }
+    self.delete_profile(id, window, cx);
+    Ok(())
+  }
+
   /// Remove the profile from the registry and release its saved files and credentials.
   fn delete_profile(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
     let Some(removed) = update_profiles(cx, |list| list.remove(id)) else { return };

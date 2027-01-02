@@ -125,13 +125,46 @@ func appliesTheChangeTheComputerSends(newer: Bool) throws {
     .changes(.task("task-5")),
     .terminals(project: "/sample"), .screen(project: "/sample", terminal: "1"), .previews, .tunnel(port: 5173),
     .attach(thread: "thread-1", text: "Look", image: Data([0xFF, 0xD8, 0xFF])), .usage(profile: "default", days: 7),
-    .settings(profile: nil), .extensions(project: "/sample"), .toggle(extension: "notes", enabled: true),
+    .settings(profile: nil),
+    .changeSetting(profile: nil, setting: "auto_save", value: .flag(true)),
+    .changeSetting(profile: "work", setting: "cap_turn", value: .number(50_000)),
+    .backupStatus, .backUpNow,
+    .trustProject(project: "/sample", fullAccess: false), .findFiles(.project("/sample"), query: "main"),
+    .projectTests(project: "/sample"), .runTest(project: "/sample", file: "src/a.rs", name: "adds", line: 3),
+    .tool(.packages(project: "/sample")), .tool(.runningCommands), .tool(.stopCommand(id: 7, force: true)), .tool(.notices),
+    .tool(.dismissNotice(time: 5, message: "Failed")), .tool(.snippets(language: "rust")), .tool(.feedback),
+    .tool(.debug(project: "/sample", .look)), .tool(.debug(project: "/sample", .start(file: "a.py", name: "test_a"))),
+    .tool(.debug(project: "/sample", .resume)), .tool(.debug(project: "/sample", .pause)), .tool(.debug(project: "/sample", .stepOver)),
+    .tool(.debug(project: "/sample", .stepInto)), .tool(.debug(project: "/sample", .stepOut)), .tool(.debug(project: "/sample", .stop)),
+    .tool(.debug(project: "/sample", .select(frame: 2))), .tool(.debug(project: "/sample", .toggle(key: "Locals/a"))),
+    .tool(.debug(project: "/sample", .breakpoint(file: "a.py", line: 4))),
+    .tool(.trustList), .tool(.distrust(project: "/sample")), .tool(.environment(project: "/sample", .list)),
+    .tool(.environment(project: "/sample", .set(profile: "dev", name: "PORT", value: "80"))),
+    .tool(.environment(project: "/sample", .remove(profile: "dev", name: "PORT"))),
+    .tool(.environment(project: "/sample", .activate(profile: "dev"))), .tool(.secrets(.list)),
+    .tool(.secrets(.set(name: "KEY", category: "", value: "v"))), .tool(.secrets(.remove(name: "KEY"))), .tool(.profiles(.list)),
+    .tool(.profiles(.add(name: "Work"))), .tool(.profiles(.rename(id: "work", name: "Job"))), .tool(.profiles(.delete(id: "work"))),
+    .tool(.skills), .tool(.storage(clean: nil)), .tool(.storage(clean: "previews")), .tool(.backup(.check)), .tool(.backup(.preview)),
+    .tool(.backup(.restore(merge: true))), .tool(.backup(.undo)), .tool(.workspaceExport), .tool(.workspaceImport(text: "{}")),
+    .tool(.hostingAccounts(.list)), .tool(.hostingAccounts(.connect(provider: "github", host: "", organization: "", token: "t"))),
+    .tool(.hostingAccounts(.disconnect(key: "k"))), .tool(.agentAccounts(.list)), .tool(.agentAccounts(.add(agent: "a"))),
+    .tool(.agentAccounts(.signIn(agent: "a", account: "1"))), .tool(.agentAccounts(.signOut(agent: "a", account: nil))),
+    .tool(.agentAccounts(.remove(account: "1"))), .tool(.computerTerminal(.look)), .tool(.computerTerminal(.line("y"))),
+    .tool(.computerTerminal(.interrupt)), .tool(.deviceSetup(.options)),
+    .tool(.deviceSetup(.create(platform: "ios", name: "P", kind: "k", system: "s"))),
+    .tool(.deviceSetup(.download(platform: "ios", system: "18.4"))), .tool(.design(project: "/sample", .list)),
+    .tool(.design(project: "/sample", .board(file: "a.design", board: "b"))), .tool(.spotify(.look)), .tool(.spotify(.toggle)),
+    .tool(.spotify(.next)), .tool(.spotify(.previous)),
+    .language(.project("/sample"), path: "a.ts", version: "v", .outline),
+    .language(.project("/sample"), path: "a.ts", version: "v", .format),
+    .extensions(project: "/sample"), .toggle(extension: "notes", enabled: true),
     .notes(project: "/sample", query: "plan"), .note(NoteRef(project: "/sample", id: "n1")),
     .createNote(NoteRef(project: "/sample", id: "n2"), title: "Plan", text: "First"),
     .editNote(NoteRef(project: "/sample", id: "n1"), revision: "abc", title: "Plan", text: "Second"),
     .pinNote(NoteRef(project: "/sample", id: "n1"), pinned: true),
     .deleteNote(NoteRef(project: "/sample", id: "n1"), revision: "abc"),
     .automations, .saveAutomation(id: "1", draft: draft), .switchAutomation(id: "1", enabled: false), .runAutomation(id: "1"),
+    .deleteAutomation(id: "1"),
     .devices, .device("android:Pixel_9", .start), .frame(device: "android:Pixel_9", max: 1280, quality: 70),
     .touch(device: "android:Pixel_9", stroke: .down, place: TouchPlace(x: 5_000, y: 2_500), width: 720, height: 1600),
     .browser(.tabs), .browser(.act(tab: "4294967298", .open("https://example.com/"))),
@@ -144,6 +177,7 @@ func appliesTheChangeTheComputerSends(newer: Bool) throws {
       .review(
         project: "/sample", number: 7, head: "abc", verdict: .changes, body: "Again",
         comments: [LineNote(path: "a.rs", line: 2, old: true, body: "Why?")])),
+    .hosted(.merge(project: "/sample", number: 7, head: "abc")),
     .hosted(.runs(project: "/sample", pages: 1)), .hosted(.jobs(project: "/sample", run: 9)),
     .hosted(.log(project: "/sample", job: 41, before: 100)), .hosted(.rerun(project: "/sample", run: 9, attempt: 1, job: 41)),
     .tracker(.repositories), .tracker(.list(project: "/sample", state: "open", search: "label:bug", pages: 1)),
@@ -178,6 +212,12 @@ func appliesTheChangeTheComputerSends(newer: Bool) throws {
     .repository(.operation(project: "/sample")), .repository(.conflict(project: "/sample", path: "a.txt")),
     .repository(.resolve(project: "/sample", path: "a.txt", token: "t", revision: "r", choice: .text("a\n"))),
     .repository(.step(project: "/sample", token: "t", step: .abort)),
+    .repository(.revert(project: "/sample", commit: "abc", current: "main", head: "def")),
+    .repository(.cherryPick(project: "/sample", commit: "abc", branch: "topic", current: "main", head: "def")),
+    .repository(.reset(project: "/sample", commit: "abc", mode: .hard, current: "main", head: "def")),
+    .repository(.undoCommit(project: "/sample", commit: "abc")), .repository(.deleteBranch(project: "/sample", name: "topic")),
+    .repository(.renameBranch(project: "/sample", name: "topic", to: "other")),
+    .repository(.amend(project: "/sample", commit: "abc", summary: "Fix", description: "")),
     .tasks(.list(before: nil)), .tasks(.list(before: "1700000000:thread-1")), .tasks(.worktrees(project: "/sample")),
     .tasks(.review(thread: "thread-1", file: nil)), .tasks(.review(thread: "thread-1", file: "README.md")),
     .tasks(.merge(thread: "thread-1", revision: "0123456789abcdef0123456789abcdef01234567")),
@@ -225,4 +265,11 @@ func appliesTheChangeTheComputerSends(newer: Bool) throws {
       }
     }
   }
+}
+
+/// A snippet is indented like its line and leaves the cursor on its first stop, as on the computer.
+@Test func expandsSnippets() {
+  let snippet = SnippetText("for ${1:item} in $2 {\n\t$0\n}", indent: "  ", unit: "  ")
+  #expect(snippet.text == "for item in  {\n    \n  }")
+  #expect(snippet.cursor == 4)
 }

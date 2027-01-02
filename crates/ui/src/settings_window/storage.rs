@@ -471,3 +471,26 @@ impl Render for StoragePage {
     v_flex().w_full().gap_8().child(overview).child(cleanup).child(logs).child(designs)
   }
 }
+
+/// What a paired phone sees of this page: the sizes and what can be removed, after removing the item of `clean` when given.
+/// Slow, so never on the interface thread.
+pub(crate) fn remote_storage(clean: Option<&str>) -> Result<serde_json::Value, String> {
+  let named = |item: Item| match item {
+    Item::RunOutput => "run_output",
+    Item::Attachments => "attachments",
+    Item::Leftover(Leftover::SetupDownloads) => "downloads",
+    Item::Leftover(Leftover::Previews) => "previews",
+    Item::Leftover(Leftover::CrashReports) => "crash_reports",
+    // Logs and design versions lose something, so a phone is not offered them.
+    Item::SessionLogs(_) | Item::DesignVersions(_) => "",
+  };
+  let data = ws_storage::data_dir();
+  if let Some(clean) = clean {
+    let item = Item::ALL.into_iter().find(|item| named(*item) == clean).ok_or_else(|| tr("remoteNoAction").to_string())?;
+    item.remove(&data).map_err(|error| error.to_string())?;
+  }
+  let items: Vec<serde_json::Value> = Item::ALL.into_iter().map(|item| serde_json::json!({ "id": named(item), "bytes": item.size(&data) })).collect();
+  let parts: Vec<serde_json::Value> =
+    PARTS.into_iter().map(|(folder, ..)| serde_json::json!({ "id": folder, "bytes": size_of(&data.join(folder)) })).collect();
+  Ok(serde_json::json!({ "total": size_of(&data), "parts": parts, "items": items }))
+}

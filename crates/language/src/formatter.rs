@@ -138,7 +138,10 @@ impl Formatter {
   /// Formats `source` and returns the result. Blocks until the program ends or [`FORMAT_TIMEOUT`] passes, so call it off the
   /// interface thread. A program that fails (a syntax error, say) gives its own message.
   pub fn format(&self, source: &str) -> Result<String, String> {
-    let mut child = Command::new(&self.program)
+    let mut command = Command::new(&self.program);
+    // Formatting happens while typing or saving, so no console window may flash up on Windows.
+    ws_process::hide_console(&mut command);
+    let mut child = command
       .args(&self.args)
       .current_dir(&self.folder)
       .stdin(Stdio::piped())

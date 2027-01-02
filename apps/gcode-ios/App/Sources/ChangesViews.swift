@@ -92,14 +92,14 @@ struct PublishView: View {
           if let index = panel.status?.index { Task { await panel.run(.message(index: index, reviewed: true)) } }
         }
       } message: {
-        Text((panel.findings ?? []).prefix(10).map { "\($0.kind): \($0.file ?? "the diff"):\($0.line)" }.joined(separator: "\n"))
+        Text((panel.findings ?? []).prefix(10).map { "\($0.kind): \($0.file ?? String(localized: "the diff")):\($0.line)" }.joined(separator: "\n"))
       }
     }
   }
 
   @ViewBuilder private func content(_ status: GitStatus) -> some View {
     Section {
-      Label(status.branch ?? "Detached HEAD", systemImage: "arrow.triangle.branch")
+      Label(status.branch ?? String(localized: "Detached HEAD"), systemImage: "arrow.triangle.branch")
       if !status.operation.isEmpty {
         Text("\(status.operation) in progress. Finish it in the repository view or on your computer.").font(.footnote)
           .foregroundStyle(.orange)
@@ -110,8 +110,8 @@ struct PublishView: View {
         ForEach(status.conflicted, id: \.self) { Text($0).font(.callout) }
       }
     }
-    files("Staged", status.staged, .staged, empty: "Nothing is staged")
-    files("Not staged", status.unstaged, .unstaged, empty: "Nothing left to stage")
+    files(String(localized: "Staged"), status.staged, .staged, empty: String(localized: "Nothing is staged"))
+    files(String(localized: "Not staged"), status.unstaged, .unstaged, empty: String(localized: "Nothing left to stage"))
     if status.truncated {
       Text("More changes are on your computer.").font(.footnote).foregroundStyle(.secondary)
     }
@@ -145,8 +145,8 @@ struct PublishView: View {
       Button("Commit…", systemImage: "checkmark") {
         guard let action = status.commit(summary: panel.summary, description: panel.description) else { return }
         proposal = Proposal(
-          title: "Commit", button: "Commit", action: action,
-          facts: ["Branch: \(status.branch ?? "detached HEAD")", panel.summary],
+          title: String(localized: "Commit"), button: String(localized: "Commit"), action: action,
+          facts: [String(localized: "Branch: \(status.branch ?? String(localized: "detached HEAD"))"), panel.summary],
           lines: status.staged.map { "\($0.kind) \($0.path)" })
       }
       .disabled(panel.busy || status.commit(summary: panel.summary, description: panel.description) == nil)
@@ -178,10 +178,10 @@ struct PublishView: View {
       if let action = status.pullAction, let target = status.pull {
         Button("Pull…", systemImage: "arrow.down") {
           proposal = Proposal(
-            title: "Pull", button: "Pull", action: action,
+            title: String(localized: "Pull"), button: String(localized: "Pull"), action: action,
             facts: [
-              "From \(target.remote)/\(target.branch) into \(status.branch ?? "")", target.url,
-              "\(target.behind) commits as of the last fetch",
+              String(localized: "From \(target.remote)/\(target.branch) into \(status.branch ?? "")"), target.url,
+              String(localized: "\(target.behind) commits as of the last fetch"),
             ],
             lines: target.incoming.map { "\($0.id) \($0.summary)" })
         }
@@ -190,10 +190,10 @@ struct PublishView: View {
       if let action = status.pushAction, let target = status.push {
         Button("Push…", systemImage: "arrow.up") {
           proposal = Proposal(
-            title: "Push", button: "Push", action: action,
+            title: String(localized: "Push"), button: String(localized: "Push"), action: action,
             facts: [
-              "From \(status.branch ?? "") to \(target.remote)/\(target.branch)", target.url,
-              target.newBranch ? "Creates the branch on the remote" : "\(target.ahead) commits",
+              String(localized: "From \(status.branch ?? "") to \(target.remote)/\(target.branch)"), target.url,
+              target.newBranch ? String(localized: "Creates the branch on the remote") : String(localized: "\(target.ahead) commits"),
             ],
             lines: target.outgoing.map { "\($0.id) \($0.summary)" })
         }
@@ -247,7 +247,7 @@ private struct ChangeDiffView: View {
   @State private var picked: Set<Int> = []
   @State private var problem: String?
 
-  private var verb: String { side == .unstaged ? "Stage" : "Unstage" }
+  private var verb: String { side == .unstaged ? String(localized: "Stage") : String(localized: "Unstage") }
 
   var body: some View {
     List {

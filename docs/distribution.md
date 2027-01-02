@@ -29,6 +29,8 @@ Updating:
 - **Homebrew:** the cask says `auto_updates`, so the app updates itself and `brew upgrade` leaves it alone unless asked.
 - **winget:** `winget upgrade` installs a new manifest version. The app's own update also works in a portable install, after
   which winget still shows the older version.
+- **Windows portable archive:** its `data` folder holds the app's data, so deleting or replacing the product folder removes it.
+  Before submitting the winget manifest, check that `winget upgrade` and `winget uninstall` keep that folder.
 - **AUR:** the executable is owned by root, so the in-app update cannot replace it; update with the package manager.
 
 Debian, RPM and Flatpak packages are not made: the Linux desktop has no validated support baseline yet

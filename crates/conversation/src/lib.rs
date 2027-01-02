@@ -16,6 +16,7 @@ mod observer;
 // Everything that is added to a message before it goes to the assistant.
 mod outgoing;
 mod process;
+mod program;
 mod protocol;
 mod provider;
 mod queue;
@@ -51,6 +52,7 @@ pub use ledger::{add_calls, Call, Helper, Ledger, Observation, Open, Purpose, Re
 pub use observer::{Changes, Observer};
 pub use outgoing::{estimated_tokens, Added, LARGE_ADDITION};
 pub use process::{Handoff, Process, Relayed, Start};
+pub use program::{direct, find_program};
 pub use protocol::{
   allow_always_line, allow_line, answers_line, deny_line, initialize_line, interrupt_line, is_heartbeat, limit_reached, parse, proceed_line,
   questions_of, reread_line, user_line, BackgroundTask, Command, Event, Limit, Limits, Question, Request, PLAN_TOOL, QUESTION_TOOL,

@@ -145,6 +145,7 @@ mod work_branches;
 // The reflog and the signing dialog.
 mod backup_actions;
 mod backup_restore;
+pub(crate) use backup_restore::run_engine;
 mod git_tools;
 // Letting go of the history of conversations that are not on screen.
 mod helpers;
@@ -240,8 +241,9 @@ use terminals::Launch;
 /// Height of the top band: the traffic lights and the title.
 pub const TOOLBAR_HEIGHT: Pixels = px(48.);
 
-/// The space the title band leaves at its left for the window buttons; what is placed in the band starts after it.
-const TITLE_BAR_INSET: Pixels = px(96.);
+/// The space the title band leaves at its left; what is placed in the band starts after it. Only macOS has its window buttons
+/// there. Elsewhere they are at the right, so the band starts with the same small margin the project switcher keeps after itself.
+const TITLE_BAR_INSET: Pixels = if cfg!(target_os = "macos") { px(96.) } else { px(8.) };
 
 /// The count on the Git button: how small its digits are.
 const BADGE_FONT_SIZE: Pixels = px(10.);

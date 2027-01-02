@@ -46,7 +46,7 @@ struct TasksView: View {
           }
         }
         if cursor != nil {
-          LoadButton("Load older") { await loadOlder() }
+          LoadButton(String(localized: "Load older")) { await loadOlder() }
         }
         if let limit = page?.limit {
           Text("At most \(limit) conversations opened by one assistant work at once. There is no token or cost budget.")
@@ -97,10 +97,10 @@ struct TasksView: View {
   private func facts(_ line: TaskLine) -> String {
     var facts = [line.summary.assistant]
     if let model = line.model { facts.append(model) }
-    if line.workspace?.place == .worktree { facts.append("worktree \(line.workspace?.name ?? "")") }
-    if line.workspace?.place == .missing { facts.append("folder is gone") }
+    if line.workspace?.place == .worktree { facts.append(String(localized: "worktree \(line.workspace?.name ?? "")")) }
+    if line.workspace?.place == .missing { facts.append(String(localized: "folder is gone")) }
     if let review = line.review { facts.append(review.branch) }
-    if line.held { facts.append("held for the account's limit") }
+    if line.held { facts.append(String(localized: "held for the account's limit")) }
     return facts.joined(separator: " · ")
   }
 
@@ -163,7 +163,7 @@ private struct StopAllButton: View {
     Task {
       var failed = 0
       for line in lines where !(await session.perform(.stop(thread: line.id))) { failed += 1 }
-      if failed > 0 { session.failure = "\(failed) of \(lines.count) could not be stopped." }
+      if failed > 0 { session.failure = String(localized: "\(failed) of \(lines.count) could not be stopped.") }
       await changed()
       stopping = false
     }
@@ -212,7 +212,7 @@ private struct TaskDetailView: View {
             NavigationLink("Review branch") { TaskReviewView(thread: line.id) }
           }
         } else {
-          UnsupportedNote("show this review")
+          UnsupportedNote(String(localized: "show this review"))
         }
       }
       if session.supports(.work) {
@@ -220,19 +220,19 @@ private struct TaskDetailView: View {
           NavigationLink("Review work") { WorkView(thread: line.id) }
         }
       } else if line.changed {
-        UnsupportedNote("approve this work")
+        UnsupportedNote(String(localized: "approve this work"))
       }
     }
-    .navigationTitle(line.summary.title.isEmpty ? "New conversation" : line.summary.title)
+    .navigationTitle(line.summary.title.isEmpty ? String(localized: "New conversation") : line.summary.title)
     .navigationBarTitleDisplayMode(.inline)
   }
 
   private func place(_ workspace: TaskWorkspace) -> String {
     switch workspace.place {
-    case .project: "Project folder"
-    case .worktree: "Worktree \(workspace.name ?? "")"
-    case .folder: workspace.name ?? "Another folder"
-    case .missing: "A folder that is gone"
+    case .project: String(localized: "Project folder")
+    case .worktree: String(localized: "Worktree \(workspace.name ?? "")")
+    case .folder: workspace.name ?? String(localized: "Another folder")
+    case .missing: String(localized: "A folder that is gone")
     }
   }
 }
@@ -438,7 +438,7 @@ private struct WorktreesView: View {
       }
       ForEach(Array((found?.worktrees ?? []).enumerated()), id: \.offset) { _, worktree in
         VStack(alignment: .leading, spacing: 4) {
-          Text(worktree.name ?? "Worktree")
+          Text(worktree.name ?? String(localized: "Worktree"))
           Text(facts(worktree)).font(.caption).foregroundStyle(.secondary)
           if let path = worktree.project, !worktree.missing, session.supports(.start) {
             Button("Start a conversation here", systemImage: "square.and.pencil") { starting = Start(id: path) }
@@ -478,9 +478,9 @@ private struct WorktreesView: View {
   }
 
   private func facts(_ worktree: Worktree) -> String {
-    if worktree.missing { return "Its folder is gone" }
-    var facts = [worktree.branch ?? "no branch"]
-    facts.append(worktree.changed.map { $0 == 0 ? "clean" : "\($0) changed files" } ?? "changes unknown")
+    if worktree.missing { return String(localized: "Its folder is gone") }
+    var facts = [worktree.branch ?? String(localized: "no branch")]
+    facts.append(worktree.changed.map { $0 == 0 ? String(localized: "clean") : String(localized: "\($0) changed files") } ?? String(localized: "changes unknown"))
     if worktree.locked { facts.append("locked") }
     return facts.joined(separator: " · ")
   }

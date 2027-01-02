@@ -14,11 +14,17 @@ public enum LanguageAction: Equatable, Sendable {
   case rename(TextPlace, name: String)
   /// Previews of the fixes offered for the line.
   case fixes(TextPlace)
+  /// A preview of the file as its server would format it.
+  case format
+  /// The declarations of the file.
+  case outline
 
   /// The fields of a request that say what is asked.
   var fields: [String: Any] {
     switch self {
     case .diagnostics: ["action": "diagnostics"]
+    case .format: ["action": "format"]
+    case .outline: ["action": "outline"]
     case .symbols(let query): ["action": "symbols", "query": query]
     case .completion(let place): Self.at(place, "completion")
     case .hover(let place): Self.at(place, "hover")
@@ -158,6 +164,17 @@ public struct EditPreview: Decodable, Equatable, Sendable {
 /// The fixes offered for a line.
 public struct FixList: Decodable, Equatable, Sendable {
   public let fixes: [EditPreview]
+}
+
+/// The declarations of a file, nested ones with a greater depth.
+public struct Outline: Decodable, Equatable, Sendable {
+  public struct Symbol: Decodable, Equatable, Sendable {
+    public let name: String
+    public let line: Int
+    public let depth: Int
+  }
+
+  public let symbols: [Symbol]
 }
 
 /// What applying a preview wrote.

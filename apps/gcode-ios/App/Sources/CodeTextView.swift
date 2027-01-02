@@ -170,6 +170,18 @@ import UIKit
     textViewDidChange(textView)
   }
 
+  /// Puts a snippet where the cursor is, indented like the line it goes on.
+  func insert(snippet body: String) {
+    guard textView.isEditable else { return }
+    let string = textView.text as NSString
+    let selected = textView.selectedRange
+    let line = string.substring(with: string.lineRange(for: NSRange(location: selected.location, length: 0)))
+    let snippet = SnippetText(body, indent: String(line.prefix { $0 == " " || $0 == "\t" }), unit: indent.unit)
+    unfoldAll()
+    replace(selected, with: snippet.text)
+    textView.selectedRange = NSRange(location: selected.location + snippet.cursor, length: 0)
+  }
+
   /// Moves the selected lines one step in or out.
   func shift(outward: Bool) {
     guard textView.isEditable else { return }
@@ -352,15 +364,15 @@ import UIKit
       button.widthAnchor.constraint(greaterThanOrEqualToConstant: 40).isActive = true
       row.addArrangedSubview(button)
     }
-    key(nil, "increase.indent", "Indent") { $0.tab() }
-    key(nil, "decrease.indent", "Outdent") { $0.shift(outward: true) }
-    key(nil, "arrow.uturn.backward", "Undo") { $0.textView.undoManager?.undo() }
-    key(nil, "arrow.uturn.forward", "Redo") { $0.textView.undoManager?.redo() }
-    key(nil, "magnifyingglass", "Find") { $0.find() }
+    key(nil, "increase.indent", String(localized: "Indent")) { $0.tab() }
+    key(nil, "decrease.indent", String(localized: "Outdent")) { $0.shift(outward: true) }
+    key(nil, "arrow.uturn.backward", String(localized: "Undo")) { $0.textView.undoManager?.undo() }
+    key(nil, "arrow.uturn.forward", String(localized: "Redo")) { $0.textView.undoManager?.redo() }
+    key(nil, "magnifyingglass", String(localized: "Find")) { $0.find() }
     for symbol in ["{", "}", "(", ")", "[", "]", "<", ">", "=", ";", ":", "\"", "'", "/", "_", "|"] {
       key(symbol, nil, symbol) { $0.textView.insertText(symbol) }
     }
-    key(nil, "keyboard.chevron.compact.down", "Hide keyboard") { _ = $0.textView.resignFirstResponder() }
+    key(nil, "keyboard.chevron.compact.down", String(localized: "Hide keyboard")) { _ = $0.textView.resignFirstResponder() }
     let scroll = UIScrollView()
     scroll.showsHorizontalScrollIndicator = false
     for (child, parent) in [(row, scroll as UIView), (scroll, bar)] {
@@ -390,7 +402,7 @@ private final class CodeInput: UITextView {
     let keys = [
       UIKeyCommand(input: "\t", modifierFlags: [], action: #selector(tabKey)),
       UIKeyCommand(input: "\t", modifierFlags: .shift, action: #selector(backTabKey)),
-      UIKeyCommand(title: "Save", action: #selector(saveKey), input: "s", modifierFlags: .command),
+      UIKeyCommand(title: String(localized: "Save"), action: #selector(saveKey), input: "s", modifierFlags: .command),
     ]
     // Before the system moves the focus with them.
     for key in keys { key.wantsPriorityOverSystemBehavior = true }

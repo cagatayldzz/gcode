@@ -36,8 +36,8 @@ public struct LimitWindow: Decodable, Equatable, Sendable {
 
   public var title: String {
     switch window {
-    case "five_hours": "5 hours"
-    case "week": "Week"
+    case "five_hours": String(localized: "5 hours")
+    case "week": String(localized: "Week")
     default: window
     }
   }
@@ -103,6 +103,10 @@ public struct HostSettings: Decodable, Equatable, Sendable {
     public let mergeAfterTurn: Bool
     public let commentOnIssues: Bool
     public let verifyIssues: Bool
+    /// The spending limits in tokens, 0 for none; nil from a computer that does not send them.
+    public let capTurn: Int?
+    public let capThread: Int?
+    public let capWorkflow: Int?
 
     enum CodingKeys: String, CodingKey {
       case checkUpdates = "check_updates"
@@ -115,6 +119,9 @@ public struct HostSettings: Decodable, Equatable, Sendable {
       case mergeAfterTurn = "merge_after_turn"
       case commentOnIssues = "comment_on_issues"
       case verifyIssues = "verify_issues"
+      case capTurn = "cap_turn"
+      case capThread = "cap_thread"
+      case capWorkflow = "cap_workflow"
     }
   }
 
@@ -130,14 +137,14 @@ public struct HostSettings: Decodable, Equatable, Sendable {
 
     /// What the server is doing, in words.
     public var status: String {
-      if running > 0 { return "Running" }
+      if running > 0 { return String(localized: "Running") }
       let where_ =
         switch program {
-        case "found": "Installed"
-        case "project": "Looked for in each project"
-        default: "Not installed"
+        case "found": String(localized: "Installed")
+        case "project": String(localized: "Looked for in each project")
+        default: String(localized: "Not installed")
         }
-      return enabled ? where_ : "Off · \(where_)"
+      return enabled ? where_ : String(localized: "Off · \(where_)")
     }
   }
 
@@ -146,6 +153,53 @@ public struct HostSettings: Decodable, Equatable, Sendable {
   public let assistant: Assistant
   public let general: General
   public let languages: [Language]
+  /// Whether the computer lets this phone change settings; nil from one that cannot.
+  public let editable: Bool?
+}
+
+/// How the computer's backups stand.
+public struct BackupStatus: Decodable, Equatable, Sendable {
+  public let health: String
+  /// How old the last backup is, when it is too old.
+  public let days: Int?
+  public let running: Bool
+  /// The choices about automatic backups; nil from an earlier computer.
+  public let interval: String?
+  public let onQuit: Bool?
+  public let afterChanges: Bool?
+  public let remind: Bool?
+
+  private enum CodingKeys: String, CodingKey {
+    case health, days, running, interval, remind
+    case onQuit = "on_quit"
+    case afterChanges = "after_changes"
+  }
+
+  public var words: String {
+    if running { return String(localized: "Backing up…") }
+    return switch health {
+    case "fine": String(localized: "Up to date")
+    case "missing": String(localized: "Never backed up")
+    case "stale": String(localized: "Last backup \(days ?? 0) days ago")
+    case "failed": String(localized: "The last backup failed. See your computer.")
+    default: String(localized: "Unknown")
+    }
+  }
+}
+
+/// The value a setting is changed to.
+public enum SettingValue: Equatable, Sendable {
+  case flag(Bool)
+  case text(String)
+  case number(Int)
+
+  var object: Any {
+    switch self {
+    case .flag(let value): value
+    case .text(let value): value
+    case .number(let value): value
+    }
+  }
 }
 
 /// What the phone has read about the computer itself, for one profile and period. Choosing another drops what was read at once,

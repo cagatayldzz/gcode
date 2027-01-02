@@ -48,10 +48,42 @@ pub const CAPABILITIES: &[&str] = &[
   "attach",
   "usage",
   "settings",
+  "change_setting",
+  "backup_status",
+  "trust_project",
+  "find_files",
+  "project_tests",
+  "run_test",
+  "packages",
+  "running_commands",
+  "stop_command",
+  "notices",
+  "dismiss_notice",
+  "snippets",
+  "feedback",
+  "debug",
+  "trust_list",
+  "distrust",
+  "environment",
+  "secrets",
+  "profiles",
+  "skills",
+  "storage",
+  "backup",
+  "workspace_export",
+  "workspace_import",
+  "hosting_accounts",
+  "agent_accounts",
+  "computer_terminal",
+  "device_setup",
+  "design",
+  "spotify",
+  "back_up_now",
   "automations",
   "save_automation",
   "switch_automation",
   "run_automation",
+  "delete_automation",
   "devices",
   "device",
   "frame",
@@ -62,6 +94,7 @@ pub const CAPABILITIES: &[&str] = &[
   "pull",
   "pull_diff",
   "pull_review",
+  "merge_pull",
   "runs",
   "run_jobs",
   "job_log",
@@ -143,7 +176,7 @@ pub const CAPABILITIES: &[&str] = &[
 /// - `multiplex`: requests of one connection are answered as each is done, not in the order sent, and `cancel` is understood.
 /// - `operations`: a request with an `operation` id is carried out once, and `hello` names the `ledger` that remembers it.
 /// - `maintenance`: the `repository` method takes the `maintenance` action.
-pub const FEATURES: &[&str] = &["multiplex", "operations", "maintenance"];
+pub const FEATURES: &[&str] = &["multiplex", "operations", "maintenance", "history_edit"];
 
 /// Whose folder a look at files or the repository means: a listed project's, or the one a conversation works in.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
@@ -313,6 +346,10 @@ pub enum LanguageAction {
     column: u32,
     name: String,
   },
+  /// A preview of the file as its server would format it.
+  Format,
+  /// The declarations of the file, as a tree written flat.
+  Outline,
   /// Previews of the fixes offered for the line.
   Fixes {
     line: u32,
@@ -379,6 +416,178 @@ pub struct LineNote {
   #[serde(default)]
   pub old: bool,
   pub body: String,
+}
+
+/// What a phone does with a project's environment profiles.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum EnvironmentAction {
+  List,
+  Set { profile: String, name: String, value: String },
+  Remove { profile: String, name: String },
+  Activate { profile: String },
+}
+
+/// What a phone does with the named secrets.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum SecretAction {
+  List,
+  Set { name: String, category: String, value: String },
+  Remove { name: String },
+}
+
+/// What a phone does with the app's profiles.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum ProfileAction {
+  List,
+  Add { name: String },
+  Rename { profile: String, name: String },
+  Delete { profile: String },
+}
+
+/// What a phone does with the backups.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum BackupAction {
+  /// Reads the newest backup and says whether it is whole.
+  Check,
+  /// What restoring it would change, with nothing written.
+  Preview,
+  /// Puts it back; `merge` keeps what is here and adds the rest.
+  Restore {
+    #[serde(default)]
+    merge: bool,
+  },
+  /// Takes the newest restore back.
+  Undo,
+}
+
+/// What a phone does with the hosting accounts.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum HostingAccountAction {
+  List,
+  Connect {
+    provider: String,
+    #[serde(default)]
+    host: String,
+    #[serde(default)]
+    organization: String,
+    token: String,
+  },
+  Disconnect {
+    key: String,
+  },
+}
+
+/// What a phone does with the assistants' sign-ins.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum AgentAccountAction {
+  List,
+  /// Adds an account and starts its sign-in in the computer's terminal.
+  Add {
+    agent: String,
+  },
+  SignIn {
+    agent: String,
+    account: Option<String>,
+  },
+  SignOut {
+    agent: String,
+    account: Option<String>,
+  },
+  Remove {
+    account: String,
+  },
+}
+
+/// What a phone does with the computer's own terminal.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum ComputerTerminalAction {
+  Look,
+  /// Types a line and presses Return.
+  Line {
+    text: String,
+  },
+  /// Sends Ctrl+C.
+  Interrupt,
+}
+
+/// What a phone does to set devices up.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum DeviceSetupAction {
+  Options,
+  /// Makes a simulator (`ios`: device type and runtime) or an emulator (`android`: profile and system image).
+  Create {
+    platform: String,
+    name: String,
+    kind: String,
+    system: String,
+  },
+  /// Downloads an iOS runtime of a version, or an Android system image, in the computer's terminal.
+  Download {
+    platform: String,
+    system: String,
+  },
+}
+
+/// What a phone looks at among the designs.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum DesignAction {
+  List,
+  /// A picture of one board of one design.
+  Board {
+    file: String,
+    board: String,
+  },
+}
+
+/// A button of the computer's Spotify player.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum SpotifyAction {
+  Look,
+  Toggle,
+  Next,
+  Previous,
+}
+
+/// What a phone asks of the debugger.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum DebugAction {
+  /// How the session stands.
+  Look,
+  /// Builds and debugs one test of a trusted project.
+  Start {
+    file: String,
+    name: String,
+  },
+  Continue,
+  Pause,
+  StepOver,
+  StepInto,
+  StepOut,
+  Stop,
+  /// Shows another frame of the call stack.
+  Select {
+    frame: i64,
+  },
+  /// Opens or closes a row of the variables.
+  Toggle {
+    key: String,
+  },
+  /// Sets or removes the breakpoint of a line, counted from 0.
+  Breakpoint {
+    file: String,
+    line: u32,
+  },
 }
 
 /// One request of a paired phone.
@@ -638,11 +847,39 @@ pub enum Method {
     profile: Option<String>,
     days: u32,
   },
-  /// The settings of the computer that are in force for a profile. Nothing secret is among them, and nothing can be changed.
+  /// The settings of the computer that are in force for a profile. Nothing secret is among them.
   Settings {
     #[serde(default)]
     profile: Option<String>,
   },
+  /// Changes one of the settings the application offers a phone, if the user lets phones change settings.
+  #[serde(rename = "change_setting")]
+  ChangeSetting {
+    #[serde(default)]
+    profile: Option<String>,
+    setting: String,
+    value: serde_json::Value,
+  },
+  /// Trusts a listed project, as the computer's own dialog does; `full_access` also confirms full access for it.
+  #[serde(rename = "trust_project")]
+  TrustProject {
+    project: String,
+    #[serde(default)]
+    full_access: bool,
+  },
+  /// The files of a place whose path matches `query`, the best first.
+  #[serde(rename = "find_files")]
+  FindFiles {
+    #[serde(flatten)]
+    place: Place,
+    query: String,
+  },
+  /// How the computer's backups stand, and whether one is being made.
+  #[serde(rename = "backup_status")]
+  BackupStatus,
+  /// Makes a backup on the computer now, unless one is already under way. The file stays there.
+  #[serde(rename = "back_up_now")]
+  BackUpNow,
   /// The scheduled tasks with their runs, and what a new one can be made of.
   Automations,
   /// Changes the automation of this id, or makes a new one without it.
@@ -658,6 +895,9 @@ pub enum Method {
   /// Starts one run now, on the computer.
   #[serde(rename = "run_automation")]
   RunAutomation { automation: String },
+  /// Removes an automation. The conversations of its runs stay.
+  #[serde(rename = "delete_automation")]
+  DeleteAutomation { automation: String },
   /// The listed projects whose repository a connected account serves, and the connected services.
   Repositories,
   /// The issues of a listed project's repository: `open`, `closed` or `all`, matching `search`, `pages` pages of them.
@@ -739,6 +979,9 @@ pub enum Method {
     #[serde(default)]
     comments: Vec<LineNote>,
   },
+  /// Merges a pull request while its branch is still at `head`, if the user lets phones merge.
+  #[serde(rename = "merge_pull")]
+  MergePull { project: String, number: u64, head: String },
   /// The newest workflow runs, `pages` pages of them.
   Runs { project: String, pages: u32 },
   /// One run as it is now, with its jobs.
@@ -846,6 +1089,117 @@ pub enum Method {
   /// Stops a running action.
   #[serde(rename = "stop_action")]
   StopAction { project: String, name: String },
+  /// The projects the computer trusts.
+  #[serde(rename = "trust_list")]
+  TrustList,
+  /// Takes a project's trust back, which any paired phone may.
+  Distrust { project: String },
+  /// The environment profiles of a listed project. Values are written and never sent.
+  Environment {
+    project: String,
+    #[serde(flatten)]
+    action: EnvironmentAction,
+  },
+  /// The computer's named secrets. Values are written and never sent.
+  Secrets {
+    #[serde(flatten)]
+    action: SecretAction,
+  },
+  /// The profiles of the app on the computer.
+  Profiles {
+    #[serde(flatten)]
+    action: ProfileAction,
+  },
+  /// The skills the assistants find on the computer.
+  Skills,
+  /// What the app's data takes on the disk, and removing what it can make again.
+  Storage {
+    #[serde(default)]
+    clean: Option<String>,
+  },
+  /// Checking, previewing, restoring and undoing the computer's backups.
+  Backup {
+    #[serde(flatten)]
+    action: BackupAction,
+  },
+  /// The project list as a text that another computer imports.
+  #[serde(rename = "workspace_export")]
+  WorkspaceExport,
+  #[serde(rename = "workspace_import")]
+  WorkspaceImport { text: String },
+  /// The Git hosting accounts of the profile in front. A token only travels towards the computer.
+  #[serde(rename = "hosting_accounts")]
+  HostingAccounts {
+    #[serde(flatten)]
+    action: HostingAccountAction,
+  },
+  /// The sign-ins of the assistants.
+  #[serde(rename = "agent_accounts")]
+  AgentAccounts {
+    #[serde(flatten)]
+    action: AgentAccountAction,
+  },
+  /// The computer's own terminal, where sign-ins and downloads ask their questions.
+  #[serde(rename = "computer_terminal")]
+  ComputerTerminal {
+    #[serde(flatten)]
+    action: ComputerTerminalAction,
+  },
+  /// Making simulators and emulators and downloading what they run on.
+  #[serde(rename = "device_setup")]
+  DeviceSetup {
+    #[serde(flatten)]
+    action: DeviceSetupAction,
+  },
+  /// The designs of a listed project and pictures of their boards.
+  Design {
+    project: String,
+    #[serde(flatten)]
+    action: DesignAction,
+  },
+  /// What the computer's Spotify player plays, and its buttons.
+  Spotify {
+    #[serde(flatten)]
+    action: SpotifyAction,
+  },
+  /// Something about the debugger of a listed project.
+  Debug {
+    project: String,
+    #[serde(flatten)]
+    action: DebugAction,
+  },
+  /// The packages of a listed project and what they depend on.
+  Packages { project: String },
+  /// The terminals of every window that run a command.
+  #[serde(rename = "running_commands")]
+  RunningCommands,
+  /// Stops the command of one listed terminal; `force` ends its shell.
+  #[serde(rename = "stop_command")]
+  StopCommand {
+    terminal: u64,
+    #[serde(default)]
+    force: bool,
+  },
+  /// The failures the computer showed, newest first.
+  Notices,
+  /// Removes one notification, named by its time and words, or all of them.
+  #[serde(rename = "dismiss_notice")]
+  DismissNotice {
+    #[serde(default)]
+    time: Option<u64>,
+    #[serde(default)]
+    message: Option<String>,
+  },
+  /// The snippets of a language.
+  Snippets { language: String },
+  /// The address where feedback about this build is written.
+  Feedback,
+  /// The tests a listed project's files declare, with how their runs stand.
+  #[serde(rename = "project_tests")]
+  ProjectTests { project: String },
+  /// Runs one test as the list showed it, in a trusted project.
+  #[serde(rename = "run_test")]
+  RunTest { project: String, file: String, name: String, line: usize },
   /// Asks the language server about a file as it was read: `version` is the one the `file` answer named.
   Language {
     #[serde(flatten)]
@@ -956,6 +1310,7 @@ impl Method {
       | Self::Pull { project, .. }
       | Self::PullDiff { project, .. }
       | Self::PullReview { project, .. }
+      | Self::MergePull { project, .. }
       | Self::Runs { project, .. }
       | Self::RunJobs { project, .. }
       | Self::JobLog { project, .. }

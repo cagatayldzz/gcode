@@ -39,9 +39,9 @@ private struct ProjectList: View {
           ForEach(board.tasks) { TaskRow(task: $0) }
         }
       }
-      rows("Favorites", board.favorites)
-      rows("Recent", board.recentEntries)
-      rows("All projects", board.projects)
+      rows(String(localized: "Favorites"), board.favorites)
+      rows(String(localized: "Recent"), board.recentEntries)
+      rows(String(localized: "All projects"), board.projects)
     }
     .toolbar {
       ToolbarItem(placement: .primaryAction) {
@@ -107,10 +107,22 @@ private struct TaskRow: View {
 
   private var detail: String {
     switch task.state {
-    case "running": task.progress.isEmpty ? "Working…" : task.progress
-    case "done": "Added"
-    case "cancelled": "Cancelled"
-    default: task.error ?? "Failed"
+    case "running": task.progress.isEmpty ? String(localized: "Working…") : task.progress
+    case "done": String(localized: "Added")
+    case "cancelled": String(localized: "Cancelled")
+    default: task.error ?? String(localized: "Failed")
+    }
+  }
+}
+
+/// What is about to be allowed for a project.
+private enum Trusting {
+  case project, fullAccess
+
+  func question(_ name: String) -> String {
+    switch self {
+    case .project: String(localized: "Trust \(name)? Its scripts, hooks and tool servers can then run on your computer.")
+    case .fullAccess: String(localized: "Allow full access in \(name)? Assistants can then change anything on your computer without asking.")
     }
   }
 }
@@ -122,6 +134,7 @@ private struct ProjectDetail: View {
   @Environment(AppModel.self) private var model
   @Environment(Session.self) private var session
   @State private var favorite: Bool?
+  @State private var trusting: Trusting?
 
   var body: some View {
     RemoteContent(request: .managed(.actions(project.path)), every: lookEvery) { (list: ProjectActions) in
@@ -136,6 +149,36 @@ private struct ProjectDetail: View {
         if session.supports(.toolServers) {
           Section {
             NavigationLink("Tool servers") { ToolServersScreen(project: project.path) }
+          }
+        }
+        if session.supports(.projectTests) {
+          Section {
+            NavigationLink("Tests") { ProjectTestsView(project: project.path) }
+          }
+        }
+        if session.supports(.packages) {
+          Section {
+            NavigationLink("Packages") { PackagesView(project: project.path) }
+          }
+        }
+        if session.supports(.design) {
+          Section {
+            NavigationLink("Designs") { DesignsView(project: project.path) }
+          }
+        }
+        if session.supports(.environment) {
+          Section {
+            NavigationLink("Environments") { EnvironmentsView(project: project.path) }
+          }
+        }
+        if session.supports(.trustProject) {
+          Section {
+            if !list.trusted {
+              Button("Trust this project…", systemImage: "checkmark.shield") { trusting = .project }
+            }
+            Button("Allow full access…", systemImage: "lock.open") { trusting = .fullAccess }
+          } footer: {
+            Text("Needs “Trust paired phones with everything” under Settings → Mobile on your computer.")
           }
         }
         Section {
@@ -155,6 +198,19 @@ private struct ProjectDetail: View {
       }
     }
     .navigationTitle(project.name)
+    .confirmationDialog(
+      trusting?.question(project.name) ?? "", isPresented: Binding(get: { trusting != nil }, set: { if !$0 { trusting = nil } }),
+      titleVisibility: .visible, presenting: trusting
+    ) { trust in
+      Button(trust == .project ? "Trust" : "Allow full access", role: .destructive) { send(trust) }
+    }
+    .failureAlert()
+  }
+
+  private func send(_ trust: Trusting) {
+    Task {
+      if await session.perform(.trustProject(project: project.path, fullAccess: trust == .fullAccess)) { model.refresh() }
+    }
   }
 
   private func star(_ on: Bool) {
@@ -209,10 +265,10 @@ private struct ActionRow: View {
   private var state: String? {
     guard let run = action.run else { return nil }
     return switch run.state {
-    case "running": "Running"
-    case "stopping": "Stopping"
-    case "stopped": "Stopped"
-    default: run.code.map { "Exit \($0)" } ?? "Ended"
+    case "running": String(localized: "Running")
+    case "stopping": String(localized: "Stopping")
+    case "stopped": String(localized: "Stopped")
+    default: run.code.map { String(localized: "Exit \($0)") } ?? String(localized: "Ended")
     }
   }
 }
@@ -225,6 +281,15 @@ private struct AddProjectView: View {
     case clone = "Clone"
     case create = "New"
     case importFolder = "Import"
+
+    /// The words shown for the choice.
+    var title: String {
+      switch self {
+      case .clone: String(localized: "Clone")
+      case .create: String(localized: "New")
+      case .importFolder: String(localized: "Import")
+      }
+    }
   }
 
   @Environment(Session.self) private var session
@@ -242,7 +307,7 @@ private struct AddProjectView: View {
     NavigationStack {
       Form {
         Picker("Way", selection: $way) {
-          ForEach(Way.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+          ForEach(Way.allCases, id: \.self) { Text($0.title).tag($0) }
         }
         .pickerStyle(.segmented)
         if board.destinations.isEmpty {

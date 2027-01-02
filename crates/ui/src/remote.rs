@@ -64,7 +64,7 @@ pub(crate) struct TerminalWatch {
 impl RemoteAccess {
   /// Whether the user lets phones have reviewed work merged.
   pub(crate) fn merge_allowed(&self) -> bool {
-    self.identity.as_ref().is_some_and(|identity| identity.merge)
+    self.identity.as_ref().is_some_and(|identity| identity.merge || identity.trusted)
   }
 }
 
@@ -88,8 +88,56 @@ pub(crate) fn set_remote_merge(on: bool, cx: &mut App) {
 impl RemoteAccess {
   /// Whether the user lets phones add, change and switch on tool servers.
   pub(crate) fn tool_servers_allowed(&self) -> bool {
-    self.identity.as_ref().is_some_and(|identity| identity.tool_servers)
+    self.identity.as_ref().is_some_and(|identity| identity.tool_servers || identity.trusted)
   }
+}
+
+// What phones do with settings.
+impl RemoteAccess {
+  /// Whether the user lets phones change the computer's settings.
+  pub(crate) fn settings_allowed(&self) -> bool {
+    self.identity.as_ref().is_some_and(|identity| identity.settings || identity.trusted)
+  }
+}
+
+// What phones do that only a trusted one may.
+impl RemoteAccess {
+  /// Whether the user trusts paired phones with everything.
+  pub(crate) fn phones_trusted(&self) -> bool {
+    self.identity.as_ref().is_some_and(|identity| identity.trusted)
+  }
+}
+
+/// Trusts paired phones with everything, or stops, and saves the choice. The next request is judged by the new answer.
+pub(crate) fn set_remote_trusted(on: bool, cx: &mut App) {
+  if !cx.has_global::<RemoteAccess>() {
+    return;
+  }
+  let remote = cx.global_mut::<RemoteAccess>();
+  let Some(mut next) = remote.identity.clone() else { return };
+  next.trusted = on;
+  if let Err(error) = next.save(&remote.path) {
+    crate::failures::save_failed(tr("remoteTheSettings"), error, cx);
+    return;
+  }
+  remote.identity = Some(next);
+  cx.refresh_windows();
+}
+
+/// Lets paired phones change settings, or stops them, and saves the choice. The next request is judged by the new answer.
+pub(crate) fn set_remote_settings(on: bool, cx: &mut App) {
+  if !cx.has_global::<RemoteAccess>() {
+    return;
+  }
+  let remote = cx.global_mut::<RemoteAccess>();
+  let Some(mut next) = remote.identity.clone() else { return };
+  next.settings = on;
+  if let Err(error) = next.save(&remote.path) {
+    crate::failures::save_failed(tr("remoteTheSettings"), error, cx);
+    return;
+  }
+  remote.identity = Some(next);
+  cx.refresh_windows();
 }
 
 /// Lets paired phones manage tool servers, or stops them, and saves the choice. The next request is judged by the new answer.
@@ -112,7 +160,7 @@ pub(crate) fn set_remote_tool_servers(on: bool, cx: &mut App) {
 impl RemoteAccess {
   /// Whether the user lets phones type into terminals and open them.
   pub(crate) fn terminals_allowed(&self) -> bool {
-    self.identity.as_ref().is_some_and(|identity| identity.terminals)
+    self.identity.as_ref().is_some_and(|identity| identity.terminals || identity.trusted)
   }
 
   /// The terminal an earlier request with this id opened.
@@ -518,6 +566,10 @@ fn run(method: Method, cx: &mut App) -> Result<Value, String> {
     Method::TaskMerge { thread, revision } => crate::remote_tasks::merge(&thread, &revision, cx),
     // Taken by `remote_views::job`, since both read the repository.
     Method::Worktrees { .. } | Method::TaskReview { .. } => Err(tr("remoteNoProject").to_string()),
+    Method::ChangeSetting { profile, setting, value } => crate::remote_summary::change(profile.as_deref(), &setting, &value, cx),
+    Method::TrustProject { project, full_access } => crate::remote_summary::trust(&project, full_access, cx),
+    Method::BackupStatus => crate::remote_summary::backup(cx),
+    Method::BackUpNow => crate::remote_summary::back_up_now(cx),
     Method::ToolServers { project } => crate::remote_tool_servers::list(&project, cx),
     Method::ChangeToolServer { project, revision, change } => crate::remote_tool_servers::change(&project, &revision, &change, cx),
     // Taken by `remote_views::job`, since it reads the repository.
@@ -535,8 +587,35 @@ fn run(method: Method, cx: &mut App) -> Result<Value, String> {
     Method::CancelTask { task } => remote_projects::cancel(&task, cx).map(|()| done),
     Method::RunAction { project, name, command } => remote_projects::run_action(&project, &name, &command, cx).map(|()| done),
     Method::StopAction { project, name } => remote_projects::stop_action(&project, &name, cx).map(|()| done),
+    Method::Debug { project, action } => crate::remote_debug::debug(&project, &action, cx),
+    Method::TrustList => Ok(crate::remote_admin::trust_list(cx)),
+    Method::Distrust { project } => crate::remote_admin::distrust(&project, cx),
+    Method::Environment { project, action } => crate::remote_admin::environment(&project, &action, cx),
+    Method::Profiles { action } => crate::remote_admin::profiles(&action, cx),
+    Method::WorkspaceExport => crate::remote_admin::export_workspace(cx),
+    Method::WorkspaceImport { text } => crate::remote_admin::import_workspace(&text, cx),
+    Method::HostingAccounts { action } => crate::remote_accounts::hosting(&action, cx),
+    Method::AgentAccounts { action } => crate::remote_accounts::agents(&action, cx),
+    Method::ComputerTerminal { action } => crate::remote_accounts::terminal(&action, cx),
+    Method::Spotify { action } => crate::remote_accounts::spotify(&action, cx),
+    Method::RunningCommands => Ok(crate::remote_tools::running(cx)),
+    Method::StopCommand { terminal, force } => crate::remote_tools::stop(terminal, force, cx),
+    Method::Notices => Ok(crate::remote_tools::notices()),
+    Method::DismissNotice { time, message } => Ok(crate::remote_tools::dismiss_notice(time, message)),
+    Method::Feedback => crate::remote_tools::feedback(),
+    Method::RunTest { project, file, name, line } => remote_projects::run_test(&project, &file, &name, line, cx).map(|()| done),
     // Taken by `remote_views::job`, since both read the disk.
-    Method::Projects | Method::Actions { .. } => Err(tr("remoteNoProject").to_string()),
+    Method::Projects
+    | Method::Actions { .. }
+    | Method::ProjectTests { .. }
+    | Method::Packages { .. }
+    | Method::Snippets { .. }
+    | Method::Secrets { .. }
+    | Method::Skills
+    | Method::Storage { .. }
+    | Method::Backup { .. }
+    | Method::DeviceSetup { .. }
+    | Method::Design { .. } => Err(tr("remoteNoProject").to_string()),
     // Taken by `remote_views::job` too; one of them reads a project's tasks.
     Method::Shells { .. } | Method::OpenShell { .. } | Method::CloseShell { .. } | Method::ShellInput { .. } | Method::Console { .. } => {
       Err(tr("remoteNoTerminal").to_string())
@@ -547,6 +626,7 @@ fn run(method: Method, cx: &mut App) -> Result<Value, String> {
     Method::SaveAutomation { automation, draft } => remote_automations::save(automation, draft, cx),
     Method::SwitchAutomation { automation, enabled } => remote_automations::switch(&automation, enabled, cx),
     Method::RunAutomation { automation } => remote_automations::run(&automation, cx),
+    Method::DeleteAutomation { automation } => remote_automations::delete(&automation, cx),
     Method::Toggle { extension, enabled } => crate::extensions::switch(&extension, enabled, cx).map(|_| done),
     // Taken by `remote_views::job` before this is reached.
     Method::Extensions { .. }
@@ -556,7 +636,8 @@ fn run(method: Method, cx: &mut App) -> Result<Value, String> {
     | Method::EditNote { .. }
     | Method::PinNote { .. }
     | Method::DeleteNote { .. } => Err(tr("remoteNoFile").to_string()),
-    Method::Folder { .. }
+    Method::FindFiles { .. }
+    | Method::Folder { .. }
     | Method::File { .. }
     | Method::Buffer { .. }
     | Method::Save { .. }
@@ -582,6 +663,7 @@ fn run(method: Method, cx: &mut App) -> Result<Value, String> {
     | Method::Pull { .. }
     | Method::PullDiff { .. }
     | Method::PullReview { .. }
+    | Method::MergePull { .. }
     | Method::Runs { .. }
     | Method::RunJobs { .. }
     | Method::JobLog { .. }

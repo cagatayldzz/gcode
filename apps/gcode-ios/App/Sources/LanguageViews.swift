@@ -83,14 +83,16 @@ struct CodeIntelligence: ViewModifier {
         Text(entry.editor.isDirty ? "Save the file to use these" : "Not available for this file")
       } else {
         Section("At the cursor") {
-          Button("Show info", systemImage: "info.circle") { at("Info") { .hover($0) } }
-          Button("Go to definition", systemImage: "arrow.turn.down.right") { at("Definition") { .definition($0) } }
-          Button("Find references", systemImage: "list.bullet") { at("References") { .references($0) } }
+          Button("Show info", systemImage: "info.circle") { at(String(localized: "Info")) { .hover($0) } }
+          Button("Go to definition", systemImage: "arrow.turn.down.right") { at(String(localized: "Definition")) { .definition($0) } }
+          Button("Find references", systemImage: "list.bullet") { at(String(localized: "References")) { .references($0) } }
           Button("Completions", systemImage: "text.append") { at("Completions") { .completion($0) } }
           Button("Rename…", systemImage: "pencil") { lookup = .rename(entry.view.cursor) }
-          Button("Quick Fix…", systemImage: "wrench.and.screwdriver") { at("Quick Fix") { .fixes($0) } }
+          Button("Quick Fix…", systemImage: "wrench.and.screwdriver") { at(String(localized: "Quick Fix")) { .fixes($0) } }
         }
         Button("Find symbol…", systemImage: "magnifyingglass") { lookup = .symbols }
+        Button("Format document", systemImage: "text.alignleft") { lookup = .ask(String(localized: "Format"), .format) }
+        Button("Outline", systemImage: "list.bullet.indent") { lookup = .ask("Outline", .outline) }
         Button("Problems", systemImage: "exclamationmark.triangle") { lookup = .problems }
       }
     }
@@ -111,7 +113,7 @@ struct CodeIntelligence: ViewModifier {
         case .hover:
           Answer(action: action, file: file, version: version) { (hover: HoverText) in
             ScrollView {
-              Text(hover.text.isEmpty ? "Nothing to say about this place." : hover.text).font(.callout.monospaced())
+              Text(hover.text.isEmpty ? String(localized: "Nothing to say about this place.") : hover.text).font(.callout.monospaced())
                 .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding()
             }
           }
@@ -126,10 +128,31 @@ struct CodeIntelligence: ViewModifier {
             }
             .overlay { if completions.items.isEmpty { ContentUnavailableView("No completions here", systemImage: "text.append") } }
           }
+        case .outline:
+          Answer(action: action, file: file, version: version) { (outline: Outline) in
+            List(Array(outline.symbols.enumerated()), id: \.offset) { _, symbol in
+              Button {
+                self.lookup = nil
+                entry.view.reveal(TextPlace(line: symbol.line, column: 0))
+              } label: {
+                Text(symbol.name).font(.callout.monospaced()).padding(.leading, CGFloat(symbol.depth) * 16)
+              }
+              .tint(.primary)
+            }
+            .overlay { if outline.symbols.isEmpty { ContentUnavailableView("No declarations", systemImage: "list.bullet.indent") } }
+          }
+        case .format:
+          Answer(action: action, file: file, version: version) { (list: FixList) in
+            if let change = list.fixes.first {
+              PreviewList(preview: change, place: file.place, applied: applied)
+            } else {
+              ContentUnavailableView("Nothing to format", systemImage: "text.alignleft")
+            }
+          }
         case .fixes:
           Answer(action: action, file: file, version: version) { (list: FixList) in
             List(list.fixes, id: \.plan) { fix in
-              NavigationLink(fix.title ?? "Fix") { PreviewList(preview: fix, place: file.place, applied: applied) }
+              NavigationLink(fix.title ?? String(localized: "Fix")) { PreviewList(preview: fix, place: file.place, applied: applied) }
             }
             .overlay { if list.fixes.isEmpty { ContentUnavailableView("No fixes for this line", systemImage: "wrench.and.screwdriver") } }
           }
@@ -216,7 +239,7 @@ private struct Answer<Value: Decodable & Sendable, Content: View>: View {
       do {
         value = try await session.ask(action, about: file, version: version, as: Value.self)
       } catch {
-        if !Task.isCancelled { problem = error is CancellationError ? "The file changed. Ask again." : error.localizedDescription }
+        if !Task.isCancelled { problem = error is CancellationError ? String(localized: "The file changed. Ask again.") : error.localizedDescription }
       }
     }
   }
@@ -371,7 +394,7 @@ private struct PreviewList: View {
     // A file with changes on the phone would be in conflict with what is written.
     let dirty = preview.files.first { model.files.entry(of: FileRef(place: place, path: $0.path), session: session).editor.isDirty }
     if let dirty {
-      problem = "Save or discard your changes to \(dirty.path) on this phone first."
+      problem = String(localized: "Save or discard your changes to \(dirty.path) on this phone first.")
       return
     }
     applying = true

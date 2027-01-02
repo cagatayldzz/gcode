@@ -1,15 +1,19 @@
-//! What the paired phone is told about the computer itself: the usage of a profile's accounts and its settings. Both are read
-//! only, so looking at another profile on the phone changes nothing on the computer. `ws_remote` defines what is sent; nothing
-//! else of the preferences leaves the computer.
+//! What the paired phone is told about the computer itself: the usage of a profile's accounts and its settings. Looking at
+//! another profile on the phone changes nothing on the computer. `ws_remote` defines what is sent; nothing else of the
+//! preferences leaves the computer. A few settings can be changed, once the user has switched that on.
 
+use crate::backup_service::BackupService;
 use crate::host;
 use crate::profiles::profile_list;
+use crate::remote::RemoteAccess;
 use crate::remote_views::Job;
+use crate::settings::Store;
 use crate::strings::tr;
 use crate::usage_window::{now, Answer, DAYS};
 use crate::workspace::{RemoteUsage, Workspace};
 use gpui_kit::*;
 use jiff::tz::TimeZone;
+use serde_json::{json, Value};
 use std::{
   collections::HashMap,
   path::PathBuf,
@@ -19,6 +23,10 @@ use ws_language::ADAPTERS;
 use ws_remote::{
   AccountUsage, AssistantSettings, AssistantTotals, GeneralSettings, LanguageStatus, LimitState, ProfileEntry, SettingsSummary, Totals, UsageSummary,
 };
+use ws_storage::{Health, KeepAwake, Preferences};
+
+/// One change to the preferences.
+type Change = Box<dyn FnOnce(&mut Preferences)>;
 
 /// How long the last question about the limits stands before a phone's look asks again.
 const ASK_AGAIN: Duration = Duration::from_secs(60);
@@ -133,10 +141,175 @@ pub(crate) fn usage(profile: Option<&str>, days: u32, cx: &mut App) -> Result<Jo
   }) as Job)
 }
 
+/// Changes one setting of a profile. Only the names listed here are taken: what would give an assistant or a program more
+/// rights, such as the permission mode, is chosen at the computer.
+pub(crate) fn change(profile: Option<&str>, setting: &str, value: &Value, cx: &mut App) -> Result<Value, String> {
+  let allowed = cx.try_global::<RemoteAccess>().is_some_and(RemoteAccess::settings_allowed);
+  if !allowed {
+    return Err(tr("remoteSettingsOff").to_string());
+  }
+  // Merging by itself publishes work, which has a switch of its own.
+  if setting == "merge_after_turn" && !cx.try_global::<RemoteAccess>().is_some_and(RemoteAccess::merge_allowed) {
+    return Err(tr("remoteMergeOff").to_string());
+  }
+  let (workspace, _) = window_of(profile, cx)?;
+  let unknown = || tr("remoteSettingUnknown").to_string();
+  let store = Store(workspace.read(cx).settings_model());
+  // The sign-in new conversations of an assistant use: the assistant's id, and an added account's after a slash.
+  if setting == "account" {
+    let (agent, account) =
+      value.as_str().map(|id| id.split_once('/').map_or((id, None), |(agent, account)| (agent, Some(account)))).ok_or_else(unknown)?;
+    let agents = store.preferences(cx).agents;
+    let known = crate::assistants::configured(&agents).iter().any(|assistant| assistant.id == agent);
+    // An account that was removed meanwhile, or belongs to another assistant, is not chosen.
+    if !known || account.is_some_and(|id| agents.account(id).is_none_or(|account| account.agent != agent)) {
+      return Err(unknown());
+    }
+    crate::agent_accounts::use_for_new(&store, agent.to_string(), account.map(str::to_owned), cx);
+    return Ok(json!({}));
+  }
+  // A language server is switched on or off; which program it is stays the computer's choice.
+  if let Some(family) = setting.strip_prefix("language:") {
+    let on = value.as_bool().ok_or_else(unknown)?;
+    let family = ADAPTERS.iter().find(|adapter| adapter.family == family).ok_or_else(unknown)?.family;
+    store.update(cx, |preferences| {
+      preferences.enabled_language_servers.retain(|name| name != family);
+      if on {
+        preferences.enabled_language_servers.push(family.to_owned());
+      }
+    });
+    return Ok(json!({}));
+  }
+  // The choices about backups live in their own file, which the backup service reads each time.
+  if let Some(name) = setting.strip_prefix("backup_") {
+    let data = ws_storage::data_dir();
+    let mut settings = ws_storage::BackupSettings::load(&data);
+    if name == "interval" {
+      settings.interval = match value.as_str() {
+        Some("off") => None,
+        Some("daily") => Some(ws_storage::Interval::Daily),
+        Some("weekly") => Some(ws_storage::Interval::Weekly),
+        _ => return Err(unknown()),
+      };
+    } else {
+      let on = value.as_bool().ok_or_else(unknown)?;
+      match name {
+        "on_quit" => settings.on_quit = on,
+        "after_changes" => settings.after_changes = on,
+        "remind" => settings.remind = on,
+        _ => return Err(unknown()),
+      }
+    }
+    settings.save(&data).map_err(|error| error.to_string())?;
+    return Ok(json!({}));
+  }
+  let change: Change = match setting {
+    "keep_awake" => {
+      let name = value.as_str().filter(|name| ["off", "agent", "on"].contains(name)).ok_or_else(unknown)?;
+      let keep = KeepAwake::from_name(name);
+      Box::new(move |preferences| preferences.keep_awake = keep)
+    }
+    "cap_turn" | "cap_thread" | "cap_workflow" => {
+      let tokens = value.as_u64().ok_or_else(unknown)?;
+      let field: fn(&mut Preferences) -> &mut u64 = match setting {
+        "cap_turn" => |preferences| &mut preferences.cap_turn,
+        "cap_thread" => |preferences| &mut preferences.cap_thread,
+        _ => |preferences| &mut preferences.cap_workflow,
+      };
+      Box::new(move |preferences| *field(preferences) = tokens)
+    }
+    _ => {
+      let on = value.as_bool().ok_or_else(unknown)?;
+      let field: fn(&mut Preferences) -> &mut bool = match setting {
+        "check_updates" => |preferences| &mut preferences.check_updates,
+        "check_usage" => |preferences| &mut preferences.check_usage,
+        "auto_save" => |preferences| &mut preferences.auto_save,
+        "confirm_quit" => |preferences| &mut preferences.confirm_quit,
+        "shell_integration" => |preferences| &mut preferences.shell_integration,
+        "persistent_terminals" => |preferences| &mut preferences.persistent_terminals,
+        "branch_after_turn" => |preferences| &mut preferences.branch_after_turn,
+        "merge_after_turn" => |preferences| &mut preferences.merge_after_turn,
+        "comment_on_issues" => |preferences| &mut preferences.comment_on_issues,
+        "verify_issues" => |preferences| &mut preferences.verify_issues,
+        _ => return Err(unknown()),
+      };
+      Box::new(move |preferences| *field(preferences) = on)
+    }
+  };
+  store.update(cx, change);
+  // The computer is held awake, or let go, by the new choice at once.
+  cx.defer(crate::keep_awake::refresh);
+  Ok(json!({}))
+}
+
+/// Trusts a listed project, and with `full_access` also confirms full access for it, which is otherwise asked at the computer.
+pub(crate) fn trust(project: &str, full_access: bool, cx: &mut App) -> Result<Value, String> {
+  if !cx.try_global::<RemoteAccess>().is_some_and(RemoteAccess::phones_trusted) {
+    return Err(tr("remoteTrustOff").to_string());
+  }
+  crate::remote_views::listed(project, cx)?;
+  let workspace = host::windows(cx)
+    .into_iter()
+    .map(|(_, workspace)| workspace)
+    .find(|workspace| workspace.read(cx).remote_projects().iter().any(|(path, _)| path == project))
+    .ok_or_else(|| tr("remoteNoProject").to_string())?;
+  let key = crate::trust_gate::key(std::path::Path::new(project));
+  let settings = workspace.read(cx).remote_settings().clone();
+  settings
+    .update(cx, |model, cx| {
+      model.change_trust(
+        |trust| {
+          trust.trust(&key);
+          if full_access {
+            trust.confirm_full_access(&key);
+          }
+        },
+        cx,
+      )
+    })
+    .map_err(|_| tr("remoteNoTrustSave").to_string())?;
+  Ok(json!({}))
+}
+
+/// How the backups stand. The reason of a failure can name folders of the computer, so only its kind is said.
+pub(crate) fn backup(cx: &mut App) -> Result<Value, String> {
+  let service = BackupService::global(cx).ok_or_else(|| tr("remoteNoBackup").to_string())?;
+  let service = service.read(cx);
+  let (health, days) = match service.health() {
+    Health::Fine => ("fine", None),
+    Health::Missing => ("missing", None),
+    Health::Stale(days) => ("stale", Some(*days)),
+    Health::Failed(_) => ("failed", None),
+  };
+  let settings = ws_storage::BackupSettings::load(&ws_storage::data_dir());
+  let interval = match settings.interval {
+    None => "off",
+    Some(ws_storage::Interval::Daily) => "daily",
+    Some(ws_storage::Interval::Weekly) => "weekly",
+  };
+  Ok(json!({
+    "health": health,
+    "days": days,
+    "running": service.running(),
+    "interval": interval,
+    "on_quit": settings.on_quit,
+    "after_changes": settings.after_changes,
+    "remind": settings.remind,
+  }))
+}
+
+/// Starts a backup as the button of the computer does; one that is under way is left to finish.
+pub(crate) fn back_up_now(cx: &mut App) -> Result<Value, String> {
+  let service = BackupService::global(cx).ok_or_else(|| tr("remoteNoBackup").to_string())?;
+  service.update(cx, |service, cx| service.back_up_now(cx));
+  Ok(json!({}))
+}
+
 /// The work that answers a look at the settings in force for a profile.
 pub(crate) fn settings(profile: Option<&str>, cx: &mut App) -> Result<Job, String> {
   let (workspace, profile) = window_of(profile, cx)?;
   let profiles = profiles(cx);
+  let editable = cx.try_global::<RemoteAccess>().is_some_and(RemoteAccess::settings_allowed);
   let workspace = workspace.read(cx);
   let running = workspace.running_language_servers(cx);
   let preferences = workspace.remote_preferences(cx);
@@ -155,6 +328,9 @@ pub(crate) fn settings(profile: Option<&str>, cx: &mut App) -> Result<Job, Strin
     merge_after_turn: preferences.merge_after_turn,
     comment_on_issues: preferences.comment_on_issues,
     verify_issues: preferences.verify_issues,
+    cap_turn: preferences.cap_turn,
+    cap_thread: preferences.cap_thread,
+    cap_workflow: preferences.cap_workflow,
   };
   let servers = crate::editor::problems::server_settings(preferences);
   let enabled = preferences.enabled_language_servers.clone();
@@ -177,6 +353,6 @@ pub(crate) fn settings(profile: Option<&str>, cx: &mut App) -> Result<Job, Strin
       }
     });
     let languages = languages.collect();
-    Ok(ws_remote::encoded(&SettingsSummary { profiles, profile: profile.id, assistant, general, languages }))
+    Ok(ws_remote::encoded(&SettingsSummary { profiles, profile: profile.id, assistant, general, languages, editable }))
   }) as Job)
 }

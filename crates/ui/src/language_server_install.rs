@@ -52,6 +52,8 @@ impl InstallServer {
     command.args(arguments).stdin(Stdio::null()).stdout(writer.try_clone().map_err(failed)?).stderr(writer);
     // Its own group lets a stop reach what the installer started.
     own_group(&mut command);
+    // The installer's output is shown by the app, not in a console window.
+    ws_process::hide_console(&mut command);
     let mut child = command.spawn().map_err(failed)?;
     // The command still holds the writing ends, and the reading never ends while they are open.
     drop(command);

@@ -77,10 +77,10 @@ private struct IssueListView: View {
         List {
           Section(list.repository) {
             if list.write == false {
-              Label("Read only: the account on your computer may not change \(list.noun)s here.", systemImage: "lock")
+              Label("Read only: the account on your computer may not change \(nounWords(list.noun)) here.", systemImage: "lock")
                 .font(.footnote)
             }
-            if list.issues.isEmpty { Text("No matching \(list.noun)s").foregroundStyle(.secondary) }
+            if list.issues.isEmpty { Text("No matching \(nounWords(list.noun))").foregroundStyle(.secondary) }
             ForEach(list.issues) { issue in
               NavigationLink {
                 IssueView(project: project, number: issue.number, close: close) { generation += 1 }
@@ -101,7 +101,7 @@ private struct IssueListView: View {
       }
       .id("\(state) \(search) \(pages) \(generation)")
     }
-    .navigationTitle("\(noun.capitalized)s")
+    .navigationTitle(nounWords(noun).capitalized(with: .current))
     .navigationBarTitleDisplayMode(.inline)
     .searchable(text: $typed, prompt: "Words, label:, author:")
     // Each search reads the service, so it starts when asked for and not at every key.
@@ -110,14 +110,14 @@ private struct IssueListView: View {
     .onChange(of: state) { pages = 1 }
     .toolbar {
       if writable && session.supports(.createIssue) {
-        ToolbarItem(placement: .primaryAction) { Button("New \(noun)", systemImage: "plus") { composing = true } }
+        ToolbarItem(placement: .primaryAction) { Button("New \(nounWord(noun))", systemImage: "plus") { composing = true } }
       }
     }
     .sheet(isPresented: $composing, onDismiss: { generation += 1 }) { NewIssueView(project: project, noun: noun) }
   }
 
   private func detail(of issue: IssueList.Line) -> String {
-    ([issue.open ? "open" : "closed", issue.author] + issue.labels).filter { !$0.isEmpty }.joined(separator: " · ")
+    ([issue.open ? String(localized: "open") : String(localized: "closed"), issue.author] + issue.labels).filter { !$0.isEmpty }.joined(separator: " · ")
   }
 }
 
@@ -191,19 +191,19 @@ private struct IssueView: View {
         }
       }
       if !writable {
-        Label("Read only: the account on your computer may not change \(detail.noun)s here.", systemImage: "lock").font(.footnote)
+        Label("Read only: the account on your computer may not change \(nounWords(detail.noun)) here.", systemImage: "lock").font(.footnote)
       } else {
         changes(detail)
       }
     }
     .confirmationDialog(
-      "Post this comment? Everyone who can see the \(detail.noun) can read it.", isPresented: $confirmingComment,
+      "Post this comment? Everyone who can see the \(nounWord(detail.noun)) can read it.", isPresented: $confirmingComment,
       titleVisibility: .visible
     ) {
       Button("Post comment") { Task { await post() } }
     }
     .confirmationDialog(
-      confirmingState == true ? "Reopen this \(detail.noun)?" : "Close this \(detail.noun)?",
+      confirmingState == true ? "Reopen this \(nounWord(detail.noun))?" : "Close this \(nounWord(detail.noun))?",
       isPresented: Binding(get: { confirmingState != nil }, set: { if !$0 { confirmingState = nil } }), titleVisibility: .visible,
       presenting: confirmingState
     ) { open in
@@ -211,7 +211,7 @@ private struct IssueView: View {
         Button("Reopen") { Task { await set(open: true, reason: nil) } }
       } else if detail.closeReasons {
         Button("Close as completed") { Task { await set(open: false, reason: "completed") } }
-        Button("Close as not planned") { Task { await set(open: false, reason: "not planned") } }
+        Button("Close as not planned") { Task { await set(open: false, reason: String(localized: "not planned")) } }
         Button("Close as duplicate") { Task { await set(open: false, reason: "duplicate") } }
       } else {
         Button("Close") { Task { await set(open: false, reason: nil) } }
@@ -230,16 +230,16 @@ private struct IssueView: View {
     Section {
       if session.supports(.editIssue) { Button("Edit") { editing = detail }.disabled(sending) }
       if session.supports(.setIssueState) {
-        Button(detail.issue.open ? "Close \(detail.noun)" : "Reopen \(detail.noun)") { confirmingState = !detail.issue.open }
+        Button(detail.issue.open ? "Close \(nounWord(detail.noun))" : "Reopen \(nounWord(detail.noun))") { confirmingState = !detail.issue.open }
           .disabled(sending)
       }
     }
   }
 
   private func facts(of issue: IssueDetail.Issue) -> String {
-    let state = issue.open ? "open" : issue.reason.isEmpty ? "closed" : "closed (\(issue.reason.replacingOccurrences(of: "_", with: " ")))"
-    let parts = [state, issue.kind, issue.author, issue.milestone, issue.locked ? "locked" : ""] + issue.labels
-    let assigned = issue.assignees.isEmpty ? [] : ["assigned to \(issue.assignees.joined(separator: ", "))"]
+    let state = issue.open ? String(localized: "open") : issue.reason.isEmpty ? String(localized: "closed") : String(localized: "closed (\(issue.reason.replacingOccurrences(of: "_", with: " ")))")
+    let parts = [state, issue.kind, issue.author, issue.milestone, issue.locked ? String(localized: "locked") : ""] + issue.labels
+    let assigned = issue.assignees.isEmpty ? [] : [String(localized: "assigned to \(issue.assignees.joined(separator: ", "))")]
     return (parts + assigned).filter { !$0.isEmpty }.joined(separator: " · ")
   }
 
@@ -250,7 +250,7 @@ private struct IssueView: View {
 
   private func post() async {
     let text = comment
-    await send(.comment(project: project, number: number, text: text), done: "The comment was posted.") {
+    await send(.comment(project: project, number: number, text: text), done: String(localized: "The comment was posted.")) {
       // Only what was posted is taken out; words written meanwhile stay.
       if comment == text { comment = "" }
     }
@@ -258,7 +258,7 @@ private struct IssueView: View {
 
   private func set(open: Bool, reason: String?) async {
     await send(
-      .setState(project: project, number: number, open: open, reason: reason), done: open ? "It was reopened." : "It was closed.")
+      .setState(project: project, number: number, open: open, reason: reason), done: open ? String(localized: "It was reopened.") : String(localized: "It was closed."))
   }
 
   private func send(_ request: IssueRequest, done: String, then: () -> Void = {}) async {
@@ -367,7 +367,7 @@ private struct NewIssueView: View {
         TextField("Description", text: $text, axis: .vertical).lineLimit(5...20)
         TextField("Labels, separated by commas", text: $labels).textInputAutocapitalization(.never)
       }
-      .navigationTitle("New \(noun)")
+      .navigationTitle("New \(nounWord(noun))")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
         ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -375,8 +375,8 @@ private struct NewIssueView: View {
           Button("Create") { confirming = true }.disabled(sending || title.trimmingCharacters(in: .whitespaces).isEmpty)
         }
       }
-      .confirmationDialog("Open this \(noun)?", isPresented: $confirming, titleVisibility: .visible) {
-        Button("Open \(noun)") { Task { await create() } }
+      .confirmationDialog("Open this \(nounWord(noun))?", isPresented: $confirming, titleVisibility: .visible) {
+        Button("Open \(nounWord(noun))") { Task { await create() } }
       }
     }
   }
@@ -411,5 +411,25 @@ struct IssuesButton: ViewModifier {
         }
       }
       .sheet(isPresented: $shown) { IssueRepositoriesView(project: project) }
+  }
+}
+
+/// One item of the hosting service in the phone's language, from the English word the computer sends.
+private func nounWord(_ noun: String) -> String {
+  switch noun {
+  case "issue": String(localized: "issue")
+  case "pull request": String(localized: "pull request")
+  case "work item": String(localized: "work item")
+  default: noun
+  }
+}
+
+/// Several of them.
+private func nounWords(_ noun: String) -> String {
+  switch noun {
+  case "issue": String(localized: "issues")
+  case "pull request": String(localized: "pull requests")
+  case "work item": String(localized: "work items")
+  default: noun + "s"
   }
 }

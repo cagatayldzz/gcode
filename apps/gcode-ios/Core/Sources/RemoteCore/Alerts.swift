@@ -40,13 +40,13 @@ public struct Alert: Equatable, Sendable {
 
   public var title: String {
     switch kind {
-    case .waiting: "Waiting for your answer"
-    case .finished: "Work finished"
+    case .waiting: String(localized: "Waiting for your answer")
+    case .finished: String(localized: "Work finished")
     }
   }
 
   public var body: String {
-    project.isEmpty ? "Open the app to see the conversation." : "In \(project). Open the app to see the conversation."
+    project.isEmpty ? String(localized: "Open the app to see the conversation.") : String(localized: "In \(project). Open the app to see the conversation.")
   }
 
   /// What the notification carries, for opening it.

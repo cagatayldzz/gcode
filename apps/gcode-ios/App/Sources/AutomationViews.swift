@@ -10,7 +10,7 @@ struct AutomationsView: View {
 
   var body: some View {
     @Bindable var model = model
-    Split(selection: $model.navigation.automation, empty: "Pick an automation") {
+    Split(selection: $model.navigation.automation, empty: String(localized: "Pick an automation")) {
       RemoteContent(request: .automations, every: lookEvery) { (list: AutomationList) in
         AutomationListView(list: list)
       }
@@ -108,8 +108,8 @@ private struct AutomationRow: View {
 
   /// A failure is shown until a later run succeeds, so that a run nobody watched is not missed.
   private var state: String {
-    if automation.state == .running { return "Running…" }
-    if automation.runs.first?.outcome == .failed { return "Last run failed" }
+    if automation.state == .running { return String(localized: "Running…") }
+    if automation.runs.first?.outcome == .failed { return String(localized: "Last run failed") }
     return nextRunText(automation)
   }
 }
@@ -117,10 +117,10 @@ private struct AutomationRow: View {
 /// When it runs next on this phone's clock, or why it does not.
 private func nextRunText(_ automation: Automation) -> String {
   switch automation.state {
-  case .completed: "Completed"
-  case .paused: "Paused"
-  case .due: "Due now"
-  case .scheduled, .running: automation.nextRun.map { "Next \(moment($0))" } ?? ""
+  case .completed: String(localized: "Completed")
+  case .paused: String(localized: "Paused")
+  case .due: String(localized: "Due now")
+  case .scheduled, .running: automation.nextRun.map { String(localized: "Next \(moment($0))") } ?? ""
   }
 }
 
@@ -132,23 +132,23 @@ private func moment(_ seconds: UInt64, in zone: TimeZone = .current) -> String {
 
 /// The schedule in words, with the zone its time is meant in.
 private func scheduleText(_ automation: Automation, computer: String) -> String {
-  let zone = automation.zone.isEmpty ? "computer's clock (\(computer))" : automation.zone
+  let zone = automation.zone.isEmpty ? String(localized: "computer's clock (\(computer))") : automation.zone
   let day = weekdays[min(max(automation.weekday, 0), weekdays.count - 1)]
-  if automation.once { return "Once at \(automation.time), \(zone)" }
+  if automation.once { return String(localized: "Once at \(automation.time), \(zone)") }
   switch automation.every {
-  case .minute: return "Every minute"
-  case .fiveMinutes: return "Every 5 minutes"
-  case .tenMinutes: return "Every 10 minutes"
-  case .fifteenMinutes: return "Every 15 minutes"
-  case .thirtyMinutes: return "Every 30 minutes"
-  case .hour: return "Every hour"
-  case .day: return "Every day at \(automation.time), \(zone)"
-  case .week: return "Every \(day) at \(automation.time), \(zone)"
+  case .minute: return String(localized: "Every minute")
+  case .fiveMinutes: return String(localized: "Every 5 minutes")
+  case .tenMinutes: return String(localized: "Every 10 minutes")
+  case .fifteenMinutes: return String(localized: "Every 15 minutes")
+  case .thirtyMinutes: return String(localized: "Every 30 minutes")
+  case .hour: return String(localized: "Every hour")
+  case .day: return String(localized: "Every day at \(automation.time), \(zone)")
+  case .week: return String(localized: "Every \(day) at \(automation.time), \(zone)")
   }
 }
 
 /// Monday first, as the computer counts them.
-private let weekdays = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+private let weekdays = [String(localized: "Monday"), String(localized: "Tuesday"), String(localized: "Wednesday"), String(localized: "Thursday"), String(localized: "Friday"), String(localized: "Saturday"), String(localized: "Sunday")]
 
 /// One automation: its schedule, what can be done with it and its runs.
 private struct AutomationDetailView: View {
@@ -159,6 +159,7 @@ private struct AutomationDetailView: View {
   @Environment(Session.self) private var session
   @State private var editing: AutomationForm?
   @State private var busy = false
+  @State private var confirmingDelete = false
 
   var body: some View {
     List {
@@ -206,6 +207,19 @@ private struct AutomationDetailView: View {
           }
         }
       }
+      // A computer that cannot delete is not offered it.
+      if session.supports(.deleteAutomation) {
+        Section {
+          Button("Delete automation", systemImage: "trash", role: .destructive) { confirmingDelete = true }
+            .disabled(busy || !list.on)
+        }
+      }
+    }
+    // Deleting cannot be undone, so it is asked about first, as on the computer.
+    .confirmationDialog("Delete “\(automation.name)”?", isPresented: $confirmingDelete, titleVisibility: .visible) {
+      Button("Delete", role: .destructive) { delete() }
+    } message: {
+      Text("Conversations of earlier runs stay.")
     }
     .navigationTitle(automation.name)
     .navigationBarTitleDisplayMode(.inline)
@@ -222,6 +236,17 @@ private struct AutomationDetailView: View {
     Task {
       await session.perform(.switchAutomation(id: automation.id, enabled: enabled))
       model.refresh()
+      busy = false
+    }
+  }
+
+  private func delete() {
+    busy = true
+    Task {
+      if await session.perform(.deleteAutomation(id: automation.id)) {
+        model.navigation.automation = nil
+        model.refresh()
+      }
       busy = false
     }
   }
@@ -253,14 +278,14 @@ private struct RunRow: View {
   private var outcome: String {
     var said =
       switch run.outcome {
-      case .running: "Running…"
-      case .succeeded: "Succeeded"
-      case .failed: "Failed: \(run.reason)"
+      case .running: String(localized: "Running…")
+      case .succeeded: String(localized: "Succeeded")
+      case .failed: String(localized: "Failed: \(run.reason)")
       }
     if let ended = run.ended, ended > run.started {
       said += " · \(Duration.seconds(Int(ended - run.started)).formatted(.units(width: .abbreviated)))"
     }
-    if run.attempt > 1 { said += " · try \(run.attempt)" }
+    if run.attempt > 1 { said += String(localized: " · try \(run.attempt)") }
     return said
   }
 }
@@ -340,7 +365,7 @@ private struct AutomationEditor: View {
         NavigationLink {
           TimeZonePicker(selection: $form.draft.zone, computer: list.zone)
         } label: {
-          LabeledContent("Time zone", value: form.draft.zone.isEmpty ? "Computer's clock" : form.draft.zone)
+          LabeledContent("Time zone", value: form.draft.zone.isEmpty ? String(localized: "Computer's clock") : form.draft.zone)
         }
       }
     }
@@ -392,7 +417,7 @@ private struct TimeZonePicker: View {
   var body: some View {
     List {
       if query.isEmpty {
-        row("Computer's clock (\(computer))", "")
+        row(String(localized: "Computer's clock (\(computer))"), "")
       }
       ForEach(TimeZone.knownTimeZoneIdentifiers.filter { query.isEmpty || $0.localizedCaseInsensitiveContains(query) }, id: \.self) {
         row($0, $0)

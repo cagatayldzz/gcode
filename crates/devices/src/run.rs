@@ -28,6 +28,8 @@ pub(crate) fn within(command: &mut Command, limit: Duration, cancel: Option<&Can
   if cancel.is_some_and(CancelToken::is_cancelled) {
     return Err(CANCELLED.into());
   }
+  // The tools run in the background, so none of them opens a console window on Windows.
+  ws_process::hide_console(command);
   let mut child = command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|error| error.to_string())?;
   let (output, errors) = (drain(child.stdout.take()), drain(child.stderr.take()));
   let deadline = Instant::now() + limit;

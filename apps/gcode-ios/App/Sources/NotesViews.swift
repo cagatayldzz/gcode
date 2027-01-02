@@ -13,7 +13,7 @@ struct NotesView: View {
 
   var body: some View {
     @Bindable var model = model
-    Split(selection: $model.navigation.selections.note, empty: "Pick a note") {
+    Split(selection: $model.navigation.selections.note, empty: String(localized: "Pick a note")) {
       ZStack {
         if let project = model.navigation.project {
           list(of: project)
@@ -42,8 +42,8 @@ struct NotesView: View {
         ForEach(rows) { row in
           NavigationLink(value: NoteRef(project: project, id: row.id)) {
             VStack(alignment: .leading) {
-              Label(row.title.isEmpty ? "New note" : row.title, systemImage: row.pinned ? "pin.fill" : "note.text")
-              Text(row.preview.isEmpty ? "No description" : row.preview).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+              Label(row.title.isEmpty ? String(localized: "New note") : row.title, systemImage: row.pinned ? "pin.fill" : "note.text")
+              Text(row.preview.isEmpty ? String(localized: "No description") : row.preview).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
           }
           .accessibilityValue(row.pinned ? "Pinned" : "")
@@ -231,7 +231,7 @@ private struct NoteView: View {
     guard let shown = saved else { return }
     guard let reply = await send(.deleteNote(ref, revision: shown.revision)) else { return }
     if reply.isConflict {
-      problem = "The note was changed on your computer, so it was not deleted."
+      problem = String(localized: "The note was changed on your computer, so it was not deleted.")
     } else {
       discard()
       model.navigation.selections.note = nil
@@ -267,8 +267,8 @@ struct ExtensionsScreen: View {
         Label(problem, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(.orange)
       }
       if let listed {
-        section("Enabled", listed.filter(\.enabled))
-        section("Available", listed.filter { !$0.enabled })
+        section(String(localized: "Enabled"), listed.filter(\.enabled))
+        section(String(localized: "Available"), listed.filter { !$0.enabled })
       } else if problem == nil {
         ProgressView()
       }

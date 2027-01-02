@@ -13,6 +13,8 @@ targets:
     platform: iOS
     sources:
       - App/Sources
+      # The Turkish words of the app and of RemoteCore, whose keys are the English ones in the code.
+      - App/Resources
       - Generated/Assets.xcassets
     dependencies:
       - package: RemoteCore
@@ -21,6 +23,7 @@ targets:
       path: Generated/Info.plist
       properties:
         CFBundleDisplayName: ${PRODUCT_DISPLAY_NAME}
+        CFBundleLocalizations: [en, tr]
         # The release version of the desktop app and its build number, filled in by generate.sh.
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
@@ -72,12 +75,14 @@ targets:
     platform: iOS
     sources:
       - Activity/Sources
+      - App/Resources/Localizable.xcstrings
     dependencies:
       - package: RemoteCore
     info:
       path: Generated/Activity-Info.plist
       properties:
         CFBundleDisplayName: ${PRODUCT_DISPLAY_NAME}
+        CFBundleLocalizations: [en, tr]
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LinkScheme: ${URL_SCHEME}

@@ -54,7 +54,7 @@ struct WorkView: View {
   var body: some View {
     List {
       if !session.supports(.work) {
-        UnsupportedNote("review this work")
+        UnsupportedNote(String(localized: "review this work"))
       }
       if let problem {
         Label(problem, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(.orange)
@@ -80,7 +80,7 @@ struct WorkView: View {
       "Approve this work?", isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }),
       titleVisibility: .visible, presenting: confirming
     ) { _ in
-      Button(review.map(actionTitle) ?? "Approve") { send() }
+      Button(review.map(actionTitle) ?? String(localized: "Approve")) { send() }
     } message: { _ in
       Text("\(review?.branch ?? "") into \(review?.base ?? ""). Nothing is merged.")
     }
@@ -111,7 +111,7 @@ struct WorkView: View {
       }
       if let base = review.base { LabeledContent("Into", value: base) }
       if review.commits > 0 { LabeledContent("Commits to push", value: "\(review.commits)") }
-      if review.pushed { LabeledContent("Pushed", value: "Yes") }
+      if review.pushed { LabeledContent("Pushed", value: String(localized: "Yes")) }
       if let number = review.pullRequest { LabeledContent("Pull request", value: "#\(number)") }
     }
     if !review.files.isEmpty {
@@ -209,8 +209,8 @@ struct WorkView: View {
   }
 
   private func actionTitle(_ review: WorkReview) -> String {
-    if review.next == .openPullRequest { return "Open pull request" }
-    return review.files.isEmpty ? "Push and open pull request" : "Commit, push and open pull request"
+    if review.next == .openPullRequest { return String(localized: "Open pull request") }
+    return review.files.isEmpty ? String(localized: "Push and open pull request") : String(localized: "Commit, push and open pull request")
   }
 
   private func load() async {
@@ -500,9 +500,9 @@ private struct DiscardView: View {
 
   @ViewBuilder
   private func listed(_ preview: DiscardPreview) -> some View {
-    paths("Changes removed", preview.files)
-    paths("Files left as they are", preview.kept)
-    paths("Commits deleted", preview.commits)
+    paths(String(localized: "Changes removed"), preview.files)
+    paths(String(localized: "Files left as they are"), preview.kept)
+    paths(String(localized: "Commits deleted"), preview.commits)
     Section {
       if let branch = preview.deletedBranch { LabeledContent("Branch deleted", value: branch) }
       if let branch = preview.rewoundBranch { LabeledContent("Branch taken back", value: branch) }

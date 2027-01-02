@@ -7,6 +7,7 @@
 
 // Reading folders, files and repository state for a phone.
 mod browse;
+mod design;
 // The rules under which a phone sees and drives a shared browser tab.
 mod browser;
 mod change;
@@ -64,7 +65,7 @@ mod wire;
 // The approval, restoring and discarding of a conversation's work.
 mod work;
 
-pub use browse::{file, folder, git_state, BrowseError, FILE_LIMIT, FOLDER_LIMIT};
+pub use browse::{file, find_files, folder, git_state, project_packages, project_tests, snippets, test_run, BrowseError, FILE_LIMIT, FOLDER_LIMIT};
 pub use browser::{
   browser_address, browser_picture, browser_shown_address, BrowserArea, BrowserCapture, BrowserPageState, BrowserPicture, BrowserShares,
   BROWSER_FRAME_LIFE, BROWSER_FRAME_LIMIT, BROWSER_TEXT_LIMIT,
@@ -73,6 +74,7 @@ pub use console::{console_rows, HISTORY_LIMIT};
 pub use continuation::{
   continuation_answer, continuation_revision, session_in_use, terminal_blocked, Blocked, ChatFacts, ContinuationAction, Holder,
 };
+pub use design::design;
 pub use devices::{Hub, Limits, VIDEO_LIMIT};
 pub use edit::{buffer, save, version, versions, Desktop, Edit, Encoding, Eol, SaveError, BINARY_PAGE, EDIT_LIMIT, IMAGE_LIMIT, PAGE};
 pub use find::{replace, replace_preview, search_words, Reviewed, SearchQuery, MATCH_LIMIT, REPLACE_FILES};
@@ -92,10 +94,11 @@ pub use picture::{save_picture, PICTURE_LIMIT};
 pub use preview::{Previews, TUNNELS};
 pub use projects::{approved_folders, clone_source, destination, importable, save_approved_folders, ProjectRefusal};
 pub use protocol::{
-  AutomationDraft, BrowserAction, BrowserInput, Call, Decision, DeviceAction, LanguageAction, LineNote, Method, Place, ShellKind, TouchStroke, Typed,
-  Verdict, CAPABILITIES, FEATURES, OLDEST_PHONE_VERSION, PROTOCOL_VERSION,
+  AgentAccountAction, AutomationDraft, BackupAction, BrowserAction, BrowserInput, Call, ComputerTerminalAction, DebugAction, Decision, DesignAction,
+  DeviceAction, DeviceSetupAction, EnvironmentAction, HostingAccountAction, LanguageAction, LineNote, Method, Place, ProfileAction, SecretAction,
+  ShellKind, SpotifyAction, TouchStroke, Typed, Verdict, CAPABILITIES, FEATURES, OLDEST_PHONE_VERSION, PROTOCOL_VERSION,
 };
-pub use repository::{repository, Carry, RepositoryAction, Resolve, Step, CONFLICT_LIMIT};
+pub use repository::{repository, Carry, RepositoryAction, Reset, Resolve, Step, CONFLICT_LIMIT};
 pub use review::{Refusal, Review, PREVIEW_LIMIT, REVIEW_LIMIT};
 pub use server::Server;
 pub use signal::{Cancel, Signal};

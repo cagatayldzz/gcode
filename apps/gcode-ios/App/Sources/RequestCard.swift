@@ -48,7 +48,7 @@ struct RequestCard: View {
         Button("Deny", role: .destructive) { decide(.deny) }.buttonStyle(.bordered)
       }
     } else {
-      UnsupportedNote("answer a permission request")
+      UnsupportedNote(String(localized: "answer a permission request"))
     }
   }
 
@@ -64,7 +64,7 @@ struct RequestCard: View {
         Button("Keep planning", role: .destructive) { decide(.deny) }.buttonStyle(.bordered)
       }
     } else {
-      UnsupportedNote("answer a plan")
+      UnsupportedNote(String(localized: "answer a plan"))
     }
   }
 
@@ -153,7 +153,7 @@ struct RequestCard: View {
       }
     }
     if !session.supports(.reply) {
-      UnsupportedNote("answer questions")
+      UnsupportedNote(String(localized: "answer questions"))
     }
   }
 

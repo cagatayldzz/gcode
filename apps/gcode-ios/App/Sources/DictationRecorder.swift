@@ -27,27 +27,27 @@ final class DictationRecorder {
     // Cancelled or paused while the system was asking.
     guard state.isCurrent(run) else { return }
     guard speech == .authorized else {
-      return state.failed("Speech recognition is not allowed for this app. Allow it in Settings, or type instead.", run)
+      return state.failed(String(localized: "Speech recognition is not allowed for this app. Allow it in Settings, or type instead."), run)
     }
     let microphone = await AVAudioApplication.requestRecordPermission()
     guard state.isCurrent(run) else { return }
     guard microphone else {
-      return state.failed("The microphone is not allowed for this app. Allow it in Settings, or type instead.", run)
+      return state.failed(String(localized: "The microphone is not allowed for this app. Allow it in Settings, or type instead."), run)
     }
     let locale = language.isEmpty ? Locale.current : Locale(identifier: language)
     // A recogniser that would need a server is refused, so that audio never leaves the phone.
     guard let recognizer = SFSpeechRecognizer(locale: locale), recognizer.supportsOnDeviceRecognition else {
-      return state.failed("This phone cannot recognise this language by itself. Pick another in Settings, or type instead.", run)
+      return state.failed(String(localized: "This phone cannot recognise this language by itself. Pick another in Settings, or type instead."), run)
     }
     guard recognizer.isAvailable else {
-      return state.failed("Speech recognition is not available right now. Type instead, or try again.", run)
+      return state.failed(String(localized: "Speech recognition is not available right now. Type instead, or try again."), run)
     }
     do {
       try begin(recognizer, run)
       state.started(run)
     } catch {
       release()
-      state.failed("The microphone could not be started. Type instead, or try again.", run)
+      state.failed(String(localized: "The microphone could not be started. Type instead, or try again."), run)
     }
   }
 
@@ -108,7 +108,7 @@ final class DictationRecorder {
     guard final || broke else { return }
     // After the microphone was turned off, an error only says that there was nothing more.
     if broke && state.phase != .stopping {
-      state.failed("Dictation stopped. Your words are kept; record again or type instead.", run)
+      state.failed(String(localized: "Dictation stopped. Your words are kept; record again or type instead."), run)
     } else {
       state.finished(run)
     }

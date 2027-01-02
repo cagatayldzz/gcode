@@ -35,6 +35,11 @@ apps/gcode-ios/generate.sh >/dev/null
 
 mkdir "$scratch/project"
 git -C "$scratch/project" init -q -b main
+# A committed file with an uncommitted line, for the Code and Git screens. The author is made up, so no one's is read.
+printf 'First line\n' >"$scratch/project/notes.txt"
+git -C "$scratch/project" add notes.txt
+git -C "$scratch/project" -c user.name=Fixture -c user.email=fixture@example.invalid -c commit.gpgsign=false commit -q -m 'Add notes'
+printf 'Second line\n' >>"$scratch/project/notes.txt"
 
 # The fixture ends when its input does, so a pipe nobody writes to keeps it running.
 mkfifo "$scratch/commands"
@@ -57,7 +62,9 @@ TEST_RUNNER_FIXTURE_LINK="$(head -n 1 "$scratch/output")" xcodebuild test \
   -destination "platform=iOS Simulator,id=$simulator" \
   -derivedDataPath "${MOBILE_DERIVED_DATA:-target/mobile-ui}" \
   -resultBundlePath "$scratch/results.xcresult" \
-  CODE_SIGNING_ALLOWED=YES -quiet
+  CODE_SIGNING_ALLOWED=YES SWIFT_EMIT_LOC_STRINGS=YES -quiet
+
+scripts/ci/check-mobile-strings.sh "${MOBILE_DERIVED_DATA:-target/mobile-ui}"
 
 # A scheme that ran nothing succeeds too, so the count is read and said.
 passed="$(xcrun xcresulttool get test-results summary --path "$scratch/results.xcresult" | sed -n 's/.*"passedTests" : \([0-9]*\).*/\1/p' | head -n 1)"

@@ -12,7 +12,7 @@ struct StartChoiceSection: View {
       // Another assistant starts from its own settings, since models and modes belong to one.
       Picker("Assistant", selection: Binding(get: { choice.assistant }, set: { choice = options.assistant($0)?.defaults ?? choice })) {
         ForEach(options.assistants) { one in
-          Text(one.disabled == nil ? one.name : "\(one.name) (unavailable)").tag(one.id)
+          Text(one.disabled == nil ? one.name : String(localized: "\(one.name) (unavailable)")).tag(one.id)
         }
       }
       if let assistant {
@@ -37,7 +37,7 @@ struct StartChoiceSection: View {
           Picker("Permissions", selection: $choice.mode) {
             Text("Assistant's default").tag(String?.none)
             ForEach(assistant.modes) { one in
-              Text(one.disabled == nil ? one.title : "\(one.title) (unavailable)").tag(String?.some(one.name))
+              Text(one.disabled == nil ? one.title : String(localized: "\(one.title) (unavailable)")).tag(String?.some(one.name))
             }
           }
         }

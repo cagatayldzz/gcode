@@ -72,7 +72,7 @@ struct RootView: View {
     if let link = model.link {
       model.link = nil
       if let project = link.project, !project.isEmpty, !overview.projects.contains(where: { $0.path == project }) {
-        session.failure = "That project is not open on your computer."
+        session.failure = String(localized: "That project is not open on your computer.")
       } else {
         model.navigation.open(link)
         model.navigation.hide(unless: session.supports)
@@ -89,7 +89,7 @@ struct RootView: View {
       // A notification of another saved computer switches to it, which then follows the route.
       guard model.catalog[route.computer] == nil else { return model.open(route) }
       model.route = nil
-      session.failure = "That notification is from a computer this phone is no longer paired with."
+      session.failure = String(localized: "That notification is from a computer this phone is no longer paired with.")
       return
     }
     model.composing = false
@@ -100,15 +100,15 @@ struct RootView: View {
 extension Destination {
   var title: String {
     switch self {
-    case .activity: "Activity"
-    case .code: "Code"
-    case .git: "Git"
-    case .terminal: "Terminal"
-    case .preview: "Preview"
-    case .browser: "Browser"
-    case .notes: "Notes"
-    case .devices: "Devices"
-    case .automations: "Automations"
+    case .activity: String(localized: "Activity")
+    case .code: String(localized: "Code")
+    case .git: String(localized: "Git")
+    case .terminal: String(localized: "Terminal")
+    case .preview: String(localized: "Preview")
+    case .browser: String(localized: "Browser")
+    case .notes: String(localized: "Notes")
+    case .devices: String(localized: "Devices")
+    case .automations: String(localized: "Automations")
     }
   }
 

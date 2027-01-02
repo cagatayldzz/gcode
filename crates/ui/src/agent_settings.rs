@@ -24,13 +24,9 @@ use gpui_kit::{
   },
   *,
 };
+use std::collections::HashSet;
 use std::rc::Rc;
-use std::{collections::HashSet, process::Command};
-use ws_conversation::Start;
 use ws_storage::{AgentPreferences, AgentProvider};
-
-/// Prints which of the programs given to it are on the PATH.
-const INSTALLED: &str = include_str!("../scripts/installed.sh");
 
 /// The permission modes offered for new conversations; the first leaves it to the agent.
 const MODES: [(&str, &str); 5] = [("Agent's settings", ""), ("Ask", "Ask"), ("Edits", "Accept edits"), ("Auto", "Auto"), ("Full", "Full")];
@@ -121,15 +117,10 @@ impl AgentSettings {
 
   /// Asks the login shell which agents are on its PATH, off the interface thread.
   fn look_up(&mut self, cx: &mut Context<Self>) {
-    let mut arguments = vec!["-c".to_string(), INSTALLED.to_string(), "installed".to_string()];
-    arguments.extend(configured(&self.store.preferences(cx).agents).into_iter().map(|assistant| assistant.program));
-    let (shell, words) = Start::login_shell("sh", &arguments);
-    let work = cx.background_executor().spawn(async move {
-      let output = Command::new(shell).args(words).output().ok()?;
-      Some(String::from_utf8_lossy(&output.stdout).lines().map(str::to_owned).collect::<HashSet<_>>())
-    });
+    let programs: Vec<String> = configured(&self.store.preferences(cx).agents).into_iter().map(|assistant| assistant.program).collect();
+    let work = cx.background_executor().spawn(async move { crate::installed_programs::installed(&programs) });
     self._lookup = Some(cx.spawn(async move |this, cx| {
-      let found = work.await.unwrap_or_default();
+      let found: HashSet<String> = work.await.unwrap_or_default().into_iter().collect();
       let _ = this.update(cx, |this, cx| {
         this.installed = Some(found);
         cx.notify();

@@ -168,6 +168,61 @@ fn lists_only_known_methods() {
       request["server"] = json!("s");
       request["revision"] = json!("r");
     }
+    // A search by name names what is typed.
+    if *capability == "find_files" {
+      request["query"] = json!("a");
+    }
+    // A test is named by its project, file and line.
+    if *capability == "project_tests" || *capability == "run_test" {
+      request["project"] = json!("p");
+    }
+    if *capability == "run_test" {
+      (request["file"], request["name"], request["line"]) = (json!("a.rs"), json!("a"), json!(0));
+    }
+    // The tools name what they are asked about.
+    if *capability == "packages" {
+      request["project"] = json!("p");
+    }
+    if *capability == "stop_command" {
+      request["terminal"] = json!(1);
+    }
+    if *capability == "snippets" {
+      request["language"] = json!("rust");
+    }
+    // The debugger is asked about one thing at a time, named by its action.
+    if *capability == "debug" {
+      request["project"] = json!("p");
+      request["action"] = json!("look");
+    }
+    // The settings pages name what they are asked about.
+    if *capability == "distrust" || *capability == "environment" {
+      request["project"] = json!("p");
+    }
+    if ["environment", "secrets", "profiles"].contains(capability) {
+      request["action"] = json!("list");
+    }
+    if *capability == "backup" {
+      request["action"] = json!("check");
+    }
+    if *capability == "workspace_import" {
+      request["text"] = json!("{}");
+    }
+    // Accounts, devices, designs and the player are asked about one thing at a time.
+    if ["hosting_accounts", "agent_accounts", "spotify", "design"].contains(capability) {
+      request["project"] = json!("p");
+      request["action"] = json!(if *capability == "spotify" { "look" } else { "list" });
+    }
+    if *capability == "computer_terminal" {
+      request["action"] = json!("look");
+    }
+    if *capability == "device_setup" {
+      request["action"] = json!("options");
+    }
+    // A change of a setting names it and what it is to be.
+    if *capability == "change_setting" {
+      request["setting"] = json!("auto_save");
+      request["value"] = json!(true);
+    }
     request["saved"] = json!(1);
     request["plan"] = json!("p");
     assert!(serde_json::from_value::<Method>(request).is_ok(), "{capability}");

@@ -14,6 +14,7 @@ mod git;
 mod language;
 mod notes;
 mod projects;
+mod settings;
 mod start;
 mod tasks;
 mod terminals;

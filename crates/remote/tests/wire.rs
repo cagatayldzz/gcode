@@ -155,6 +155,7 @@ fn encodes_usage_and_settings() {
     assistant: AssistantSettings { name: Some("Assistant".into()), conversations: true, mode: Some("Ask".into()), plan: false },
     general: GeneralSettings { check_updates: true, confirm_quit: true, keep_awake: "agent", shell_integration: true, ..GeneralSettings::default() },
     languages: vec![language("rust", "Rust", true, "found", 1), language("python", "Python", false, "missing", 0)],
+    editable: false,
   };
   assert_eq!(ws_remote::encoded(&settings), fixtures()["settings"]);
 }

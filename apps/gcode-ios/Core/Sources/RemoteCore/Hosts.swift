@@ -7,12 +7,12 @@ public enum HostState: String, Codable, Sendable {
   /// The state in a few words.
   public var title: String {
     switch self {
-    case .unknown: "Not checked"
-    case .reachable: "Reachable"
-    case .unreachable: "Not reachable"
-    case .unpaired: "Pair again"
-    case .outdated: "Update needed"
-    case .untrusted: "Certificate mismatch"
+    case .unknown: String(localized: "Not checked")
+    case .reachable: String(localized: "Reachable")
+    case .unreachable: String(localized: "Not reachable")
+    case .unpaired: String(localized: "Pair again")
+    case .outdated: String(localized: "Update needed")
+    case .untrusted: String(localized: "Certificate mismatch")
     }
   }
 
@@ -21,11 +21,11 @@ public enum HostState: String, Codable, Sendable {
     switch self {
     case .unknown, .reachable: nil
     case .unreachable:
-      "Check that the computer is awake, its app is running and mobile access is on. Away from home, check the private network."
-    case .unpaired: "The computer no longer accepts this phone. Scan its code again; drafts for it are kept."
-    case .outdated: "The two apps speak different versions. Update the one that is behind."
+      String(localized: "Check that the computer is awake, its app is running and mobile access is on. Away from home, check the private network.")
+    case .unpaired: String(localized: "The computer no longer accepts this phone. Scan its code again; drafts for it are kept.")
+    case .outdated: String(localized: "The two apps speak different versions. Update the one that is behind.")
     case .untrusted:
-      "Something else answered at this address. Check the network you are on. If the computer was set up anew, scan its code again."
+      String(localized: "Something else answered at this address. Check the network you are on. If the computer was set up anew, scan its code again.")
     }
   }
 
@@ -75,7 +75,7 @@ public struct SavedHost: Codable, Equatable, Identifiable, Sendable {
   public var title: String {
     if !name.isEmpty { return name }
     if !computer.isEmpty { return computer }
-    return pairing.hosts.first ?? "Computer"
+    return pairing.hosts.first ?? String(localized: "Computer")
   }
 
   /// Whether the computer listed everything an area needs; nil before it was greeted.

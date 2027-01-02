@@ -286,7 +286,7 @@ public final class ChangesPanel {
           return
         }
       } catch {
-        if !Task.isCancelled { tell("Not confirmed yet. \(error.localizedDescription)", failed: true) }
+        if !Task.isCancelled { tell(String(localized: "Not confirmed yet. \(error.localizedDescription)"), failed: true) }
         return
       }
       try? await Task.sleep(for: every)
@@ -300,16 +300,16 @@ public final class ChangesPanel {
     if outcome.state == "review" {
       findings = outcome.findings ?? []
     } else if outcome.state == "unknown" {
-      tell("The computer no longer knows this task. Look at the repository before trying again.", failed: true)
+      tell(String(localized: "The computer no longer knows this task. Look at the repository before trying again."), failed: true)
     } else if outcome.ok == true {
       switch task.action {
       case .message:
         // Words typed while it was written stay.
         if (summary, description) == draftBefore {
           (summary, description) = (outcome.summary ?? "", outcome.description ?? "")
-          tell(outcome.truncated == true ? "Only part of the changes was read for this message." : nil, failed: false)
+          tell(outcome.truncated == true ? String(localized: "Only part of the changes was read for this message.") : nil, failed: false)
         } else {
-          tell("A message was written, but yours was kept.", failed: false)
+          tell(String(localized: "A message was written, but yours was kept."), failed: false)
         }
       case .commit:
         if (summary, description) == draftBefore { (summary, description) = ("", "") }
@@ -317,7 +317,7 @@ public final class ChangesPanel {
       default: tell(outcome.message, failed: false)
       }
     } else {
-      tell(outcome.message ?? "It did not work.", failed: true)
+      tell(outcome.message ?? String(localized: "It did not work."), failed: true)
     }
     await refresh()
   }

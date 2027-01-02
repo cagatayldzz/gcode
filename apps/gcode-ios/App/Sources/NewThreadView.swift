@@ -33,7 +33,7 @@ struct NewThreadView: View {
         Picker("Project", selection: $project) {
           ForEach(session.overview?.projects ?? []) { Text($0.name).tag($0.path) }
         }
-        PromptField(title: "What should be done?", text: $text, selection: $selection)
+        PromptField(title: String(localized: "What should be done?"), text: $text, selection: $selection)
           .lineLimit(4...12)
         DictationButton(text: $text, selection: selection)
         if session.supports(.submit) && !project.isEmpty {
@@ -56,7 +56,7 @@ struct NewThreadView: View {
         }
         // The computer may have been replaced by an earlier version while this sheet was open.
         if !session.supports(.start) {
-          UnsupportedNote("start conversations")
+          UnsupportedNote(String(localized: "start conversations"))
         }
       }
       .navigationTitle("New conversation")

@@ -71,7 +71,7 @@ struct ProjectMenu: ViewModifier {
     let projects = session.overview?.projects ?? []
     let name = projects.first { $0.path == model.navigation.project }?.name
     content
-      .navigationTitle(name ?? "No project")
+      .navigationTitle(name ?? String(localized: "No project"))
       .toolbar {
         ToolbarItem(placement: .topBarTrailing) {
           Menu("Switch project", systemImage: "folder") {
@@ -82,7 +82,7 @@ struct ProjectMenu: ViewModifier {
               Button("Manage projects…", systemImage: "folder.badge.gearshape") { managing = true }
             }
           }
-          .accessibilityValue(name ?? "None")
+          .accessibilityValue(name ?? String(localized: "None"))
         }
       }
       .sheet(isPresented: $managing) { ProjectsView() }
@@ -131,7 +131,7 @@ struct CodeView: View {
 
   var body: some View {
     @Bindable var model = model
-    Split(selection: $model.navigation.selections.file, empty: "Pick a file") {
+    Split(selection: $model.navigation.selections.file, empty: String(localized: "Pick a file")) {
       ZStack {
         if let project = model.navigation.project {
           let folder = model.navigation.selections.folder
@@ -241,7 +241,7 @@ struct GitView: View {
 
   var body: some View {
     @Bindable var model = model
-    Split(selection: $model.navigation.selections.change, empty: "Pick a changed file") {
+    Split(selection: $model.navigation.selections.change, empty: String(localized: "Pick a changed file")) {
       ZStack {
         if let project = model.navigation.project {
           RemoteContent(request: .git(.project(project)), every: .seconds(5)) { (state: GitState) in
@@ -298,6 +298,6 @@ struct GitView: View {
     .font(.callout)
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(
-      "\(change.kindName) \(change.path), \(change.added) lines added, \(change.removed) removed\(change.staged ? ", staged" : "")")
+      "\(change.kindName) \(change.path), \(change.added) lines added, \(change.removed) removed\(change.staged ? String(localized: ", staged") : "")")
   }
 }

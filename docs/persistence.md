@@ -1,6 +1,8 @@
 # Persistence
 
 The desktop app keeps data under `~/Library/Application Support/gCode/`, or the path named in `GCODE_DATA_DIR`.
+On Windows a copy with a `data` folder beside the executable is portable and keeps it there (`ws_storage::portable_data_dir`);
+the release archive ships that folder. Without it the data is under `%LOCALAPPDATA%\gCode\`.
 
 ```text
 config/

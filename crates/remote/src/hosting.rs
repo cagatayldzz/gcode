@@ -1,15 +1,15 @@
 //! What a phone is shown of the hosting service of a project, and what it may do there: list and open pull requests, review one, and
 //! follow and rerun workflow runs. The token stays on the computer. Every read asks the service again, and what a phone changes
 //! names what it saw (the pull request's commit, the run's attempt), so that nothing is done to something that moved meanwhile.
-//! Merging is not offered.
+//! A merge names the commit too, and the application allows it only when the user switched that on.
 
 use crate::{Method, Verdict};
 use serde_json::{json, Value};
 use std::path::Path;
 use ws_hosting::{
-  create_pull_request, default_branch, job_log_page, pull_request_diff, pull_request_head, pull_requests, rerun_workflow_job, rerun_workflow_run,
-  review_status, submit_review, workflow_jobs, workflow_run, workflow_run_page, Capability, Connection, HostingError, LineComment, NewPullRequest,
-  Outcome, RepoRef, WorkflowRun,
+  create_pull_request, default_branch, job_log_page, merge_pull_request, pull_request_diff, pull_request_head, pull_requests, rerun_workflow_job,
+  rerun_workflow_run, review_status, submit_review, workflow_jobs, workflow_run, workflow_run_page, Capability, Connection, HostingError,
+  LineComment, NewPullRequest, Outcome, RepoRef, WorkflowRun,
 };
 
 /// The most pull requests listed.
@@ -142,6 +142,11 @@ pub fn hosted(method: &Method, root: &Path, connection: &Connection, repository:
         Verdict::Comment => ws_hosting::Verdict::Comment,
       };
       submit_review(connection, repository, *number, head, verdict, body, &lines).map_err(words)?;
+      Ok(json!({}))
+    }
+    Method::MergePull { number, head, .. } => {
+      // The service itself refuses when the branch moved past `head` or a rule of the repository is not met.
+      merge_pull_request(connection, repository, *number, head).map_err(words)?;
       Ok(json!({}))
     }
     Method::Runs { pages, .. } => {

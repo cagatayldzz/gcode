@@ -127,6 +127,8 @@ impl Session {
     let mut command = std::process::Command::new(&launch.program);
     command.args(&launch.args).current_dir(&launch.cwd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     ws_process::own_group(&mut command);
+    // The adapter is spoken to through pipes and shows no console window.
+    ws_process::hide_console(&mut command);
     let mut child = command.spawn()?;
     let missing = || io::Error::new(io::ErrorKind::BrokenPipe, "the debug adapter has no pipes");
     let stdin = child.stdin.take().ok_or_else(missing)?;

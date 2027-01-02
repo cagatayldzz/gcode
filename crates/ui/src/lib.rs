@@ -94,6 +94,7 @@ pub mod history_budget;
 pub mod history_rows;
 mod inbox;
 pub mod inbox_filter;
+mod installed_programs;
 pub mod job_board;
 pub mod job_report;
 mod keep_awake;
@@ -131,7 +132,11 @@ mod remote_work;
 // Moving a conversation between the chat and a terminal from a paired phone.
 mod remote_continuation;
 // The tool servers of a project as a paired phone manages them.
+mod remote_accounts;
+mod remote_admin;
+mod remote_debug;
 mod remote_tool_servers;
+mod remote_tools;
 // The terminals a paired phone views, opens and types into.
 mod remote_terminals;
 mod remote_views;

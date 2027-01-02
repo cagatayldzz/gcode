@@ -150,7 +150,14 @@ impl Workspace {
       (ProcessKind::Agent, Some(program)) => {
         let inherited = std::env::vars_os().filter_map(|(name, _)| name.into_string().ok());
         let granted: Vec<String> = environment.iter().map(|(name, _)| name.clone()).collect();
-        Some(ws_terminal::without_credentials(program, inherited, &self.settings.read(cx).preferences.agent_environment, &granted))
+        let allowed = &self.settings.read(cx).preferences.agent_environment;
+        // Windows has no `env` program to remove variables with, so they are given to the process empty.
+        if cfg!(windows) {
+          environment.extend(ws_terminal::withheld_variables(inherited, allowed, &granted).into_iter().map(|name| (name, String::new())));
+          Some(program)
+        } else {
+          Some(ws_terminal::without_credentials(program, inherited, allowed, &granted))
+        }
       }
       (_, program) => program,
     };
@@ -324,6 +331,17 @@ impl Workspace {
         let project = root.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
         Some(trf("terminalsProjectWork", &[&project, &work]))
       })
+      .collect()
+  }
+
+  /// Every terminal with foreground work, in every project, for a paired phone.
+  pub(crate) fn remote_running(&self, cx: &App) -> Vec<(PathBuf, Entity<Terminal>)> {
+    self
+      .terminal_tabs
+      .iter()
+      .flat_map(|(root, tabs)| tabs.panes().into_iter().map(move |terminal| (root.clone(), terminal.clone())))
+      .chain(self.side_shells.iter().map(|shell| (shell.root.clone(), shell.terminal.clone())))
+      .filter(|(_, terminal)| terminal.read(cx).has_foreground_job())
       .collect()
   }
 

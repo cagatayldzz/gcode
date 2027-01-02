@@ -177,7 +177,7 @@ public final class PushRegistrar {
       guard case .value(let registered, _) = answer else { return await finish(.unreachable, client) }
       return await finish(registered.problem.map(Status.problem) ?? .registered, client)
     } catch RemoteError.unsupported {
-      return await finish(.problem("Update the app on your computer to use push notifications."), client)
+      return await finish(.problem(String(localized: "Update the app on your computer to use push notifications.")), client)
     } catch RemoteError.refused(let reason) {
       return await finish(.problem(reason), client)
     } catch {

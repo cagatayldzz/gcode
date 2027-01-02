@@ -55,6 +55,7 @@ mod parts;
 mod profile;
 mod shortcuts;
 mod storage;
+pub(crate) use storage::remote_storage;
 mod storage_contents;
 mod system;
 

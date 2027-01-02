@@ -4,9 +4,9 @@ import SwiftUI
 /// What the user reads before the chat hands its conversation to a terminal, and before it takes it back.
 private enum ContinuationText {
   static let toTerminal =
-    "The chat stops and your computer resumes this session in a terminal. Nothing is sent to the model until something is typed there. What is said there is not shown in the chat."
+    String(localized: "The chat stops and your computer resumes this session in a terminal. Nothing is sent to the model until something is typed there. What is said there is not shown in the chat.")
   static let toChat =
-    "The assistant's program in the terminal is ended, with anything it still runs in the background or asks there. What was said there is not shown in the chat."
+    String(localized: "The assistant's program in the terminal is ended, with anything it still runs in the background or asks there. What was said there is not shown in the chat.")
 }
 
 /// Where a conversation is and the move to the other side, in a sheet of the conversation.

@@ -7,7 +7,7 @@ struct BrowserTabsView: View {
 
   var body: some View {
     @Bindable var model = model
-    Split(selection: $model.navigation.browserTab, empty: "Pick a shared tab") {
+    Split(selection: $model.navigation.browserTab, empty: String(localized: "Pick a shared tab")) {
       RemoteContent(request: .browser(.tabs), every: .seconds(3)) { (found: SharedTabs) in
         List(selection: $model.navigation.browserTab) {
           ForEach(found.tabs) { tab in
@@ -90,7 +90,7 @@ private struct BrowserTabScreen: View {
     .confirmationDialog("Close this tab on your computer?", isPresented: $closing, titleVisibility: .visible) {
       Button("Close tab", role: .destructive) { act(.close) }
     }
-    .sheet(item: $shot) { AnnotationView(image: $0.image, address: "the computer's browser tab") }
+    .sheet(item: $shot) { AnnotationView(image: $0.image, address: String(localized: "the computer's browser tab")) }
   }
 
   private func page(_ picture: UIImage, viewer: BrowserViewer) -> some View {

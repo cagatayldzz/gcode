@@ -193,13 +193,11 @@ pub struct Session {
 impl Session {
   /// Diagnostics and semantic tokens arrive until the server exits or the connection is closed.
   pub fn start(server: &Server) -> io::Result<(Session, Receiver<Update>)> {
-    let mut child = Command::new(&server.program)
-      .args(&server.args)
-      .current_dir(&server.root)
-      .stdin(Stdio::piped())
-      .stdout(Stdio::piped())
-      .stderr(Stdio::piped())
-      .spawn()?;
+    let mut command = Command::new(&server.program);
+    // The server talks through its pipes; no console window is to appear for it on Windows.
+    ws_process::hide_console(&mut command);
+    let mut child =
+      command.args(&server.args).current_dir(&server.root).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
     let missing = || io::Error::new(io::ErrorKind::BrokenPipe, "the language server has no pipes");
     let mut stdin = child.stdin.take().ok_or_else(missing)?;
     let stdout = child.stdout.take().ok_or_else(missing)?;

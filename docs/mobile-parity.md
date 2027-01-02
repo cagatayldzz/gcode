@@ -26,12 +26,12 @@ Test names: `core/X` is `apps/gcode-ios/Core/Tests/RemoteCoreTests/XTests.swift`
 | stage, commit, publish | #465 | `git` `git_status` `git_diff` `git_stage` `git_run` `git_task` | yes | no | core/Changes, remote/staging, ui/remote/git, core/EndToEnd | |
 | history, branches, conflicts, maintenance | #466 #467 | `repository` | yes | no | core/Repository, core/Maintenance, remote/repository, remote/maintenance | |
 | repositories and issues | #468 | `repositories` `issues` `issue` `create_issue` `edit_issue` `comment_issue` `set_issue_state` | yes | no | core/Issue, remote/issues | |
-| pull requests and workflow runs | #469 | `pulls` `pull_draft` `open_pull` `pull` `pull_diff` `pull_review` `runs` `run_jobs` `job_log` `rerun_run` | yes | no | core/Hosting, remote/hosting | merging from this screen |
+| pull requests and workflow runs | #469 | `pulls` `pull_draft` `open_pull` `pull` `pull_diff` `pull_review` `merge_pull` `runs` `run_jobs` `job_log` `rerun_run` | yes | no | core/Hosting, remote/hosting | |
 | development servers and screenshots | #470 | `previews` `tunnel` `attach` | yes | no | core/Preview, remote/preview | |
 | simulators and emulators | #471 | `devices` `device` `frame` `touch` | yes | no | core/Device, remote/devices | |
 | extensions and notes | #472 | `extensions` `toggle` `notes` `note` `createnote` `editnote` `pinnote` `deletenote` | yes | no | core/Note, ui/remote/notes | |
-| automations | #473 | `automations` `save_automation` `switch_automation` `run_automation` | yes | no | core/Automation, remote/automations, ui/remote/automations | deleting |
-| usage and settings | #474 | `usage` `settings` | yes | no | core/HostSummary | changing settings |
+| automations | #473 | `automations` `save_automation` `switch_automation` `run_automation` `delete_automation` | yes | no | core/Automation, remote/automations, ui/remote/automations | |
+| usage and settings | #474 #553 | `usage` `settings` `change_setting` | part | no | core/HostSummary, ui/remote/settings | changing the assistant or permission mode; adding accounts |
 | navigation on iPhone and iPad | #475 | — | yes | no | core/Navigation, simulator | |
 | notifications, push, Live Activity | #476 #536 | `push_register` `push_revoke` `push_event` | part | no | core/Alert, core/Push, push/host, push/sender | FCM; delivery on a device is unverified |
 | browse, edit, search and change files | #475 | `folder` `file` `buffer` `save` `history` `version` `search` `replace_preview` `replace` `plan_change` `change_file` | yes | no | core/Editing, core/Find, remote/browse, remote/edit, remote/find, remote/manage, ui/remote/edit, core/EndToEnd | |
@@ -43,6 +43,13 @@ Test names: `core/X` is `apps/gcode-ios/Core/Tests/RemoteCoreTests/XTests.swift`
 | voice dictation | #539 | — | yes | no | core/Dictation | microphone and energy on a device are unverified |
 | tool servers | #540 | `tool_servers` `change_tool_server` | part | no | core/ToolServer, remote/tool_servers, ui/remote/tool_servers | signing in (OAuth) |
 | host browser tabs | #541 | `browser_tabs` `browser` `browser_frame` `browser_input` | part | no | core/BrowserTab, remote/browser | element-aware annotation (#505) |
+| backup | #553 | `backup_status` `back_up_now` | part | no | core/Wire, ui/remote/settings | restore, verify and backup settings |
+| trust, history changes, go to file | #553 | `trust_project` `find_files` | yes | no | core/Wire, remote/repository | amending |
+| project tests | #553 | `project_tests` `run_test` | yes | no | core/Wire | |
+| small tools | #553 | `packages` `running_commands` `stop_command` `notices` `dismiss_notice` `snippets` `feedback` | yes | no | core/Wire | |
+| debugger | #553 | `debug` | yes | no | core/Wire, ui/remote/projects | |
+| managing the computer | #553 | `trust_list` `distrust` `environment` `secrets` `profiles` `skills` `storage` `backup` `workspace_export` `workspace_import` | yes | no | core/Wire, ui/remote/settings | |
+| accounts, devices, designs, player | #553 | `hosting_accounts` `agent_accounts` `computer_terminal` `device_setup` `design` `spotify` | part | no | core/Wire | editing designs, signing in to Spotify |
 | measured performance | #478 #543 | — | part | no | core/EndToEnd | device budgets ([mobile-performance.md](./mobile-performance.md)) |
 | native Android app | #508 #509 | — | no | no | | the app |
 

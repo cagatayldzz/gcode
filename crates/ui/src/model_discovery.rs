@@ -6,13 +6,10 @@ use crate::{
   model_catalog::{self, Catalog},
 };
 use gpui_kit::{App, Global, Task};
-use std::{process::Command, time::Duration};
+use std::time::Duration;
 use ws_conversation::Start;
 use ws_process::{run, Invocation};
 use ws_storage::AgentPreferences;
-
-/// Prints which of the programs given to it are on the PATH.
-const INSTALLED: &str = include_str!("../scripts/installed.sh");
 
 /// The longest a program may take to list its models.
 const TIMEOUT: Duration = Duration::from_secs(30);
@@ -69,13 +66,9 @@ pub(crate) fn refresh(agents: &AgentPreferences, cx: &mut App) {
 /// Finds the installed programs and asks each for its models. A program that does not answer keeps what was read before.
 fn read(asked: Vec<(Assistant, Vec<(String, String)>)>) -> Catalog {
   let mut catalog = model_catalog::current();
-  let mut arguments = vec!["-c".to_string(), INSTALLED.to_string(), "installed".to_string()];
-  arguments.extend(asked.iter().map(|(assistant, _)| assistant.program.clone()));
-  let (shell, words) = Start::login_shell("sh", &arguments);
-  let Ok(output) = Command::new(shell).args(words).output() else { return catalog };
-  let found = String::from_utf8_lossy(&output.stdout).into_owned();
-  catalog.missing =
-    asked.iter().filter(|(assistant, _)| !found.lines().any(|line| line == assistant.program)).map(|(assistant, _)| assistant.id.clone()).collect();
+  let programs: Vec<String> = asked.iter().map(|(assistant, _)| assistant.program.clone()).collect();
+  let Some(found) = crate::installed_programs::installed(&programs) else { return catalog };
+  catalog.missing = asked.iter().filter(|(assistant, _)| !found.contains(&assistant.program)).map(|(assistant, _)| assistant.id.clone()).collect();
   for (assistant, environment) in asked {
     let Some(source) = assistant.catalog.as_ref().filter(|_| !catalog.missing.contains(&assistant.id)) else { continue };
     let Some(provider) = ws_conversation::provider(&assistant.id) else { continue };

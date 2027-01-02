@@ -169,7 +169,10 @@ impl Emulator {
     let log = std::env::temp_dir().join(format!("emulator-{name}-{}.log", std::process::id()));
     let output = fs::File::create(&log).map_err(|error| format!("Could not start Android Emulator: {error}"))?;
     let errors = output.try_clone().map_err(|error| format!("Could not start Android Emulator: {error}"))?;
-    let child = Command::new(program)
+    let mut command = Command::new(program);
+    // The emulator draws its own window; a console beside it is of no use.
+    ws_process::hide_console(&mut command);
+    let child = command
       .args(["-avd", name])
       .args(arguments)
       .stdin(Stdio::null())

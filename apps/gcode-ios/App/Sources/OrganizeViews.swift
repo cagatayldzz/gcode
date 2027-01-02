@@ -294,21 +294,21 @@ struct ThreadSheetView: View {
   var body: some View {
     switch sheet {
     case .edit(let item):
-      MessageSheet(title: "Send again", action: "Send", text: item.text ?? "", thread: thread) { text in
+      MessageSheet(title: String(localized: "Send again"), action: String(localized: "Send"), text: item.text ?? "", thread: thread) { text in
         let sent = await session.perform(.send(thread: thread, text: text))
         await changed()
         return sent
       }
     case .queued(let message):
       // One that started meanwhile is refused, which keeps what was written here.
-      MessageSheet(title: "Queued message", action: "Save", text: message.text, thread: thread) { text in
+      MessageSheet(title: String(localized: "Queued message"), action: String(localized: "Save"), text: message.text, thread: thread) { text in
         let saved = await session.perform(.organizing(.editQueued(thread: thread, id: message.id, text: text)))
         await changed()
         return saved
       }
     case .branch:
       // The source and its draft stay as they are; only the new conversation is opened.
-      MessageSheet(title: "Branch in new thread", action: "Start", text: "", thread: thread) { text in
+      MessageSheet(title: String(localized: "Branch in new thread"), action: String(localized: "Start"), text: "", thread: thread) { text in
         guard let branch = await session.branch(thread, text: text) else { return false }
         if model.navigation.thread == thread { model.navigation.thread = branch }
         return true

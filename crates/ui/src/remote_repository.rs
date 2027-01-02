@@ -26,6 +26,17 @@ pub(crate) fn job(project: &str, action: &RepositoryAction, cx: &mut App) -> Res
   if let RepositoryAction::Maintenance { request } = action {
     return maintenance(root, request, cx);
   }
+  // A hard reset throws away work that is not committed.
+  if action.discards() && !cx.try_global::<crate::remote::RemoteAccess>().is_some_and(crate::remote::RemoteAccess::phones_trusted) {
+    return Err(tr("remoteTrustOff").to_string());
+  }
+  if action.rewrites_files() {
+    let top = ws_git::repository_root(&root).unwrap_or_else(|_| root.clone());
+    let top = top.canonicalize().unwrap_or(top);
+    if host::windows(cx).into_iter().any(|(_, workspace)| workspace.read(cx).remote_unsaved_within(&top, cx)) {
+      return Err(tr("remoteSaveFirst").to_string());
+    }
+  }
   // Writing a resolution over a file that an editor holds unsaved text of would let a later save undo it.
   if let Some(file) = action.written_file() {
     let top = ws_git::repository_root(&root).unwrap_or_else(|_| root.clone());

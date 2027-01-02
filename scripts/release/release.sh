@@ -535,6 +535,8 @@ package() {
       rm -rf "$stage"
       mkdir -p "$stage/$product_name"
       cp "$executable" "$stage/$product_name/$product_name.exe"
+      # This folder makes the copy portable: the app keeps its data in it instead of the user's profile.
+      mkdir "$stage/$product_name/data"
       bash scripts/build/licenses.sh "$stage/$product_name/Licenses"
       # Zip from inside the stage so the archive holds the product folder, not the build paths.
       (cd "$stage" && 7z a -tzip "../$archive" "$product_name" >/dev/null)

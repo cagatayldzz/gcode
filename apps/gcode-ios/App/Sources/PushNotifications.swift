@@ -45,7 +45,7 @@ final class PushController {
         registrar.received(token: token)
         Task { await self.register() }
       case .failure(let error):
-        status = .problem("This build cannot receive push notifications: \(error.localizedDescription)")
+        status = .problem(String(localized: "This build cannot receive push notifications: \(error.localizedDescription)"))
       }
     }
   }
@@ -207,9 +207,7 @@ struct PushSettingsSection: View {
         }
       } footer: {
         Text(
-          "Tells you at once, also while the app is closed. It needs a push sender set up on your computer. The sender and Apple "
-            + "see this phone's token, your computer's address as the sender's client and when something happened, never a title, "
-            + "project or text.")
+          String(localized: "Tells you at once, also while the app is closed. It needs a push sender set up on your computer. The sender and Apple see this phone's token, your computer's address as the sender's client and when something happened, never a title, project or text."))
       }
     }
   }
@@ -218,9 +216,9 @@ struct PushSettingsSection: View {
   private var note: String? {
     switch model.push.status {
     case .off, .registered: nil
-    case .waitingForToken: "Waiting for Apple to register this phone."
+    case .waitingForToken: String(localized: "Waiting for Apple to register this phone.")
     case .problem(let reason): reason
-    case .unreachable: "Not registered yet: the computer cannot be reached."
+    case .unreachable: String(localized: "Not registered yet: the computer cannot be reached.")
     }
   }
 

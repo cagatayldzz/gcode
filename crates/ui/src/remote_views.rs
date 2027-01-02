@@ -47,6 +47,12 @@ pub(crate) fn listed(project: &str, cx: &App) -> Result<(), String> {
   }
 }
 
+/// Where the user's snippets of the profile in front are kept.
+fn snippets_file(cx: &App) -> Result<PathBuf, String> {
+  let window = crate::host::windows(cx).into_iter().next().ok_or_else(|| tr("remoteNoProject").to_string())?;
+  Ok(window.1.read(cx).remote_snippets_file(cx))
+}
+
 /// The words for why a file was not saved.
 fn save_words(error: SaveError) -> String {
   match error {
@@ -108,9 +114,32 @@ pub(crate) fn job(method: &Method, cx: &mut App) -> Option<Result<Job, String>> 
       crate::remote_terminals::job(method, cx)
     }
     Method::Actions { project } => crate::remote_projects::actions(project, cx),
+    Method::Packages { project } => listed(project, cx).map(|()| {
+      let root = PathBuf::from(project);
+      Box::new(move || Ok(ws_remote::project_packages(&root))) as Job
+    }),
+    // The user's snippets are those of the profile in front.
+    Method::Snippets { language } => snippets_file(cx).map(|file| {
+      let language = language.clone();
+      Box::new(move || ws_remote::snippets(&language, &file)) as Job
+    }),
+    Method::Secrets { action } => crate::remote_admin::secrets(action, cx),
+    Method::DeviceSetup { action } => crate::remote_accounts::devices(action, cx),
+    Method::Design { project, action } => listed(project, cx).map(|()| {
+      let (root, action) = (PathBuf::from(project), action.clone());
+      Box::new(move || ws_remote::design(&root, &action)) as Job
+    }),
+    Method::Skills => crate::remote_admin::skills(cx),
+    Method::Storage { clean } => crate::remote_admin::storage(clean.clone(), cx),
+    Method::Backup { action } => crate::remote_admin::backups(action, cx),
+    Method::ProjectTests { project } => crate::remote_projects::tests(project, cx),
     Method::Folder { place, path } => root(place, cx).map(|root| {
       let path = path.clone();
       Box::new(move || ws_remote::folder(&root, &path).map_err(words)) as Job
+    }),
+    Method::FindFiles { place, query } => root(place, cx).map(|root| {
+      let query = query.clone();
+      Box::new(move || Ok(ws_remote::find_files(&root, &query))) as Job
     }),
     Method::File { place, path } => root(place, cx).map(|root| {
       let path = path.clone();
@@ -162,6 +191,10 @@ fn devices(method: Method, cx: &App) -> Result<Job, String> {
 /// The work for a request about the hosting service of a listed project, with the accounts of the window that lists it.
 fn hosting(method: Method, project: &str, cx: &App) -> Result<Job, String> {
   let gone = || tr("remoteNoProject").to_string();
+  // Merging changes the shared repository for everyone, so it needs the switch that reviewed work is merged under.
+  if matches!(method, Method::MergePull { .. }) && !cx.try_global::<crate::remote::RemoteAccess>().is_some_and(|remote| remote.merge_allowed()) {
+    return Err(tr("remoteMergeOff").to_string());
+  }
   let accounts = host::windows(cx)
     .into_iter()
     .map(|(_, workspace)| workspace)

@@ -73,5 +73,9 @@ pub(crate) fn kill_group(id: u32) {
   let (program, arguments) = ("kill", vec!["-TERM".to_owned(), "--".to_owned(), format!("-{id}")]);
   #[cfg(windows)]
   let (program, arguments) = ("taskkill", vec!["/T".to_owned(), "/F".to_owned(), "/PID".to_owned(), id.to_string()]);
-  let _ = Command::new(program).args(arguments).stdout(Stdio::null()).stderr(Stdio::null()).status();
+  let mut command = Command::new(program);
+  command.args(arguments).stdout(Stdio::null()).stderr(Stdio::null());
+  // Stopping a program must not show a window.
+  crate::hide_console(&mut command);
+  let _ = command.status();
 }

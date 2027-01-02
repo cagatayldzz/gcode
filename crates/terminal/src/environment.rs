@@ -7,6 +7,16 @@ use std::collections::HashSet;
 // The rule lives in the activity crate so the backup code shares it without depending on the terminal.
 pub use ws_activity::is_credential_name;
 
+/// The names among `inherited` that an agent must not get: those of credentials that are neither `allowed` nor `granted`.
+pub fn withheld_variables(inherited: impl IntoIterator<Item = String>, allowed: &[String], granted: &[String]) -> Vec<String> {
+  let keep: HashSet<String> = allowed.iter().chain(granted).map(|name| name.to_ascii_uppercase()).collect();
+  let mut withheld: Vec<String> =
+    inherited.into_iter().filter(|name| is_credential_name(name) && !keep.contains(&name.to_ascii_uppercase())).collect();
+  withheld.sort();
+  withheld.dedup();
+  withheld
+}
+
 /// The program and arguments that start `program` without the credential variables of `inherited` (the names of the environment the
 /// program would inherit). Names in `allowed` (the user's opt-in) and in `granted` (secrets the user gave this kind of process) stay.
 /// `env -u` removes the variables after the process was set up, so nothing in the app's own environment changes. Returns the program
@@ -17,11 +27,7 @@ pub fn without_credentials(
   allowed: &[String],
   granted: &[String],
 ) -> (String, Vec<String>) {
-  let keep: HashSet<String> = allowed.iter().chain(granted).map(|name| name.to_ascii_uppercase()).collect();
-  let mut removed: Vec<String> =
-    inherited.into_iter().filter(|name| is_credential_name(name) && !keep.contains(&name.to_ascii_uppercase())).collect();
-  removed.sort();
-  removed.dedup();
+  let removed = withheld_variables(inherited, allowed, granted);
   if removed.is_empty() || program.0.contains('=') || program.0.starts_with('-') {
     return program;
   }

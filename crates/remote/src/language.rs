@@ -218,6 +218,11 @@ impl Languages {
         unchanged(&document)?;
         self.plan(context, document.family, &reply)?.ok_or(LanguageError::NoRename)?
       }
+      LanguageAction::Format => self.format(context, &document, cancel)?,
+      LanguageAction::Outline => {
+        let params = json!({ "textDocument": { "uri": ws_language::file_uri(&document.path) } });
+        outline(&wait(&document, "textDocument/documentSymbol", params, cancel)?)
+      }
       LanguageAction::Fixes { line, column } => self.fixes(context, &document, *line, *column, cancel)?,
     };
     // An answer about text that changed while the server worked would point at the wrong places.
@@ -385,6 +390,24 @@ impl Languages {
       // One fix that cannot be shown leaves the others.
       if let Ok(Some(mut plan)) = self.plan(context, document.family, &action["edit"]) {
         plan["title"] = json!(title);
+        fixes.push(plan);
+      }
+    }
+    Ok(json!({ "fixes": fixes }))
+  }
+
+  /// A preview of the server's formatting, offered the way a fix is so that the phone applies both alike.
+  fn format(&self, context: &LanguageContext, document: &Document, cancel: &Cancel) -> Result<Value, LanguageError> {
+    let uri = ws_language::file_uri(&document.path);
+    let params = json!({ "textDocument": { "uri": &uri }, "options": { "tabSize": 2, "insertSpaces": true } });
+    let reply = wait(document, "textDocument/formatting", params, cancel)?;
+    unchanged(document)?;
+    let mut fixes = Vec::new();
+    if reply.as_array().is_some_and(|edits| !edits.is_empty()) {
+      let mut changes = serde_json::Map::new();
+      changes.insert(uri, reply);
+      if let Some(mut plan) = self.plan(context, document.family, &json!({ "changes": changes }))? {
+        plan["title"] = json!("Format document");
         fixes.push(plan);
       }
     }
@@ -643,4 +666,22 @@ fn places(folder: &Path, reply: &Value) -> Value {
     listed.push(json!({ "path": path, "line": location.line, "column": location.column, "text": line }));
   }
   json!({ "places": listed, "outside": outside })
+}
+
+/// The declarations a server listed, nested ones after their parent with a greater depth. Both shapes of the answer are read.
+fn outline(reply: &Value) -> Value {
+  let mut found = Vec::new();
+  let mut waiting: Vec<(&Value, usize)> = reply.as_array().into_iter().flatten().rev().map(|symbol| (symbol, 0)).collect();
+  while let Some((symbol, depth)) = waiting.pop() {
+    if found.len() >= LIST_LIMIT * 5 {
+      break;
+    }
+    // A tree names its range itself; the flat shape has it inside a location.
+    let range = if symbol["selectionRange"].is_object() { &symbol["selectionRange"] } else { &symbol["location"]["range"] };
+    if let (Some(name), Some(line)) = (symbol["name"].as_str(), range["start"]["line"].as_u64()) {
+      found.push(json!({ "name": name, "line": line, "depth": depth }));
+    }
+    waiting.extend(symbol["children"].as_array().into_iter().flatten().rev().map(|child| (child, depth + 1)));
+  }
+  json!({ "symbols": found })
 }

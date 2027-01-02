@@ -81,7 +81,7 @@ private struct FileTabs: View {
             Button { show(tab) } label: {
               Text(dirty ? "• \(tab.name)" : tab.name).lineLimit(1)
             }
-            .accessibilityLabel(dirty ? "\(tab.path), not saved" : tab.path)
+            .accessibilityLabel(dirty ? String(localized: "\(tab.path), not saved") : tab.path)
             .accessibilityAddTraits(tab == file ? .isSelected : [])
             Button("Close \(tab.name)", systemImage: "xmark") { close(tab) }.labelStyle(.iconOnly).font(.caption2)
           }
@@ -125,10 +125,14 @@ private struct EditorScreen: View {
   let file: FileRef
 
   @Environment(AppModel.self) private var model
+  @Environment(Session.self) private var session
   @Environment(\.scenePhase) private var phase
   @State private var rendered = false
   @State private var resolving = false
   @State private var history = false
+  @State private var jumping = false
+  @State private var snippets = false
+  @State private var line = ""
   @State private var discarding = false
 
   private var editor: FileEditor { entry.editor }
@@ -149,6 +153,16 @@ private struct EditorScreen: View {
       .onChange(of: phase) { keep() }
       .sheet(isPresented: $resolving) { ConflictSheet(editor: editor) }
       .sheet(isPresented: $history) { HistorySheet(editor: editor) }
+      .sheet(isPresented: $snippets) {
+        SnippetPicker(language: snippetLanguage(file.path)) { entry.view.insert(snippet: $0) }
+      }
+      .alert("Go to line", isPresented: $jumping) {
+        TextField("Line", text: $line).keyboardType(.numberPad)
+        Button("Go") {
+          if let number = Int(line), number > 0 { entry.view.reveal(TextPlace(line: number - 1, column: 0)) }
+        }
+        Button("Cancel", role: .cancel) {}
+      }
       .confirmationDialog("Discard your changes to \(file.name)?", isPresented: $discarding, titleVisibility: .visible) {
         Button("Discard changes", role: .destructive) { editor.revert() }
       }
@@ -203,11 +217,11 @@ private struct EditorScreen: View {
   @ViewBuilder private var banners: some View {
     VStack(spacing: 0) {
       if editor.conflict != nil {
-        banner("Changed on your computer. Nothing was overwritten.", "exclamationmark.triangle") {
+        banner(String(localized: "Changed on your computer. Nothing was overwritten."), "exclamationmark.triangle") {
           Button("Resolve…") { resolving = true }
         }
       } else if editor.desktopOffer != nil {
-        banner("Your computer has unsaved changes to this file.", "desktopcomputer") {
+        banner(String(localized: "Your computer has unsaved changes to this file."), "desktopcomputer") {
           Button("Use them") { editor.useDesktop() }
         }
       }
@@ -215,7 +229,7 @@ private struct EditorScreen: View {
         banner(problem, "wifi.exclamationmark") {}
       }
       if editor.draft?.marked == true && hasMergeMarkers(editor.text) {
-        banner("Decide the marked places, then save.", "arrow.triangle.merge") {}
+        banner(String(localized: "Decide the marked places, then save."), "arrow.triangle.merge") {}
       }
     }
   }
@@ -254,6 +268,23 @@ private struct EditorScreen: View {
         }
         Button("Fold all", systemImage: "arrow.down.right.and.arrow.up.left") { entry.view.foldAll() }
         Button("Unfold all", systemImage: "arrow.up.left.and.arrow.down.right") { entry.view.unfoldAll() }
+        Button("Go to line…", systemImage: "arrow.down.to.line") {
+          rendered = false
+          line = ""
+          jumping = true
+        }
+        if session.supports(.snippets) && editor.isEditable {
+          Button("Insert snippet…", systemImage: "curlybraces.square") {
+            rendered = false
+            snippets = true
+          }
+        }
+        if session.supports(.debug), case .project(let project) = file.place {
+          Button("Toggle breakpoint on this line", systemImage: "circle.fill") {
+            let line = entry.view.cursor.line
+            Task { await session.perform(.tool(.debug(project: project, .breakpoint(file: file.path, line: line)))) }
+          }
+        }
         Button("History…", systemImage: "clock.arrow.circlepath") { history = true }
         if editor.isDirty {
           Button("Discard changes…", systemImage: "trash", role: .destructive) { discarding = true }
@@ -287,6 +318,15 @@ private struct ConflictSheet: View {
     case phone = "Phone"
     case disk = "Saved"
     case desktop = "Unsaved"
+
+    /// The words shown for the choice.
+    var title: String {
+      switch self {
+      case .phone: String(localized: "Phone")
+      case .disk: String(localized: "Saved")
+      case .desktop: String(localized: "Unsaved")
+      }
+    }
   }
 
   var body: some View {
@@ -294,7 +334,7 @@ private struct ConflictSheet: View {
       VStack {
         if let conflict = editor.conflict {
           Picker("Version", selection: $side) {
-            ForEach(Side.allCases.filter { $0 != .desktop || conflict.desktop != nil }, id: \.self) { Text($0.rawValue).tag($0) }
+            ForEach(Side.allCases.filter { $0 != .desktop || conflict.desktop != nil }, id: \.self) { Text($0.title).tag($0) }
           }
           .pickerStyle(.segmented)
           .padding(.horizontal)
@@ -304,13 +344,13 @@ private struct ConflictSheet: View {
           }
           VStack(spacing: 8) {
             if conflict.disk != nil || conflict.desktop != nil {
-              choice("Merge both") { editor.mergeBoth() }
+              choice(String(localized: "Merge both")) { editor.mergeBoth() }
             }
-            choice(conflict.disk == nil ? "Keep my text and make the file again" : "Keep my text") { editor.keepMine() }
+            choice(conflict.disk == nil ? String(localized: "Keep my text and make the file again") : String(localized: "Keep my text")) { editor.keepMine() }
             if conflict.desktop != nil {
-              choice("Use the computer's unsaved text") { editor.useDesktop() }
+              choice(String(localized: "Use the computer's unsaved text")) { editor.useDesktop() }
             }
-            choice("Discard my changes", role: .destructive) { editor.revert() }
+            choice(String(localized: "Discard my changes"), role: .destructive) { editor.revert() }
             Text("The computer's file changes only when you save.").font(.footnote).foregroundStyle(.secondary)
           }
           .padding()
@@ -327,7 +367,7 @@ private struct ConflictSheet: View {
   private func shown(_ conflict: FileEditor.Conflict) -> String {
     switch side {
     case .phone: editor.text
-    case .disk: conflict.disk?.text ?? "The file was deleted or can no longer be edited."
+    case .disk: conflict.disk?.text ?? String(localized: "The file was deleted or can no longer be edited.")
     case .desktop: conflict.desktop?.text ?? ""
     }
   }
@@ -395,7 +435,7 @@ private struct VersionView: View {
 
   var body: some View {
     ScrollView {
-      Text(text ?? problem ?? "Loading…").font(.caption.monospaced()).textSelection(.enabled)
+      Text(text ?? problem ?? String(localized: "Loading…")).font(.caption.monospaced()).textSelection(.enabled)
         .frame(maxWidth: .infinity, alignment: .leading).padding()
     }
     .navigationTitle(version.date.formatted(date: .omitted, time: .shortened))
@@ -437,5 +477,20 @@ struct DraftsButton: ViewModifier {
 
   private func read() {
     drafts = DraftStore(root: draftsFolder, pin: session.pairing.pin).all()
+  }
+}
+
+/// The name the computer's snippet files give the language of a path.
+private func snippetLanguage(_ path: String) -> String {
+  switch (path as NSString).pathExtension.lowercased() {
+  case "rs": "rust"
+  case "js", "mjs", "cjs": "javascript"
+  case "jsx": "javascriptreact"
+  case "ts": "typescript"
+  case "tsx": "typescriptreact"
+  case "py": "python"
+  case "go": "go"
+  case "md": "markdown"
+  case let other: other
   }
 }

@@ -9,7 +9,7 @@ use std::{
   process::Command,
   time::{Duration, Instant},
 };
-use ws_remote::Method;
+use ws_remote::{DebugAction, Method};
 use ws_storage::Profile;
 
 /// Draws every window and lets the work that follows from it run.
@@ -71,6 +71,7 @@ fn a_phone_clones_runs_an_action_and_returns_to_it(cx: &mut TestAppContext) {
     json!({ "tasks": [{ "name": "Greet", "command": "echo hello-from-action" }, { "name": "Wait", "command": "sleep 60" }] }).to_string(),
   )
   .unwrap();
+  fs::write(fixture.join("check.test.js"), "const test = require(\"node:test\");\ntest(\"adds\", () => {});\n").unwrap();
   git(&fixture, &["init", "--quiet"]);
   git(&fixture, &["add", "."]);
   git(&fixture, &["commit", "--quiet", "-m", "Add actions"]);
@@ -140,4 +141,51 @@ fn a_phone_clones_runs_an_action_and_returns_to_it(cx: &mut TestAppContext) {
   assert_eq!(row(&answer, &project)["favorite"], true);
   assert_eq!(answer["recent"][0], project.as_str());
   assert_eq!(ask(cx, actions).unwrap()["actions"][0]["run"]["state"], "exited", "the run is still there on return");
+
+  // A file is found by its name, as a path below the project.
+  let found =
+    wait(cx, Method::FindFiles { place: ws_remote::Place { project: Some(project.clone()), thread: None }, query: "check".into() }, |_| true);
+  assert_eq!(found["files"], json!(["check.test.js"]));
+  // The tests the files declare are listed, and one runs only as it was shown.
+  let listed = wait(cx, Method::ProjectTests { project: project.clone() }, |_| true);
+  assert_eq!(listed["tests"][0]["id"], "check.test.js › adds");
+  let test = |line| Method::RunTest { project: project.clone(), file: "check.test.js".into(), name: "adds".into(), line };
+  assert!(ask(cx, test(7)).is_err(), "a line that holds no such test");
+  ask(cx, test(1)).unwrap();
+  wait(cx, Method::ProjectTests { project: project.clone() }, |answer| {
+    answer["tests"][0]["run"]["output"].as_str().is_some_and(|output| output.contains("pass 1"))
+  });
+}
+
+/// The debugger of an untrusted project starts nothing, and breakpoints are set on files of the project only.
+#[gpui_kit::test]
+fn a_phone_marks_lines_and_cannot_debug_an_untrusted_project(cx: &mut TestAppContext) {
+  let _turn = crate::turn();
+  let dir = tempfile::tempdir().expect("create a data directory");
+  let root = dir.path().canonicalize().unwrap();
+  std::env::set_var(ws_product::env_name("DATA_DIR"), &root);
+  let project = root.join("project");
+  fs::create_dir_all(&project).unwrap();
+  fs::write(project.join("test_a.py"), "def test_a():\n  pass\n").unwrap();
+  let listed = json!({ "projects": [{ "path": project, "listed": true }], "active": project });
+  fs::write(root.join("projects.json"), listed.to_string()).unwrap();
+  ws_storage::Preferences { welcome_shown: true, ..Default::default() }.save(&root.join("preferences.json")).unwrap();
+  cx.executor().allow_parking();
+  cx.update(|cx| {
+    gpui_kit::init(cx);
+    ws_ui::init(cx);
+    ws_ui::open_window(Profile::default_profile(), cx);
+  });
+  draw(cx);
+
+  let project = project.to_string_lossy().into_owned();
+  let debug = |action| Method::Debug { project: project.clone(), action };
+  let start = DebugAction::Start { file: "test_a.py".into(), name: "test_a".into() };
+  assert!(ask(cx, debug(start)).is_err(), "an untrusted project is not built");
+  let marked = ask(cx, debug(DebugAction::Breakpoint { file: "test_a.py".into(), line: 1 })).unwrap();
+  assert_eq!(marked["breakpoints"], json!([{ "file": "test_a.py", "line": 1 }]));
+  assert_eq!(marked["status"], "idle");
+  assert!(ask(cx, debug(DebugAction::Breakpoint { file: "../outside.py".into(), line: 0 })).is_err());
+  let cleared = ask(cx, debug(DebugAction::Breakpoint { file: "test_a.py".into(), line: 1 })).unwrap();
+  assert_eq!(cleared["breakpoints"], json!([]));
 }

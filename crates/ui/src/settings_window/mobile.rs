@@ -1,7 +1,10 @@
 //! The cards of the Mobile page: the switch for mobile access and, while it is on, the code a phone is paired with.
 
 use super::{card, row, SettingsWindow};
-use crate::remote::{renew_remote_pairing, set_remote_enabled, set_remote_merge, set_remote_terminals, set_remote_tool_servers, RemoteAccess};
+use crate::remote::{
+  renew_remote_pairing, set_remote_enabled, set_remote_merge, set_remote_settings, set_remote_terminals, set_remote_tool_servers, set_remote_trusted,
+  RemoteAccess,
+};
 use crate::strings::{tr, trf};
 use crate::theme::{colors, FONT_SIZE_SM};
 use gpui_kit::{
@@ -70,7 +73,20 @@ impl SettingsWindow {
       .checked(servers)
       .on_click(|value, _, cx| set_remote_tool_servers(*value, cx));
     let merging = row(None, tr("mobileMergeAllow"), tr("mobileMergeHint"), merging, cx);
-    card(&palette, vec![terminals, merging, row(None, tr("mobileToolServersAllow"), tr("mobileToolServersHint"), managing, cx)])
+    // Settings include the spending limits, so changing them is allowed apart as well.
+    let settings = cx.try_global::<RemoteAccess>().is_some_and(RemoteAccess::settings_allowed);
+    let changing = Switch::new("mobile-settings")
+      .accessibility_label(tr("mobileSettingsAllow"))
+      .checked(settings)
+      .on_click(|value, _, cx| set_remote_settings(*value, cx));
+    let servers = row(None, tr("mobileToolServersAllow"), tr("mobileToolServersHint"), managing, cx);
+    let trusted = cx.try_global::<RemoteAccess>().is_some_and(RemoteAccess::phones_trusted);
+    let trusting = Switch::new("mobile-trusted")
+      .accessibility_label(tr("mobileTrustAllow"))
+      .checked(trusted)
+      .on_click(|value, _, cx| set_remote_trusted(*value, cx));
+    let trusting = row(None, tr("mobileTrustAllow"), tr("mobileTrustHint"), trusting, cx);
+    card(&palette, vec![trusting, terminals, merging, servers, row(None, tr("mobileSettingsAllow"), tr("mobileSettingsHint"), changing, cx)])
   }
 
   /// The folders in which a paired phone may add projects. Without one, it can add none.

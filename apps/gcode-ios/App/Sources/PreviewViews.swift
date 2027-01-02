@@ -13,7 +13,7 @@ struct PreviewView: View {
 
   var body: some View {
     @Bindable var model = model
-    Split(selection: $model.navigation.preview, empty: "Pick a shared server") {
+    Split(selection: $model.navigation.preview, empty: String(localized: "Pick a shared server")) {
       list
     } detail: { port in
       // Taken as shared until the computer says otherwise, so that the page does not wait for the list.
@@ -71,6 +71,16 @@ enum PreviewWidth: String, CaseIterable {
   case phone = "Phone (390)"
   case tablet = "Tablet (768)"
   case desktop = "Desktop (1280)"
+
+  /// The words shown for the choice.
+  var title: String {
+    switch self {
+    case .fit: String(localized: "Fit the screen")
+    case .phone: String(localized: "Phone (390)")
+    case .tablet: String(localized: "Tablet (768)")
+    case .desktop: String(localized: "Desktop (1280)")
+    }
+  }
 
   var points: CGFloat? {
     switch self {
@@ -152,7 +162,7 @@ struct PreviewScreen: View {
         Button("Back", systemImage: "chevron.backward") { page.webView.goBack() }.disabled(!page.canGoBack)
         Button("Forward", systemImage: "chevron.forward") { page.webView.goForward() }.disabled(!page.canGoForward)
         Picker("Page width", selection: $width) {
-          ForEach(PreviewWidth.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+          ForEach(PreviewWidth.allCases, id: \.self) { Text($0.title).tag($0) }
         }
         Button("Console and network", systemImage: "list.bullet.rectangle") { diagnosing = true }
       }
@@ -447,13 +457,13 @@ struct AnnotationView: View {
 
   private func send() {
     guard let thread, let picture = image.cgImage.flatMap({ annotated($0, strokes: strokes) }) else {
-      session.failure = "The picture could not be made."
+      session.failure = String(localized: "The picture could not be made.")
       return
     }
     sending = true
     Task {
       let text = note.trimmingCharacters(in: .whitespacesAndNewlines)
-      let words = text.isEmpty ? "Screenshot of \(address)" : "\(text)\n\n(Screenshot of \(address))"
+      let words = text.isEmpty ? String(localized: "Screenshot of \(address)") : String(localized: "\(text)\n\n(Screenshot of \(address))")
       if await session.perform(.attach(thread: thread, text: words, image: picture)) { dismiss() }
       sending = false
     }

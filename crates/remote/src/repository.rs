@@ -9,7 +9,7 @@ use std::{
   collections::HashSet,
   path::{Path, PathBuf},
 };
-use ws_git::{Changes, ConflictKind, GraphRow, MergeOutcome, MergeSide, Operation, OperationState, OperationStep, SearchKind};
+use ws_git::{Changes, ConflictKind, GraphRow, MergeOutcome, MergeSide, Operation, OperationState, OperationStep, ResetMode, SearchKind};
 
 /// The most commits of the graph sent at once.
 const GRAPH_PAGE: usize = 200;
@@ -54,6 +54,18 @@ pub enum Step {
   Abort,
 }
 
+/// How much a reset takes back.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Reset {
+  /// The branch only: what was committed stays staged.
+  Soft,
+  /// The branch and the index: the changes stay in the files.
+  Mixed,
+  /// Everything, uncommitted changes included.
+  Hard,
+}
+
 /// One thing a phone does with a repository.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case")]
@@ -72,13 +84,21 @@ pub enum RepositoryAction {
     content: bool,
   },
   /// One commit with the files it changed.
-  Commit { commit: String },
+  Commit {
+    commit: String,
+  },
   /// Stars or unstars a commit, as the desktop's graph does. The application answers this itself.
-  Bookmark { commit: String, bookmarked: bool },
+  Bookmark {
+    commit: String,
+    bookmarked: bool,
+  },
   /// The local branches and the ones only a remote has.
   Branches,
   /// Makes a branch at the current commit and switches to it.
-  Create { name: String, carry: Carry },
+  Create {
+    name: String,
+    carry: Carry,
+  },
   /// Switches to a branch. `current` is the branch the phone showed. Without `carry`, uncommitted changes are refused.
   Switch {
     name: String,
@@ -110,10 +130,52 @@ pub enum RepositoryAction {
     head: String,
     target: String,
   },
+  /// Adds a commit that undoes `commit`. `current` and `head` are the branch and commit the phone showed.
+  Revert {
+    commit: String,
+    current: String,
+    head: String,
+  },
+  /// Copies `commit` onto `branch`, which is switched to.
+  CherryPick {
+    commit: String,
+    branch: String,
+    current: String,
+    head: String,
+  },
+  /// Moves the current branch to `commit`.
+  Reset {
+    commit: String,
+    mode: Reset,
+    current: String,
+    head: String,
+  },
+  /// Takes back the last commit, which `commit` names, keeping its changes. Only one no remote has.
+  /// Rewrites the message of the last commit, which no remote may have yet.
+  Amend {
+    commit: String,
+    summary: String,
+    #[serde(default)]
+    description: String,
+  },
+  UndoCommit {
+    commit: String,
+  },
+  /// Deletes a local branch other than the one checked out.
+  DeleteBranch {
+    name: String,
+  },
+  /// Renames a local branch.
+  RenameBranch {
+    name: String,
+    to: String,
+  },
   /// The operation that is under way and its conflicted files.
   Operation,
   /// The three versions of one conflicted file and what the working tree holds now.
-  Conflict { path: String },
+  Conflict {
+    path: String,
+  },
   /// Resolves and stages one conflicted file.
   Resolve {
     path: String,
@@ -123,7 +185,10 @@ pub enum RepositoryAction {
     resolve: Resolve,
   },
   /// Continues, skips a commit of, or aborts the operation that `token` names.
-  Step { token: String, step: Step },
+  Step {
+    token: String,
+    step: Step,
+  },
   /// Stashes, tags, patches, recovery, bisect and status. The application answers these itself.
   Maintenance {
     #[serde(flatten)]
@@ -133,6 +198,16 @@ pub enum RepositoryAction {
 
 // Telling requests apart for the application.
 impl RepositoryAction {
+  /// Whether it changes files an editor may hold unsaved text of.
+  pub fn rewrites_files(&self) -> bool {
+    matches!(self, Self::Revert { .. } | Self::CherryPick { .. } | Self::Reset { mode: Reset::Hard, .. })
+  }
+
+  /// Whether it throws away work that is not committed.
+  pub fn discards(&self) -> bool {
+    matches!(self, Self::Reset { mode: Reset::Hard, .. })
+  }
+
   /// The file a resolution writes, which must not have unsaved text on the computer.
   pub fn written_file(&self) -> Option<&str> {
     match self {
@@ -186,6 +261,15 @@ fn expect_branch(root: &Path, current: &str) -> Result<(), String> {
   } else {
     Err("The current branch changed. Refresh and try again.".into())
   }
+}
+
+/// Refuses a change of history when the branch or its commit moved since the phone showed them.
+fn expect_shown(root: &Path, current: &str, head: &str) -> Result<(), String> {
+  expect_branch(root, current)?;
+  if head_commit(root) != head {
+    return Err("The branch changed since it was read. Refresh and try again.".into());
+  }
+  Ok(())
 }
 
 /// The name Git knows a branch of the list by.
@@ -272,7 +356,7 @@ fn branches(root: &Path) -> Result<Value, String> {
     .into_iter()
     .map(|entry| json!({ "name": entry.name, "remote": entry.remote, "time": entry.time, "default": entry.default, "gone": entry.gone }))
     .collect();
-  Ok(json!({ "current": current, "dirty": ws_git::has_changes(root), "branches": branches }))
+  Ok(json!({ "current": current, "head": head_commit(root), "dirty": ws_git::has_changes(root), "branches": branches }))
 }
 
 /// The two sides of a comparison and the predicted conflicts.
@@ -416,6 +500,46 @@ pub fn repository(root: &Path, action: &RepositoryAction, bookmarks: &[String]) 
       expect_compared(root, current, head, &name, target)?;
       ws_git::rebase_onto(root, &expected, branch, remote.as_deref())?;
       current_state(root)
+    }
+    RepositoryAction::Revert { commit: id, current, head } => {
+      expect_shown(root, current, head)?;
+      ws_git::revert_commit(root, id)?;
+      branches(root)
+    }
+    RepositoryAction::CherryPick { commit: id, branch, current, head } => {
+      expect_shown(root, current, head)?;
+      ws_git::cherry_pick(root, id, branch)?;
+      branches(root)
+    }
+    RepositoryAction::Reset { commit: id, mode, current, head } => {
+      let expected = ws_git::history_head(root)?;
+      expect_shown(root, current, head)?;
+      let mode = match mode {
+        Reset::Soft => ResetMode::Soft,
+        Reset::Mixed => ResetMode::Mixed,
+        Reset::Hard => ResetMode::Hard,
+      };
+      ws_git::reset_to_commit(root, &expected, id, mode)?;
+      branches(root)
+    }
+    RepositoryAction::Amend { commit: id, summary, description } => {
+      if head_commit(root) != *id {
+        return Err("The last commit changed. Look at the history again.".into());
+      }
+      ws_git::amend_commit(root, &[], summary.trim(), description.trim())?;
+      branches(root)
+    }
+    RepositoryAction::UndoCommit { commit: id } => {
+      ws_git::undo_commit(root, id)?;
+      branches(root)
+    }
+    RepositoryAction::DeleteBranch { name } => {
+      ws_git::delete_branch(root, name)?;
+      branches(root)
+    }
+    RepositoryAction::RenameBranch { name, to } => {
+      ws_git::rename_branch(root, name, to)?;
+      branches(root)
     }
     RepositoryAction::Operation => current_state(root),
     RepositoryAction::Conflict { path } => conflict(root, path),

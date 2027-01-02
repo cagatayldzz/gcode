@@ -2,6 +2,7 @@
 
 use crate::{
   event_queue,
+  program::direct,
   queue::{EventSender, Handle},
   relay,
   watch::Watch,
@@ -61,8 +62,13 @@ pub struct Start {
 }
 
 impl Start {
-  /// The program and arguments that run `program` through the user's login shell.
+  /// The program and arguments that run `program` through the user's login shell. Windows has no such shell: the program is
+  /// looked up on the PATH and run as it is.
   pub fn login_shell(program: &str, arguments: &[String]) -> (String, Vec<String>) {
+    // Starting `/bin/sh` there fails before the assistant is ever looked for.
+    if cfg!(windows) {
+      return direct(program, std::env::var_os("PATH").as_deref().unwrap_or_default(), arguments);
+    }
     // Only shells that understand the script; another one (fish) is replaced by the system's.
     let shell = std::env::var("SHELL").ok().filter(|shell| shell.ends_with("zsh") || shell.ends_with("bash"));
     let shell = shell.unwrap_or_else(|| "/bin/sh".to_string());
@@ -162,7 +168,10 @@ impl Process {
 
   /// Starts the assistant as a child that is read through its pipes.
   fn start_direct(start: &Start) -> Result<(Self, Events), String> {
-    let mut child = Command::new(&start.program.0)
+    let mut command = Command::new(&start.program.0);
+    // The assistant is read through its pipes and needs no window of its own.
+    ws_process::hide_console(&mut command);
+    let mut child = command
       .args(&start.program.1)
       .current_dir(&start.folder)
       .envs(start.environment.iter().map(|(name, value)| (name, value)))
@@ -220,6 +229,8 @@ impl Process {
       .stdin(Stdio::null())
       .stdout(Stdio::null())
       .stderr(Stdio::null());
+    // The relay hands its hidden console on to the assistant.
+    ws_process::hide_console(&mut command);
     // A group of its own, so that what ends the app's group leaves the turn running.
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut command, 0);

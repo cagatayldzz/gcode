@@ -13,6 +13,16 @@ public enum RepositoryRequest: Equatable, Sendable {
   case compare(project: String, branch: String, remote: String?)
   case merge(project: String, compared: Compared)
   case rebase(project: String, compared: Compared)
+  /// Changes of history name the branch and commit the screen showed.
+  case revert(project: String, commit: String, current: String, head: String)
+  case cherryPick(project: String, commit: String, branch: String, current: String, head: String)
+  case reset(project: String, commit: String, mode: ResetMode, current: String, head: String)
+  /// Rewrites the message of the last commit.
+  case amend(project: String, commit: String, summary: String, description: String)
+  /// Takes back the last commit and keeps its changes.
+  case undoCommit(project: String, commit: String)
+  case deleteBranch(project: String, name: String)
+  case renameBranch(project: String, name: String, to: String)
   case operation(project: String)
   case conflict(project: String, path: String)
   case resolve(project: String, path: String, token: String, revision: String, choice: Resolution)
@@ -28,6 +38,8 @@ public enum RepositoryRequest: Equatable, Sendable {
     case text(String)
     case ours, theirs
   }
+
+  public enum ResetMode: String, CaseIterable, Sendable { case soft, mixed, hard }
 
   public enum OperationStep: String, Sendable { case `continue`, skip, abort }
 
@@ -49,14 +61,20 @@ public enum RepositoryRequest: Equatable, Sendable {
     case .graph(let project, _, _), .search(let project, _, _), .commit(let project, _), .bookmark(let project, _, _),
       .branches(let project), .create(let project, _, _), .switchBranch(let project, _, _, _), .compare(let project, _, _),
       .merge(let project, _), .rebase(let project, _), .operation(let project), .conflict(let project, _),
-      .resolve(let project, _, _, _, _), .step(let project, _, _), .maintenance(let project, _):
+      .resolve(let project, _, _, _, _), .step(let project, _, _), .maintenance(let project, _), .revert(let project, _, _, _),
+      .cherryPick(let project, _, _, _, _), .reset(let project, _, _, _, _), .undoCommit(let project, _), .amend(let project, _, _, _),
+      .deleteBranch(let project, _), .renameBranch(let project, _, _):
       project
     }
   }
 
   /// An earlier computer serves `repository` without maintenance.
   var capability: Capability {
-    if case .maintenance = self { .maintenance } else { .repository }
+    switch self {
+    case .maintenance: .maintenance
+    case .revert, .cherryPick, .reset, .amend, .undoCommit, .deleteBranch, .renameBranch: .historyEdit
+    default: .repository
+    }
   }
 
   /// Reads may run beside each other; changes of one repository go one after another and are never done twice.
@@ -64,7 +82,8 @@ public enum RepositoryRequest: Equatable, Sendable {
     switch self {
     case .graph, .search, .commit, .branches, .compare, .operation, .conflict: .read
     case .bookmark: .write(lane: "repository:\(project)", keeps: false)
-    case .create, .switchBranch, .merge, .rebase, .resolve, .step: .write(lane: "repository:\(project)", keeps: true)
+    case .create, .switchBranch, .merge, .rebase, .resolve, .step, .revert, .cherryPick, .reset, .amend,
+      .undoCommit, .deleteBranch, .renameBranch: .write(lane: "repository:\(project)", keeps: true)
     case .maintenance(_, let request): request.effect(project: project)
     }
   }
@@ -103,6 +122,22 @@ public enum RepositoryRequest: Equatable, Sendable {
     case .rebase(_, let side):
       object["action"] = "rebase"
       compared(side)
+    case .revert(_, let commit, let current, let head):
+      (object["action"], object["commit"], object["current"], object["head"]) = ("revert", commit, current, head)
+    case .cherryPick(_, let commit, let branch, let current, let head):
+      (object["action"], object["commit"], object["branch"]) = ("cherry_pick", commit, branch)
+      (object["current"], object["head"]) = (current, head)
+    case .reset(_, let commit, let mode, let current, let head):
+      (object["action"], object["commit"], object["mode"]) = ("reset", commit, mode.rawValue)
+      (object["current"], object["head"]) = (current, head)
+    case .amend(_, let commit, let summary, let description):
+      (object["action"], object["commit"], object["summary"], object["description"]) = ("amend", commit, summary, description)
+    case .undoCommit(_, let commit):
+      (object["action"], object["commit"]) = ("undo_commit", commit)
+    case .deleteBranch(_, let name):
+      (object["action"], object["name"]) = ("delete_branch", name)
+    case .renameBranch(_, let name, let to):
+      (object["action"], object["name"], object["to"]) = ("rename_branch", name, to)
     case .operation:
       object["action"] = "operation"
     case .conflict(_, let path):
@@ -190,6 +225,8 @@ public struct BranchList: Decodable, Equatable, Sendable {
   }
 
   public let current: String?
+  /// The commit the current branch is at; nil from an earlier computer.
+  public let head: String?
   public let dirty: Bool
   public let branches: [Branch]
 }
@@ -234,8 +271,8 @@ public struct RepositoryOperation: Decodable, Equatable, Sendable {
 
   public var idle: Bool { operation == "none" }
   /// A rebase replays the branch onto the other one, so the two sides trade places.
-  public var oursName: String { operation == "rebase" ? "Target branch" : "Current branch" }
-  public var theirsName: String { operation == "rebase" ? "Your commit" : "Incoming" }
+  public var oursName: String { operation == "rebase" ? String(localized: "Target branch") : String(localized: "Current branch") }
+  public var theirsName: String { operation == "rebase" ? String(localized: "Your commit") : String(localized: "Incoming") }
 }
 
 /// The versions of one conflicted file and what the working tree holds.

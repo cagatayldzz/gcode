@@ -10,6 +10,10 @@ use std::{
   io::Read as _,
   path::{Component, Path, PathBuf},
 };
+use ws_index::{
+  test_explorer::{command, discover, TestCase},
+  ProjectIndex,
+};
 
 /// The most entries of one folder that are listed.
 pub const FOLDER_LIMIT: usize = 2_000;
@@ -144,4 +148,70 @@ pub fn git_state(root: &Path) -> Result<Value, BrowseError> {
     "changes": listed,
     "truncated": truncated,
   }))
+}
+
+/// The most files a search by name names.
+const NAME_MATCHES: usize = 100;
+
+/// The files below `root` whose path matches `query`, the best first, as the desktop's Go to File ranks them. Ignored files
+/// are left out, as there.
+pub fn find_files(root: &Path, query: &str) -> Value {
+  let paths: Vec<String> = relative_files(root).into_iter().map(|path| path.to_string_lossy().into_owned()).collect();
+  let found = ws_index::fuzzy::rank(query, paths.iter().map(String::as_str), NAME_MATCHES + 1);
+  let files: Vec<&str> = found.iter().take(NAME_MATCHES).filter_map(|at| paths.get(*at)).map(String::as_str).collect();
+  json!({ "files": files, "truncated": found.len() > NAME_MATCHES })
+}
+
+/// The files of a project as paths below it, which is all a phone is told about where they are.
+fn relative_files(root: &Path) -> Vec<PathBuf> {
+  let index = ProjectIndex::scan(root);
+  index.paths().filter_map(|path| path.strip_prefix(root).ok().map(Path::to_path_buf)).collect()
+}
+
+/// The most tests one answer lists.
+const MOST_TESTS: usize = 500;
+
+/// The name a test runs and is asked about under: its file and itself, with the line where another has the same name.
+fn test_id(test: &TestCase, repeated: bool) -> String {
+  let line = if repeated { format!(":{}", test.line + 1) } else { String::new() };
+  format!("{} › {}{line}", test.file.display(), test.name)
+}
+
+/// The tests declared in a project, each with its run id, and whether there were more. Nothing is built to find them.
+pub fn project_tests(root: &Path) -> (Vec<(String, TestCase)>, bool) {
+  let (tests, more) = discover(root, relative_files(root), MOST_TESTS);
+  let named = |test: &TestCase| tests.iter().filter(|other| other.file == test.file && other.name == test.name).count() > 1;
+  (tests.iter().map(|test| (test_id(test, named(test)), test.clone())).collect(), more)
+}
+
+/// The run id and command of one test, if the file still declares it on that line.
+pub fn test_run(root: &Path, file: &str, name: &str, line: usize) -> Option<(String, String)> {
+  let file = Path::new(file);
+  // Only a file below the project is read.
+  if !file.components().all(|part| matches!(part, Component::Normal(_))) {
+    return None;
+  }
+  let (tests, _) = discover(root, [file.to_path_buf()], usize::MAX);
+  let test = tests.iter().find(|test| test.name == name && test.line == line)?;
+  let repeated = tests.iter().filter(|other| other.name == name).count() > 1;
+  Some((test_id(test, repeated), command(root, test, cfg!(windows))?))
+}
+
+/// The packages of a project, each with the other packages of it that it depends on.
+pub fn project_packages(root: &Path) -> Value {
+  let packages: Vec<Value> = ws_index::packages::discover(root)
+    .into_iter()
+    .map(|package| {
+      let kind = format!("{:?}", package.kind).to_lowercase();
+      json!({ "name": package.name, "path": package.path.to_string_lossy(), "kind": kind, "dependencies": package.dependencies })
+    })
+    .collect();
+  json!({ "packages": packages })
+}
+
+/// The snippets of a language: the user's from `user_file` and the built-in ones.
+pub fn snippets(language: &str, user_file: &Path) -> Result<Value, String> {
+  let found = ws_index::snippets::snippets_for(language, user_file)?;
+  let listed: Vec<Value> = found.into_iter().map(|snippet| json!({ "name": snippet.name, "body": snippet.body })).collect();
+  Ok(json!({ "snippets": listed }))
 }

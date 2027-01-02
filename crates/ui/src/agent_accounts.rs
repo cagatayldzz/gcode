@@ -5,7 +5,7 @@ use crate::menu::MenuButton as _;
 use crate::strings::{tr, trf};
 use crate::{
   agent_settings::update_agents,
-  assistants::{enabled, Assistant},
+  assistants::{enabled, AccountCommands, Assistant},
   components::{usage_meter, CenteredModal as _},
   settings::{SettingsModel, Store},
   settings_window::{card, look::badge, row},
@@ -18,18 +18,21 @@ use gpui_kit::{
     h_flex,
     label::Label,
     menu::PopupMenuItem,
-    v_flex, Icon, IconName, Sizable as _, WindowExt as _,
+    v_flex, Disableable as _, Icon, IconName, Sizable as _, WindowExt as _,
   },
   *,
 };
-use std::{collections::HashMap, process::Command};
+use std::{
+  collections::{HashMap, HashSet},
+  process::Command,
+};
 use ws_conversation::{Start, Usage, USAGE_IDLE_AGE};
 use ws_storage::{AgentAccount, AgentPreferences};
 
 /// What an agent says about one sign-in.
 #[derive(Clone, Default)]
-struct Status {
-  signed_in: bool,
+pub(crate) struct Status {
+  pub(crate) signed_in: bool,
   email: String,
   plan: String,
 }
@@ -43,6 +46,8 @@ pub(crate) fn read_usage(agent: &str, program: &str, variable: &str, folder: Opt
   let (shell, words) = Start::login_shell(program, &provider.usage_arguments());
   let mut command = Command::new(shell);
   command.args(words);
+  // Asked in the background, so without a console window.
+  ws_process::hide_console(&mut command);
   // The home folder, so that no project's own settings or hooks take part in the question.
   if let Some(home) = std::env::home_dir() {
     command.current_dir(home);
@@ -53,18 +58,40 @@ pub(crate) fn read_usage(agent: &str, program: &str, variable: &str, folder: Opt
   provider.read_usage(command)
 }
 
+/// Asks an agent who is signed in at one place. It starts a program, so it is not run on the interface thread.
+pub(crate) fn read_status(program: &str, commands: &AccountCommands, folder: Option<std::path::PathBuf>) -> Option<Status> {
+  let (shell, words) = Start::login_shell(program, &commands.status);
+  let mut command = Command::new(shell);
+  // No console window opens for the question.
+  ws_process::hide_console(&mut command);
+  command.args(words);
+  if let Some(folder) = folder {
+    command.env(&commands.variable, folder);
+  }
+  let output = command.output().ok()?;
+  // An agent that answers in JSON says who it is; the others only whether they are signed in.
+  let said: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap_or_default();
+  let text = |name: &str| said.get(name).and_then(|value| value.as_str()).unwrap_or_default().to_string();
+  let signed_in = said.get("loggedIn").and_then(|value| value.as_bool()).unwrap_or(output.status.success());
+  Some(Status { signed_in, email: text("email"), plan: text("subscriptionType") })
+}
+
 /// The content of the page.
 pub(crate) struct AgentAccountsPage {
   store: Store,
   workspace: Entity<Workspace>,
   statuses: HashMap<Key, Status>,
+  /// The agents' programs found on this computer; `None` while they are being looked up.
+  installed: Option<HashSet<String>>,
+  /// Looks the programs up, then asks about the accounts of the ones found.
+  _lookup: Option<Task<()>>,
   checks: Vec<Task<()>>,
 }
 
 impl AgentAccountsPage {
   /// Makes the page and asks every agent who is signed in.
   pub(crate) fn new(model: Entity<SettingsModel>, workspace: Entity<Workspace>, cx: &mut Context<Self>) -> Self {
-    let mut this = Self { store: Store(model), workspace, statuses: HashMap::new(), checks: Vec::new() };
+    let mut this = Self { store: Store(model), workspace, statuses: HashMap::new(), installed: None, _lookup: None, checks: Vec::new() };
     this.check(cx);
     this
   }
@@ -81,17 +108,44 @@ impl AgentAccountsPage {
       .collect()
   }
 
-  /// Asks for the state and the usage of each account, off the interface thread.
+  /// Whether the agent's program can be started here; nothing counts as missing before the lookup answers.
+  fn is_installed(&self, assistant: &Assistant) -> bool {
+    self.installed.as_ref().is_none_or(|installed| installed.contains(&assistant.program))
+  }
+
+  /// The accounts shown. The own sign-in of an agent that is not installed does not exist, so it is left out; an added account
+  /// stays, because this page is where it is removed.
+  fn listed(&self, agents: &AgentPreferences) -> Vec<(Assistant, Option<AgentAccount>)> {
+    Self::accounts(agents).into_iter().filter(|(assistant, account)| account.is_some() || self.is_installed(assistant)).collect()
+  }
+
+  /// Looks up which agents are installed, then asks about their accounts. The lookup may start a shell, so it runs off the
+  /// interface thread, and it is repeated on every refresh so that a newly installed agent shows up.
   fn check(&mut self, cx: &mut Context<Self>) {
     self.checks.clear();
-    for (assistant, account) in Self::accounts(&self.store.preferences(cx).agents) {
+    let programs: Vec<String> = enabled(&self.store.preferences(cx).agents).into_iter().map(|assistant| assistant.program).collect();
+    let asked = programs.clone();
+    let work = cx.background_executor().spawn(async move { crate::installed_programs::installed(&asked) });
+    self._lookup = Some(cx.spawn(async move |this, cx| {
+      // A lookup that failed says nothing about what is installed, so every agent stays listed.
+      let found = work.await.unwrap_or(programs);
+      let _ = this.update(cx, |this, cx| {
+        this.installed = Some(found.into_iter().collect());
+        this.ask(cx);
+      });
+    }));
+    cx.notify();
+  }
+
+  /// Asks for the state and the usage of each listed account, off the interface thread.
+  fn ask(&mut self, cx: &mut Context<Self>) {
+    for (assistant, account) in self.listed(&self.store.preferences(cx).agents) {
       let Some(commands) = assistant.account.clone() else { continue };
-      let (shell, words) = Start::login_shell(&assistant.program, &commands.status);
       let folder = account.as_ref().map(AgentAccount::folder);
       let key: Key = (assistant.id.clone(), account.map(|account| account.id));
       // Shared with the windows: a question already under way answers this page too.
       if UsageBoard::claim(&key, USAGE_IDLE_AGE, true, cx) {
-        let (agent, program, variable, at) = (assistant.id, assistant.program, commands.variable.clone(), folder.clone());
+        let (agent, program, variable, at) = (assistant.id, assistant.program.clone(), commands.variable.clone(), folder.clone());
         let used = cx.background_executor().spawn(async move { read_usage(&agent, &program, &variable, at) });
         let used_key = key.clone();
         // Not tied to the page: the answer is wanted by the windows also after it is closed.
@@ -101,19 +155,8 @@ impl AgentAccountsPage {
         })
         .detach();
       }
-      let work = cx.background_executor().spawn(async move {
-        let mut command = Command::new(shell);
-        command.args(words);
-        if let Some(folder) = folder {
-          command.env(commands.variable, folder);
-        }
-        let output = command.output().ok()?;
-        // An agent that answers in JSON says who it is; the others only whether they are signed in.
-        let said: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap_or_default();
-        let text = |name: &str| said.get(name).and_then(|value| value.as_str()).unwrap_or_default().to_string();
-        let signed_in = said.get("loggedIn").and_then(|value| value.as_bool()).unwrap_or(output.status.success());
-        Some(Status { signed_in, email: text("email"), plan: text("subscriptionType") })
-      });
+      let program = assistant.program;
+      let work = cx.background_executor().spawn(async move { read_status(&program, &commands, folder) });
       self.checks.push(cx.spawn(async move |this, cx| {
         let status = work.await.unwrap_or_default();
         let _ = this.update(cx, |this, cx| {
@@ -335,30 +378,44 @@ impl Render for AgentAccountsPage {
   fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let palette = colors(cx);
     let agents = self.store.preferences(cx).agents;
-    let rows: Vec<Div> = Self::accounts(&agents).into_iter().map(|(assistant, account)| self.account_row(&assistant, account, &agents, cx)).collect();
+    // No rows until it is known what is installed, so that none shows up only to vanish.
+    let listed = if self.installed.is_some() { self.listed(&agents) } else { Vec::new() };
+    let rows: Vec<Div> = listed.into_iter().map(|(assistant, account)| self.account_row(&assistant, account, &agents, cx)).collect();
     let workspace = self.workspace.clone();
-    let addable: Vec<Assistant> = enabled(&agents).into_iter().filter(|assistant| assistant.account.is_some()).collect();
+    let with_accounts: Vec<Assistant> = enabled(&agents).into_iter().filter(|assistant| assistant.account.is_some()).collect();
+    // Signing in needs the program, so only installed agents can get another account.
+    let addable: Vec<Assistant> = with_accounts.iter().filter(|assistant| self.is_installed(assistant)).cloned().collect();
+    // Why the list is empty, when it is.
+    let (title, hint) = if self.installed.is_none() {
+      (tr("commonChecking"), "")
+    } else if with_accounts.is_empty() {
+      (tr("accountNoAccounts"), tr("accountTurnAgent"))
+    } else {
+      (tr("accountNoAgentInstalled"), tr("accountInstallAgent"))
+    };
     let toolbar = h_flex()
       .gap_2()
       .justify_end()
       .child(Button::new("accounts-refresh").ghost().small().label(tr("commonRefresh")).on_click(cx.listener(|this, _, _, cx| this.check(cx))))
-      .child(Button::new("accounts-add").small().outline().label(tr("accountAddAccount")).dropdown_caret(true).native_dropdown_menu(
-        move |mut menu, _, _| {
-          for assistant in &addable {
-            let (workspace, assistant) = (workspace.clone(), assistant.clone());
-            menu = menu.item(
-              PopupMenuItem::new(assistant.name.clone())
-                .on_click(move |_, window, cx| workspace.update(cx, |this, cx| this.add_agent_account(assistant.clone(), window, cx))),
-            );
-          }
-          menu
-        },
-      ));
-    let list = if rows.is_empty() {
-      card(&palette, vec![row("icons/shield.svg", tr("accountNoAccounts"), tr("accountTurnAgent"), div(), cx)])
-    } else {
-      v_flex().gap_2().children(rows)
-    };
+      .child(
+        Button::new("accounts-add")
+          .small()
+          .outline()
+          .label(tr("accountAddAccount"))
+          .dropdown_caret(true)
+          .disabled(addable.is_empty())
+          .native_dropdown_menu(move |mut menu, _, _| {
+            for assistant in &addable {
+              let (workspace, assistant) = (workspace.clone(), assistant.clone());
+              menu = menu.item(
+                PopupMenuItem::new(assistant.name.clone())
+                  .on_click(move |_, window, cx| workspace.update(cx, |this, cx| this.add_agent_account(assistant.clone(), window, cx))),
+              );
+            }
+            menu
+          }),
+      );
+    let list = if rows.is_empty() { card(&palette, vec![row("icons/shield.svg", title, hint, div(), cx)]) } else { v_flex().gap_2().children(rows) };
     v_flex()
       .gap_3()
       .child(toolbar)

@@ -71,7 +71,7 @@ private struct FullOutputView: View {
         }
         .padding()
       }
-      .navigationTitle(item.name ?? "Output")
+      .navigationTitle(item.name ?? String(localized: "Output"))
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {

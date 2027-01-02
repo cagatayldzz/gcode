@@ -117,22 +117,22 @@ private struct StashesView: View {
   @State private var screen = Screen<StashList>()
 
   var body: some View {
-    ScreenList(screen: screen, title: "Stashes", reload: reload) { list in
+    ScreenList(screen: screen, title: String(localized: "Stashes"), reload: reload) { list in
       if list.entries.isEmpty { Text("Nothing is stashed").foregroundStyle(.secondary) }
       ForEach(list.entries) { entry in
         Section("\(entry.selector) · \(day(entry.time))") {
           Text(entry.subject)
           NavigationLink("Show changes") { StashPatchView(project: project, id: entry.id) }
           Button("Restore, keeping the stash") {
-            screen.pending = Pending(title: "Put the changes of \(entry.selector) into the working tree on your computer?", label: "Restore") {
-              await change(.applyStash(id: entry.id, state: list.state), done: "Restored. The stash is kept.")
+            screen.pending = Pending(title: String(localized: "Put the changes of \(entry.selector) into the working tree on your computer?"), label: String(localized: "Restore")) {
+              await change(.applyStash(id: entry.id, state: list.state), done: String(localized: "Restored. The stash is kept."))
             }
           }
           Button("Drop…", role: .destructive) {
             screen.pending = Pending(
-              title: "Remove “\(entry.subject)” for good? Its changes cannot be brought back.", label: "Drop stash", destructive: true
+              title: String(localized: "Remove “\(entry.subject)” for good? Its changes cannot be brought back."), label: String(localized: "Drop stash"), destructive: true
             ) {
-              await change(.dropStash(id: entry.id), done: "The stash was removed.")
+              await change(.dropStash(id: entry.id), done: String(localized: "The stash was removed."))
             }
           }
         }
@@ -161,7 +161,7 @@ private struct StashPatchView: View {
   @State private var screen = Screen<StashPatch>()
 
   var body: some View {
-    ScreenList(screen: screen, title: "Stash", reload: { await screen.read(.stash(id: id), of: project, through: session) }) { stash in
+    ScreenList(screen: screen, title: String(localized: "Stash"), reload: { await screen.read(.stash(id: id), of: project, through: session) }) { stash in
       Text(stash.patch).font(.caption.monospaced()).textSelection(.enabled)
     }
   }
@@ -178,15 +178,15 @@ private struct TagsView: View {
   @State private var message = ""
 
   var body: some View {
-    ScreenList(screen: screen, title: "Tags", reload: reload) { list in
+    ScreenList(screen: screen, title: String(localized: "Tags"), reload: reload) { list in
       if !list.head.isEmpty {
         Section("New tag at \(short(list.head))") {
           TextField("Name", text: $name).autocorrectionDisabled().textInputAutocapitalization(.never)
           TextField("Message (optional)", text: $message, axis: .vertical)
           Button("Create tag") {
             let (name, message) = (name, message)
-            screen.pending = Pending(title: "Create the tag \(name) at \(short(list.head))? It is not pushed.", label: "Create tag") {
-              await change(.createTag(name: name, commit: list.head, message: message), done: "Tag \(name) was created.")
+            screen.pending = Pending(title: String(localized: "Create the tag \(name) at \(short(list.head))? It is not pushed."), label: String(localized: "Create tag")) {
+              await change(.createTag(name: name, commit: list.head, message: message), done: String(localized: "Tag \(name) was created."))
             }
           }
           .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
@@ -202,10 +202,10 @@ private struct TagsView: View {
           .swipeActions {
             Button("Delete", role: .destructive) {
               screen.pending = Pending(
-                title: "Delete the local tag \(tag.name) at \(short(tag.target))? A pushed tag stays on the remote.", label: "Delete tag",
+                title: String(localized: "Delete the local tag \(tag.name) at \(short(tag.target))? A pushed tag stays on the remote."), label: String(localized: "Delete tag"),
                 destructive: true
               ) {
-                await change(.deleteTag(name: tag.name, object: tag.id), done: "Tag \(tag.name) was deleted.")
+                await change(.deleteTag(name: tag.name, object: tag.id), done: String(localized: "Tag \(tag.name) was deleted."))
               }
             }
             // The swipe only asks; the row stays until the computer has removed the tag.
@@ -263,7 +263,7 @@ private struct PatchesView: View {
           Button("Choose a patch file…") { picking = true }
           if let incoming {
             ForEach(incoming.check.files) { file in
-              Text("\(file.path)  +\(file.added) −\(file.removed)\(file.binary ? " (binary)" : "")").font(.caption.monospaced())
+              Text("\(file.path)  +\(file.added) −\(file.removed)\(file.binary ? String(localized: " (binary)") : "")").font(.caption.monospaced())
             }
             if let why = incoming.check.problem {
               Text("It does not apply: \(why)").foregroundStyle(.orange)
@@ -319,7 +319,7 @@ private struct PatchesView: View {
       let scoped = file.startAccessingSecurityScopedResource()
       defer { if scoped { file.stopAccessingSecurityScopedResource() } }
       let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
-      guard size <= PatchCheck.limit else { throw RemoteError.refused("This patch is larger than 8 MB.") }
+      guard size <= PatchCheck.limit else { throw RemoteError.refused(String(localized: "This patch is larger than 8 MB.")) }
       let upload = try await session.uploadPatch(named: file.lastPathComponent, try Data(contentsOf: file))
       let check = try await session.maintenance(.previewPatch(upload: upload), of: project, as: PatchCheck.self)
       incoming = (upload, check)
@@ -353,7 +353,7 @@ private struct ReflogView: View {
   @State private var screen = Screen<Reflog>()
 
   var body: some View {
-    ScreenList(screen: screen, title: "Recover", reload: { await screen.read(.reflog, of: project, through: session) }) { log in
+    ScreenList(screen: screen, title: String(localized: "Recover"), reload: { await screen.read(.reflog, of: project, through: session) }) { log in
       if log.entries.isEmpty { Text("No history of HEAD").foregroundStyle(.secondary) }
       // The same commit can appear more than once, so the place in the log tells the rows apart.
       ForEach(Array(log.entries.enumerated()), id: \.offset) { _, entry in
@@ -362,7 +362,7 @@ private struct ReflogView: View {
         } label: {
           VStack(alignment: .leading) {
             Text(entry.message).lineLimit(2)
-            Text("\(short(entry.id)) · \(day(entry.time))\(entry.lost > 0 ? " · \(entry.lost) lost" : "")")
+            Text("\(short(entry.id)) · \(day(entry.time))\(entry.lost > 0 ? String(localized: " · \(entry.lost) lost") : "")")
               .font(.caption).foregroundStyle(entry.lost > 0 ? Color.orange : .secondary)
           }
         }
@@ -396,7 +396,7 @@ private struct RecoveryView: View {
         TextField("Branch name", text: $name).autocorrectionDisabled().textInputAutocapitalization(.never)
         Button("Create branch") {
           let name = name
-          screen.pending = Pending(title: "Create \(name) at \(short(commit))? Your files and current branch stay.", label: "Create branch") {
+          screen.pending = Pending(title: String(localized: "Create \(name) at \(short(commit))? Your files and current branch stay."), label: String(localized: "Create branch")) {
             await screen.change(then: reload) {
               let request = MaintenanceRequest.recover(commit: commit, name: name, head: preview.head)
               let message = try await session.maintenance(request, of: project, as: MaintenanceMessage.self).message
@@ -426,7 +426,7 @@ private struct BisectView: View {
   @State private var good = ""
 
   var body: some View {
-    ScreenList(screen: screen, title: "Bisect", reload: reload) { bisect in
+    ScreenList(screen: screen, title: String(localized: "Bisect"), reload: reload) { bisect in
       if bisect.running {
         Section(bisect.found ? "Found" : "Testing") {
           if let current = bisect.current { Text(current).font(.body.monospaced()) }
@@ -434,12 +434,12 @@ private struct BisectView: View {
         }
         Section {
           if !bisect.found {
-            verdict("Good: it works here", .good, bisect)
-            verdict("Bad: it has the problem", .bad, bisect)
-            verdict("Skip: cannot be tested", .skip, bisect)
+            verdict(String(localized: "Good: it works here"), .good, bisect)
+            verdict(String(localized: "Bad: it has the problem"), .bad, bisect)
+            verdict(String(localized: "Skip: cannot be tested"), .skip, bisect)
           }
           Button("End bisect", role: .destructive) {
-            screen.pending = Pending(title: "End the bisect? Its verdicts are discarded.", label: "End bisect", destructive: true) {
+            screen.pending = Pending(title: String(localized: "End the bisect? Its verdicts are discarded."), label: String(localized: "End bisect"), destructive: true) {
               await change(.bisectReset(state: bisect.state))
             }
           }
@@ -450,7 +450,7 @@ private struct BisectView: View {
           TextField("Older commit without it", text: $good).autocorrectionDisabled().textInputAutocapitalization(.never)
           Button("Start") {
             let (bad, good) = (bad, good)
-            screen.pending = Pending(title: "Start a bisect? Your computer's folder switches to other commits.", label: "Start bisect") {
+            screen.pending = Pending(title: String(localized: "Start a bisect? Your computer's folder switches to other commits."), label: String(localized: "Start bisect")) {
               await change(.bisectStart(bad: bad, good: good, state: bisect.state))
             }
           }
@@ -463,7 +463,7 @@ private struct BisectView: View {
   private func verdict(_ label: String, _ verdict: MaintenanceRequest.Verdict, _ bisect: BisectStatus) -> some View {
     Button(label) {
       screen.pending = Pending(
-        title: "Record \(verdict.rawValue) for \(bisect.current ?? "this commit")? Another commit is checked out next.", label: "Record"
+        title: String(localized: "Record \(verdictWord(verdict)) for \(bisect.current ?? String(localized: "this commit"))? Another commit is checked out next."), label: String(localized: "Record")
       ) {
         await change(.bisectMark(verdict, state: bisect.state))
       }
@@ -492,7 +492,7 @@ private struct StatusView: View {
   @State private var screen = Screen<MaintenanceStatus>()
 
   var body: some View {
-    ScreenList(screen: screen, title: "Status", reload: reload) { status in
+    ScreenList(screen: screen, title: String(localized: "Status"), reload: reload) { status in
       Section("Submodules") {
         ForEach(status.submodules) { module in
           VStack(alignment: .leading) {
@@ -500,8 +500,8 @@ private struct StatusView: View {
             Text("\(module.state.capitalized) · \(module.url)").font(.caption).foregroundStyle(.secondary).lineLimit(2)
           }
         }
-        action("Update submodules", unavailable: status.submodulesUnavailable) {
-          screen.pending = Pending(title: "Check out each submodule at its recorded commit on your computer?", label: "Update") {
+        action(String(localized: "Update submodules"), unavailable: status.submodulesUnavailable) {
+          screen.pending = Pending(title: String(localized: "Check out each submodule at its recorded commit on your computer?"), label: String(localized: "Update")) {
             await run { .updateSubmodules(task: $0, state: status.state) }
           }
         }
@@ -510,8 +510,8 @@ private struct StatusView: View {
         if !status.lfs.patterns.isEmpty { Text(status.lfs.patterns.joined(separator: ", ")).font(.caption.monospaced()) }
         if !status.lfs.files.isEmpty { Text("\(status.lfs.files.count) files, \(status.lfs.missing) not downloaded") }
         ForEach(status.lfs.files.filter { !$0.downloaded }) { Text($0.path).font(.caption.monospaced()) }
-        action("Download LFS files", unavailable: status.lfsUnavailable) {
-          screen.pending = Pending(title: "Download the LFS files into the folder on your computer?", label: "Download") {
+        action(String(localized: "Download LFS files"), unavailable: status.lfsUnavailable) {
+          screen.pending = Pending(title: String(localized: "Download the LFS files into the folder on your computer?"), label: String(localized: "Download")) {
             await run { .lfsPull(task: $0, state: status.state) }
           }
         }
@@ -524,7 +524,7 @@ private struct StatusView: View {
         if !status.trusted { Text("This project is not trusted, so its hooks do not run.").foregroundStyle(.secondary) }
         if status.hooks.isEmpty { Text("No hooks").foregroundStyle(.secondary) }
         ForEach(status.hooks) { hook in
-          LabeledContent(hook.name, value: hook.runs ? "Runs" : hook.executable ? "Does not run" : "Off")
+          LabeledContent(hook.name, value: hook.runs ? String(localized: "Runs") : hook.executable ? String(localized: "Does not run") : String(localized: "Off"))
         }
       }
       Section("Only on your computer") {
@@ -549,7 +549,7 @@ private struct StatusView: View {
     await screen.change(then: reload) {
       let outcome = try await session.maintenanceTask(of: project, request)
       guard outcome.ok == true else {
-        throw RemoteError.refused(outcome.message ?? "The computer no longer knows this task. Look at the repository before trying again.")
+        throw RemoteError.refused(outcome.message ?? String(localized: "The computer no longer knows this task. Look at the repository before trying again."))
       }
       changed()
       return outcome.message
@@ -564,11 +564,20 @@ private struct HealthView: View {
   @State private var screen = Screen<RepositoryHealth>()
 
   var body: some View {
-    ScreenList(screen: screen, title: "Health", reload: { await screen.read(.health, of: project, through: session) }) { health in
+    ScreenList(screen: screen, title: String(localized: "Health"), reload: { await screen.read(.health, of: project, through: session) }) { health in
       ForEach(health.findings, id: \.self) { finding in
         Label(finding.text, systemImage: finding.healthy ? "checkmark.circle" : "exclamationmark.triangle")
           .foregroundStyle(finding.healthy ? Color.primary : .orange)
       }
     }
+  }
+}
+
+/// The word for a bisect verdict inside a question.
+private func verdictWord(_ verdict: MaintenanceRequest.Verdict) -> String {
+  switch verdict {
+  case .good: String(localized: "good")
+  case .bad: String(localized: "bad")
+  case .skip: String(localized: "skip")
   }
 }

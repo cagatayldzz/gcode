@@ -151,6 +151,10 @@ pub struct GeneralSettings {
   pub merge_after_turn: bool,
   pub comment_on_issues: bool,
   pub verify_issues: bool,
+  /// The most tokens a message, a conversation and a workflow may reach before the computer asks; 0 is no limit.
+  pub cap_turn: u64,
+  pub cap_thread: u64,
+  pub cap_workflow: u64,
 }
 
 /// The language server of one family. The path of its program stays on the computer.
@@ -174,6 +178,8 @@ pub struct SettingsSummary {
   pub assistant: AssistantSettings,
   pub general: GeneralSettings,
   pub languages: Vec<LanguageStatus>,
+  /// Whether the user lets phones change settings.
+  pub editable: bool,
 }
 
 /// An answer as it is sent.

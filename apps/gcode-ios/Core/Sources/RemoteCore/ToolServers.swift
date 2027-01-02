@@ -115,9 +115,9 @@ public struct ToolServerEntry: Decodable, Equatable, Sendable, Identifiable {
   /// What the phone says about whether it would start.
   public var healthNote: String {
     switch health {
-    case "found": "Program installed"
-    case "missing": "Program not installed"
-    default: "Not checked"
+    case "found": String(localized: "Program installed")
+    case "missing": String(localized: "Program not installed")
+    default: String(localized: "Not checked")
     }
   }
 

@@ -57,6 +57,7 @@ fn route(service: &Service, method: &str, target: &str) -> (u16, String) {
     ] }),
     ("GET", "actions/jobs/41/logs") => return (200, (1..=5000).map(|line| format!("line {line:05} of the log\n")).collect()),
     ("POST", "actions/jobs/41/rerun") => json!({}),
+    ("PUT", "pulls/7/merge") => json!({ "merged": true }),
     _ => return (404, "{}".into()),
   };
   (200, answer.to_string())
@@ -178,6 +179,15 @@ fn a_failed_job_is_rerun_for_the_attempt_that_was_confirmed() {
   assert!(ask(&connection, json!({ "method": "rerun_run", "run": 9, "attempt": 1, "job": 99 })).is_err());
   ask(&connection, rerun).unwrap();
   assert_eq!(posts(&service), ["POST /api/v3/repos/octo/app/actions/jobs/41/rerun"]);
+}
+
+/// A merge is asked of the service once, under the number that was named.
+#[test]
+fn a_merge_names_the_pull_request() {
+  let (connection, service) = serve();
+  ask(&connection, json!({ "method": "merge_pull", "number": 7, "head": "aaaaaaa1" })).unwrap();
+  let requests = service.lock().unwrap().requests.clone();
+  assert_eq!(requests.iter().filter(|request| *request == "PUT /api/v3/repos/octo/app/pulls/7/merge").count(), 1);
 }
 
 /// A long log comes in pages of whole lines from its end, which join without a gap.

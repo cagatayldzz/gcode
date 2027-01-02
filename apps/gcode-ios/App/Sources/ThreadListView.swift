@@ -15,13 +15,13 @@ struct ThreadListView: View {
 
   var body: some View {
     @Bindable var model = model
-    Split(selection: $model.navigation.thread, empty: "Pick a conversation") {
+    Split(selection: $model.navigation.thread, empty: String(localized: "Pick a conversation")) {
       List(selection: $model.navigation.thread) {
         if let problem = session.problem {
           Label(problem, systemImage: session.unpaired ? "lock.slash" : "wifi.exclamationmark").foregroundStyle(.orange)
         }
         if !session.supports(.start) {
-          UnsupportedNote("start conversations")
+          UnsupportedNote(String(localized: "start conversations"))
         }
         ForEach(groups, id: \.title) { group in
           Section(group.title) {
@@ -33,7 +33,7 @@ struct ThreadListView: View {
         }
         FoundSection(found: found, listed: groups.flatMap(\.threads))
         if session.supports(.threads) && session.older.next(after: session.overview) != nil {
-          LoadButton("Load older conversations") { await session.loadOlderThreads() }
+          LoadButton(String(localized: "Load older conversations")) { await session.loadOlderThreads() }
         } else if session.older.isFull {
           Text("Still older conversations are on your computer.").font(.footnote).foregroundStyle(.secondary)
         }
@@ -64,19 +64,17 @@ struct ThreadListView: View {
         ToolbarItem(placement: .topBarLeading) {
           Button("Settings", systemImage: "gearshape") { settings = true }
         }
-        if session.supports(.findThreads) {
-          ToolbarItem(placement: .topBarLeading) {
-            Button("Archived", systemImage: "archivebox") { archive = true }
-          }
-        }
-        if session.supports(.tasks) {
-          ToolbarItem(placement: .topBarTrailing) {
-            Button("Parallel work", systemImage: "person.2") { tasks = true }
-          }
-        }
-        if session.supports(.projects) {
-          ToolbarItem(placement: .topBarTrailing) {
-            Button("Projects", systemImage: "folder") { projects = true }
+        ToolbarItem(placement: .topBarTrailing) {
+          Menu("Lists", systemImage: "ellipsis.circle") {
+            if session.supports(.findThreads) {
+              Button("Archived", systemImage: "archivebox") { archive = true }
+            }
+            if session.supports(.tasks) {
+              Button("Parallel work", systemImage: "person.2") { tasks = true }
+            }
+            if session.supports(.projects) {
+              Button("Projects", systemImage: "folder") { projects = true }
+            }
           }
         }
         if session.supports(.start) {
@@ -104,12 +102,12 @@ struct ThreadListView: View {
     let pinned = all.filter { $0.pinned && !$0.status.needsUser }
     let rest = all.filter { !$0.pinned || $0.status.needsUser }
     return [
-      ("Waiting for you", rest.filter { $0.status == .approval }),
-      ("Review", rest.filter { $0.status == .changed || $0.status == .pullRequest }),
-      ("Pinned", pinned),
-      ("Working", rest.filter { $0.status == .working }),
-      ("Open", rest.filter { $0.status == .open || $0.status == .draft }),
-      ("Done", rest.filter { $0.status == .done }),
+      (String(localized: "Waiting for you"), rest.filter { $0.status == .approval }),
+      (String(localized: "Review"), rest.filter { $0.status == .changed || $0.status == .pullRequest }),
+      (String(localized: "Pinned"), pinned),
+      (String(localized: "Working"), rest.filter { $0.status == .working }),
+      (String(localized: "Open"), rest.filter { $0.status == .open || $0.status == .draft }),
+      (String(localized: "Done"), rest.filter { $0.status == .done }),
     ].filter { !$0.threads.isEmpty }
   }
 }
@@ -123,7 +121,7 @@ struct ThreadRow: View {
     HStack(spacing: 12) {
       StatusIcon(status: thread.status)
       VStack(alignment: .leading, spacing: 2) {
-        Text(thread.title.isEmpty ? "New conversation" : thread.title)
+        Text(thread.title.isEmpty ? String(localized: "New conversation") : thread.title)
           .fontWeight(thread.unseen ? .semibold : .regular)
           .lineLimit(2)
         HStack(spacing: 4) {
@@ -154,11 +152,11 @@ struct StatusIcon: View {
   var body: some View {
     switch status {
     case .working: ProgressView().accessibilityLabel("Working")
-    case .approval: icon("exclamationmark.circle.fill", .orange, "Waits for your answer")
-    case .changed: icon("plusminus.circle.fill", .orange, "Changes need approval")
-    case .pullRequest: icon("arrow.triangle.pull", .purple, "Pull request")
-    case .done: icon("checkmark.circle.fill", .green, "Done")
-    case .draft, .open: icon("bubble.left", .secondary, "Open")
+    case .approval: icon("exclamationmark.circle.fill", .orange, String(localized: "Waits for your answer"))
+    case .changed: icon("plusminus.circle.fill", .orange, String(localized: "Changes need approval"))
+    case .pullRequest: icon("arrow.triangle.pull", .purple, String(localized: "Pull request"))
+    case .done: icon("checkmark.circle.fill", .green, String(localized: "Done"))
+    case .draft, .open: icon("bubble.left", .secondary, String(localized: "Open"))
     }
   }
 

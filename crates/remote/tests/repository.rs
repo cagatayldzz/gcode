@@ -247,3 +247,41 @@ fn answers_in_the_shape_the_phone_reads() {
   same("operation", done(&root, combine(&root, "merge")));
   same("conflict", done(&root, json!({ "action": "conflict", "path": "a.txt" })));
 }
+
+/// The branch and commit a phone shows, which every change of history names.
+fn shown(root: &Path, action: &str, commit: &str) -> Value {
+  json!({ "action": action, "commit": commit, "current": "main", "head": git(root, &["rev-parse", "HEAD"]) })
+}
+
+/// A phone reverts, copies and takes back commits, and renames and deletes a branch.
+#[test]
+fn changes_history_and_branches() {
+  let (_folder, root) = conflicting();
+  commit(&root, "b.txt", "b\n", "add b");
+  let added = git(&root, &["rev-parse", "HEAD"]);
+
+  done(&root, shown(&root, "revert", &added));
+  assert!(!root.join("b.txt").exists());
+  let reverted = git(&root, &["rev-parse", "HEAD"]);
+  done(&root, json!({ "action": "undo_commit", "commit": reverted }));
+  assert_eq!(git(&root, &["rev-parse", "HEAD"]), added);
+  git(&root, &["reset", "-q", "--hard"]);
+
+  let mut reset = shown(&root, "reset", &added);
+  reset["mode"] = json!("soft");
+  done(&root, reset);
+
+  done(&root, json!({ "action": "rename_branch", "name": "topic", "to": "other" }));
+  done(&root, json!({ "action": "delete_branch", "name": "other" }));
+  assert_eq!(git(&root, &["branch", "--format=%(refname:short)"]), "main");
+}
+
+/// A screen that is out of date changes nothing.
+#[test]
+fn refuses_history_changes_from_an_old_screen() {
+  let (_folder, root) = conflicting();
+  let head = git(&root, &["rev-parse", "HEAD"]);
+  let old = json!({ "action": "revert", "commit": head, "current": "main", "head": git(&root, &["rev-parse", "topic"]) });
+  assert!(ask(&root, old).is_err());
+  assert_eq!(git(&root, &["rev-parse", "HEAD"]), head);
+}

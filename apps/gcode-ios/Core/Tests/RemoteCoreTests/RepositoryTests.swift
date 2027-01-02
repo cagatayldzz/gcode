@@ -31,6 +31,12 @@ private func read<Value: Decodable & Sendable>(_ name: String, as type: Value.Ty
     .rebase(project: project, compared: compared), .operation(project: project), .conflict(project: project, path: "a.txt"),
     .resolve(project: project, path: "a.txt", token: "t", revision: "r", choice: .text("a\n")),
     .step(project: project, token: "t", step: .abort),
+    .revert(project: project, commit: "abc", current: "main", head: "def"),
+    .cherryPick(project: project, commit: "abc", branch: "topic", current: "main", head: "def"),
+    .reset(project: project, commit: "abc", mode: .hard, current: "main", head: "def"),
+    .undoCommit(project: project, commit: "abc"), .deleteBranch(project: project, name: "topic"),
+    .renameBranch(project: project, name: "topic", to: "other"),
+    .amend(project: project, commit: "abc", summary: "Fix", description: ""),
   ]
   let all = try #require(try shared("wire.json")["requests"] as? [[String: Any]])
   let expected = all.filter { $0["method"] as? String == "repository" }

@@ -6,6 +6,7 @@ struct SettingsView: View {
   @Environment(AppModel.self) private var model
   @Environment(Session.self) private var session
   @Environment(\.dismiss) private var dismiss
+  @Environment(\.openURL) private var openURL
   @State private var confirming = false
   /// Whether iOS shows the app's notifications, and whether switching them on was just refused.
   @State private var allowed = true
@@ -16,7 +17,7 @@ struct SettingsView: View {
 
   /// The state of the connection in a few words. A refused pairing is told apart from a computer that does not answer.
   private var status: String {
-    guard let observation = session.observation, observation.state != .reachable else { return "Connected" }
+    guard let observation = session.observation, observation.state != .reachable else { return String(localized: "Connected") }
     return observation.state.title
   }
 
@@ -42,11 +43,34 @@ struct SettingsView: View {
             }
           }
         }
+        if session.supports(.runningCommands) || session.supports(.notices) || session.supports(.feedback) {
+          Section("Activity on your computer") {
+            if session.supports(.runningCommands) { NavigationLink("Running commands") { RunningCommandsView() } }
+            if session.supports(.notices) { NavigationLink("Notification history") { NoticesView() } }
+            if session.supports(.feedback) { Button("Send feedback…") { Task { await feedback() } } }
+          }
+        }
+        if session.supports(.trustList) {
+          Section("Manage your computer") {
+            NavigationLink("Search commands") { CommandPalette() }
+            if session.supports(.hostingAccounts) { NavigationLink("Git accounts") { HostingAccountsView() } }
+            if session.supports(.agentAccounts) { NavigationLink("Assistant accounts") { AgentAccountsView() } }
+            if session.supports(.deviceSetup) { NavigationLink("Set up devices") { DeviceSetupView() } }
+            if session.supports(.computerTerminal) { NavigationLink("Computer terminal") { ComputerTerminalView() } }
+            if session.supports(.spotify) { NavigationLink("Spotify") { SpotifyView() } }
+            if session.supports(.profiles) { NavigationLink("Profiles") { ProfilesView() } }
+            NavigationLink("Trusted projects") { TrustListView() }
+            if session.supports(.secrets) { NavigationLink("Secrets") { SecretsView() } }
+            if session.supports(.skills) { NavigationLink("Skills") { SkillsView() } }
+            if session.supports(.storage) { NavigationLink("Storage") { StorageView() } }
+            if session.supports(.workspaceExport) { NavigationLink("Workspace file") { WorkspaceFileView() } }
+          }
+        }
         Section("Computer") {
           LabeledContent("Name", value: model.catalog.current?.title ?? "")
           NavigationLink("Computers") { ComputersView() }
           NavigationLink("Connection diagnostics") { ConnectionDiagnosticsView(computer: session.pairing.pin) }
-          ForEach(session.pairing.hosts, id: \.self) { Text($0) }
+          ForEach(session.pairing.hosts, id: \.self) { LabeledContent("Address", value: $0) }
           LabeledContent("Port", value: String(session.pairing.port))
         }
         Section {
@@ -82,6 +106,12 @@ struct SettingsView: View {
     }
   }
 
+  /// Opens the computer's feedback address here, where the user reads it before sending anything.
+  private func feedback() async {
+    struct Address: Decodable, Sendable { let url: URL }
+    if let answer = try? await session.read(.tool(.feedback), as: Address.self) { openURL(answer.value.url) }
+  }
+
   private var notifications: some View {
     Section {
       Toggle("Notifications", isOn: Binding(get: { model.notifies }, set: { toggle($0) }))
@@ -91,8 +121,7 @@ struct SettingsView: View {
       }
     } footer: {
       Text(
-        "Tells you about waiting requests and finished work. The phone asks your computer itself when iOS lets it, so a notification "
-          + "can be late or not come, and none comes while the app is swiped away. No server is involved and no conversation text is shown.")
+        String(localized: "Tells you about waiting requests and finished work. The phone asks your computer itself when iOS lets it, so a notification can be late or not come, and none comes while the app is swiped away. No server is involved and no conversation text is shown."))
     }
   }
 

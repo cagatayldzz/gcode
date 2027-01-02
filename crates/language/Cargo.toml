@@ -16,6 +16,7 @@ workspace = true
 doctest = false
 
 [dependencies]
+ws-process.workspace = true
 futures.workspace = true
 lsp-types = "0.97.0"
 serde_json.workspace = true

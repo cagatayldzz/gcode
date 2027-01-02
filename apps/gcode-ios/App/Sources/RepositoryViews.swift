@@ -15,7 +15,7 @@ struct RepositoryButton: ViewModifier {
     content
       .toolbar {
         if let project, session.supports(.repository) {
-          ToolbarItem(placement: .topBarTrailing) {
+          ToolbarItem(placement: .secondaryAction) {
             Button("History and branches", systemImage: "clock.arrow.circlepath") { shown = Shown(id: project) }
           }
         }
@@ -194,7 +194,7 @@ private struct HistoryList: View {
   }
 }
 
-private func commitDate(_ time: Int) -> String {
+func commitDate(_ time: Int) -> String {
   Date(timeIntervalSince1970: TimeInterval(time)).formatted(date: .abbreviated, time: .omitted)
 }
 
@@ -227,6 +227,32 @@ private struct LaneDrawing: View {
   }
 }
 
+/// A change of history that waits to be agreed to.
+private struct HistoryChange {
+  let title: String
+  let button: String
+  let request: RepositoryRequest
+  var destructive = false
+}
+
+extension RepositoryRequest.ResetMode {
+  fileprivate var title: String {
+    switch self {
+    case .soft: String(localized: "Soft: keep changes staged")
+    case .mixed: String(localized: "Mixed: keep changes in files")
+    case .hard: String(localized: "Hard: discard everything")
+    }
+  }
+
+  fileprivate func warning(_ branch: String) -> String {
+    switch self {
+    case .soft: String(localized: "Move \(branch) here and keep the later changes staged?")
+    case .mixed: String(localized: "Move \(branch) here and keep the later changes in the files?")
+    case .hard: String(localized: "Move \(branch) here and discard later commits and every uncommitted change? This cannot be undone for uncommitted work.")
+    }
+  }
+}
+
 /// One commit: its message and the files it changed.
 private struct CommitView: View {
   let project: String
@@ -237,10 +263,18 @@ private struct CommitView: View {
   @State private var commit: CommitDescription?
   @State private var bookmarked = false
   @State private var problem: String?
+  /// The branches, which say what a change of history starts from.
+  @State private var list: BranchList?
+  @State private var proposed: HistoryChange?
+  @State private var amending = false
+  @State private var summary = ""
+  @State private var message = ""
+  @State private var notice: String?
 
   var body: some View {
     List {
       if let problem { Text(problem).foregroundStyle(.orange) }
+      if let notice { Text(notice).foregroundStyle(.secondary) }
       if let commit {
         Section {
           Text(commit.summary).font(.headline)
@@ -267,8 +301,77 @@ private struct CommitView: View {
         Task { await bookmark() }
       }
       .disabled(commit == nil)
+      if session.supports(.historyEdit), let commit, let current = list?.current, let head = list?.head {
+        historyMenu(commit, current: current, head: head)
+      }
     }
-    .task { await read() }
+    .confirmationDialog(
+      proposed?.title ?? "", isPresented: Binding(get: { proposed != nil }, set: { if !$0 { proposed = nil } }),
+      titleVisibility: .visible, presenting: proposed
+    ) { change in
+      Button(change.button, role: change.destructive ? .destructive : nil) { Task { await run(change) } }
+    }
+    .alert("Edit the last commit's message", isPresented: $amending) {
+      TextField("Summary", text: $summary)
+      TextField("Description", text: $message)
+      Button("Save") {
+        let request = RepositoryRequest.amend(project: project, commit: id, summary: summary, description: message)
+        Task { await run(HistoryChange(title: "", button: "", request: request)) }
+      }
+      Button("Cancel", role: .cancel) {}
+    }
+    .task {
+      await read()
+      list = try? await session.repository(.branches(project: project), as: BranchList.self)
+    }
+  }
+
+  private func historyMenu(_ commit: CommitDescription, current: String, head: String) -> some View {
+    Menu("Change history", systemImage: "ellipsis.circle") {
+      Button("Revert this commit", systemImage: "arrow.uturn.backward") {
+        proposed = HistoryChange(
+          title: String(localized: "Add a commit to \(current) that undoes this one?"), button: String(localized: "Revert"),
+          request: .revert(project: project, commit: id, current: current, head: head))
+      }
+      Menu("Cherry-pick to", systemImage: "arrow.right.doc.on.clipboard") {
+        ForEach(list?.branches.filter { $0.remote == nil && $0.name != current } ?? []) { branch in
+          Button(branch.name) {
+            proposed = HistoryChange(
+              title: String(localized: "Switch to \(branch.name) and copy this commit there?"), button: String(localized: "Cherry-pick"),
+              request: .cherryPick(project: project, commit: id, branch: branch.name, current: current, head: head))
+          }
+        }
+      }
+      Menu("Reset \(current) here", systemImage: "arrow.counterclockwise") {
+        ForEach(RepositoryRequest.ResetMode.allCases, id: \.self) { mode in
+          Button(mode.title, role: mode == .hard ? .destructive : nil) {
+            proposed = HistoryChange(
+              title: mode.warning(current), button: String(localized: "Reset"),
+              request: .reset(project: project, commit: id, mode: mode, current: current, head: head), destructive: mode == .hard)
+          }
+        }
+      }
+      if commit.id == head {
+        Button("Edit message…", systemImage: "pencil") {
+          (summary, message) = (commit.summary, commit.body)
+          amending = true
+        }
+        Button("Undo this commit", systemImage: "arrow.uturn.left") {
+          proposed = HistoryChange(
+            title: String(localized: "Take back the last commit and keep its changes?"), button: String(localized: "Undo commit"),
+            request: .undoCommit(project: project, commit: id))
+        }
+      }
+    }
+  }
+
+  private func run(_ change: HistoryChange) async {
+    do {
+      list = try await session.repository(change.request, as: BranchList.self)
+      (notice, problem) = (String(localized: "Done."), nil)
+    } catch {
+      problem = error.localizedDescription
+    }
   }
 
   private func read() async {
@@ -305,6 +408,8 @@ private struct BranchesView: View {
   @State private var comparing: BranchList.Branch?
   @State private var naming = false
   @State private var name = ""
+  @State private var renaming: BranchList.Branch?
+  @State private var deleting: BranchList.Branch?
   @State private var busy = false
 
   var body: some View {
@@ -329,11 +434,31 @@ private struct BranchesView: View {
           if list?.dirty == true { switching = branch } else { Task { await move(to: branch, carry: nil) } }
         }
         Button("Compare with current") { comparing = branch }
+        if branch.remote == nil && session.supports(.historyEdit) {
+          Button("Rename…") {
+            name = branch.name
+            renaming = branch
+          }
+          Button("Delete…", role: .destructive) { deleting = branch }
+        }
+      }
+      .alert("Rename branch", isPresented: present($renaming), presenting: renaming) { branch in
+        TextField("Name", text: $name).autocorrectionDisabled().textInputAutocapitalization(.never)
+        Button("Rename") { Task { await change(.renameBranch(project: project, name: branch.name, to: name)) } }
+        Button("Cancel", role: .cancel) {}
+      }
+      .confirmationDialog(
+        "Delete this branch? Commits only it has are no longer on any branch.", isPresented: present($deleting),
+        titleVisibility: .visible, presenting: deleting
+      ) { branch in
+        Button("Delete \(branch.name)", role: .destructive) {
+          Task { await change(.deleteBranch(project: project, name: branch.name)) }
+        }
       }
       .confirmationDialog(
         "Uncommitted changes", isPresented: present($switching), titleVisibility: .visible, presenting: switching
       ) { branch in
-        Button("Leave them on \(list?.current ?? "this branch")") { Task { await move(to: branch, carry: .leave) } }
+        Button("Leave them on \(list?.current ?? String(localized: "this branch"))") { Task { await move(to: branch, carry: .leave) } }
         Button("Bring them to \(branch.name)") { Task { await move(to: branch, carry: .bring) } }
       }
   }
@@ -380,7 +505,7 @@ private struct BranchesView: View {
 
   private func note(_ branch: BranchList.Branch) -> String? {
     let notes = [
-      branch.remote.map { "Only on \($0)" }, branch.default ? "Default" : nil, branch.gone ? "Removed on the remote" : nil,
+      branch.remote.map { String(localized: "Only on \($0)") }, branch.default ? String(localized: "Default") : nil, branch.gone ? String(localized: "Removed on the remote") : nil,
       branch.time.map(commitDate),
     ].compactMap { $0 }
     return notes.isEmpty ? nil : notes.joined(separator: " · ")
@@ -416,7 +541,7 @@ private struct BranchesView: View {
       changed()
     } catch {
       let reason = error.localizedDescription
-      // A switch can fail partway, for one when the changes brought along conflict: show what is there now.
+      // A change can fail partway, for one when the changes brought along conflict: show what is there now.
       await read()
       problem = reason
     }
@@ -447,7 +572,7 @@ private struct CompareView: View {
         NavigationLink("Resolve the conflicts") { OperationView(project: project, changed: changed) }
       }
       if let comparison {
-        Section("\(comparison.current ?? "Current") and \(branch.name)") {
+        Section("\(comparison.current ?? String(localized: "Current")) and \(branch.name)") {
           Text("\(comparison.ahead) commits only here, \(comparison.behind) only there")
           if comparison.conflicts.isEmpty {
             Label("A merge would not conflict", systemImage: "checkmark")
@@ -458,11 +583,11 @@ private struct CompareView: View {
           }
         }
         Section {
-          Button("Merge into \(comparison.current ?? "current")") { confirming = .merge }.disabled(comparison.behind == 0)
-          Button("Rebase \(comparison.current ?? "current") onto \(branch.name)") { confirming = .rebase }.disabled(comparison.behind == 0)
+          Button("Merge into \(comparison.current ?? String(localized: "current"))") { confirming = .merge }.disabled(comparison.behind == 0)
+          Button("Rebase \(comparison.current ?? String(localized: "current")) onto \(branch.name)") { confirming = .rebase }.disabled(comparison.behind == 0)
         }
-        commits("Only on \(branch.name)", comparison.behindCommits)
-        commits("Only on \(comparison.current ?? "current")", comparison.aheadCommits)
+        commits(String(localized: "Only on \(branch.name)"), comparison.behindCommits)
+        commits(String(localized: "Only on \(comparison.current ?? String(localized: "current"))"), comparison.aheadCommits)
       } else if problem == nil {
         ProgressView()
       }
@@ -513,7 +638,7 @@ private struct CompareView: View {
         action == .merge ? .merge(project: project, compared: side) : .rebase(project: project, compared: side),
         as: RepositoryOperation.self)
       stopped = !state.idle
-      done = state.idle ? (action == .merge ? "Merged" : "Rebased") : nil
+      done = state.idle ? (action == .merge ? String(localized: "Merged") : String(localized: "Rebased")) : nil
       problem = nil
       await read()
       changed()
@@ -573,7 +698,7 @@ private struct OperationView: View {
       isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }), titleVisibility: .visible,
       presenting: confirming
     ) { step in
-      Button(step.rawValue.capitalized, role: step == .continue ? nil : .destructive) { Task { await run(step) } }
+      Button(stepTitle(step), role: step == .continue ? nil : .destructive) { Task { await run(step) } }
     }
   }
 
@@ -612,7 +737,7 @@ private struct ConflictView: View {
   @Environment(\.dismiss) private var dismiss
   @Environment(Session.self) private var session
   @State private var file: ConflictedFile?
-  @State private var names = ("Ours", "Theirs")
+  @State private var names = (String(localized: "Ours"), String(localized: "Theirs"))
   @State private var side = Side.result
   @State private var result = ""
   @State private var editor: CodeEditorView?
@@ -708,5 +833,14 @@ private struct ConflictView: View {
     } catch {
       problem = error.localizedDescription
     }
+  }
+}
+
+/// The button that moves an operation in progress on.
+private func stepTitle(_ step: RepositoryRequest.OperationStep) -> String {
+  switch step {
+  case .continue: String(localized: "Continue")
+  case .skip: String(localized: "Skip")
+  case .abort: String(localized: "Abort")
   }
 }

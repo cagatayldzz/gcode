@@ -13,6 +13,8 @@ final class WorkflowTests: XCTestCase {
     continueAfterFailure = false
     let link = try XCTUnwrap(ProcessInfo.processInfo.environment["FIXTURE_LINK"], "Run scripts/ci/test-mobile-simulator.sh")
     let app = XCUIApplication()
+    // The steps look for the English words, whatever language the simulator is set to.
+    app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
     app.launch()
 
     let field = app.textFields["Pairing link"]
@@ -48,6 +50,23 @@ final class WorkflowTests: XCTestCase {
     XCTAssertTrue(allow.waitForExistence(timeout: patience))
     allow.tap()
     XCTAssertTrue(allow.waitForNonExistence(timeout: patience), "An answered request is gone.")
+    app.navigationBars.buttons.element(boundBy: 0).tap()
+
+    // The project's file opens in Code with what the computer holds.
+    app.tabBars.buttons["Code"].tap()
+    let file = app.staticTexts["notes.txt"].firstMatch
+    XCTAssertTrue(file.waitForExistence(timeout: patience), "The project's files are listed.")
+    file.tap()
+    XCTAssertTrue(text(app, containing: "Second line").waitForExistence(timeout: patience))
+
+    // The uncommitted line is offered for staging.
+    app.tabBars.buttons["Git"].tap()
+    let publish = app.buttons["Commit and publish"].firstMatch
+    XCTAssertTrue(publish.waitForExistence(timeout: patience))
+    publish.tap()
+    XCTAssertTrue(app.staticTexts["Nothing is staged"].waitForExistence(timeout: patience))
+    XCTAssertTrue(text(app, containing: "notes.txt").exists)
+    app.buttons["Done"].tap()
   }
 
   /// A text on screen that holds these words, however the view groups them.

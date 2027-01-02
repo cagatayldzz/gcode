@@ -51,6 +51,14 @@ On Windows a console window opens beside the app.
 The last lines a program prints immediately before it exits may not appear in the terminal. On Linux the terminal library drops what it
 read when the screen is being drawn at the moment the program ends; on Windows the pseudo-console can deliver it after the exit.
 
+## Portable Windows copy
+
+The Windows archive is portable: extract it anywhere you can write, and run it. Settings, conversations and history stay in the
+`data` folder beside the program, so moving the whole folder takes them along. Delete `data` before the first start to keep them
+in `%LOCALAPPDATA%` instead. To update by hand, copy the new files over the old ones, which keeps `data`.
+
+Tokens and secrets in the Windows Credential Manager, and the sign-ins of the assistants' own programs, stay on the computer.
+
 ## Credentials
 
 Tokens and secrets are kept in the macOS Keychain, the Windows Credential Manager, or a Linux Secret Service (GNOME Keyring, KWallet).

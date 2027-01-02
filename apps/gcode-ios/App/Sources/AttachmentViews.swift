@@ -66,7 +66,7 @@ struct AttachButton: View {
   private func add(_ photos: [PhotosPickerItem]) async {
     for (number, photo) in photos.enumerated() {
       guard let data = try? await photo.loadTransferable(type: Data.self) else {
-        session.failure = "A photo could not be read."
+        session.failure = String(localized: "A photo could not be read.")
         continue
       }
       let type = photo.supportedContentTypes.first?.preferredFilenameExtension ?? "jpg"
@@ -233,7 +233,7 @@ private struct ProjectFolder: View {
       }
     }
     .overlay { if listing == nil && problem == nil { ProgressView() } }
-    .navigationTitle(path.isEmpty ? "Files" : path)
+    .navigationTitle(path.isEmpty ? String(localized: "Files") : path)
     .navigationBarTitleDisplayMode(.inline)
     .task {
       do {

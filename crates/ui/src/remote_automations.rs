@@ -153,6 +153,17 @@ pub(crate) fn switch(id: &str, enabled: bool, cx: &mut App) -> Result<Value, Str
   Ok(json!({}))
 }
 
+/// Removes one for good, as the Automations page does after asking. One that is already gone is removed as far as the phone is
+/// concerned, so that asking again after a lost answer is no error.
+pub(crate) fn delete(id: &str, cx: &mut App) -> Result<Value, String> {
+  refuse_when_off(cx)?;
+  let Ok((profile, _)) = find(id, cx) else { return Ok(json!({})) };
+  let store = store(&profile, cx);
+  // The deletion is noted with its time, so that another copy of the app does not bring the automation back.
+  update_agents(&store, cx, |agents| agents.delete_automation(id, since_epoch().as_secs()));
+  Ok(json!({}))
+}
+
 /// Starts one run now and names its conversation. What the computer shows is left as it is.
 pub(crate) fn run(id: &str, cx: &mut App) -> Result<Value, String> {
   refuse_when_off(cx)?;
