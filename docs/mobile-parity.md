@@ -10,14 +10,14 @@ row is `no`.
 
 Test names: `core/X` is `apps/gcode-ios/Core/Tests/RemoteCoreTests/XTests.swift` (on macOS, `scripts/ci/test-mobile.sh`),
 `remote/x` is `crates/remote/tests/x.rs`, `ui/x` is `crates/ui/tests/x.rs` (the desktop release runs these on macOS), `push/x` is
-`crates/push/tests/x.rs`, and `simulator` is `apps/gcode-ios/UITests` (`scripts/ci/test-mobile-simulator.sh`).
+`crates/push/tests/x.rs`.
 
 | Workflow | Issues | Methods | iOS | Android | Tests | Not there |
 | --- | --- | --- | --- | --- | --- | --- |
-| pair, connect, versions, old peers | #479 | — | yes | no | core/Handshake, core/Protocol, core/Wire, remote/wire, remote/server, core/EndToEnd, simulator | |
+| pair, connect, versions, old peers | #479 | — | yes | no | core/Handshake, core/Protocol, core/Wire, remote/wire, remote/server, core/EndToEnd | |
 | revocation, host switch, diagnostics | #477 #542 | — | part | no | core/Host, core/Session, core/EndToEnd | other execution locations (#506) |
-| list, read and follow conversations | #454 #475 | `overview` `thread` `watch` | yes | no | core/Following, core/EndToEnd, simulator | |
-| send, stop, answer, reply, full input | #454 | `send` `stop` `answer` `reply` `input` | yes | no | core/Client, core/Approval, core/EndToEnd, simulator | |
+| list, read and follow conversations | #454 #475 | `overview` `thread` `watch` | yes | no | core/Following, core/EndToEnd | |
+| send, stop, answer, reply, full input | #454 | `send` `stop` `answer` `reply` `input` | yes | no | core/Client, core/Approval, core/EndToEnd | |
 | older conversations and entries | #455 | `threads` `entries` `tool_output` | yes | no | core/Paging, remote/pages | |
 | start with assistant, model and mode | #456 | `start` `start_options` | yes | no | core/StartOptions, remote/start, ui/remote/start | |
 | attach files | #457 | `attach` `upload_begin` `upload_chunk` `upload_cancel` `submit` | yes | no | core/Upload, remote/upload, ui/remote/uploads | |
@@ -32,7 +32,7 @@ Test names: `core/X` is `apps/gcode-ios/Core/Tests/RemoteCoreTests/XTests.swift`
 | extensions and notes | #472 | `extensions` `toggle` `notes` `note` `createnote` `editnote` `pinnote` `deletenote` | yes | no | core/Note, ui/remote/notes | |
 | automations | #473 | `automations` `save_automation` `switch_automation` `run_automation` `delete_automation` | yes | no | core/Automation, remote/automations, ui/remote/automations | |
 | usage and settings | #474 #553 | `usage` `settings` `change_setting` | part | no | core/HostSummary, ui/remote/settings | changing the assistant or permission mode; adding accounts |
-| navigation on iPhone and iPad | #475 | — | yes | no | core/Navigation, simulator | |
+| navigation on iPhone and iPad | #475 | — | yes | no | core/Navigation | |
 | notifications, push, Live Activity | #476 #536 | `push_register` `push_revoke` `push_event` | part | no | core/Alert, core/Push, push/host, push/sender | FCM; delivery on a device is unverified |
 | browse, edit, search and change files | #475 | `folder` `file` `buffer` `save` `history` `version` `search` `replace_preview` `replace` `plan_change` `change_file` | yes | no | core/Editing, core/Find, remote/browse, remote/edit, remote/find, remote/manage, ui/remote/edit, core/EndToEnd | |
 | language features | #475 | `language` `apply_edit` | yes | no | core/Language, remote/language, ui/remote/language | |
@@ -60,7 +60,7 @@ Checked by hand, because no automated test can reach them:
 - Camera scanning, the photo library, the microphone and speech recognition.
 - Delivery of push notifications and Live Activities by Apple.
 - Frame rate, energy and memory on a phone.
-- The screens of the workflows that the simulator run does not open. Their logic is tested in `RemoteCore`.
+- The screens of the app. Their logic is tested in `RemoteCore`.
 
 ## Gates
 

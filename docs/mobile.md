@@ -934,19 +934,17 @@ swift test --package-path apps/gcode-ios/Core
 | two saved computers kept apart, probing and backoff, a slow link, a lost connection, a wrong certificate, the exported report | `HostTests.swift` |
 | handshakes of old and new peers | `fixtures/handshake.json`, read by both sides |
 | the phone's workflows end to end: streaming across a lost network, a lost answer, approval, queue races, one hunk committed, a save conflict, revocation, switching computers, idle bytes and silence | `EndToEndTests.swift` against `remote-fixture` |
-| pairing, sending, going to the back, approving, opening a file and seeing the changes to stage on screen | `apps/gcode-ios/UITests` |
 | language requests, a Unicode symbol resolved as on the computer, late problems, edits that are applied or refused | `tests/language.rs`, `LanguageTests.swift`, `fixtures/language.json`; trust in `ws-ui`, `tests/remote_language.rs` |
 
 ```bash
 bash scripts/ci/test-mobile.sh             # the package tests, with the end-to-end ones
-bash scripts/ci/test-mobile-simulator.sh   # the workflow on screen, in a simulator of its own
 ```
 
 `remote-fixture` (`crates/remote/src/bin`) is a scripted computer on the real server, protocol, encoders, file and Git services.
 It asks no assistant: it makes up replies, counts what would have reached a model and takes commands to cut the network, lose an
 answer or revoke the pairing. Which workflow is tested by what is in [mobile-parity.md](./mobile-parity.md).
 
-The **Mobile** workflow runs both on macOS for changes to the app or `ws-remote`. An iOS release runs the same workflow and
+The screens have no automated tests. The **Mobile** workflow runs the package tests on macOS for changes to the app or `ws-remote`. An iOS release runs the same workflow and
 uploads only if it passes. It needs no account, signing team or secret.
 
 ## TestFlight
@@ -974,5 +972,6 @@ upload.
 The iOS app follows the language iOS gives it: English, or Turkish from the String Catalogs in `apps/gcode-ios/App/Resources`.
 A key is the English text as the code writes it. SwiftUI looks up literals by itself; a text that is a `String`, in the app or
 in `RemoteCore`, is written as `String(localized:)`, and reads the app's catalog. Words the computer sends (names, messages,
-errors) and the connection report stay as they come. The simulator test runs in English and fails when a text the compiler
-found has no translation (`scripts/ci/check-mobile-strings.sh`).
+errors) and the connection report stay as they come. No workflow checks that every text has a
+translation; `scripts/ci/check-mobile-strings.sh` does by hand, given the derived data of a build made with
+`SWIFT_EMIT_LOC_STRINGS=YES`.

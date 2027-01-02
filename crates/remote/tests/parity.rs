@@ -34,9 +34,6 @@ fn rows() -> Vec<Row<'static>> {
 
 /// The file a test name of the matrix stands for.
 fn test_file(repository: &Path, name: &str) -> PathBuf {
-  if name == "simulator" {
-    return repository.join("apps/gcode-ios/UITests/WorkflowTests.swift");
-  }
   let (kind, test) = name.split_once('/').unwrap_or_else(|| panic!("`{name}` is not a test name"));
   match kind {
     // The app's folder is named for the product, which is not written here.
