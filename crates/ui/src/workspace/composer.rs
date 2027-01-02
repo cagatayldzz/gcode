@@ -606,7 +606,12 @@ impl Workspace {
     let workspace = cx.entity();
     // A conversation in the folder of project-less threads has no project to name.
     let without_project = composer.project == super::navigator::threads_dir();
-    let projects: Vec<(PathBuf, String)> = self.navigator_projects().into_iter().map(|project| (project.path.clone(), project.name())).collect();
+    // The menu is a short list to jump between favorites. Without any favorite it lists every project, so it is never empty.
+    let mut listed = self.navigator_projects();
+    if listed.iter().any(|project| project.favorite) {
+      listed.retain(|project| project.favorite);
+    }
+    let projects: Vec<(PathBuf, String)> = listed.into_iter().map(|project| (project.path.clone(), project.name())).collect();
     let name = self.projects.projects.iter().find(|project| project.path == composer.project).map(Project::name).unwrap_or_default();
     let trigger = match without_project {
       true => Button::new("composer-project").ghost().small().label(tr("commonChooseAProject")).text_color(muted),
