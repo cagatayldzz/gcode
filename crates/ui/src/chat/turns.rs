@@ -542,16 +542,19 @@ impl Chat {
     let parts = cite::parts(shown).into_iter().enumerate().map(|(index, part)| {
       match part {
         cite::Part::Words(words) => crate::attachment_view::marked_words(format!("chat-words-{at}-{index}"), words, attached, whole, cx),
-        // A quote is a quiet line of its own above the words about it.
+        // A quote is a block of its own above the words about it. The bar on its side tells it from them, and two lines say more
+        // about which passage is meant than one cut short.
         cite::Part::Quote(quote) => div()
-          .px_2p5()
-          .py_1()
-          .rounded_md()
-          .bg(cx.theme().foreground.opacity(0.08))
+          .pl_2p5()
+          .pr_3()
+          .py_1p5()
+          .rounded_sm()
+          .border_l_2()
+          .border_color(cx.theme().primary)
+          .bg(cx.theme().foreground.opacity(0.06))
           .text_size(FONT_SIZE_SM)
           .text_color(muted)
-          .truncate()
-          .child(quote.split_whitespace().collect::<Vec<_>>().join(" "))
+          .child(div().line_clamp(2).text_ellipsis().child(quote.split_whitespace().collect::<Vec<_>>().join(" ")))
           .into_any_element(),
       }
     });
