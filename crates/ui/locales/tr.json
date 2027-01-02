@@ -671,6 +671,7 @@
   "diffTableAtLine": "{}, {}. satır",
   "diffTableExpandUp": "Yukarı Genişlet",
   "diffTableExpandDown": "Aşağı Genişlet",
+  "diffTableMoreHidden": " … {} KB daha",
   "commonPreviousChange": "Önceki değişiklik",
   "commonNextChange": "Sonraki değişiklik",
   "commonDiffOptions": "Fark seçenekleri",

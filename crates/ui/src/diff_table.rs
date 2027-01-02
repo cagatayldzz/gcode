@@ -103,7 +103,8 @@ fn color(theme: &Arc<HighlightTheme>, patch: &Patch, language: &str) -> LineStyl
           LineKind::Added => !removed_side,
         };
         if let (Some(start), true) = (start, counts) {
-          styles[ix] = runs_within(&colors, *start..*start + line.text.len());
+          // Only the part of the line that is drawn is colored: a run past it would not fit the drawn text.
+          styles[ix] = runs_within(&colors, *start..*start + diff_model::shown_len(&line.text));
         }
       }
     }
@@ -119,6 +120,20 @@ fn runs_within(styles: &[(Range<usize>, HighlightStyle)], line: Range<usize>) ->
     .take_while(|(range, _)| range.start < line.end)
     .map(|(range, style)| (range.start.max(line.start) - line.start..range.end.min(line.end) - line.start, *style))
     .collect()
+}
+
+/// The text drawn for a line: the line itself, or for a very long one its start and how much more there is. Only the drawing is
+/// cut; selection and Copy work on the whole line.
+fn shown_text(text: &str) -> SharedString {
+  let shown = diff_model::shown_len(text);
+  if text.is_empty() {
+    " ".into()
+  } else if shown == text.len() {
+    text.to_string().into()
+  } else {
+    let hidden = (text.len() - shown).div_ceil(1024);
+    format!("{}{}", &text[..shown], trf("diffTableMoreHidden", &[&hidden])).into()
+  }
 }
 
 /// The syntax runs of a line with background `overlays` laid over them (a later one wins where they cross): every run is cut where an
@@ -212,7 +227,8 @@ impl DiffTable {
     let expansion = Expansion::new();
     let layout = diff_model::layout(&patch, &expansion, false);
     let list = ListState::new(layout.rows.len(), ListAlignment::Top, px(600.)).with_uniform_item_height(code_font_size(&settings, cx) * LINE_HEIGHT);
-    let widest = patch.lines.iter().map(|line| line.text.chars().count()).max().unwrap_or(0);
+    // Measured on what is drawn, so that a line cut short does not leave a table that scrolls far past its end.
+    let widest = patch.lines.iter().map(|line| shown_text(&line.text).chars().count()).max().unwrap_or(0);
     let has_old = patch.lines.iter().any(|line| line.old.is_some());
     let has_new = patch.lines.iter().any(|line| line.new.is_some());
     let groups = patch.change_groups();
@@ -535,19 +551,30 @@ impl DiffTable {
       LineKind::Removed => "−",
       LineKind::Context => "",
     };
-    let text: SharedString = if line.text.is_empty() { " ".into() } else { line.text.clone().into() };
+    let text = shown_text(&line.text);
+    let (shown, length) = (diff_model::shown_len(&line.text), line.text.len());
     let mut overlays: Vec<(Range<usize>, Hsla)> = Vec::new();
     match self.emphasis {
       Emphasis::Words => overlays.extend(self.patch.emphasis[ix].iter().map(|range| (range.clone(), word))),
       Emphasis::Characters => overlays.extend(self.patch.char_emphasis[ix].iter().map(|range| (range.clone(), word))),
-      Emphasis::Lines if !matches!(line.kind, LineKind::Context) => overlays.push((0..line.text.len(), word)),
+      Emphasis::Lines if !matches!(line.kind, LineKind::Context) => overlays.push((0..shown, word)),
       Emphasis::Lines => {}
     }
-    overlays.extend(self.selected_in(ix).map(|range| (range, palette.accent.opacity(0.35))));
-    let highlights = with_overlays(&self.styles[ix], &overlays, line.text.len());
+    // A selection that goes on into the hidden part of a line also covers the note that stands for it.
+    let end_of = |end: usize| if end > shown { text.len() } else { end };
+    overlays.extend(self.selected_in(ix).map(|range| (range.start.min(shown)..end_of(range.end), palette.accent.opacity(0.35))));
+    let highlights = with_overlays(&self.styles[ix], &overlays, if shown < length { text.len() } else { length });
     let styled = StyledText::new(text).with_highlights(highlights);
     let layout = styled.layout().clone();
-    let at = |layout: &TextLayout, position: Point<Pixels>| layout.index_for_position(position).unwrap_or_else(|nearest| nearest);
+    // A place on the note after a line cut short stands for the end of the whole line.
+    let at = move |layout: &TextLayout, position: Point<Pixels>| {
+      let at = layout.index_for_position(position).unwrap_or_else(|nearest| nearest);
+      if at > shown {
+        length
+      } else {
+        at
+      }
+    };
     let table = cx.entity();
     let wrap = self.wrap;
     div()

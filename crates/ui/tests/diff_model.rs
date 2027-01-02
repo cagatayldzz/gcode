@@ -4,7 +4,7 @@
 #[path = "../src/diff_model.rs"]
 mod diff_model;
 
-use diff_model::{changed_runs, expand, layout, Edge, Expansion, LineKind, Patch, Row, Unit};
+use diff_model::{changed_runs, expand, layout, shown_len, Edge, Expansion, LineKind, Patch, Row, Unit, MAX_SHOWN};
 
 /// A patch of a 40-line file with whole-file context in which line 20 was replaced and line 21 was added after it.
 fn whole_file_patch() -> String {
@@ -135,4 +135,14 @@ fn runs_of_changed_lines_are_groups_with_their_places_in_both_files() {
   // An added line sits before old line 2; a removed one was where new line 5 now is.
   assert_eq!((groups[0].old.clone(), groups[0].new.clone()), (2..2, 2..3));
   assert_eq!((groups[1].old.clone(), groups[1].new.clone()), (4..5, 5..5));
+}
+
+/// A very long line is cut for drawing at a character boundary; a short one is drawn whole.
+#[test]
+fn a_very_long_line_is_cut_at_a_character_boundary() {
+  assert_eq!(shown_len("short"), 5);
+  assert_eq!(shown_len(&"a".repeat(MAX_SHOWN * 500)), MAX_SHOWN);
+  // A two-byte character that straddles the limit is left out whole.
+  let text = format!("{}é{}", "a".repeat(MAX_SHOWN - 1), "a".repeat(10));
+  assert_eq!(shown_len(&text), MAX_SHOWN - 1);
 }

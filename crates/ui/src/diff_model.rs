@@ -16,6 +16,18 @@ const MIN_SIMILARITY: f32 = 0.4;
 /// The longest line whose words are compared; a longer one is emphasized as a whole line.
 const MAX_COMPARED: usize = 1000;
 
+/// The most bytes of a line that are drawn. A line is laid out whole in every frame it is drawn, so one of hundreds of thousands of
+/// characters (a file embedded in base64, minified code) would stall scrolling.
+pub(crate) const MAX_SHOWN: usize = 1000;
+
+/// How many bytes of `text` are drawn: all of it, or the start of it up to [`MAX_SHOWN`], never cutting a character in two.
+pub(crate) fn shown_len(text: &str) -> usize {
+  if text.len() <= MAX_SHOWN {
+    return text.len();
+  }
+  (0..=MAX_SHOWN).rev().find(|end| text.is_char_boundary(*end)).unwrap_or(0)
+}
+
 /// Distinguishes original, added, and removed lines for numbering and styling.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum LineKind {

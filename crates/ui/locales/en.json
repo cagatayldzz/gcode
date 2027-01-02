@@ -671,6 +671,7 @@
   "diffTableAtLine": "{} at line {}",
   "diffTableExpandUp": "Expand Up",
   "diffTableExpandDown": "Expand Down",
+  "diffTableMoreHidden": " … {} KB more",
   "commonPreviousChange": "Previous change",
   "commonNextChange": "Next change",
   "commonDiffOptions": "Diff options",
