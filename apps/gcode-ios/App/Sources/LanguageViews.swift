@@ -162,6 +162,7 @@ struct CodeIntelligence: ViewModifier {
           }
         }
       }
+      .themedScreen()
       .navigationTitle(title)
       .navigationBarTitleDisplayMode(.inline)
     }
@@ -272,6 +273,7 @@ private struct ProblemList: View {
         }
       }
     }
+    .themedScreen()
     .navigationTitle("Problems")
     .navigationBarTitleDisplayMode(.inline)
   }
@@ -305,6 +307,7 @@ private struct SymbolSearch: View {
     .searchable(text: $query, prompt: "Symbol in this project")
     .autocorrectionDisabled()
     .textInputAutocapitalization(.never)
+    .themedScreen()
     .navigationTitle("Find symbol")
     .navigationBarTitleDisplayMode(.inline)
   }
@@ -338,6 +341,7 @@ private struct RenameForm: View {
         Spacer()
       }
     }
+    .themedScreen()
     .navigationTitle("Rename")
     .navigationBarTitleDisplayMode(.inline)
   }

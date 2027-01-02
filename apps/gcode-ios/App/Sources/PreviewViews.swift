@@ -52,6 +52,7 @@ struct PreviewView: View {
         ProgressView()
       }
     }
+    .themedScreen()
     .navigationTitle("Preview")
   }
 
@@ -132,6 +133,7 @@ struct PreviewScreen: View {
         Label(failure, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(.orange).padding(.horizontal)
       }
     }
+    .themedScreen()
     .navigationTitle("localhost:\(String(port))")
     .navigationBarTitleDisplayMode(.inline)
     .toolbar { toolbar }
@@ -361,6 +363,7 @@ private struct DiagnosticsView: View {
         .pickerStyle(.segmented)
         .padding(.horizontal)
       }
+      .themedScreen()
       .navigationTitle("Diagnostics")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
@@ -403,6 +406,7 @@ struct AnnotationView: View {
           .textFieldStyle(.roundedBorder)
       }
       .padding()
+      .themedScreen()
       .navigationTitle("Screenshot")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {

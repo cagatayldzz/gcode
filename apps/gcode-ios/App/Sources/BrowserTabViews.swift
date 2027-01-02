@@ -26,6 +26,7 @@ struct BrowserTabsView: View {
           }
         }
       }
+      .themedScreen()
       .navigationTitle("Browser")
     } detail: { tab in
       BrowserTabScreen(tab: tab)
@@ -69,6 +70,7 @@ private struct BrowserTabScreen: View {
       }
     }
     .safeAreaInset(edge: .bottom) { if typing { keyboard } }
+    .themedScreen()
     .navigationTitle("Browser tab")
     .navigationBarTitleDisplayMode(.inline)
     .toolbar { toolbar }

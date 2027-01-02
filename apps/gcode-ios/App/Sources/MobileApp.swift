@@ -29,6 +29,7 @@ struct MobileApp: App {
         }
       }
       .environment(model)
+      .tint(.brand)
       .preferredColorScheme(appearance.scheme)
       // A launch straight into the foreground changes no phase.
       .task { if phase != .background { model.network.start() } }

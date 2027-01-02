@@ -122,6 +122,7 @@ struct SentPictureSheet: View {
           ProgressView()
         }
       }
+      .themedScreen()
       .navigationTitle(Text(verbatim: "#\(file.number)"))
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {

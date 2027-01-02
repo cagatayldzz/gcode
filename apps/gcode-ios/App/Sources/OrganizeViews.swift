@@ -127,6 +127,7 @@ struct ArchiveView: View {
           ContentUnavailableView("Nothing archived", systemImage: "archivebox")
         }
       }
+      .themedScreen()
       .navigationTitle("Archived")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
@@ -348,6 +349,7 @@ private struct MessageSheet: View {
           Button("Keep as draft", systemImage: "square.and.arrow.down") { keep() }
         }
       }
+      .themedScreen()
       .navigationTitle(title)
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
@@ -424,6 +426,7 @@ private struct LineageView: View {
           ProgressView()
         }
       }
+      .themedScreen()
       .navigationTitle("Origin and branches")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {

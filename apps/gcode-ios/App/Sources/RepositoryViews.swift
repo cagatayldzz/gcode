@@ -67,6 +67,7 @@ struct RepositoryView: View {
         case .branches: BranchesView(project: project) { changed() }.id(generation)
         }
       }
+      .themedScreen()
       .navigationTitle("Repository")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
@@ -295,6 +296,7 @@ private struct CommitView: View {
         ProgressView()
       }
     }
+    .themedScreen()
     .navigationTitle(String(id.prefix(7)))
     .toolbar {
       Button(bookmarked ? "Remove bookmark" : "Bookmark", systemImage: bookmarked ? "star.fill" : "star") {
@@ -593,6 +595,7 @@ private struct CompareView: View {
       }
     }
     .disabled(busy)
+    .themedScreen()
     .navigationTitle("Compare")
     .task { await read() }
     .confirmationDialog(
@@ -689,6 +692,7 @@ private struct OperationView: View {
       }
     }
     .disabled(busy)
+    .themedScreen()
     .navigationTitle("Conflicts")
     .refreshable { await read() }
     // Read again on coming back from a file.
@@ -787,6 +791,7 @@ private struct ConflictView: View {
         ProgressView()
       }
     }
+    .themedScreen()
     .navigationTitle(path)
     .navigationBarTitleDisplayMode(.inline)
     .task { await read() }

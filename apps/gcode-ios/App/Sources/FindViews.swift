@@ -109,6 +109,7 @@ private struct FileFinder: View {
       .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "File name")
       .autocorrectionDisabled()
       .textInputAutocapitalization(.never)
+      .themedScreen()
       .navigationTitle("Go to file")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
@@ -172,6 +173,7 @@ private struct ChangeView: View {
           Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
         }
       }
+      .themedScreen()
       .navigationTitle(title)
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
@@ -319,6 +321,7 @@ private struct ProjectSearchView: View {
         }
         results
       }
+      .themedScreen()
       .navigationTitle("Search")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
@@ -477,6 +480,7 @@ private struct ReplaceView: View {
         ProgressView()
       }
     }
+    .themedScreen()
     .navigationTitle("Replacement")
     .toolbar {
       if result == nil && !chosen.isEmpty {

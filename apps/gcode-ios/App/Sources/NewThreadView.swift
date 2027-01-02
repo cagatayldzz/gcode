@@ -59,6 +59,7 @@ struct NewThreadView: View {
           UnsupportedNote(String(localized: "start conversations"))
         }
       }
+      .themedScreen()
       .navigationTitle("New conversation")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {

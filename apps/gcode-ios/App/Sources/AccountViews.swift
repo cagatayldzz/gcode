@@ -45,6 +45,7 @@ struct HostingAccountsView: View {
         }
       }
     }
+    .themedScreen()
     .navigationTitle("Git accounts")
     .sheet(isPresented: $adding) { ConnectAccountForm() }
     .confirmationDialog(
@@ -83,6 +84,7 @@ private struct ConnectAccountForm: View {
       }
       .textInputAutocapitalization(.never)
       .autocorrectionDisabled()
+      .themedScreen()
       .navigationTitle("Connect account")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
@@ -140,6 +142,7 @@ struct AgentAccountsView: View {
         }
       }
     }
+    .themedScreen()
     .navigationTitle("Assistant accounts")
     .navigationDestination(isPresented: $terminal) { ComputerTerminalView() }
     .confirmationDialog(
@@ -193,6 +196,7 @@ struct ComputerTerminalView: View {
       .padding()
       .background(.bar)
     }
+    .themedScreen()
     .navigationTitle("Computer terminal")
     .navigationBarTitleDisplayMode(.inline)
     .failureAlert()
@@ -285,6 +289,7 @@ struct DeviceSetupView: View {
       .textInputAutocapitalization(.never)
       .autocorrectionDisabled()
     }
+    .themedScreen()
     .navigationTitle("Set up devices")
     .navigationDestination(isPresented: $terminal) { ComputerTerminalView() }
     .failureAlert()
@@ -329,6 +334,7 @@ struct DesignsView: View {
       }
       .overlay { if found.designs.isEmpty { ContentUnavailableView("No designs", systemImage: "paintbrush") } }
     }
+    .themedScreen()
     .navigationTitle("Designs")
     .navigationBarTitleDisplayMode(.inline)
   }
@@ -354,6 +360,7 @@ private struct BoardView: View {
         .toolbar { ShareLink(item: Image(uiImage: picture), preview: SharePreview(board, image: Image(uiImage: picture))) }
       }
     }
+    .themedScreen()
     .navigationTitle(board)
     .navigationBarTitleDisplayMode(.inline)
   }
@@ -390,6 +397,7 @@ struct SpotifyView: View {
       }
       .padding()
     }
+    .themedScreen()
     .navigationTitle("Spotify")
     .failureAlert()
   }

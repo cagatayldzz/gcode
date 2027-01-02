@@ -24,9 +24,9 @@ struct TranscriptRowView: View {
     case .steps(let steps):
       StepsView(steps: steps, thread: thread)
     case .said(let item):
-      MarkdownText(item.text ?? "").modifier(actions(item))
+      ReplyBubble(text: item.text ?? "", at: item.at).modifier(actions(item))
     case .writing(let text):
-      MarkdownText(text)
+      ReplyBubble(text: text, at: nil)
     case .thinking:
       ThinkingLine()
     case .answer(let answer):
@@ -76,9 +76,12 @@ private struct AskedView: View {
         SentAttachments(files: message.files, thread: thread) { opened = $0 }
       }
       if !message.words.isEmpty {
+        let folds = long(message.words)
+        // A short message keeps room in its last line for the time; a folded one would cut that room off.
+        let inline = !folds && item.at != nil
         VStack(alignment: .trailing, spacing: 6) {
-          Text(linked(message))
-            .lineLimit(long(message.words) && !whole ? Self.shown.lines : nil)
+          Text(linked(message) + (inline ? timeRoom : AttributedString()))
+            .lineLimit(folds && !whole ? Self.shown.lines : nil)
             .textSelection(.enabled)
             .environment(
               \.openURL,
@@ -87,31 +90,73 @@ private struct AskedView: View {
                 opened = message.files.first { "\(Self.scheme):\($0.number)" == url.absoluteString }
                 return .handled
               })
-          if long(message.words) {
+          if folds {
             Button(whole ? "Show less" : "Show more") { whole.toggle() }.font(.caption)
+            if let at = item.at { TimeMark(at: at) }
           }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .background(.tint.opacity(0.14), in: RoundedRectangle(cornerRadius: 16))
-      }
-      if let at = item.at {
-        Text(Date(timeIntervalSince1970: TimeInterval(at)), format: .dateTime.hour().minute())
-          .font(.caption2)
-          .foregroundStyle(.tertiary)
+        .overlay(alignment: .bottomTrailing) {
+          if inline, let at = item.at { TimeMark(at: at).offset(y: 3) }
+        }
+        .padding(.horizontal, 13)
+        .padding(.vertical, 9)
+        .bubbleSurface(own: true)
+      } else if let at = item.at {
+        TimeMark(at: at)
       }
     }
     .frame(maxWidth: .infinity, alignment: .trailing)
-    .padding(.leading, 40)
+    .padding(.leading, 48)
+    .padding(.trailing, 6)
     .padding(.top, 10)
     .sheet(item: $opened) { SentPictureSheet(file: $0, thread: thread) }
+  }
+
+  /// Invisible, as wide as the time, and never broken into two lines.
+  private var timeRoom: AttributedString {
+    guard let at = item.at else { return AttributedString() }
+    var room = AttributedString("\u{A0}\u{A0}\u{A0}\(TimeMark.words(at))")
+    room.font = .caption2.monospacedDigit()
+    room.foregroundColor = .clear
+    return room
+  }
+}
+
+/// When a message was said.
+private struct TimeMark: View {
+  let at: UInt64
+
+  static func words(_ at: UInt64) -> String {
+    Date(timeIntervalSince1970: TimeInterval(at)).formatted(.dateTime.hour().minute())
+  }
+
+  var body: some View {
+    Text(verbatim: Self.words(at)).font(.caption2.monospacedDigit()).foregroundStyle(Color.meta).fixedSize()
+  }
+}
+
+/// What the assistant wrote, in an incoming bubble. It is wider than a person's message, for code and tables.
+private struct ReplyBubble: View {
+  let text: String
+  let at: UInt64?
+
+  var body: some View {
+    VStack(alignment: .trailing, spacing: 4) {
+      MarkdownText(text)
+      if let at { TimeMark(at: at) }
+    }
+    .padding(.horizontal, 13)
+    .padding(.vertical, 10)
+    .bubbleSurface(own: false)
+    .padding(.leading, 6)
+    .padding(.trailing, 16)
   }
 }
 
 /// The small square that leads a line of the work.
 private struct WorkTile: View {
   let symbol: String
-  var fill = Color(.tertiarySystemFill)
+  var fill = Color.card
 
   @ScaledMetric(relativeTo: .footnote) private var side = 22.0
 
@@ -119,7 +164,7 @@ private struct WorkTile: View {
     Image(systemName: symbol)
       .font(.caption2)
       .frame(width: side, height: side)
-      .background(fill, in: RoundedRectangle(cornerRadius: 6))
+      .background(fill, in: Circle())
       .accessibilityHidden(true)
   }
 }
@@ -176,18 +221,22 @@ private struct WorkLine: View {
   }
 }
 
-/// Dots that move while nothing else says that the assistant is at work.
+/// A small moving mark that shows while nothing else says that the assistant is at work.
 private struct ThinkingLine: View {
+  @ScaledMetric(relativeTo: .footnote) private var side = 30.0
+
   var body: some View {
-    HStack(spacing: 8) {
-      Image(systemName: "ellipsis")
+    HStack(spacing: 10) {
+      Image(systemName: "waveform")
         .symbolEffect(.variableColor.iterative)
+        .font(.footnote.weight(.bold))
+        .foregroundStyle(.white)
+        .frame(width: side, height: side)
+        .background(Color.blue.gradient, in: Circle())
         .accessibilityHidden(true)
-      Text("Thinking…")
+      Text("Thinking…").font(.subheadline.weight(.medium))
     }
-    .font(.footnote)
-    .foregroundStyle(.secondary)
-    .padding(.leading, 6)
+    .padding(.vertical, 4)
   }
 }
 
@@ -383,7 +432,7 @@ private struct AnswerView: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 10) {
       if let reply = answer.reply {
-        MarkdownText(reply.text ?? "")
+        ReplyBubble(text: reply.text ?? "", at: reply.at)
           .modifier(TranscriptActions(item: reply, thread: thread, working: working, draft: draft, sheet: $sheet, changed: changed))
       }
       ForEach(answer.notices) { notice($0) }
@@ -404,6 +453,7 @@ private struct AnswerView: View {
         .buttonStyle(.borderless)
         .font(.footnote)
         .foregroundStyle(.tertiary)
+        .padding(.leading, 12)
       }
     }
   }
@@ -476,9 +526,7 @@ struct ChangesView: View {
       }
     }
     .font(.footnote)
-    .padding(12)
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
+    .card(padding: 12)
   }
 
   private func row(_ file: ChangedFile) -> some View {

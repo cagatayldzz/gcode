@@ -24,6 +24,7 @@ struct ComputersView: View {
         Button("Pair another computer", systemImage: "plus") { pairing = true }
       }
     }
+    .themedScreen()
     .navigationTitle("Computers")
     .sheet(isPresented: $pairing) { PairingView() }
     .refreshable { await look(force: true) }
@@ -84,6 +85,7 @@ private struct ComputerView: View {
         form(host)
       }
     }
+    .themedScreen()
     .navigationTitle(model.catalog[computer]?.title ?? String(localized: "Computer"))
     .navigationBarTitleDisplayMode(.inline)
   }
@@ -184,6 +186,7 @@ struct ConnectionDiagnosticsView: View {
         }
       }
     }
+    .themedScreen()
     .navigationTitle("Diagnostics")
     .navigationBarTitleDisplayMode(.inline)
     // The log is not observed, so it is read again while the screen is up.

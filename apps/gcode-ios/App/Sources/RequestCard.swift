@@ -27,9 +27,11 @@ struct RequestCard: View {
       }
     }
     .disabled(sending)
-    .padding()
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .background(.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 16))
+    .controlSize(.large)
+    .buttonBorderShape(.capsule)
+    .card(padding: 16)
+    // The orange edge tells that the assistant waits.
+    .overlay(RoundedRectangle(cornerRadius: Look.cardRadius, style: .continuous).strokeBorder(.orange, lineWidth: 1.5))
   }
 
   @ViewBuilder

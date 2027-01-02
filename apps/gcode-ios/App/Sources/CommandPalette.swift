@@ -38,6 +38,7 @@ struct CommandPalette: View {
       NavigationLink(command.title) { command.screen() }
     }
     .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search commands")
+    .themedScreen()
     .navigationTitle("Commands")
     .navigationBarTitleDisplayMode(.inline)
   }

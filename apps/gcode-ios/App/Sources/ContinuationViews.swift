@@ -34,6 +34,7 @@ struct ContinuationSheet: View {
           ProgressView()
         }
       }
+      .themedScreen()
       .navigationTitle(found?.inTerminal == true ? "Continue in chat" : "Continue in terminal")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {

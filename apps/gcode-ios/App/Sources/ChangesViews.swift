@@ -61,6 +61,7 @@ struct PublishView: View {
           ProgressView()
         }
       }
+      .themedScreen()
       .navigationTitle("Commit and publish")
       .navigationBarTitleDisplayMode(.inline)
       .navigationDestination(for: SideFile.self) { file in
@@ -222,6 +223,7 @@ private struct ProposalView: View {
           ForEach(proposal.lines, id: \.self) { Text($0).font(.footnote.monospaced()) }
         }
       }
+      .themedScreen()
       .navigationTitle(proposal.title)
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
@@ -283,6 +285,7 @@ private struct ChangeDiffView: View {
         ProgressView()
       }
     }
+    .themedScreen()
     .navigationTitle(path)
     .navigationBarTitleDisplayMode(.inline)
     .toolbar {

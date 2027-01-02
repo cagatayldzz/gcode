@@ -60,6 +60,7 @@ struct TasksView: View {
           ContentUnavailableView("Nothing at work", systemImage: "person.2", description: Text("Nothing runs or waits for review."))
         }
       }
+      .themedScreen()
       .navigationTitle("Parallel work")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
@@ -223,6 +224,7 @@ private struct TaskDetailView: View {
         UnsupportedNote(String(localized: "approve this work"))
       }
     }
+    .themedScreen()
     .navigationTitle(line.summary.title.isEmpty ? String(localized: "New conversation") : line.summary.title)
     .navigationBarTitleDisplayMode(.inline)
   }
@@ -260,6 +262,7 @@ struct TaskReviewView: View {
         ProgressView()
       }
     }
+    .themedScreen()
     .navigationTitle("Review")
     .navigationBarTitleDisplayMode(.inline)
     .failureAlert()
@@ -396,6 +399,7 @@ private struct TaskPatchView: View {
       }
       .padding(.horizontal)
     }
+    .themedScreen()
     .navigationTitle(file)
     .navigationBarTitleDisplayMode(.inline)
     .task {
@@ -455,6 +459,7 @@ private struct WorktreesView: View {
       Text("Worktrees are made and removed outside the app. To start work in one, open it as a project on the computer.")
         .font(.footnote).foregroundStyle(.secondary)
     }
+    .themedScreen()
     .navigationTitle("Worktrees")
     .navigationBarTitleDisplayMode(.inline)
     .onAppear {

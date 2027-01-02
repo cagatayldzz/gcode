@@ -57,6 +57,7 @@ struct DebugView: View {
         }
       }
     }
+    .themedScreen()
     .navigationTitle("Debugger")
     .navigationBarTitleDisplayMode(.inline)
     .failureAlert()

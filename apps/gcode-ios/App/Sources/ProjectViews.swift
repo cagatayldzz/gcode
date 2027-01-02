@@ -71,6 +71,7 @@ struct ProjectMenu: ViewModifier {
     let projects = session.overview?.projects ?? []
     let name = projects.first { $0.path == model.navigation.project }?.name
     content
+      .themedScreen()
       .navigationTitle(name ?? String(localized: "No project"))
       .toolbar {
         ToolbarItem(placement: .topBarTrailing) {
@@ -187,6 +188,7 @@ struct ReadOnlyFileView: View {
     RemoteContent(request: .file(file.place, path: file.path)) { (content: FileText) in
       FileLines(file: file, content: content)
     }
+    .themedScreen()
     .navigationTitle(file.name)
     .navigationBarTitleDisplayMode(.inline)
   }

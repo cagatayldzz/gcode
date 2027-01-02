@@ -245,6 +245,7 @@ struct ConsoleView: View {
         entry
       }
     }
+    .themedScreen()
     .navigationTitle(feed.screen?.title ?? String(localized: "Terminal"))
     .navigationBarTitleDisplayMode(.inline)
     .toolbar {
@@ -447,6 +448,7 @@ private struct ScreenView: View {
       }
       .defaultScrollAnchor(.bottom)
     }
+    .themedScreen()
     .navigationTitle("Terminal")
     .navigationBarTitleDisplayMode(.inline)
   }

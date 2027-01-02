@@ -55,6 +55,7 @@ struct FileView: View {
         FileTabs(file: file)
         EditorScreen(entry: model.files.entry(of: file, session: session), file: file).id(file)
       }
+      .themedScreen()
       .navigationTitle(file.name)
       .navigationBarTitleDisplayMode(.inline)
       .onChange(of: file, initial: true) { model.navigation.selections.opened(file) }
@@ -356,6 +357,7 @@ private struct ConflictSheet: View {
           .padding()
         }
       }
+      .themedScreen()
       .navigationTitle("Resolve")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
@@ -414,6 +416,7 @@ private struct HistorySheet: View {
           ProgressView()
         }
       }
+      .themedScreen()
       .navigationTitle("History")
       .toolbar {
         ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
@@ -438,6 +441,7 @@ private struct VersionView: View {
       Text(text ?? problem ?? String(localized: "Loading…")).font(.caption.monospaced()).textSelection(.enabled)
         .frame(maxWidth: .infinity, alignment: .leading).padding()
     }
+    .themedScreen()
     .navigationTitle(version.date.formatted(date: .omitted, time: .shortened))
     .toolbar {
       Button("Restore") {

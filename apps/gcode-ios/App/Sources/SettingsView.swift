@@ -68,6 +68,7 @@ struct SettingsView: View {
           Text("The app on the computer must be running and awake. Away from home, a private network such as Tailscale reaches it.")
         }
       }
+      .themedScreen()
       .navigationTitle("Settings")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
@@ -143,6 +144,7 @@ private struct ManageComputerView: View {
         if session.supports(.spotify) { NavigationLink("Spotify") { SpotifyView() } }
       }
     }
+    .themedScreen()
     .navigationTitle("Manage your computer")
     .navigationBarTitleDisplayMode(.inline)
   }

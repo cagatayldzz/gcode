@@ -49,6 +49,7 @@ struct ToolServersScreen: View {
       }
       if let problem { Text(problem).foregroundStyle(.red) }
     }
+    .themedScreen()
     .navigationTitle("Tool servers")
     .toolbar {
       ToolbarItem(placement: .primaryAction) {
@@ -204,6 +205,7 @@ private struct ToolServerForm: View {
           )
         }
       }
+      .themedScreen()
       .navigationTitle(server?.name ?? String(localized: "New server"))
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {

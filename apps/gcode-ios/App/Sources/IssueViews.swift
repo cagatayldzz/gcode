@@ -37,6 +37,7 @@ struct IssueRepositoriesView: View {
           }
         }
       }
+      .themedScreen()
       .navigationTitle("Issues")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
@@ -101,6 +102,7 @@ private struct IssueListView: View {
       }
       .id("\(state) \(search) \(pages) \(generation)")
     }
+    .themedScreen()
     .navigationTitle(nounWords(noun).capitalized(with: .current))
     .navigationBarTitleDisplayMode(.inline)
     .searchable(text: $typed, prompt: "Words, label:, author:")
@@ -148,6 +150,7 @@ private struct IssueView: View {
       list(detail)
     }
     .id(generation)
+    .themedScreen()
     .navigationTitle("#\(number)")
     .navigationBarTitleDisplayMode(.inline)
     .sheet(item: $editing, onDismiss: reread) { EditIssueView(project: project, detail: $0) }
@@ -310,6 +313,7 @@ private struct EditIssueView: View {
         }
         TextField("Labels, separated by commas", text: $labels).textInputAutocapitalization(.never)
       }
+      .themedScreen()
       .navigationTitle("Edit #\(detail.issue.number)")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
@@ -367,6 +371,7 @@ private struct NewIssueView: View {
         TextField("Description", text: $text, axis: .vertical).lineLimit(5...20)
         TextField("Labels, separated by commas", text: $labels).textInputAutocapitalization(.never)
       }
+      .themedScreen()
       .navigationTitle("New \(nounWord(noun))")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {

@@ -60,9 +60,9 @@ struct ComposerChoices: View {
     }
     .font(.footnote)
     .lineLimit(1)
-    .padding(.horizontal, 10)
+    .padding(.horizontal, 12)
     .padding(.vertical, 7)
-    .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 8))
+    .floating(in: .capsule)
   }
 
   private func choose(effort: String?, mode: String?) {

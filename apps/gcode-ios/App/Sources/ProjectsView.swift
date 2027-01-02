@@ -13,6 +13,7 @@ struct ProjectsView: View {
       RemoteContent(request: .managed(.list), every: lookEvery) { (board: ProjectBoard) in
         ProjectList(board: board)
       }
+      .themedScreen()
       .navigationTitle("Projects")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
@@ -197,6 +198,7 @@ private struct ProjectDetail: View {
         }
       }
     }
+    .themedScreen()
     .navigationTitle(project.name)
     .confirmationDialog(
       trusting?.question(project.name) ?? "", isPresented: Binding(get: { trusting != nil }, set: { if !$0 { trusting = nil } }),
@@ -332,6 +334,7 @@ private struct AddProjectView: View {
           }
         }
       }
+      .themedScreen()
       .navigationTitle("Add project")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {

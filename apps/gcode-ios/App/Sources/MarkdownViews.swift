@@ -26,7 +26,7 @@ struct CodeBlock: View {
       }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
-    .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 10))
+    .background(Color.code, in: RoundedRectangle(cornerRadius: 10))
   }
 }
 
@@ -135,7 +135,7 @@ struct MarkdownText: View {
       .textSelection(.enabled)
       .padding(10)
     }
-    .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 10))
+    .background(Color.code, in: RoundedRectangle(cornerRadius: 10))
   }
 
   private func styled(_ part: String) -> AttributedString {

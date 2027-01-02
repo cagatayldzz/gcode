@@ -103,7 +103,8 @@ struct RootView: View {
                 .font(.footnote.weight(.medium))
                 .padding(.horizontal, 12)
                 .padding(.vertical, 7)
-                .background(destination == shown ? AnyShapeStyle(.tint.opacity(0.18)) : AnyShapeStyle(.quaternary.opacity(0.5)), in: Capsule())
+                .foregroundStyle(destination == shown ? Color.white : Color.primary)
+                .background(destination == shown ? Color.blue : Color.card, in: Capsule())
             }
             .buttonStyle(.plain)
             .accessibilityAddTraits(destination == shown ? .isSelected : [])
@@ -113,6 +114,7 @@ struct RootView: View {
         .padding(.vertical, 8)
       }
       .scrollIndicators(.hidden)
+      .background(Color.canvas)
       screen(shown)
     }
     .onChange(of: shown, initial: true) { lastExtra = shown }

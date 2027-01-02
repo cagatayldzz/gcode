@@ -233,6 +233,7 @@ private struct ProjectFolder: View {
       }
     }
     .overlay { if listing == nil && problem == nil { ProgressView() } }
+    .themedScreen()
     .navigationTitle(path.isEmpty ? String(localized: "Files") : path)
     .navigationBarTitleDisplayMode(.inline)
     .task {

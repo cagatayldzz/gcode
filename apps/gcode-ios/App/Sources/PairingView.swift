@@ -12,13 +12,32 @@ struct PairingView: View {
   var body: some View {
     NavigationStack {
       Form {
+        // The welcome stands on the canvas, above the ways to pair.
         Section {
-          Text("On your computer, open \(appName), go to Settings → Mobile and switch on mobile access. Then scan the code shown there.")
-        }
-        if DataScannerViewController.isSupported {
-          Section {
-            Button("Scan code", systemImage: "qrcode.viewfinder") { scanning = true }
+          VStack(spacing: 14) {
+            Image(systemName: "bubble.left.and.bubble.right.fill")
+              .font(.largeTitle)
+              .foregroundStyle(.white)
+              .frame(width: 96, height: 96)
+              .background(Color.blue.gradient, in: Circle())
+              .accessibilityHidden(true)
+            Text("On your computer, open \(appName), go to Settings → Mobile and switch on mobile access. Then scan the code shown there.")
+              .foregroundStyle(Color.meta)
+              .multilineTextAlignment(.center)
+            if DataScannerViewController.isSupported {
+              Button {
+                scanning = true
+              } label: {
+                Label("Scan code", systemImage: "qrcode.viewfinder").frame(maxWidth: .infinity)
+              }
+              .buttonStyle(.borderedProminent)
+              .buttonBorderShape(.capsule)
+              .controlSize(.large)
+            }
           }
+          .frame(maxWidth: .infinity)
+          .padding(.vertical, 12)
+          .listRowBackground(Color.clear)
         }
         Section("Or paste the link") {
           TextField("Pairing link", text: $link)
@@ -31,6 +50,7 @@ struct PairingView: View {
           Section { Text("That is not a pairing code.").foregroundStyle(.red) }
         }
       }
+      .themedScreen()
       .navigationTitle("Pair a computer")
       .sheet(isPresented: $scanning) {
         ScannerView { found in

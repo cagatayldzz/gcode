@@ -27,6 +27,7 @@ struct TrustListView: View {
       }
       .overlay { if found.projects.isEmpty { ContentUnavailableView("No trusted projects", systemImage: "shield") } }
     }
+    .themedScreen()
     .navigationTitle("Trusted projects")
     .confirmationDialog(
       "Take this project's trust back?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
@@ -84,6 +85,7 @@ struct EnvironmentsView: View {
         }
       }
     }
+    .themedScreen()
     .navigationTitle("Environments")
     .alert("Set a variable", isPresented: $adding) {
       TextField("Profile", text: $profile).textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -143,6 +145,7 @@ struct SecretsView: View {
         }
       }
     }
+    .themedScreen()
     .navigationTitle("Secrets")
     .alert("Secret", isPresented: $adding) {
       TextField("Name", text: $name).textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -204,6 +207,7 @@ struct ProfilesView: View {
         }
       }
     }
+    .themedScreen()
     .navigationTitle("Profiles")
     .alert("New profile", isPresented: $adding) {
       TextField("Name", text: $name)
@@ -251,6 +255,7 @@ struct SkillsView: View {
       }
       .overlay { if found.skills.isEmpty { ContentUnavailableView("No skills", systemImage: "book") } }
     }
+    .themedScreen()
     .navigationTitle("Skills")
   }
 }
@@ -296,6 +301,7 @@ struct StorageView: View {
         }
       }
     }
+    .themedScreen()
     .navigationTitle("Storage")
     .confirmationDialog(
       "Remove these files from your computer?", isPresented: Binding(get: { cleaning != nil }, set: { if !$0 { cleaning = nil } }),
@@ -365,6 +371,7 @@ struct BackupToolsView: View {
       }
     }
     .disabled(busy)
+    .themedScreen()
     .navigationTitle("Backups")
     .confirmationDialog(
       asking == .undo ? "Take the last restore back?" : "Restore the newest backup on your computer?",
@@ -432,6 +439,7 @@ struct WorkspaceFileView: View {
         Text(trustNote)
       }
     }
+    .themedScreen()
     .navigationTitle("Workspace file")
     .fileImporter(isPresented: $picking, allowedContentTypes: [.json, .plainText]) { result in
       Task { await load(result) }

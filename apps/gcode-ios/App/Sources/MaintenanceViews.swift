@@ -24,6 +24,7 @@ struct MaintenanceView: View {
         NavigationLink("Health") { HealthView(project: project) }
       }
     }
+    .themedScreen()
     .navigationTitle("Maintenance")
   }
 }
@@ -88,6 +89,7 @@ private struct ScreenList<Value: Decodable & Sendable, Rows: View>: View {
       }
     }
     .disabled(screen.busy)
+    .themedScreen()
     .navigationTitle(title)
     .navigationBarTitleDisplayMode(.inline)
     .refreshable { await reload() }
@@ -278,6 +280,7 @@ private struct PatchesView: View {
       }
     }
     .disabled(busy)
+    .themedScreen()
     .navigationTitle("Patches")
     .navigationBarTitleDisplayMode(.inline)
     .fileImporter(isPresented: $picking, allowedContentTypes: [.text, .data]) { result in

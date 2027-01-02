@@ -53,6 +53,7 @@ struct UsageScreen: View {
         ProgressView("Reading session logs…").frame(maxWidth: .infinity)
       }
     }
+    .themedScreen()
     .navigationTitle("Usage")
     .refreshable { await host.readUsage(from: session) }
     .failureAlert()
@@ -196,6 +197,7 @@ struct HostSettingsScreen: View {
         ProgressView().frame(maxWidth: .infinity)
       }
     }
+    .themedScreen()
     .navigationTitle("Computer settings")
     .failureAlert()
     .refreshable { await host.readSettings(from: session) }
@@ -379,6 +381,7 @@ struct ShortcutsScreen: View {
       LabeledContent("Read again", value: "⌘R")
       LabeledContent("Send", value: "⌘↩")
     }
+    .themedScreen()
     .navigationTitle("Keyboard shortcuts")
   }
 }

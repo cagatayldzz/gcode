@@ -14,6 +14,7 @@ struct AutomationsView: View {
       RemoteContent(request: .automations, every: lookEvery) { (list: AutomationList) in
         AutomationListView(list: list)
       }
+      .themedScreen()
       .navigationTitle("Automations")
     } detail: { id in
       RemoteContent(request: .automations, every: lookEvery) { (list: AutomationList) in
@@ -221,6 +222,7 @@ private struct AutomationDetailView: View {
     } message: {
       Text("Conversations of earlier runs stay.")
     }
+    .themedScreen()
     .navigationTitle(automation.name)
     .navigationBarTitleDisplayMode(.inline)
     .toolbar {
@@ -325,6 +327,7 @@ private struct AutomationEditor: View {
         }
         schedule
       }
+      .themedScreen()
       .navigationTitle(form.automation == nil ? "New automation" : "Edit automation")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
@@ -424,6 +427,7 @@ private struct TimeZonePicker: View {
       }
     }
     .searchable(text: $query)
+    .themedScreen()
     .navigationTitle("Time zone")
   }
 

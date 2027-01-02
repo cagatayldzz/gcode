@@ -71,6 +71,7 @@ private struct FullOutputView: View {
         }
         .padding()
       }
+      .themedScreen()
       .navigationTitle(item.name ?? String(localized: "Output"))
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {

@@ -54,6 +54,7 @@ struct ProjectTestsView: View {
       .searchable(text: $query, prompt: "Test name")
     }
     .navigationDestination(isPresented: $debugging) { DebugView(project: project) }
+    .themedScreen()
     .navigationTitle("Tests")
     .navigationBarTitleDisplayMode(.inline)
     .failureAlert()

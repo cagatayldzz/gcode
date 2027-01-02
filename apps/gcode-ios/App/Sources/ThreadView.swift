@@ -53,7 +53,7 @@ struct ThreadView: View {
         }
         .padding()
         // Lines stay readable on a wide screen, as on the computer.
-        .frame(maxWidth: 760)
+        .frame(maxWidth: Look.readable)
         .frame(maxWidth: .infinity)
       }
       .defaultScrollAnchor(.bottom)
@@ -61,16 +61,19 @@ struct ThreadView: View {
       .onChange(of: feed.cursor) {
         if atEnd { proxy.scrollTo(Self.end, anchor: .bottom) }
       }
-      .overlay(alignment: .bottom) {
+      .overlay(alignment: .bottomTrailing) {
         if !atEnd && detail != nil {
           Button("Scroll to the end", systemImage: "chevron.down") {
             withAnimation { proxy.scrollTo(Self.end, anchor: .bottom) }
           }
           .labelStyle(.iconOnly)
-          .font(.footnote.bold())
-          .padding(10)
-          .background(.regularMaterial, in: Circle())
-          .padding(.bottom, 8)
+          .font(.body.weight(.semibold))
+          .foregroundStyle(Color.meta)
+          .frame(width: Look.hit, height: Look.hit)
+          .floating(in: .circle)
+          .contentShape(.circle)
+          .buttonStyle(.plain)
+          .padding([.trailing, .bottom], 12)
         }
       }
     }
@@ -80,14 +83,15 @@ struct ThreadView: View {
     .safeAreaInset(edge: .bottom) {
       composer
     }
+    .themedScreen()
     .navigationTitle(detail?.summary.title ?? "")
     .navigationBarTitleDisplayMode(.inline)
     // Inside a conversation the message field has the bottom of a phone to itself.
     .toolbar(sizeClass == .compact ? .hidden : .automatic, for: .tabBar)
+    .modifier(NoCentredTitle())
     .toolbar {
       if let detail {
-        // The title with where it works under it, as the computer's header.
-        ToolbarItem(placement: .principal) { header(detail) }
+        titleItem(detail)
         ThreadMenu(detail: detail, sheet: $sheet) { await look() }
       }
     }
@@ -146,16 +150,40 @@ struct ThreadView: View {
     model.route = nil
   }
 
+  /// The header of a messenger: who it is in a capsule beside the way back.
+  @ToolbarContentBuilder
+  private func titleItem(_ detail: ThreadDetail) -> some ToolbarContent {
+    let item = ToolbarItem(placement: .topBarLeading) { header(detail) }
+    // The capsule is a glass of its own, so the bar must not put another one around it.
+    if #available(iOS 26, *) {
+      item.sharedBackgroundVisibility(.hidden)
+    } else {
+      item
+    }
+  }
+
   private func header(_ detail: ThreadDetail) -> some View {
     let place = [detail.summary.project, detail.branch ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
-    return VStack(spacing: 0) {
-      Text(detail.summary.title.isEmpty ? String(localized: "New conversation") : detail.summary.title)
-        .font(.subheadline.weight(.semibold))
-        .lineLimit(1)
-      if !place.isEmpty {
-        Text(place).font(.caption2).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+    return HStack(spacing: 8) {
+      ProjectAvatar(name: detail.summary.project, size: 34)
+      VStack(alignment: .leading, spacing: 0) {
+        Text(detail.summary.title.isEmpty ? String(localized: "New conversation") : detail.summary.title)
+          .font(.subheadline.weight(.semibold))
+          .lineLimit(1)
+        if !place.isEmpty {
+          Text(place).font(.caption2).foregroundStyle(Color.meta).lineLimit(1).truncationMode(.middle)
+        }
       }
     }
+    .padding(.leading, 5)
+    .padding(.trailing, 14)
+    .frame(minHeight: Look.hit)
+    // The bar would otherwise press a long title down to nothing or push the menu out.
+    .frame(maxWidth: sizeClass == .compact ? 230 : 420, alignment: .leading)
+    .fixedSize(horizontal: false, vertical: true)
+    .floating(in: .capsule)
+    // The bar does not grow.
+    .dynamicTypeSize(...DynamicTypeSize.xLarge)
     .accessibilityElement(children: .combine)
   }
 
@@ -221,6 +249,13 @@ struct ThreadView: View {
       if detail?.working == true && !session.supports(.stop) {
         UnsupportedNote(String(localized: "stop a turn"))
       }
+      if let options, session.supports(.choose) {
+        ScrollView(.horizontal) {
+          ComposerChoices(thread: thread, options: options) { await readOptions() }
+        }
+        .scrollIndicators(.hidden)
+        .scrollClipDisabled()
+      }
       input.modifier(
         ContinuationBar(thread: thread, entries: detail.map { $0.earlier + $0.items.count } ?? 0, held: $inTerminal) {
           sheet = .continuation
@@ -229,32 +264,41 @@ struct ThreadView: View {
         ComposerPlaces(branch: detail?.branch, windows: options?.windows ?? [])
       }
     }
-    .frame(maxWidth: 760)
+    .frame(maxWidth: Look.readable)
     .frame(maxWidth: .infinity)
     .padding(.horizontal, 12)
     .padding(.vertical, 8)
-    .background(.bar)
+    .background(Color.canvas)
   }
 
-  /// One box, as the computer's: the attached files and the words, with the controls in a row under them.
+  /// The attached files and the words in a capsule, with a round button on each side, as in a messenger.
   private var input: some View {
     @Bindable var draft = draft
-    return VStack(alignment: .leading, spacing: 8) {
-      AttachmentList(place: .thread(thread))
-      PromptField(title: detail?.working == true ? String(localized: "Message for after this turn") : String(localized: "Message"), text: $draft.text, selection: $selection)
-        .lineLimit(1...8)
-      HStack(spacing: 8) {
+    return FloatingGroup {
+      HStack(alignment: .bottom, spacing: 8) {
         if session.supports(.send) && session.supports(.submit) {
-          AttachButton(place: .thread(thread)).font(.title3)
+          AttachButton(place: .thread(thread))
+            .font(.title3)
+            .tint(.primary)
+            .frame(width: Look.hit, height: Look.hit)
+            .floating(in: .circle)
         }
-        if let options, session.supports(.choose) {
-          ComposerChoices(thread: thread, options: options) { await readOptions() }
+        VStack(alignment: .leading, spacing: 8) {
+          AttachmentList(place: .thread(thread))
+          PromptField(title: detail?.working == true ? String(localized: "Message for after this turn") : String(localized: "Message"), text: $draft.text, selection: $selection)
+            .lineLimit(1...8)
         }
-        Spacer(minLength: 0)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 11)
+        .frame(minHeight: Look.hit)
+        .floating(in: .rect(cornerRadius: Look.cardRadius, style: .continuous))
         if session.supports(.send) {
           DictationButton(text: $draft.text, selection: selection)
             .labelStyle(.iconOnly)
             .font(.title3)
+            .tint(.primary)
+            .frame(width: Look.hit, height: Look.hit)
+            .floating(in: .circle)
         }
         // One button, as on the computer: red to stop the turn until something is written to go after it.
         if detail?.working == true && session.supports(.stop) && !written {
@@ -264,23 +308,17 @@ struct ThreadView: View {
               await look()
             }
           }
-          .labelStyle(.iconOnly)
-          .buttonStyle(.borderedProminent)
-          .tint(.red)
+          .modifier(RoundAction(color: .red))
         } else if session.supports(.send) {
+          // Files go once all of them have arrived; with them the words may be left out.
+          let blocked = sending || inTerminal || detail == nil || !tray.ready || !written
           Button("Send", systemImage: "arrow.up") { send() }
-            .labelStyle(.iconOnly)
-            .buttonStyle(.borderedProminent)
+            .modifier(RoundAction(color: blocked ? .gray.opacity(0.5) : .brand))
             .keyboardShortcut(.return, modifiers: .command)
-            // Files go once all of them have arrived; with them the words may be left out.
-            .disabled(sending || inTerminal || detail == nil || !tray.ready || !written)
+            .disabled(blocked)
         }
       }
     }
-    .padding(.horizontal, 14)
-    .padding(.vertical, 10)
-    .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 20))
-    .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(.quaternary))
   }
 
   private var tray: AttachmentTray { session.tray(for: .thread(thread)) }
@@ -321,5 +359,32 @@ struct ThreadView: View {
   /// Looks right away after an action, where no subscription does.
   private func look() async {
     await session.look(at: thread, into: feed)
+  }
+}
+
+/// The filled circle that sends or stops.
+private struct RoundAction: ViewModifier {
+  let color: Color
+
+  func body(content: Content) -> some View {
+    content
+      .labelStyle(.iconOnly)
+      .font(.body.weight(.bold))
+      .foregroundStyle(.white)
+      .frame(width: Look.hit, height: Look.hit)
+      .background(color, in: Circle())
+      .contentShape(.circle)
+      .buttonStyle(.plain)
+  }
+}
+
+/// Leaves the middle of the bar empty, since the capsule says the title already. The title itself stays for the way back.
+private struct NoCentredTitle: ViewModifier {
+  func body(content: Content) -> some View {
+    if #available(iOS 18, *) {
+      content.toolbar(removing: .title)
+    } else {
+      content.toolbar { ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1) } }
+    }
   }
 }

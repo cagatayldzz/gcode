@@ -30,6 +30,7 @@ struct DevicesView: View {
           }
         }
       }
+      .themedScreen()
       .navigationTitle("Devices")
     } detail: { device in
       DeviceScreenView(device: device)
@@ -70,6 +71,7 @@ private struct DeviceScreenView: View {
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .safeAreaInset(edge: .top) { notes }
     .safeAreaInset(edge: .bottom) { keys }
+    .themedScreen()
     .navigationTitle(viewer?.info?.name ?? String(localized: "Device"))
     .navigationBarTitleDisplayMode(.inline)
     .toolbar {
@@ -209,6 +211,7 @@ private struct DeviceScreenView: View {
         Text(log ?? "").font(.caption.monospaced()).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding()
       }
       .defaultScrollAnchor(.bottom)
+      .themedScreen()
       .navigationTitle("Log")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
@@ -287,6 +290,7 @@ private struct InstallSheet: View {
         }
         Spacer()
       }
+      .themedScreen()
       .navigationTitle("Install app")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {

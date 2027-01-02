@@ -65,6 +65,7 @@ struct WorkView: View {
         ProgressView()
       }
     }
+    .themedScreen()
     .navigationTitle("Review work")
     .navigationBarTitleDisplayMode(.inline)
     .refreshable { await load() }
@@ -295,6 +296,7 @@ private struct WorkPatchView: View {
         }
       }
     }
+    .themedScreen()
     .navigationTitle(file)
     .navigationBarTitleDisplayMode(.inline)
   }
@@ -326,6 +328,7 @@ private struct RestoreView: View {
         ProgressView()
       }
     }
+    .themedScreen()
     .navigationTitle("Restore files")
     .navigationBarTitleDisplayMode(.inline)
     .refreshable { await load() }
@@ -470,6 +473,7 @@ private struct DiscardView: View {
         ProgressView()
       }
     }
+    .themedScreen()
     .navigationTitle("Discard work")
     .navigationBarTitleDisplayMode(.inline)
     .task { if started { await follow() } else { await load() } }

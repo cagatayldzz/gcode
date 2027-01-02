@@ -30,6 +30,7 @@ struct PackagesView: View {
       }
       .overlay { if found.packages.isEmpty { ContentUnavailableView("No packages", systemImage: "shippingbox") } }
     }
+    .themedScreen()
     .navigationTitle("Packages")
     .navigationBarTitleDisplayMode(.inline)
   }
@@ -68,6 +69,7 @@ struct RunningCommandsView: View {
       }
       .overlay { if found.commands.isEmpty { ContentUnavailableView("Nothing is running", systemImage: "terminal") } }
     }
+    .themedScreen()
     .navigationTitle("Running commands")
     .navigationBarTitleDisplayMode(.inline)
     .confirmationDialog(
@@ -110,6 +112,7 @@ struct NoticesView: View {
       }
       .overlay { if found.notices.isEmpty { ContentUnavailableView("No notifications", systemImage: "bell") } }
     }
+    .themedScreen()
     .navigationTitle("Notifications")
     .navigationBarTitleDisplayMode(.inline)
     .failureAlert()
@@ -150,6 +153,7 @@ struct SnippetPicker: View {
         }
         .overlay { if found.snippets.isEmpty { ContentUnavailableView("No snippets for this language", systemImage: "text.append") } }
       }
+      .themedScreen()
       .navigationTitle("Insert snippet")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }

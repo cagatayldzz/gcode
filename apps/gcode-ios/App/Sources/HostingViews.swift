@@ -30,6 +30,7 @@ struct HostingView: View {
         case .runs: RunListView(project: project)
         }
       }
+      .themedScreen()
       .navigationTitle(area == .pulls ? "Pull requests" : "Workflow runs")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
@@ -103,6 +104,7 @@ private struct PullView: View {
         }
       }
     }
+    .themedScreen()
     .navigationTitle("#\(pull.number)")
     .navigationBarTitleDisplayMode(.inline)
   }
@@ -246,6 +248,7 @@ private struct DiffView: View {
         }
       }
     }
+    .themedScreen()
     .navigationTitle("Changes")
   }
 }
@@ -286,6 +289,7 @@ private struct FileDiffView: View {
       .font(.caption.monospaced())
       .padding(.horizontal)
     }
+    .themedScreen()
     .navigationTitle(path.split(separator: "/").last.map(String.init) ?? path)
     .navigationBarTitleDisplayMode(.inline)
     .onAppear { lines = diffLines(patch) }
@@ -408,6 +412,7 @@ private struct RunView: View {
         }
       }
     }
+    .themedScreen()
     .navigationTitle("Run")
     .navigationBarTitleDisplayMode(.inline)
     .confirmationDialog(
@@ -463,6 +468,7 @@ private struct LogView: View {
       .padding(.horizontal)
     }
     .defaultScrollAnchor(.bottom)
+    .themedScreen()
     .navigationTitle(name)
     .navigationBarTitleDisplayMode(.inline)
     .task { if parts.isEmpty { await load(before: nil) } }
@@ -515,6 +521,7 @@ private struct NewPullView: View {
       }
       .autocorrectionDisabled()
       .textInputAutocapitalization(.never)
+      .themedScreen()
       .navigationTitle("New pull request")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {

@@ -129,6 +129,7 @@ private struct NoteView: View {
         ProgressView()
       }
     }
+    .themedScreen()
     .navigationTitle("Note")
     .navigationBarTitleDisplayMode(.inline)
     .toolbar {
@@ -273,6 +274,7 @@ struct ExtensionsScreen: View {
         ProgressView()
       }
     }
+    .themedScreen()
     .navigationTitle("Extensions")
     .refreshable { await read() }
     .task(id: model.reload) { await read() }

@@ -114,6 +114,7 @@ private struct DictationSheet: View {
           Text("Recognised on this phone. No audio is kept or sent, and no agent tokens are used. Insert adds the words to your message without sending it.")
         }
       }
+      .themedScreen()
       .navigationTitle("Dictation")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
