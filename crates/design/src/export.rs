@@ -5,8 +5,17 @@ use crate::{
   render::Renderer,
 };
 use serde_json::Value;
-use std::{collections::BTreeSet, fs::File, io::Write as _, path::Path};
+use std::{
+  collections::BTreeSet,
+  fs::File,
+  io::Write as _,
+  path::Path,
+  sync::atomic::{AtomicUsize, Ordering},
+};
 use zip::{write::SimpleFileOptions, CompressionMethod, ZipWriter};
+
+/// Numbers the archives begun in this run, to keep their unfinished files apart.
+static SAVES: AtomicUsize = AtomicUsize::new(0);
 
 /// A file name made of a name from the design, which may hold anything, so that it cannot leave the folder it is
 /// unpacked into.
@@ -36,8 +45,9 @@ fn free(taken: &mut BTreeSet<String>, name: &str) -> String {
 /// Saves the `boards` as drawn, named after the design `stem` and their ids, and the pictures `images` as they were taken
 /// in, into the zip file `to`. Gives the number of files in it; the first failure stops it and says which file it was.
 pub fn save_zip(renderer: &Renderer, assets: &Assets, stem: &str, boards: &[Value], images: &[String], to: &Path) -> Result<usize, String> {
-  // The archive is written beside the file and moved over, so that a failure cannot leave half of it.
-  let partial = to.with_extension("zip.partial");
+  // The archive is written beside the file and moved over, so that a failure cannot leave half of it. Each save writes a
+  // file of its own, since a second one to the same place may start before the first is done.
+  let partial = to.with_extension(format!("{}.zip.partial", SAVES.fetch_add(1, Ordering::Relaxed)));
   let written =
     write(renderer, assets, stem, boards, images, &partial).and_then(|()| std::fs::rename(&partial, to).map_err(|error| error.to_string()));
   if written.is_err() {

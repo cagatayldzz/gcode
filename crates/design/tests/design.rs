@@ -173,5 +173,5 @@ fn several_things_are_saved_into_one_archive() {
   let mut picture = Vec::new();
   std::io::Read::read_to_end(&mut archive.by_name("-dot.png").expect("the picture"), &mut picture).expect("its bytes");
   assert_eq!(picture, b"hello");
-  assert!(!folder.path().join("app.zip.partial").exists());
+  assert!(std::fs::read_dir(folder.path()).unwrap().all(|entry| !entry.unwrap().path().to_string_lossy().ends_with(".partial")));
 }

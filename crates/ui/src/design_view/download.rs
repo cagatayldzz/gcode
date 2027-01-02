@@ -10,7 +10,7 @@ use gpui_kit::component::{
   label::Label,
   scroll::ScrollableElement as _,
   spinner::Spinner,
-  Sizable as _,
+  Sizable as _, StyledExt as _,
 };
 use std::collections::BTreeSet;
 
@@ -23,11 +23,15 @@ pub(super) enum Pick {
   Image(String),
 }
 
-/// One line of the list: what it saves and what it is called.
+/// One line of the list: what it saves, what it is called and, for a board, how large it is.
 struct Row {
   pick: Pick,
   label: SharedString,
+  size: Option<SharedString>,
 }
+
+/// Tells apart the notifications about one archive, so that the outcome replaces the one that says it is being made.
+struct Saving;
 
 /// The list in the download dialog, with what is ticked in it.
 struct Choices {
@@ -49,43 +53,78 @@ impl Choices {
     cx.notify();
   }
 
-  /// A box that ticks all of `picks` at once, ticked when all of them are.
+  /// A box that ticks all of `picks` at once: ticked when all of them are, and with a dash when only some are. How many
+  /// of them are ticked stands at the end of its line.
   fn all(&self, id: SharedString, label: SharedString, picks: Vec<Pick>, cx: &mut Context<Self>) -> Checkbox {
-    let checked = picks.iter().all(|pick| self.picked.contains(pick));
-    Checkbox::new(id).label(label).checked(checked).on_click(cx.listener(move |this, on: &bool, _, cx| this.pick(&picks, *on, cx)))
+    let ticked = picks.iter().filter(|pick| self.picked.contains(pick)).count();
+    let checked = ticked == picks.len();
+    let count = SharedString::from(format!("{ticked}/{}", picks.len()));
+    // A click on a box with a dash ticks the rest, as the box itself is not ticked.
+    line(id, label, Some(count), cx)
+      .checked(checked)
+      .indeterminate(!checked && ticked > 0)
+      .on_click(cx.listener(move |this, _, _, cx| this.pick(&picks, !checked, cx)))
   }
 }
 
+/// A box over the whole width of the list: its name, cut short where there is no room, and a quiet note at the end.
+fn line(id: SharedString, label: SharedString, note: Option<SharedString>, cx: &App) -> Checkbox {
+  let muted = cx.theme().muted_foreground;
+  Checkbox::new(id).w_full().px_3().py_1p5().accessibility_label(label.clone()).child(
+    h_flex()
+      .gap_3()
+      .justify_between()
+      .child(div().flex_1().min_w_0().truncate().child(label))
+      .children(note.map(|note| div().flex_none().text_xs().text_color(muted).child(note))),
+  )
+}
+
 impl Render for Choices {
-  /// The box for everything, then each group with its own box and its lines.
+  /// The box for everything, then a framed list of each group with its own box and its lines.
   fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let every = self.groups.iter().flat_map(|(_, rows)| rows.iter().map(|row| row.pick.clone())).collect();
-    let mut list = v_flex().gap_3();
+    let (border, heading_fill, hover) = (cx.theme().border, cx.theme().muted, cx.theme().list_hover);
+    let mut list = v_flex();
     for (number, (heading, rows)) in self.groups.iter().enumerate() {
       let picks = rows.iter().map(|row| row.pick.clone()).collect();
       // The heading is unique enough for an id only together with its place, since two pages may have one name.
-      let mut group = v_flex().gap_1p5().child(self.all(format!("design-pick-group-{number}-{heading}").into(), heading.clone(), picks, cx));
+      let all = self.all(format!("design-pick-group-{number}-{heading}").into(), heading.clone(), picks, cx);
+      list = list.child(all.bg(heading_fill).font_semibold().when(number > 0, |all| all.border_t_1().border_color(border)));
       for row in rows {
         let (id, pick) = match &row.pick {
           Pick::Board(id) => (format!("design-pick-board-{id}"), row.pick.clone()),
           Pick::Image(name) => (format!("design-pick-image-{name}"), row.pick.clone()),
         };
-        group = group.child(
-          div().pl_6().child(
-            Checkbox::new(SharedString::from(id))
-              .label(row.label.clone())
-              .checked(self.picked.contains(&pick))
-              .on_click(cx.listener(move |this, on: &bool, _, cx| this.pick(std::slice::from_ref(&pick), *on, cx))),
-          ),
+        list = list.child(
+          line(id.into(), row.label.clone(), row.size.clone(), cx)
+            .pl_8()
+            .hover(|line| line.bg(hover))
+            .checked(self.picked.contains(&pick))
+            .on_click(cx.listener(move |this, on: &bool, _, cx| this.pick(std::slice::from_ref(&pick), *on, cx))),
         );
       }
-      list = list.child(group);
     }
-    v_flex()
-      .gap_3()
-      .child(self.all("design-pick-all".into(), tr("commonSelectAll").into(), every, cx))
-      .child(div().id("design-picks").max_h(rems(22.)).overflow_y_scrollbar().child(list))
-      .child(Label::new(trf("rowsSelected", &[&self.picked.len()])).text_color(cx.theme().muted_foreground))
+    v_flex().gap_2().child(self.all("design-pick-all".into(), tr("commonSelectAll").into(), every, cx)).child(
+      div()
+        .border_1()
+        .border_color(border)
+        .rounded(cx.theme().radius)
+        .overflow_hidden()
+        .child(div().id("design-picks").max_h(rems(22.)).overflow_y_scrollbar().child(list)),
+    )
+  }
+}
+
+/// The title of a board without its own size, which the list shows beside it. Titles often spell the size out between
+/// dots, as in "iPhone 1179×2556 · 1/5"; a title that is nothing but the size is kept.
+fn without_size(title: &str, size: &str) -> String {
+  let cut = title.replace(size, "");
+  let parts: Vec<String> = cut.split('·').map(|part| part.split_whitespace().collect::<Vec<_>>().join(" ")).collect();
+  let short = parts.into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" · ");
+  if short.is_empty() {
+    title.to_string()
+  } else {
+    short
   }
 }
 
@@ -127,15 +166,17 @@ impl DesignView {
         .filter_map(|board| {
           let id = board["id"].as_str()?;
           let own = frame(board);
-          let label = format!("{} · {}×{}", board["title"].as_str().unwrap_or(id), own.w, own.h);
-          Some(Row { pick: Pick::Board(id.to_string()), label: label.into() })
+          let size = format!("{}×{}", own.w, own.h);
+          let label = without_size(board["title"].as_str().unwrap_or(id), &size);
+          Some(Row { pick: Pick::Board(id.to_string()), label: label.into(), size: Some(size.into()) })
         })
         .collect();
       if !rows.is_empty() {
         groups.push((SharedString::from(name), rows));
       }
     }
-    let images: Vec<Row> = document.images().into_iter().map(|name| Row { label: name.clone().into(), pick: Pick::Image(name) }).collect();
+    let images: Vec<Row> =
+      document.images().into_iter().map(|name| Row { label: name.clone().into(), size: None, pick: Pick::Image(name) }).collect();
     if !images.is_empty() {
       groups.push((tr("designPictures").into(), images));
     }
@@ -157,8 +198,12 @@ impl DesignView {
         window.close_dialog(cx);
         view.update(cx, |this, cx| this.save_picks(picks, window, cx));
       });
+      let selected = Label::new(trf("rowsSelected", &[&count])).text_sm().text_color(cx.theme().muted_foreground);
       dialog.centered_modal().title(tr("designDownload")).p_5().child(choices.clone()).footer(
         DialogFooter::new()
+          .items_center()
+          // The count stands at the start of the footer and pushes the buttons to its end.
+          .child(div().flex_1().child(selected))
           .child(Button::new("design-download-cancel").outline().label(tr("commonCancel")).on_click(|_, window, cx| window.close_dialog(cx)))
           .child(save),
       )
@@ -166,7 +211,7 @@ impl DesignView {
   }
 
   /// Saves the picked boards and pictures where the user says: several go into one zip file, made off the interface
-  /// thread behind a dialog that says so, and a single one is saved as it is.
+  /// thread while a notification says so, and a single one is saved as it is.
   pub(super) fn save_picks(&mut self, picks: Vec<Pick>, window: &mut Window, cx: &mut Context<Self>) {
     let (Some(document), Some(file)) = (&self.document, &self.file) else { return };
     let (renderer, assets) = (self.renderer_for(&document.assets), document.assets.clone());
@@ -194,14 +239,15 @@ impl DesignView {
     cx.spawn_in(window, async move |_, cx| {
       let Ok(Ok(Some(to))) = picked.await else { return };
       let shown = to.display().to_string();
-      // The dialog cannot be dismissed: it is closed below, once the file is there or could not be made.
-      let opened = cx.update(|window, cx| {
-        window.open_dialog(cx, |dialog, _, _| {
-          let preparing = h_flex().gap_2().items_center().justify_center().child(Spinner::new().small()).child(Label::new(tr("processPreparing")));
-          dialog.centered_modal().close_button(false).overlay_closable(false).keyboard(false).p_5().child(preparing)
+      let key = SharedString::from(shown.clone());
+      // It stays until the outcome takes its place, and the window can be used meanwhile.
+      let told = cx.update(|window, cx| {
+        let preparing = Notification::new().id1::<Saving>(key.clone()).title(tr("designDownload")).autohide(false).content(|_, _, _| {
+          h_flex().gap_2().items_center().text_sm().child(Spinner::new().small()).child(Label::new(tr("processPreparing"))).into_any_element()
         });
+        window.push_notification(preparing, cx);
       });
-      if opened.is_err() {
+      if told.is_err() {
         return;
       }
       let done = cx
@@ -211,13 +257,13 @@ impl DesignView {
           ws_design::export::save_zip(&renderer, &assets, &stem, &boards, &images, &to)
         })
         .await;
-      // Through the window, not the view, so that the dialog is closed even if the view is gone by now.
+      // Through the window, not the view, so that the outcome is told even if the view is gone by now.
       let _ = cx.update(|window, cx| {
-        window.close_dialog(cx);
-        match done {
-          Ok(count) => window.push_notification(Notification::info(trf("designSavedPictures", &[&count, &shown])), cx),
-          Err(error) => window.push_notification(crate::failure(error), cx),
-        }
+        let outcome = match done {
+          Ok(count) => Notification::success(trf("designSavedPictures", &[&count, &shown])),
+          Err(error) => crate::failure(error),
+        };
+        window.push_notification(outcome.id1::<Saving>(key), cx);
       });
     })
     .detach();
