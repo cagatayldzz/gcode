@@ -3,7 +3,12 @@
 #[cfg(target_os = "macos")]
 use crate::strings::{tr, trf};
 #[cfg(target_os = "macos")]
-use gpui_kit::component::WindowExt as _;
+use gpui_kit::component::{
+  button::{Button, ButtonVariants as _},
+  h_flex, v_flex, ActiveTheme as _, Icon, IconName, Placement, Sizable as _, WindowExt as _,
+};
+#[cfg(target_os = "macos")]
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::path::PathBuf;
 
@@ -44,10 +49,6 @@ impl Workspace {
     }
     self.close_video(window, cx);
     let labels = serde_json::json!({
-      "name": crate::attachment_view::display_name(&path),
-      "fullscreen": tr("videoPlayerFullScreen"),
-      "download": tr("commonDownloadACopy"),
-      "close": tr("commonCloseEsc"),
       "failed": tr("videoPlayerCannotPlay"),
       "external": tr("videoPlayerOpenExternally"),
     });
@@ -96,6 +97,8 @@ impl Workspace {
         } else if !shown.expanded && std::mem::take(&mut shown.entered_fullscreen) && window.is_fullscreen() {
           window.toggle_fullscreen();
         }
+        // A press on the window's button took the keyboard from the player, which gets it back.
+        shown.view.focus();
         cx.notify();
       }
       // The save panel and the other program are the system's, so the player stays as it is.
@@ -123,7 +126,8 @@ impl Workspace {
     let _ = (window, cx);
   }
 
-  /// The player in the middle of the dimmed window, placed as a large picture is; a click beside it puts it away.
+  /// The player in a card in the middle of the dimmed window, framed as a large picture is: the buttons have a row of their own,
+  /// since nothing of the window can be drawn over the web view. A click beside the card puts it away.
   pub(super) fn render_video_preview(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
     #[cfg(target_os = "macos")]
     {
@@ -139,8 +143,41 @@ impl Workspace {
         |_, _, _, _| {},
       )
       .size_full();
-      // The web view takes the bounds of this box, so the box alone decides how large the player is.
+      // Each button asks for what the player's keys ask for, so both go the same way.
+      let button = |id: &'static str, icon: Icon, tooltip: &str, message: &'static str| {
+        Button::new(id)
+          .ghost()
+          .small()
+          .icon(icon)
+          .tooltip(tr(tooltip))
+          // Below the button the tooltip would be hidden by the web view.
+          .tooltip_placement(Placement::Top)
+          .on_click(cx.listener(move |this, _, window, cx| this.run_video_message(message, window, cx)))
+      };
+      let header = h_flex()
+        .justify_between()
+        .child(
+          h_flex()
+            .gap_1()
+            .child(button("video-preview-download", Icon::empty().path("icons/download.svg"), "commonDownloadACopy", "download"))
+            .child(button("video-preview-fullscreen", Icon::new(IconName::Maximize), "videoPlayerFullScreen", "fullscreen")),
+        )
+        .child(button("video-preview-close", Icon::new(IconName::Close), "commonCloseEsc", "close"));
+      // The card takes the share of the window a large picture takes, or all of it; the web view takes what the buttons leave.
       let share = if shown.expanded { 1. } else { super::image_preview::PREVIEW_SHARE };
+      let card = v_flex()
+        .id("video-preview-card")
+        .w(relative(share))
+        .h(relative(share))
+        .p_4()
+        .gap_2()
+        .bg(crate::theme::modal_fill().unwrap_or(cx.theme().background))
+        .when(!shown.expanded, |card| card.border_1().border_color(cx.theme().border).rounded(cx.theme().radius_lg).shadow_lg())
+        // A click on the card is not one beside it.
+        .occlude()
+        .cursor_default()
+        .child(header)
+        .child(div().flex_1().min_h_0().w_full().child(place));
       let close = cx.listener(|this, _: &ClickEvent, window, cx| this.close_video(window, cx));
       let ground = div()
         .id("video-preview")
@@ -152,10 +189,9 @@ impl Workspace {
         .flex()
         .items_center()
         .justify_center()
-        .bg(gpui_kit::black().opacity(0.8))
+        .bg(cx.theme().overlay)
         .cursor_pointer()
-        .child(div().w(relative(share)).h(relative(share)).child(place))
-        // Clicks on the player stay in the web view, so only those beside it arrive here.
+        .child(card)
         .on_click(close);
       Some(deferred(ground).with_priority(4).into_any_element())
     }

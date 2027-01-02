@@ -157,10 +157,9 @@ mod native {
         .with_focused(true)
         .build_as_child(window)
         .map_err(|error| trf("videoPlayerOpenFailed", &[&error]))?;
-      if let Err(error) = web.focus() {
-        ws_activity::error("video", || format!("could not give the player the keyboard: {error}"));
-      }
-      Ok(Self { web, at: Default::default() })
+      let view = Self { web, at: Default::default() };
+      view.focus();
+      Ok(view)
     }
 
     /// Puts the player over `bounds` of the window.
@@ -172,6 +171,13 @@ mod native {
         position: LogicalPosition::new(f32::from(bounds.origin.x) as f64, f32::from(bounds.origin.y) as f64).into(),
         size: LogicalSize::new(f32::from(bounds.size.width) as f64, f32::from(bounds.size.height) as f64).into(),
       });
+    }
+
+    /// Gives the keyboard to the player.
+    pub(crate) fn focus(&self) {
+      if let Err(error) = self.web.focus() {
+        ws_activity::error("video", || format!("could not give the player the keyboard: {error}"));
+      }
     }
 
     /// Shows or hides the player, which would otherwise lie over a dialog.

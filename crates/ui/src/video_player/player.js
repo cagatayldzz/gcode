@@ -1,7 +1,7 @@
-// The controls of the video player. The window is told what only it can do through `window.ipc`.
+// The keys of the video player. The window is told what only it can do through `window.ipc`.
 "use strict";
 
-// How far one press of an arrow key goes, and how long the buttons above the video stay without the pointer moving.
+// How far one press of an arrow key goes, and how long the pointer stays in sight without moving.
 const SKIP_SECONDS = 10;
 const IDLE_AFTER = 2500;
 
@@ -9,13 +9,13 @@ const byId = (id) => document.getElementById(id);
 const video = byId("video");
 const tell = (message) => window.ipc.postMessage(message);
 
-// Shows the buttons above the video again and hides them after a rest, but never while the video is paused.
+// Shows the pointer again and hides it after a rest, but never while the video is paused.
 let resting;
 function wake() {
   document.body.classList.remove("idle");
   clearTimeout(resting);
   resting = setTimeout(() => {
-    if (!video.paused && !document.querySelector("#top:hover")) {
+    if (!video.paused) {
       document.body.classList.add("idle");
     }
   }, IDLE_AFTER);
@@ -24,21 +24,17 @@ function wake() {
 const toggle = () => (video.paused ? video.play() : video.pause());
 const skip = (seconds) => (video.currentTime = Math.min(Math.max(video.currentTime + seconds, 0), video.duration || 0));
 
-// What only the window can do; playing, seeking, sound and speed are the system's own controls. A click leaves the keyboard on the
-// page, so that Space keeps meaning play and pause.
+// What only the window can do; playing, seeking, sound and speed are the system's own controls.
 const actions = {
   fullscreen: () => tell("fullscreen"),
-  download: () => tell("download"),
   close: () => tell("close"),
-  external: () => tell("external"),
 };
 
-for (const [id, action] of Object.entries(actions)) {
-  byId(id).addEventListener("click", (event) => {
-    action();
-    event.currentTarget.blur();
-  });
-}
+// A click leaves the keyboard on the page, so that Space keeps meaning play and pause.
+byId("external").addEventListener("click", (event) => {
+  tell("external");
+  event.currentTarget.blur();
+});
 
 video.addEventListener("play", wake);
 video.addEventListener("pause", wake);
@@ -70,17 +66,12 @@ document.addEventListener("keydown", (event) => {
 document.addEventListener("mousemove", wake);
 document.addEventListener("contextmenu", (event) => event.preventDefault());
 
-// The name of the file and the words of the interface come from the window, in its language.
+// The words of the interface come from the window, in its language.
 fetch("labels")
   .then((response) => response.json())
   .then((labels) => {
-    byId("title").textContent = labels.name;
     for (const element of document.querySelectorAll("[data-text]")) {
       element.textContent = labels[element.dataset.text];
-    }
-    for (const element of document.querySelectorAll("[data-title]")) {
-      element.title = labels[element.dataset.title];
-      element.setAttribute("aria-label", labels[element.dataset.title]);
     }
   });
 

@@ -21,79 +21,9 @@ video {
   object-fit: contain;
 }
 
-/* The buttons lie over the picture and fade away while it plays undisturbed. */
-#chrome {
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-  transition: opacity 0.25s;
-}
-
+/* The pointer rests out of sight while the video plays undisturbed. */
 body.idle {
   cursor: none;
-}
-
-body.idle #chrome {
-  opacity: 0;
-}
-
-body.idle #chrome * {
-  pointer-events: none;
-}
-
-/* A shade behind the name and the buttons keeps them readable over a bright picture. It stays at the top, clear of the system's
-   controls at the bottom. */
-#top {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 14px 16px 48px;
-  background: linear-gradient(rgb(0 0 0 / 0.6), transparent);
-  pointer-events: auto;
-}
-
-#title {
-  flex: 1;
-  font-size: 15px;
-  font-weight: 600;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-button {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 40px;
-  height: 40px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-button:hover,
-button:focus-visible {
-  background: rgb(255 255 255 / 0.15);
-  outline: none;
-}
-
-svg {
-  width: 24px;
-  height: 24px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.8;
-  stroke-linecap: round;
-  stroke-linejoin: round;
 }
 
 #failed {
@@ -111,10 +41,15 @@ svg {
 }
 
 .pill {
+  height: 40px;
   padding: 0 18px;
+  border: 0;
   border-radius: 20px;
   background: #fff;
   color: #000;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
 }
 
 .pill:hover {
