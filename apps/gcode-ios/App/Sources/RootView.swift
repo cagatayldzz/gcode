@@ -7,14 +7,35 @@ struct RootView: View {
   @Environment(AppModel.self) private var model
   @Environment(Session.self) private var session
   @Environment(\.scenePhase) private var phase
+  @Environment(\.horizontalSizeClass) private var sizeClass
+  /// The area that was last open under More, which its tab leads back to.
+  @State private var lastExtra: Destination?
+
+  /// The areas with a tab of their own on a narrow screen. The others share one, under More.
+  private static let primary: [Destination] = [.activity, .code, .git, .terminal]
+
+  /// What a tab shows.
+  private enum Tab: Hashable {
+    case area(Destination)
+    case more
+  }
 
   var body: some View {
     @Bindable var model = model
-    TabView(selection: $model.navigation.destination) {
-      ForEach(Destination.allCases.filter(offered), id: \.self) { destination in
+    let offeredAreas = Destination.allCases.filter(offered)
+    let extras = offeredAreas.filter { !Self.primary.contains($0) }
+    // A wide screen has room for every area. One area alone needs no More.
+    let grouped = sizeClass == .compact && extras.count > 1
+    TabView(selection: tab(grouped: grouped, extras: extras)) {
+      ForEach(grouped ? offeredAreas.filter(Self.primary.contains) : offeredAreas, id: \.self) { destination in
         screen(destination)
           .tabItem { Label(destination.title, systemImage: destination.icon) }
-          .tag(destination)
+          .tag(Tab.area(destination))
+      }
+      if grouped {
+        more(extras)
+          .tabItem { Label("More", systemImage: "square.grid.2x2") }
+          .tag(Tab.more)
       }
     }
     .sheet(isPresented: $model.composing) {
@@ -49,6 +70,52 @@ struct RootView: View {
 
   private func offered(_ destination: Destination) -> Bool {
     session.offers(destination)
+  }
+
+  /// The open tab, which follows where the user is, so that links and shortcuts reach the areas under More too.
+  private func tab(grouped: Bool, extras: [Destination]) -> Binding<Tab> {
+    Binding {
+      let open = model.navigation.destination
+      return grouped && extras.contains(open) ? .more : .area(open)
+    } set: { picked in
+      switch picked {
+      case .area(let destination): model.navigation.destination = destination
+      case .more:
+        if !extras.contains(model.navigation.destination), let first = extras.first {
+          model.navigation.destination = lastExtra.flatMap { extras.contains($0) ? $0 : nil } ?? first
+        }
+      }
+    }
+  }
+
+  /// The areas without a tab of their own, one at a time under a row that picks between them.
+  private func more(_ extras: [Destination]) -> some View {
+    let open = model.navigation.destination
+    let shown = extras.contains(open) ? open : lastExtra ?? extras[0]
+    return VStack(spacing: 0) {
+      ScrollView(.horizontal) {
+        HStack(spacing: 8) {
+          ForEach(extras, id: \.self) { destination in
+            Button {
+              model.navigation.destination = destination
+            } label: {
+              Label(destination.title, systemImage: destination.icon)
+                .font(.footnote.weight(.medium))
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .background(destination == shown ? AnyShapeStyle(.tint.opacity(0.18)) : AnyShapeStyle(.quaternary.opacity(0.5)), in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(destination == shown ? .isSelected : [])
+          }
+        }
+        .padding(.horizontal)
+        .padding(.vertical, 8)
+      }
+      .scrollIndicators(.hidden)
+      screen(shown)
+    }
+    .onChange(of: shown, initial: true) { lastExtra = shown }
   }
 
   @ViewBuilder

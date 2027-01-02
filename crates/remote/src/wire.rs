@@ -3,6 +3,7 @@
 
 use crate::Review;
 use serde_json::{json, Value};
+use std::collections::BTreeMap;
 use ws_conversation::{Conversation, Item, Request, Status, PLAN_TOOL, QUESTION_TOOL};
 use ws_storage::{Automation, RunOutcome};
 
@@ -87,8 +88,8 @@ fn request_value(request: &Request) -> Value {
   })
 }
 
-/// An entry of the transcript, shortened where it can be long.
-pub(crate) fn item_value(position: usize, item: &Item) -> Value {
+/// An entry of the transcript, shortened where it can be long. `about` holds what the assistant said its commands are for.
+pub(crate) fn item_value(position: usize, item: &Item, about: &BTreeMap<String, String>) -> Value {
   let mut item = item.clone();
   // Told to the phone, which then offers to load the whole of it.
   let mut cut = false;
@@ -100,10 +101,16 @@ pub(crate) fn item_value(position: usize, item: &Item) -> Value {
       }
     }
   }
-  let mut value = serde_json::to_value(item).unwrap_or_default();
+  let mut value = serde_json::to_value(&item).unwrap_or_default();
   value["position"] = position.into();
   if cut {
     value["cut"] = true.into();
+  }
+  // A described call is shown by its description, as on the computer.
+  if let Item::Tool { id, .. } = &item {
+    if let Some(about) = about.get(id) {
+      value["about"] = shortened(about, DETAIL).into();
+    }
   }
   value
 }
@@ -111,7 +118,8 @@ pub(crate) fn item_value(position: usize, item: &Item) -> Value {
 /// Everything the phone shows of one conversation.
 pub fn detail(conversation: &Conversation, title: &str, queued: &[String], project: &str) -> Value {
   let first = conversation.items.len().saturating_sub(ITEMS);
-  let items: Vec<Value> = conversation.items.iter().enumerate().skip(first).map(|(position, item)| item_value(position, item)).collect();
+  let items: Vec<Value> =
+    conversation.items.iter().enumerate().skip(first).map(|(position, item)| item_value(position, item, &conversation.about)).collect();
   let changes: Vec<Value> = conversation
     .current_turn()
     .and_then(|turn| conversation.turn_changes.get(&turn))
@@ -119,7 +127,7 @@ pub fn detail(conversation: &Conversation, title: &str, queued: &[String], proje
     .flat_map(|changes| &changes.files)
     .map(|file| json!({ "path": file.path, "added": file.added, "removed": file.removed }))
     .collect();
-  json!({
+  let mut detail = json!({
     "summary": summary(conversation, title, project),
     "items": items,
     "earlier": first,
@@ -129,7 +137,12 @@ pub fn detail(conversation: &Conversation, title: &str, queued: &[String], proje
     "working": conversation.working,
     "branch": conversation.branch.as_ref().map(|branch| &branch.name),
     "changes": changes,
-  })
+  });
+  // Left out until the assistant has said which model answers.
+  if !conversation.reported_model.is_empty() {
+    detail["model"] = conversation.reported_model.clone().into();
+  }
+  detail
 }
 
 /// The projects, each as path and name, with the lines of the conversations.

@@ -156,6 +156,8 @@ struct ConnectionDiagnosticsView: View {
         Section {
           LabeledContent("Status", value: host.state.title)
           LabeledContent("Network", value: network)
+          ForEach(host.pairing.hosts, id: \.self) { LabeledContent("Address", value: $0) }
+          LabeledContent("Port", value: String(host.pairing.port))
           LabeledContent("Last success", value: taken?.lastSuccess?.formatted(date: .omitted, time: .standard) ?? String(localized: "None yet"))
           LabeledContent("Greeting round trip", value: taken?.roundTrip.map { String(localized: "\($0) ms") } ?? String(localized: "Unknown"))
           LabeledContent("Sent", value: bytes(taken?.bytesSent))

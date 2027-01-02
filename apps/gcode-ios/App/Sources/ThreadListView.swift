@@ -117,29 +117,51 @@ struct ThreadRow: View {
   let thread: ThreadSummary
   @ScaledMetric private var dot = 8.0
 
+  /// What the conversation asks of the user, said in a word beside it.
+  private var asks: (String, Color)? {
+    switch thread.status {
+    case .approval: (String(localized: "Needs answer"), .orange)
+    case .changed: (String(localized: "Review"), .orange)
+    case .pullRequest: (String(localized: "Pull request"), .purple)
+    case .draft, .working, .done, .open: nil
+    }
+  }
+
   var body: some View {
-    HStack(spacing: 12) {
+    HStack(alignment: .top, spacing: 10) {
       StatusIcon(status: thread.status)
-      VStack(alignment: .leading, spacing: 2) {
-        Text(thread.title.isEmpty ? String(localized: "New conversation") : thread.title)
-          .fontWeight(thread.unseen ? .semibold : .regular)
-          .lineLimit(2)
-        HStack(spacing: 4) {
-          if !thread.project.isEmpty {
-            Text(thread.project)
-            Text("·")
-          }
-          Text(Date(timeIntervalSince1970: TimeInterval(thread.updated)), format: .relative(presentation: .named))
+        .padding(.top, 2)
+      VStack(alignment: .leading, spacing: 4) {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+          Text(thread.title.isEmpty ? String(localized: "New conversation") : thread.title)
+            .font(.subheadline.weight(thread.unseen ? .semibold : .regular))
+            .lineLimit(2)
+          Spacer(minLength: 0)
+          Text(Date(timeIntervalSince1970: TimeInterval(thread.updated)), format: .relative(presentation: .numeric, unitsStyle: .narrow))
+            .font(.caption2)
+            .foregroundStyle(.secondary)
         }
-        .font(.caption)
-        .foregroundStyle(.secondary)
-        .lineLimit(1)
-      }
-      Spacer(minLength: 0)
-      if thread.unseen {
-        Circle().fill(.tint).frame(width: dot, height: dot).accessibilityLabel("Unread")
+        HStack(spacing: 6) {
+          if let (words, color) = asks {
+            Text(words)
+              .font(.caption2.weight(.semibold))
+              .foregroundStyle(color)
+              .padding(.horizontal, 6)
+              .padding(.vertical, 2)
+              .background(color.opacity(0.14), in: Capsule())
+          }
+          Text(thread.project)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+          Spacer(minLength: 0)
+          if thread.unseen {
+            Circle().fill(.tint).frame(width: dot, height: dot).accessibilityLabel("Unread")
+          }
+        }
       }
     }
+    .padding(.vertical, 2)
   }
 }
 

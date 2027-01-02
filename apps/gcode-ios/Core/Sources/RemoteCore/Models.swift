@@ -68,6 +68,10 @@ public struct Item: Decodable, Equatable, Sendable, Identifiable {
   public let milliseconds: UInt64?
   /// Whether the summary or output of a tool step was sent cut off.
   public let cut: Bool?
+  /// What the assistant said a command is for.
+  public let about: String?
+  /// What a notice tells of; nil for something that went wrong.
+  public let event: String?
   /// The assistant's own name of a tool call.
   let call: String?
   /// When a message was said or a reply came, which names a message together with its position.
@@ -75,7 +79,7 @@ public struct Item: Decodable, Equatable, Sendable, Identifiable {
   public var id: Int { position }
 
   private enum CodingKeys: String, CodingKey {
-    case kind, position, text, name, summary, output, failed, milliseconds, cut, at
+    case kind, position, text, name, summary, output, failed, milliseconds, cut, at, about, event
     case call = "id"
   }
 }
@@ -177,6 +181,8 @@ public struct ThreadDetail: Decodable, Equatable, Sendable {
   public internal(set) var working: Bool
   public internal(set) var branch: String?
   public internal(set) var changes: [ChangedFile]
+  /// The model that answers, as the assistant reports it; missing until it has, and from an older computer.
+  public internal(set) var model: String? = nil
 }
 
 /// What the user decided about a permission or a plan.

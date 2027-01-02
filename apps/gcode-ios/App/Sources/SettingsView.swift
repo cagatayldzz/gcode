@@ -50,39 +50,22 @@ struct SettingsView: View {
             if session.supports(.feedback) { Button("Send feedback…") { Task { await feedback() } } }
           }
         }
-        if session.supports(.trustList) {
-          Section("Manage your computer") {
-            NavigationLink("Search commands") { CommandPalette() }
-            if session.supports(.hostingAccounts) { NavigationLink("Git accounts") { HostingAccountsView() } }
-            if session.supports(.agentAccounts) { NavigationLink("Assistant accounts") { AgentAccountsView() } }
-            if session.supports(.deviceSetup) { NavigationLink("Set up devices") { DeviceSetupView() } }
-            if session.supports(.computerTerminal) { NavigationLink("Computer terminal") { ComputerTerminalView() } }
-            if session.supports(.spotify) { NavigationLink("Spotify") { SpotifyView() } }
-            if session.supports(.profiles) { NavigationLink("Profiles") { ProfilesView() } }
-            NavigationLink("Trusted projects") { TrustListView() }
-            if session.supports(.secrets) { NavigationLink("Secrets") { SecretsView() } }
-            if session.supports(.skills) { NavigationLink("Skills") { SkillsView() } }
-            if session.supports(.storage) { NavigationLink("Storage") { StorageView() } }
-            if session.supports(.workspaceExport) { NavigationLink("Workspace file") { WorkspaceFileView() } }
-          }
-        }
         Section("Computer") {
           LabeledContent("Name", value: model.catalog.current?.title ?? "")
+          LabeledContent("Status", value: status)
+          if session.supports(.trustList) {
+            NavigationLink("Manage your computer") { ManageComputerView() }
+          }
           NavigationLink("Computers") { ComputersView() }
           NavigationLink("Connection diagnostics") { ConnectionDiagnosticsView(computer: session.pairing.pin) }
-          ForEach(session.pairing.hosts, id: \.self) { LabeledContent("Address", value: $0) }
-          LabeledContent("Port", value: String(session.pairing.port))
-        }
-        Section {
-          LabeledContent("Status", value: status)
-        } footer: {
-          Text("The app on the computer must be running and awake. Away from home, a private network such as Tailscale reaches it.")
         }
         notifications
         PushSettingsSection()
         DictationSettingsSection()
         Section {
           Button("Remove this computer", role: .destructive) { confirming = true }
+        } footer: {
+          Text("The app on the computer must be running and awake. Away from home, a private network such as Tailscale reaches it.")
         }
       }
       .navigationTitle("Settings")
@@ -130,5 +113,37 @@ struct SettingsView: View {
       refused = !(await model.setNotifications(on))
       allowed = await model.notificationsAllowed()
     }
+  }
+}
+
+/// The computer's own pages, apart from the settings of this phone so that neither list is long.
+private struct ManageComputerView: View {
+  @Environment(Session.self) private var session
+
+  var body: some View {
+    Form {
+      Section {
+        NavigationLink("Search commands") { CommandPalette() }
+      }
+      Section("Accounts") {
+        if session.supports(.profiles) { NavigationLink("Profiles") { ProfilesView() } }
+        if session.supports(.hostingAccounts) { NavigationLink("Git accounts") { HostingAccountsView() } }
+        if session.supports(.agentAccounts) { NavigationLink("Assistant accounts") { AgentAccountsView() } }
+      }
+      Section("Projects and data") {
+        NavigationLink("Trusted projects") { TrustListView() }
+        if session.supports(.secrets) { NavigationLink("Secrets") { SecretsView() } }
+        if session.supports(.skills) { NavigationLink("Skills") { SkillsView() } }
+        if session.supports(.storage) { NavigationLink("Storage") { StorageView() } }
+        if session.supports(.workspaceExport) { NavigationLink("Workspace file") { WorkspaceFileView() } }
+      }
+      Section("Tools") {
+        if session.supports(.computerTerminal) { NavigationLink("Computer terminal") { ComputerTerminalView() } }
+        if session.supports(.deviceSetup) { NavigationLink("Set up devices") { DeviceSetupView() } }
+        if session.supports(.spotify) { NavigationLink("Spotify") { SpotifyView() } }
+      }
+    }
+    .navigationTitle("Manage your computer")
+    .navigationBarTitleDisplayMode(.inline)
   }
 }

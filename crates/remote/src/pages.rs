@@ -82,7 +82,7 @@ pub fn entries(conversation: &Conversation, at: usize, known: &str, before: usiz
   let total = conversation.items.len();
   let end = before.min(total);
   let start = end.saturating_sub(limit.min(ENTRY_PAGE));
-  let items: Vec<Value> = (start..end).map(|position| wire::item_value(position, &conversation.items[position])).collect();
+  let items: Vec<Value> = (start..end).map(|position| wire::item_value(position, &conversation.items[position], &conversation.about)).collect();
   json!({ "items": items, "earlier": start, "total": total })
 }
 

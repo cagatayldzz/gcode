@@ -6,7 +6,10 @@ turn and starts a conversation in a listed project. The assistants, the files an
 
 ## Moving around
 
-The app has the desktop's areas as tabs: **Activity** (the conversations), **Code**, **Git** and **Terminal**. Files are edited in Code and Git
+The app has the desktop's areas as tabs: **Activity** (the conversations), **Code**, **Git** and **Terminal**. A narrow screen gathers the other areas (Preview,
+Browser, Notes, Devices, Automations) under **More**, one at a time. A conversation is laid out as on the computer (`Transcript.swift`
+in `RemoteCore`): each turn is the message, a line with the model and how long it worked, its tool calls grouped on one line
+each, and the answer; a finished turn's work is folded. Files are edited in Code and Git
 ([Editing files](#editing-files)) and staged, committed and published from Git ([Staging and publishing](#staging-and-publishing)). What can be done on the hosting
 service is under [Pull requests and workflow runs](#pull-requests-and-workflow-runs). An area is left out when the computer does
 not list the methods it needs. Each tab is a split view, so a wide window shows the list beside what is picked. A changed file of a

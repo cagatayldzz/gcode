@@ -282,12 +282,32 @@
         }
       }
     },
+    "%@ stopped" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ durduruldu"
+          }
+        }
+      }
+    },
     "%@ will see what you write here. Only continue with a code from your own computer." : {
       "localizations" : {
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Burada yazdıklarını %@ görecek. Yalnızca kendi bilgisayarından gelen bir kodla devam et."
+          }
+        }
+      }
+    },
+    "%@ worked for %@" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ %2$@ çalıştı"
           }
         }
       }
@@ -348,6 +368,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ · %@ çalışıyor"
+          }
+        }
+      }
+    },
+    "%@ · Working %@" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ · %2$@ süredir çalışıyor"
+          }
+        }
+      }
+    },
+    "%@ · Working…" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ · Çalışıyor…"
           }
         }
       }
@@ -525,16 +565,6 @@
         }
       }
     },
-    "%lld changed files · %@" : {
-      "localizations" : {
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld değişen dosya · %@"
-          }
-        }
-      }
-    },
     "%lld commits" : {
       "localizations" : {
         "tr" : {
@@ -571,6 +601,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld eski kayıt bilgisayarında."
+          }
+        }
+      }
+    },
+    "%lld earlier steps" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld önceki adım"
+          }
+        }
+      }
+    },
+    "%lld failed" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld başarısız"
           }
         }
       }
@@ -984,6 +1034,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Hesap"
+          }
+        }
+      }
+    },
+    "Accounts" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hesaplar"
           }
         }
       }
@@ -3023,6 +3083,26 @@
         }
       }
     },
+    "Copied" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kopyalandı"
+          }
+        }
+      }
+    },
+    "Copy" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kopyala"
+          }
+        }
+      }
+    },
     "Cost and tokens" : {
       "localizations" : {
         "tr" : {
@@ -3864,6 +3944,26 @@
         }
       }
     },
+    "Edited a file" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir dosya düzenledi"
+          }
+        }
+      }
+    },
+    "Editing a file" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir dosya düzenliyor"
+          }
+        }
+      }
+    },
     "Empty" : {
       "localizations" : {
         "tr" : {
@@ -4251,6 +4351,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Fetch et: %@"
+          }
+        }
+      }
+    },
+    "Fetched a page" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir sayfa getirdi"
+          }
+        }
+      }
+    },
+    "Fetching a page" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir sayfa getiriyor"
           }
         }
       }
@@ -4702,6 +4822,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Klavyeyi gizle"
+          }
+        }
+      }
+    },
+    "Hides the steps" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adımları gizler"
           }
         }
       }
@@ -5950,6 +6080,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bu bilgisayarı adlandır"
+          }
+        }
+      }
+    },
+    "Needs answer" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yanıt bekliyor"
           }
         }
       }
@@ -8327,6 +8467,16 @@
         }
       }
     },
+    "Projects and data" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Projeler ve veriler"
+          }
+        }
+      }
+    },
     "Protocol version" : {
       "localizations" : {
         "tr" : {
@@ -8497,6 +8647,36 @@
         }
       }
     },
+    "Ran a command" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir komut çalıştırdı"
+          }
+        }
+      }
+    },
+    "Ran a search" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir arama yaptı"
+          }
+        }
+      }
+    },
+    "Ran an agent" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir ajan çalıştırdı"
+          }
+        }
+      }
+    },
     "Reachable" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -8504,6 +8684,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ulaşılabiliyor"
+          }
+        }
+      }
+    },
+    "Read a file" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir dosya okudu"
           }
         }
       }
@@ -8544,6 +8734,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Proje listesini oku"
+          }
+        }
+      }
+    },
+    "Reading a file" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir dosya okuyor"
           }
         }
       }
@@ -9600,6 +9800,46 @@
         }
       }
     },
+    "Running %lld steps" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld adım çalıştırılıyor"
+          }
+        }
+      }
+    },
+    "Running a command" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir komut çalıştırıyor"
+          }
+        }
+      }
+    },
+    "Running a search" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arama yapıyor"
+          }
+        }
+      }
+    },
+    "Running an agent" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir ajan çalıştırıyor"
+          }
+        }
+      }
+    },
     "Running commands" : {
       "localizations" : {
         "tr" : {
@@ -9810,6 +10050,16 @@
         }
       }
     },
+    "Scroll to the end" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sona git"
+          }
+        }
+      }
+    },
     "Search" : {
       "localizations" : {
         "tr" : {
@@ -9846,6 +10096,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Projede ara"
+          }
+        }
+      }
+    },
+    "Searched the web" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Web'de aradı"
+          }
+        }
+      }
+    },
+    "Searching the web" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Web'de arıyor"
           }
         }
       }
@@ -10160,6 +10430,16 @@
         }
       }
     },
+    "Show fewer steps" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Daha az adım göster"
+          }
+        }
+      }
+    },
     "Show info" : {
       "localizations" : {
         "tr" : {
@@ -10170,12 +10450,32 @@
         }
       }
     },
+    "Show less" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Daha az göster"
+          }
+        }
+      }
+    },
     "Show log" : {
       "localizations" : {
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Günlüğü göster"
+          }
+        }
+      }
+    },
+    "Show more" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Daha fazla göster"
           }
         }
       }
@@ -10226,6 +10526,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Konuşma olarak gösterilir"
+          }
+        }
+      }
+    },
+    "Shows the steps" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adımları gösterir"
           }
         }
       }
@@ -11765,6 +12075,16 @@
         }
       }
     },
+    "Thinking…" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Düşünüyor…"
+          }
+        }
+      }
+    },
     "This build cannot receive push notifications: %@" : {
       "localizations" : {
         "tr" : {
@@ -12012,6 +12332,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Araç sunucuları"
+          }
+        }
+      }
+    },
+    "Tools" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Araçlar"
           }
         }
       }
@@ -12561,6 +12891,16 @@
         }
       }
     },
+    "Used %@" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ kullandı"
+          }
+        }
+      }
+    },
     "Used by" : {
       "localizations" : {
         "tr" : {
@@ -12577,6 +12917,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ kullanır"
+          }
+        }
+      }
+    },
+    "Using %@" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ kullanıyor"
           }
         }
       }
@@ -12861,16 +13211,6 @@
         }
       }
     },
-    "Worked for %@" : {
-      "localizations" : {
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ çalıştı"
-          }
-        }
-      }
-    },
     "Workflow runs" : {
       "localizations" : {
         "tr" : {
@@ -12967,6 +13307,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bilgisayarda bir mesaj yaz"
+          }
+        }
+      }
+    },
+    "Writing a file" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir dosya yazıyor"
+          }
+        }
+      }
+    },
+    "Wrote a file" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir dosya yazdı"
           }
         }
       }
@@ -13235,6 +13595,26 @@
         }
       }
     },
+    "edited %lld file" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld dosya düzenledi"
+          }
+        }
+      }
+    },
+    "edited %lld files" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld dosya düzenledi"
+          }
+        }
+      }
+    },
     "folder is gone" : {
       "localizations" : {
         "tr" : {
@@ -13346,6 +13726,26 @@
         }
       }
     },
+    "made %lld web request" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld web isteği yaptı"
+          }
+        }
+      }
+    },
+    "made %lld web requests" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld web isteği yaptı"
+          }
+        }
+      }
+    },
     "myapp://path or https://…" : {
       "localizations" : {
         "tr" : {
@@ -13432,6 +13832,86 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "çekme istekleri"
+          }
+        }
+      }
+    },
+    "ran %lld agent" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld ajan çalıştırdı"
+          }
+        }
+      }
+    },
+    "ran %lld agents" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld ajan çalıştırdı"
+          }
+        }
+      }
+    },
+    "ran %lld command" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld komut çalıştırdı"
+          }
+        }
+      }
+    },
+    "ran %lld commands" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld komut çalıştırdı"
+          }
+        }
+      }
+    },
+    "ran %lld search" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld arama yaptı"
+          }
+        }
+      }
+    },
+    "ran %lld searches" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld arama yaptı"
+          }
+        }
+      }
+    },
+    "read %lld file" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld dosya okudu"
+          }
+        }
+      }
+    },
+    "read %lld files" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld dosya okudu"
           }
         }
       }
@@ -13567,6 +14047,26 @@
         }
       }
     },
+    "used %lld tool" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld araç kullandı"
+          }
+        }
+      }
+    },
+    "used %lld tools" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld araç kullandı"
+          }
+        }
+      }
+    },
     "wired" : {
       "localizations" : {
         "tr" : {
@@ -13624,16 +14124,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "bilgisayarın"
-          }
-        }
-      }
-    },
-    "·" : {
-      "localizations" : {
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "·"
           }
         }
       }

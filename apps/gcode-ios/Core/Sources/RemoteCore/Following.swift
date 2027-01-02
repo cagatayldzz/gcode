@@ -33,9 +33,10 @@ public struct ThreadChange: Decodable, Equatable, Sendable {
   /// Set to nil when the branch went away, and absent when it is the same.
   let branch: String??
   let changes: [ChangedFile]?
+  let model: String?
 
   private enum CodingKeys: String, CodingKey {
-    case from, cursor, writing, items, earlier, total, summary, queued, queue, requests, working, branch, changes
+    case from, cursor, writing, items, earlier, total, summary, queued, queue, requests, working, branch, changes, model
   }
 
   public init(from decoder: Decoder) throws {
@@ -54,6 +55,7 @@ public struct ThreadChange: Decodable, Equatable, Sendable {
     // `decodeIfPresent` would read a null branch as one that did not change.
     branch = values.contains(.branch) ? .some(try values.decode(String?.self, forKey: .branch)) : nil
     changes = try values.decodeIfPresent([ChangedFile].self, forKey: .changes)
+    model = try values.decodeIfPresent(String.self, forKey: .model)
   }
 }
 
@@ -108,6 +110,7 @@ extension ThreadDetail {
     working = change.working ?? working
     if let branch = change.branch { self.branch = branch }
     changes = change.changes ?? changes
+    model = change.model ?? model
   }
 }
 

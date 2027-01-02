@@ -21,6 +21,8 @@ struct ThreadView: View {
   @State private var atEnd = true
   /// What is selected in the message field, which dictated words replace.
   @State private var selection: Range<Int>?
+  /// The turns whose work was unfolded, by the position of their first entry.
+  @State private var unfolded: Set<Int> = []
 
   private static let end = "end"
 
@@ -40,12 +42,6 @@ struct ThreadView: View {
               .font(.footnote)
               .foregroundStyle(.secondary)
           }
-          if let branch = detail?.branch {
-            Label(branch, systemImage: "arrow.triangle.branch")
-              .font(.footnote)
-              .foregroundStyle(.secondary)
-              .accessibilityLabel("Branch \(branch)")
-          }
           if let detail {
             content(detail, proxy)
           }
@@ -54,11 +50,26 @@ struct ThreadView: View {
             .onDisappear { atEnd = false }
         }
         .padding()
+        // Lines stay readable on a wide screen, as on the computer.
+        .frame(maxWidth: 760)
+        .frame(maxWidth: .infinity)
       }
       .defaultScrollAnchor(.bottom)
       .scrollDismissesKeyboard(.interactively)
       .onChange(of: feed.cursor) {
         if atEnd { proxy.scrollTo(Self.end, anchor: .bottom) }
+      }
+      .overlay(alignment: .bottom) {
+        if !atEnd && detail != nil {
+          Button("Scroll to the end", systemImage: "chevron.down") {
+            withAnimation { proxy.scrollTo(Self.end, anchor: .bottom) }
+          }
+          .labelStyle(.iconOnly)
+          .font(.footnote.bold())
+          .padding(10)
+          .background(.regularMaterial, in: Circle())
+          .padding(.bottom, 8)
+        }
       }
     }
     .overlay {
@@ -73,6 +84,8 @@ struct ThreadView: View {
     .toolbar(sizeClass == .compact ? .hidden : .automatic, for: .tabBar)
     .toolbar {
       if let detail {
+        // The title with where it works under it, as the computer's header.
+        ToolbarItem(placement: .principal) { header(detail) }
         ThreadMenu(detail: detail, sheet: $sheet) { await look() }
       }
     }
@@ -121,48 +134,71 @@ struct ThreadView: View {
     model.route = nil
   }
 
+  private func header(_ detail: ThreadDetail) -> some View {
+    let place = [detail.summary.project, detail.branch ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
+    return VStack(spacing: 0) {
+      Text(detail.summary.title.isEmpty ? String(localized: "New conversation") : detail.summary.title)
+        .font(.subheadline.weight(.semibold))
+        .lineLimit(1)
+      if !place.isEmpty {
+        Text(place).font(.caption2).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+      }
+    }
+    .accessibilityElement(children: .combine)
+  }
+
   @ViewBuilder
   private func content(_ detail: ThreadDetail, _ proxy: ScrollViewProxy) -> some View {
     let history = feed.history
+    // Entries between the older ones held and the newest ones split the transcript in two.
+    let gap = session.supports(.entries) ? history.newer(thread: thread, detail) : nil
+    let older = gap == nil ? [] : history.items
+    let newer = gap == nil ? history.items + detail.items : detail.items
+    let first = rows(older.isEmpty ? newer : older, detail, last: older.isEmpty)
     if !session.supports(.entries) {
       if detail.earlier > 0 {
         Text("\(detail.earlier) earlier entries are on your computer.").font(.caption).foregroundStyle(.secondary)
       }
     } else if let request = history.older(thread: thread, detail) {
       LoadButton(String(localized: "Load earlier entries")) {
-        let first = history.items.first?.position ?? detail.items.first?.position
+        let top = first.first?.id
         await session.load(request, into: feed)
         // What was at the top stays there, with the new entries above it.
-        if let first { proxy.scrollTo(first, anchor: .top) }
+        if let top { proxy.scrollTo(top, anchor: .top) }
       }
     }
-    // One list for both, so that an entry which moves into the history stays the same view. Positions tell entries apart.
-    ForEach(history.items + detail.items) { item in
-      if item.position == detail.earlier, session.supports(.entries), let request = history.newer(thread: thread, detail) {
-        LoadButton(String(localized: "Load the entries in between")) { await session.load(request, into: feed) }
-      }
-      ItemView(item: item, thread: thread)
-        .modifier(TranscriptActions(item: item, thread: thread, working: detail.working, draft: draft, sheet: $sheet) { await look() })
+    ForEach(first) { row in view(row, detail) }
+    if let gap {
+      LoadButton(String(localized: "Load the entries in between")) { await session.load(gap, into: feed) }
+      ForEach(rows(newer, detail, last: true)) { row in view(row, detail) }
     }
-    if !detail.writing.isEmpty {
-      MarkdownText(detail.writing)
-    } else if detail.working && detail.requests.isEmpty {
-      HStack(spacing: 8) {
-        ProgressView()
-        Text("Working…").foregroundStyle(.secondary)
-      }
-    }
-    if !detail.changes.isEmpty {
-      ChangesView(changes: detail.changes, branch: detail.branch, open: opener(detail))
-    }
-    // The same place as the menu's entry, next to what there is to approve.
-    if session.supports(.work) && !detail.working && (!detail.changes.isEmpty || detail.branch != nil) {
-      Button("Review work", systemImage: "checkmark.seal") { sheet = .work }.font(.footnote)
+    let reviewable = session.supports(.work) && !detail.working && (!detail.changes.isEmpty || detail.branch != nil)
+    if !detail.changes.isEmpty || reviewable {
+      ChangesView(changes: detail.changes, open: opener(detail), review: reviewable ? { sheet = .work } : nil)
     }
     ForEach(detail.requests) { request in
       RequestCard(thread: thread, request: request) { await look() }
     }
     QueuedMessages(thread: thread, detail: detail, sheet: $sheet) { await look() }
+  }
+
+  /// The rows of a run of entries. Only the run that ends the transcript holds the running turn and the text that arrives.
+  private func rows(_ items: [Item], _ detail: ThreadDetail, last: Bool) -> [TranscriptRow] {
+    // A request that waits says by itself what the assistant is at.
+    let working = last && detail.working && detail.requests.isEmpty
+    return transcriptRows(items, working: working, writing: last ? detail.writing : "", toggled: unfolded)
+  }
+
+  private func view(_ row: TranscriptRow, _ detail: ThreadDetail) -> some View {
+    TranscriptRowView(
+      row: row, thread: thread, model: detail.model.map(modelName) ?? detail.summary.assistant.capitalized, working: detail.working,
+      draft: draft, sheet: $sheet,
+      toggle: { turn in
+        // Unfolding must not be followed by a jump to the end.
+        atEnd = false
+        if unfolded.remove(turn) == nil { unfolded.insert(turn) }
+      },
+      changed: { await look() })
   }
 
   private var composer: some View {
@@ -173,53 +209,59 @@ struct ThreadView: View {
       if detail?.working == true && !session.supports(.stop) {
         UnsupportedNote(String(localized: "stop a turn"))
       }
-      AttachmentList(place: .thread(thread))
       input.modifier(
         ContinuationBar(thread: thread, entries: detail.map { $0.earlier + $0.items.count } ?? 0, held: $inTerminal) {
           sheet = .continuation
         })
     }
-    .padding(.horizontal)
+    .frame(maxWidth: 760)
+    .frame(maxWidth: .infinity)
+    .padding(.horizontal, 12)
     .padding(.vertical, 8)
     .background(.bar)
   }
 
+  /// One box, as the computer's: the attached files and the words, with the controls in a row under them.
   private var input: some View {
     @Bindable var draft = draft
-    return HStack(alignment: .bottom, spacing: 8) {
-      if session.supports(.send) && session.supports(.submit) {
-        AttachButton(place: .thread(thread))
-          .font(.title2)
-      }
+    return VStack(alignment: .leading, spacing: 8) {
+      AttachmentList(place: .thread(thread))
       PromptField(title: detail?.working == true ? String(localized: "Message for after this turn") : String(localized: "Message"), text: $draft.text, selection: $selection)
-        .lineLimit(1...6)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 18))
-      if session.supports(.send) {
-        DictationButton(text: $draft.text, selection: selection)
-          .font(.title2)
-          .labelStyle(.iconOnly)
-      }
-      if detail?.working == true && session.supports(.stop) {
-        Button("Stop", systemImage: "stop.circle.fill", role: .destructive) {
-          Task {
-            await session.perform(.stop(thread: thread))
-            await look()
-          }
+        .lineLimit(1...8)
+      HStack(spacing: 18) {
+        if session.supports(.send) && session.supports(.submit) {
+          AttachButton(place: .thread(thread))
         }
-        .font(.title)
-        .labelStyle(.iconOnly)
-      }
-      if session.supports(.send) {
-        Button("Send", systemImage: "arrow.up.circle.fill") { send() }
+        if session.supports(.send) {
+          DictationButton(text: $draft.text, selection: selection)
+            .labelStyle(.iconOnly)
+        }
+        Spacer()
+        if detail?.working == true && session.supports(.stop) {
+          Button("Stop", systemImage: "stop.circle.fill", role: .destructive) {
+            Task {
+              await session.perform(.stop(thread: thread))
+              await look()
+            }
+          }
           .font(.title)
           .labelStyle(.iconOnly)
-          .keyboardShortcut(.return, modifiers: .command)
-          // Files go once all of them have arrived; with them the words may be left out.
-          .disabled(sending || inTerminal || detail == nil || !tray.ready || (tray.isEmpty && draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
+        }
+        if session.supports(.send) {
+          Button("Send", systemImage: "arrow.up.circle.fill") { send() }
+            .font(.title)
+            .labelStyle(.iconOnly)
+            .keyboardShortcut(.return, modifiers: .command)
+            // Files go once all of them have arrived; with them the words may be left out.
+            .disabled(sending || inTerminal || detail == nil || !tray.ready || (tray.isEmpty && draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
+        }
       }
+      .font(.title3)
     }
+    .padding(.horizontal, 14)
+    .padding(.vertical, 10)
+    .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 20))
+    .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(.quaternary))
   }
 
   private var tray: AttachmentTray { session.tray(for: .thread(thread)) }
