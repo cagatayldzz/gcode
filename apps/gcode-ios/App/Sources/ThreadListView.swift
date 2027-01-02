@@ -26,7 +26,8 @@ struct ThreadListView: View {
         ForEach(groups, id: \.group) { group in
           Section {
             ForEach(group.threads) { thread in
-              NavigationLink(value: thread.id) { ThreadRow(thread: thread) }
+              ThreadRow(thread: thread)
+                .tag(thread.id)
                 .modifier(OrganizeRow(thread: thread))
                 // The room around the rows parts them, as on the computer.
                 .listRowSeparator(.hidden)
@@ -110,7 +111,7 @@ struct ThreadListView: View {
   }
 }
 
-/// The plain label that heads a group.
+/// The label that heads a group, with a line under it.
 private struct ThreadGroupHeading: View {
   let group: ThreadGroup
 
@@ -127,16 +128,19 @@ private struct ThreadGroupHeading: View {
   }
 
   var body: some View {
-    Text(title).font(.footnote.weight(.semibold)).foregroundStyle(Color.meta).textCase(nil)
+    VStack(alignment: .leading, spacing: 8) {
+      Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(Color.meta).textCase(nil)
+      Divider()
+    }
   }
 }
 
-/// One conversation in the list, as a chat of a messenger: its project's picture with the mark of its status, then its title
-/// with the last update, its project, and its changed lines, pull request and the word that asks for attention.
+/// One conversation in the list, laid out as on the computer: the mark of its status with its project and the last update,
+/// then its title, then the badge of its project with its changed lines, pull request and the word that asks for attention.
 struct ThreadRow: View {
   let thread: ThreadSummary
   @ScaledMetric private var dot = 7.0
-  @ScaledMetric private var badge = 22.0
+  @ScaledMetric private var badge = 24.0
 
   /// Whether the last answer ended and was not looked at yet.
   private var unread: Bool { thread.unseen && thread.status != .working && thread.status != .approval }
@@ -160,71 +164,75 @@ struct ThreadRow: View {
   private var project: String { thread.project.isEmpty ? String(localized: "No Project") : thread.project }
 
   var body: some View {
-    HStack(spacing: 12) {
-      ProjectAvatar(name: thread.project)
-        .overlay(alignment: .bottomTrailing) {
-          StatusIcon(status: thread.status)
-            .font(.caption.weight(.semibold))
-            .frame(width: badge, height: badge)
-            .background(Color.canvas, in: Circle())
-            .offset(x: 4, y: 3)
+    VStack(alignment: .leading, spacing: 8) {
+      HStack(spacing: 8) {
+        StatusIcon(status: thread.status).font(.subheadline.weight(.semibold))
+        Text(project).font(.body).foregroundStyle(Color.meta).lineLimit(1)
+        Spacer(minLength: 0)
+        if thread.pinned {
+          Image(systemName: "pin.fill").font(.subheadline).foregroundStyle(Color.meta).accessibilityLabel("Pinned")
         }
-      VStack(alignment: .leading, spacing: 3) {
-        HStack(spacing: 6) {
-          Text(thread.title.isEmpty ? String(localized: "New conversation") : thread.title)
-            .font(.body.weight(.semibold))
-            .lineLimit(1)
-          Spacer(minLength: 0)
-          Text(age).font(.subheadline).foregroundStyle(unread ? Color.brand : Color.meta)
-        }
-        HStack(spacing: 6) {
-          Text(project).font(.subheadline).foregroundStyle(Color.meta).lineLimit(1)
-          Spacer(minLength: 0)
-          if thread.pinned {
-            Image(systemName: "pin.fill").font(.caption).foregroundStyle(Color.meta).accessibilityLabel("Pinned")
-          }
-          if unread {
-            Circle().fill(Color.brand).frame(width: dot + 4, height: dot + 4).accessibilityHidden(true)
-          }
-        }
-        if hasMarks {
-          HStack(spacing: 8) {
-            if let added = thread.added, let removed = thread.removed {
-              HStack(spacing: 4) {
-                Text(verbatim: "+\(added)").foregroundStyle(.green)
-                Text(verbatim: "-\(removed)").foregroundStyle(.red)
-              }
-              .monospacedDigit()
-            }
-            if let number = thread.pullRequest {
-              chip {
-                Image(systemName: thread.merged == true ? "arrow.triangle.merge" : "arrow.triangle.pull")
-                Text(verbatim: "#\(number)")
-              }
-              .foregroundStyle(thread.merged == true ? .purple : .green)
-            }
-            if let (words, color) = corner {
-              chip {
-                Circle().fill(color).frame(width: dot, height: dot)
-                Text(words).foregroundStyle(.secondary)
-              }
-            }
-          }
-          .font(.caption)
+        Text(age).font(.body).foregroundStyle(Color.meta)
+        if unread {
+          Circle().fill(Color.brand).frame(width: dot + 3, height: dot + 3).accessibilityHidden(true)
         }
       }
+      Text(thread.title.isEmpty ? String(localized: "New conversation") : thread.title)
+        .font(.title3.weight(.semibold))
+        .lineLimit(1)
+      HStack(spacing: 8) {
+        projectBadge
+        Spacer(minLength: 0)
+        if let added = thread.added, let removed = thread.removed {
+          HStack(spacing: 4) {
+            Text(verbatim: "+\(added)").foregroundStyle(.green)
+            Text(verbatim: "-\(removed)").foregroundStyle(.red)
+          }
+          .monospacedDigit()
+        }
+        if let number = thread.pullRequest {
+          chip {
+            Image(systemName: thread.merged == true ? "arrow.triangle.merge" : "arrow.triangle.pull")
+            Text(verbatim: "#\(number)")
+          }
+          .foregroundStyle(thread.merged == true ? .purple : .green)
+        }
+        if let (words, color) = corner {
+          chip {
+            Circle().fill(color).frame(width: dot, height: dot)
+            Text(words).foregroundStyle(.secondary)
+          }
+        }
+      }
+      .font(.subheadline)
     }
-    .padding(.vertical, 5)
+    .padding(.vertical, 6)
+    // The whole row is picked, also the room between its words.
+    .contentShape(Rectangle())
+    .accessibilityElement(children: .combine)
   }
 
-  /// Whether the third line has anything to show.
-  private var hasMarks: Bool { (thread.added != nil && thread.removed != nil) || thread.pullRequest != nil || corner != nil }
+  /// The project as its first letter in a small square, or a speech bubble without one. The name stands above it.
+  private var projectBadge: some View {
+    Group {
+      if let first = thread.project.first {
+        Text(verbatim: first.uppercased())
+      } else {
+        Image(systemName: "bubble.left.fill")
+      }
+    }
+    .font(.footnote.weight(.semibold))
+    .foregroundStyle(Color.meta)
+    .frame(width: badge, height: badge)
+    .background(Color.card, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+    .accessibilityHidden(true)
+  }
 
   private func chip(@ViewBuilder _ content: () -> some View) -> some View {
     HStack(spacing: 4, content: content)
       .padding(.horizontal, 8)
       .padding(.vertical, 3)
-      .background(Color.card, in: Capsule())
+      .background(Color.card, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
   }
 
   /// How long ago it last did anything, as short as the computer says it.

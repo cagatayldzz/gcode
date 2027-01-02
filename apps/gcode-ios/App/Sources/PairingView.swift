@@ -52,12 +52,12 @@ struct PairingView: View {
       }
       .themedScreen()
       .navigationTitle("Pair a computer")
-      .sheet(isPresented: $scanning) {
-        ScannerView { found in
+      // The camera takes the whole screen; a code that is not a pairing one is told there and reading goes on.
+      .fullScreenCover(isPresented: $scanning) {
+        ScannerScreen(accepts: { Pairing(link: $0) != nil }) { found in
           scanning = false
           use(found)
         }
-        .ignoresSafeArea()
       }
     }
   }
@@ -69,44 +69,5 @@ struct PairingView: View {
       return
     }
     model.pair(pairing)
-  }
-}
-
-/// The camera, which reports the first code it reads.
-struct ScannerView: UIViewControllerRepresentable {
-  let found: (String) -> Void
-
-  func makeUIViewController(context: Context) -> DataScannerViewController {
-    let scanner = DataScannerViewController(recognizedDataTypes: [.barcode(symbologies: [.qr])], isHighlightingEnabled: true)
-    scanner.delegate = context.coordinator
-    return scanner
-  }
-
-  func updateUIViewController(_ scanner: DataScannerViewController, context: Context) {
-    // Without permission for the camera this fails, and the link can be pasted instead.
-    try? scanner.startScanning()
-  }
-
-  func makeCoordinator() -> Coordinator {
-    Coordinator(found: found)
-  }
-
-  @MainActor
-  final class Coordinator: NSObject, DataScannerViewControllerDelegate {
-    private let found: (String) -> Void
-    private var done = false
-
-    init(found: @escaping (String) -> Void) {
-      self.found = found
-    }
-
-    func dataScanner(_ dataScanner: DataScannerViewController, didAdd addedItems: [RecognizedItem], allItems: [RecognizedItem]) {
-      for case .barcode(let code) in addedItems where !done {
-        guard let text = code.payloadStringValue else { continue }
-        done = true
-        dataScanner.stopScanning()
-        found(text)
-      }
-    }
   }
 }
