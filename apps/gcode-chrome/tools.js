@@ -56,14 +56,24 @@ async function notePage(note, tabId) {
   if (tab) await note({ tabId, windowId: tab.windowId, title: tab.title, url: tab.url || tab.pendingUrl });
 }
 
+// Whether a tab is still open, whoever it belongs to.
+async function isOpen(tabId) {
+  return (await chrome.tabs.get(tabId).catch(() => null)) !== null;
+}
+
 // The tab the assistant used last. Kept in the session, as the worker may be restarted.
 async function currentTab(wanted) {
   const tabs = await controlledTabs();
   if (wanted !== undefined) {
     const tab = tabs.find((one) => one.id === wanted);
+    if (tab) return tab;
+    // A closed tab and one outside the group are told apart, as only the latter is something the user can give back.
+    if (!(await isOpen(wanted))) {
+      throw new Error(`Tab ${wanted} was closed. Use \`tabs\` to list yours, or \`open\` with \`new_tab\` for a new one.`);
+    }
     // A tab that is not the assistant's is refused even though the debugger could reach it.
-    if (!tab) throw new Error("That tab is not yours. Ask the user to hand it over from the extension's button.");
-    return tab;
+    throw new Error(`Tab ${wanted} is not in your tab group. Ask the user to drag it into the group, or open the address in a tab ` +
+      "of your own (`open` with `new_tab`).");
   }
   const { current } = await chrome.storage.session.get("current");
   const tab = tabs.find((one) => one.id === current) || tabs.at(-1);
@@ -109,7 +119,7 @@ async function listTabs() {
   const tabs = await controlledTabs();
   const { current } = await chrome.storage.session.get("current");
   const lines = tabs.map((tab) => `tab ${tab.id}: ${tab.title} ${tab.url}${tab.id === current ? " (current)" : ""}`);
-  return lines.join("\n") || "No tab is open for you. Use `open`, or ask the user to hand one over from the extension's button.";
+  return lines.join("\n") || "No tab is open for you. Use `open`, or ask the user to drag one into your tab group.";
 }
 
 // Sends the events of one key.
@@ -223,10 +233,12 @@ async function screenshot(tabId) {
   }
 }
 
-// Opens an address in the current tab, or in a new one when asked or when there is none.
+// Opens an address in the current tab, or in a new one when asked, when there is none or when the named one was closed.
 async function open(input, note) {
   const url = addressOf(input.url);
-  const existing = input.new_tab ? null : await currentTab(input.tab).catch((error) => {
+  // A closed tab has nothing left to protect, so the address is opened anyway; an open tab outside the group stays refused.
+  const closed = !input.new_tab && input.tab !== undefined && !(await isOpen(input.tab));
+  const existing = input.new_tab || closed ? null : await currentTab(input.tab).catch((error) => {
     if (input.tab !== undefined) throw error;
     return null;
   });
@@ -236,7 +248,10 @@ async function open(input, note) {
   await notePage(note, tab.id);
   const page = await act(tab.id, { action: "snapshot" });
   await showSeen(tab.id, "Opened the page", note);
-  return `tab ${tab.id}\n${page}`;
+  // The assistant is told, as it would otherwise go on naming the tab that is gone.
+  const news = closed ? `Tab ${input.tab} was closed, so this is a new one.` : "";
+  if (news) await note({ detail: news });
+  return [`tab ${tab.id}`, news, page].filter(Boolean).join("\n");
 }
 
 // Lists, selects or closes the assistant's tabs.

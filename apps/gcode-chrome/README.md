@@ -25,6 +25,7 @@ folder to a `chrome-v*` GitHub release. Nothing is sent to the Chrome Web Store.
 Ask the assistant to open a page; if Chrome is not running, it is opened. Once the extension has connected, assistants are given
 these tools instead of the app's built-in browser. It opens its tabs in a window of its own, which it does not focus, in a tab
 group of their own, and it can list and use the tabs of its groups only. To hand it a tab of yours, drag the tab into the group.
+When it names a tab that you have closed, `open` uses a new one and the other tools say that the tab is gone.
 
 It never focuses a window, and switches tabs only in a window that holds nothing but its own tabs. Once a tab of yours is in that
 window, or its group is in yours, the window counts as yours and the next new tab opens in another one. A tab in your window is
