@@ -10,6 +10,8 @@ mod composer;
 // Going on with a conversation in a terminal.
 mod continuation;
 mod edit_queue;
+// The files an answer hands over.
+mod files;
 mod git_actions;
 pub(crate) use composer::box_strip;
 pub(crate) use git_actions::GitAction;

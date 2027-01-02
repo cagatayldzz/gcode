@@ -193,6 +193,8 @@ mod pull_request;
 mod quick_open;
 mod recent;
 pub mod refresh_gate;
+// The files a reply hands to the user, public for its test.
+pub mod reply_files;
 mod repository_picker;
 mod running_commands;
 mod search_words;
