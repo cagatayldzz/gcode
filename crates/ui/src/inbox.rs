@@ -1,5 +1,5 @@
-//! The Inbox page of the rail: the issues and pull requests of every project whose repository a connected account serves, in one
-//! table under its tabs and search field; a chosen one takes the page until the user goes back.
+//! The Inbox page of the rail: the issues and pull requests of every project whose repository a connected account serves, listed
+//! in a column under its search field and tabs, with the chosen one beside it.
 
 pub(crate) mod data;
 mod detail;
@@ -15,7 +15,12 @@ use crate::{
 };
 use data::{Entry, Listing};
 use gpui_kit::{
-  component::input::{InputEvent, InputState, TextareaState},
+  component::{
+    empty::{Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyMediaVariant, EmptyTitle},
+    input::{InputEvent, InputState, TextareaState},
+    resizable::{h_resizable, resizable_panel},
+    ActiveTheme as _, Icon,
+  },
   *,
 };
 use std::{
@@ -36,7 +41,7 @@ const PAGE: usize = 25;
 
 /// How far beyond the list's edges rows are built ahead, and the height a row is taken to have until it is measured.
 const LIST_OVERDRAW: Pixels = px(200.);
-const ROW_HEIGHT_GUESS: Pixels = px(60.);
+const ROW_HEIGHT_GUESS: Pixels = px(84.);
 
 /// What the page asks of the window.
 pub(crate) enum InboxEvent {
@@ -255,7 +260,11 @@ impl InboxPage {
   fn click_row(&mut self, entry: Arc<Entry>, modifiers: Modifiers, window: &mut Window, cx: &mut Context<Self>) {
     if !modifiers.platform {
       self.picked.clear();
-      self.select(entry, window, cx);
+      // The item already shown keeps the part and the scroll position the user is at.
+      match self.selected.as_ref().is_some_and(|selected| selected.key == entry.key) {
+        true => cx.notify(),
+        false => self.select(entry, window, cx),
+      }
       return;
     }
     if !self.picked.remove(&entry.key) {
@@ -289,13 +298,42 @@ impl InboxPage {
   }
 }
 
+// What the right side says while no item is chosen.
+impl InboxPage {
+  /// The page's name and what to do to see an item.
+  fn render_introduction(&self) -> AnyElement {
+    Empty::new()
+      .size_full()
+      .header(
+        EmptyHeader::new()
+          .media(EmptyMedia::new().with_variant(EmptyMediaVariant::Icon).child(Icon::empty().path("icons/circle-dot.svg").size_4()))
+          .title(EmptyTitle::new().child(tr("inboxTitle")))
+          .description(EmptyDescription::new().child(tr("inboxChooseItem"))),
+      )
+      .into_any_element()
+  }
+}
+
+// Draw the column of items at the left and, beside it, the chosen one or the introduction.
 impl Render for InboxPage {
-  /// The filters and the table of items, or the chosen item in their place.
   fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-    let content = match self.selected.is_some() {
+    let column = self.render_column(cx);
+    let main = match self.selected.is_some() {
       true => self.render_detail(cx),
-      false => self.render_list(cx).into_any_element(),
+      false => self.render_introduction(),
     };
-    div().size_full().min_w_0().text_size(crate::theme::FONT_SIZE).child(content)
+    // The column's edge is dragged like the sidebar's, and both have the one width.
+    let settings = self.settings.clone();
+    let split = h_resizable("inbox-split")
+      .on_resize(move |state, _, cx| crate::settings::remember_sidebar_width(&settings, state, cx))
+      .child(
+        resizable_panel()
+          .size(crate::settings::sidebar_width(&self.settings, cx))
+          .size_range(crate::settings::SIDEBAR_MIN_WIDTH..crate::settings::SIDEBAR_MAX_WIDTH)
+          .fixed()
+          .child(column),
+      )
+      .child(resizable_panel().child(div().size_full().min_w_0().child(main)));
+    div().size_full().min_w_0().overflow_hidden().text_size(crate::theme::FONT_SIZE).bg(crate::theme::surface(cx.theme().background, cx)).child(split)
   }
 }

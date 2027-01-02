@@ -305,6 +305,10 @@ impl Chat {
         _ => {}
       }
     }
+    // The files the replies hand over stand right under the words, once the turn has ended.
+    if answered.is_some() && !working {
+      answer.extend(self.render_reply_files(start, end, replied, window, cx));
+    }
     // The solved issues stand between the words of the answer and its actions.
     answer.extend(self.render_solved_issues(start, end, cx));
     if let Some(answered) = answered.filter(|_| !working) {
@@ -329,7 +333,7 @@ impl Chat {
   }
 
   /// Every reply among the entries from `start` to `end`, as one text.
-  fn replies(&self, start: usize, end: usize) -> String {
+  pub(super) fn replies(&self, start: usize, end: usize) -> String {
     let items = self.conversation.items.get(start..end).unwrap_or_default();
     let replies: Vec<&str> = items
       .iter()

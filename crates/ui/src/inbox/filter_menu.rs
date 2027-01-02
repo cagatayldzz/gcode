@@ -1,15 +1,14 @@
-//! The filters of the inbox, over its table: the tabs of states at the left and, at the right, the search field with a funnel
-//! at its end, whose panel is the one the thread column has.
+//! The filters of the inbox's column: the tabs of states and the funnel at the end of the search field, whose panel is the one
+//! the thread column has.
 
 use super::InboxPage;
 use crate::{
-  components::soft_input,
   filter_panel::{filter_choice, filter_heading, filter_popover},
   inbox_filter::{Filter, ItemState, Since},
   strings::tr,
   theme::colors,
 };
-use gpui_kit::component::{h_flex, ActiveTheme as _, Icon};
+use gpui_kit::component::{ActiveTheme as _, Icon};
 use gpui_kit::*;
 use std::collections::BTreeSet;
 
@@ -29,24 +28,18 @@ const AGES: [(Since, &str, &str, &str); 4] = [
   (Since::Month, "filterLast30Days", "inbox-filter-updated-month", "icons/calendar.svg"),
 ];
 
-/// The tabs over the table, each with the states it lists.
+/// The tabs over the cards, each with the states it lists.
 const TABS: [(&str, &[ItemState]); 3] = [
   ("commonOpen", &[ItemState::Open, ItemState::Draft]),
   ("viewClosed", &[ItemState::Closed, ItemState::Merged]),
   ("commonAll", &[ItemState::Open, ItemState::Draft, ItemState::Closed, ItemState::Merged]),
 ];
 
-// The row of tabs and search over the table, and the panel behind its funnel.
+// The tabs, and the funnel with the panel behind it.
 impl InboxPage {
-  /// The tabs, and the search field with the funnel.
-  pub(super) fn render_filter_bar(&self, cx: &mut Context<Self>) -> Div {
-    let search = soft_input(&self.search, cx).prefix(Icon::empty().path("icons/search.svg").size_4()).suffix(self.render_funnel(cx));
-    h_flex().gap_3().items_center().child(div().flex_1().min_w_0().child(self.render_tabs(cx))).child(div().w_64().flex_none().child(search))
-  }
-
   /// The tabs that list open items, finished ones or both. A pick of states no tab stands for, made in the status group,
   /// leaves every tab unmarked.
-  fn render_tabs(&self, cx: &mut Context<Self>) -> impl IntoElement {
+  pub(super) fn render_tabs(&self, cx: &mut Context<Self>) -> impl IntoElement {
     use gpui_kit::component::tab::{Tab, TabBar};
     let states = &self.filter.states;
     let selected = TABS.iter().position(|(_, listed)| listed.len() == states.len() && listed.iter().all(|state| states.contains(state)));
@@ -62,7 +55,7 @@ impl InboxPage {
   }
 
   /// The funnel and its panel. The funnel is tinted while the choices differ from the ones the page opens with.
-  fn render_funnel(&self, cx: &mut Context<Self>) -> impl IntoElement {
+  pub(super) fn render_funnel(&self, cx: &mut Context<Self>) -> impl IntoElement {
     let page = cx.entity();
     let rows = move |cx: &mut App| page.update(cx, |this, cx| this.filter_rows(cx));
     filter_popover("inbox-filter-popover", "inbox-filter", "inbox-filter-menu", self.narrowed(), rows, cx)
@@ -158,7 +151,7 @@ impl InboxPage {
     )];
     rows.extend(self.service_rows(cx));
     rows.push(filter_heading(tr("commonStatus"), cx));
-    // Each state carries the color its items have in the table.
+    // Each state carries the color its items have in the list.
     let theme = cx.theme();
     let tints = [theme.success, muted, theme.danger, colors(cx).renamed];
     for ((state, words, id, icon), tint) in STATES.into_iter().zip(tints) {

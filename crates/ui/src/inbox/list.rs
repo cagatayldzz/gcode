@@ -1,20 +1,20 @@
-//! The inbox's list page: the title and actions, the tabs with the search field and a table with one row for each item.
+//! The inbox's left column: the search field, the actions, the tabs and one card for each item, laid out as the thread column is.
 
 use super::{data::Entry, InboxEvent, InboxPage, PAGE};
 use crate::{
   chat::Chat,
-  components::{avatar_look, chip, chip_dot, icon_tile},
+  components::{avatar_look, chip, chip_dot, list_heading, search_row},
   inbox_filter::{Filter, ItemState},
   menu::{Menu, MenuButton as _, MenuOnRightClick as _},
   strings::{tr, trf},
   theme::{colors, FONT_SIZE_SM},
+  time_periods::row_heading,
 };
 use gpui_kit::component::tag::Tag;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
   component::{
     button::{Button, ButtonVariants as _},
-    empty::{Empty, EmptyDescription, EmptyHeader},
     h_flex,
     menu::PopupMenuItem,
     scroll::ScrollableElement as _,
@@ -29,10 +29,10 @@ use ws_hosting::Provider;
 /// The services an account can be connected to, in the order the page lists them.
 const PROVIDERS: [Provider; 3] = [Provider::GitHub, Provider::GitLab, Provider::AzureDevOps];
 
-/// A square button of the page's head, with its name as the tooltip.
+/// A quiet button of the column's head, with its name as the tooltip.
 fn header_button(id: &'static str, icon: &'static str, tooltip: &'static str, cx: &App) -> Button {
   let icon = Icon::empty().path(icon).text_color(cx.theme().muted_foreground);
-  Button::new(id).outline().small().cursor_pointer().icon(icon).tooltip(tooltip).accessibility_label(tooltip)
+  Button::new(id).ghost().small().cursor_pointer().icon(icon).tooltip(tooltip).accessibility_label(tooltip)
 }
 
 /// How many seconds ago a service's date was; `None` when it cannot be read.
@@ -80,41 +80,6 @@ pub(super) fn label_chip(name: &str, entry: &Entry, cx: &App) -> Tag {
   chip(name.to_string(), color.map(|color| chip_dot(rgb(color).into())), cx)
 }
 
-/// The columns of the table but for the title, which takes the room that is left. The heading and the rows share them.
-fn number_column() -> Div {
-  div().w_20().flex_none()
-}
-
-/// The column of who the item is assigned to.
-fn assignee_column() -> Div {
-  div().w_32().flex_none().min_w_0().truncate()
-}
-
-/// The column of the item's state.
-fn status_column() -> Div {
-  div().w_24().flex_none()
-}
-
-/// The column of how long ago the item changed.
-fn updated_column() -> Div {
-  div().w_24().flex_none()
-}
-
-/// The column of the number of comments.
-fn comments_column() -> Div {
-  div().w_10().flex_none()
-}
-
-/// The column of the button that leads to the item's conversation.
-fn action_column() -> Div {
-  div().w_8().flex_none()
-}
-
-/// The column of the mark of the item's kind and state.
-fn mark_column() -> Div {
-  div().size_8().flex_none()
-}
-
 /// The words for where an item stands.
 pub(super) fn state_words(state: ItemState) -> &'static str {
   match state {
@@ -125,35 +90,38 @@ pub(super) fn state_words(state: ItemState) -> &'static str {
   }
 }
 
-// The drawing of the list page.
+// The drawing of the column.
 impl InboxPage {
-  /// The whole page while no item is chosen.
-  pub(super) fn render_list(&mut self, cx: &mut Context<Self>) -> Div {
+  /// The column at the left: the search field with the funnel, what acts on the whole list, the tabs and the items.
+  pub(super) fn render_column(&mut self, cx: &mut Context<Self>) -> Div {
+    let palette = colors(cx);
     let visible = Arc::new(self.visible(cx));
     let loading = self._load.is_some();
+    // An empty list says why, under the tabs, where the first card would be.
     let empty = visible.is_empty().then(|| {
       let words = match (loading, self.settings.read(cx).accounts.items.is_empty()) {
         (true, _) => tr("commonLoading"),
         (false, true) => tr("inboxConnectAccount"),
         (false, false) => tr("inboxNothing"),
       };
-      Empty::new().flex_1().child(EmptyHeader::new().description(EmptyDescription::new().child(words)))
+      div().py_6().px_3().text_center().text_color(palette.text_secondary).child(words)
     });
     v_flex()
       .size_full()
       .min_w_0()
       .min_h_0()
-      .gap_3()
-      .pt_4()
-      .child(div().px_4().child(self.render_title(loading, cx)))
-      .child(div().px_4().child(self.render_filter_bar(cx)))
+      .gap_2()
+      // The column beside the rail has the rail's fill, like the lists of the other pages.
+      .bg(crate::theme::surface(palette.rail, cx))
+      .child(search_row(&self.search, cx).child(self.render_funnel(cx)))
+      .child(self.render_actions(loading, cx))
+      .child(div().flex_none().px_3().child(self.render_tabs(cx)))
       .children(empty)
-      .when(!visible.is_empty(), |page| page.child(self.render_table(visible, cx)))
+      .when(!visible.is_empty(), |column| column.child(self.render_items(visible, cx)))
   }
 
-  /// The page's name, with what acts on the whole list at the right.
-  fn render_title(&self, loading: bool, cx: &mut Context<Self>) -> Div {
-    let palette = colors(cx);
+  /// What acts on the whole list, with the way to connect a service at the right.
+  fn render_actions(&self, loading: bool, cx: &mut Context<Self>) -> Div {
     let refresh = match loading {
       true => div().px_2().child(Spinner::new().small()).into_any_element(),
       false => header_button("inbox-refresh", "icons/refresh-cw.svg", tr("commonRefresh"), cx)
@@ -162,39 +130,11 @@ impl InboxPage {
     };
     let mark_read =
       header_button("inbox-mark-read", "icons/check-check.svg", tr("inboxMarkRead"), cx).on_click(cx.listener(|this, _, _, cx| this.mark_all(cx)));
-    h_flex()
-      .gap_2()
-      .items_center()
-      .child(icon_tile("icons/circle-dot.svg", None, &palette))
-      .child(div().text_xl().font_weight(FontWeight::SEMIBOLD).child(tr("inboxTitle")))
-      .child(div().flex_1())
-      .child(self.add_connection(cx))
-      .child(mark_read)
-      .child(refresh)
+    h_flex().flex_none().px_2().gap_1().items_center().child(refresh).child(mark_read).child(div().flex_1()).child(self.add_connection(cx))
   }
 
-  /// The column names and, under them, the rows, which alone scroll.
-  fn render_table(&mut self, visible: Arc<Vec<Arc<Entry>>>, cx: &mut Context<Self>) -> Div {
-    let palette = colors(cx);
-    let heading = h_flex()
-      .flex_none()
-      .mx_4()
-      .px_2()
-      .pb_2()
-      .gap_3()
-      .items_center()
-      .border_b_1()
-      .border_color(palette.border)
-      .text_size(FONT_SIZE_SM)
-      .text_color(cx.theme().muted_foreground)
-      .child(mark_column())
-      .child(number_column().child(tr("inboxColumnNumber")))
-      .child(div().flex_1().min_w_0().child(tr("commonTitle")))
-      .child(assignee_column().child(tr("inboxColumnAssignee")))
-      .child(status_column().child(tr("commonStatus")))
-      .child(updated_column().child(tr("toolUpdateCardUpdated")))
-      .child(comments_column())
-      .child(action_column());
+  /// The cards, which alone scroll, under the headings of when their items last changed.
+  fn render_items(&mut self, visible: Arc<Vec<Arc<Entry>>>, cx: &mut Context<Self>) -> Div {
     // One row after the last item holds the button, while items are left without a row.
     let rows_shown = visible.len().min(self.shown);
     let left = visible.len() - rows_shown;
@@ -207,6 +147,8 @@ impl InboxPage {
     }
     // Looked up once for all the rows of a frame, when the first of them is built.
     let found = OnceCell::new();
+    // The days of the headings are those of the user's clock.
+    let (now, zone) = (jiff::Timestamp::now(), jiff::tz::TimeZone::system());
     let rows = list(
       self.list.clone(),
       cx.processor(move |this, ix: usize, _, cx| {
@@ -220,20 +162,27 @@ impl InboxPage {
             Rc::new(visible.iter().filter(|entry| this.picked.contains(&entry.key) && startable(entry, &linked)).cloned().collect());
           (linked, picked)
         });
-        visible.get(ix).map_or_else(|| div().into_any_element(), |entry| this.render_row(entry, linked, picked, cx).into_any_element())
+        let Some(entry) = visible.get(ix) else { return div().into_any_element() };
+        let heading_of = |at: usize| {
+          let changed = visible[at].issue.updated.parse::<jiff::Timestamp>().ok().map(|at| at.as_second());
+          row_heading(at, changed, now, &zone)
+        };
+        // A heading goes wherever the stretch of the list changes. It is part of the first row under it.
+        let next = heading_of(ix);
+        let heading = (ix == 0 || heading_of(ix - 1) != next).then(|| list_heading(SharedString::from(format!("inbox-group-{next}")), next, cx));
+        v_flex().w_full().children(heading).child(this.render_row(entry, linked, picked, cx)).into_any_element()
       }),
     )
     .size_full();
     // The bar lies over the list, which keeps its full width.
     let scrollbar = crate::components::ListScrollbar(self.list.clone());
-    let body = div()
+    div()
       .relative()
       .flex_1()
       .min_h_0()
       .w_full()
       .child(rows)
-      .child(div().id("inbox-list-scrollbar").absolute().inset_0().vertical_scrollbar(&scrollbar));
-    v_flex().flex_1().min_h_0().w_full().child(heading).child(body)
+      .child(div().id("inbox-list-scrollbar").absolute().inset_0().vertical_scrollbar(&scrollbar))
   }
 
   /// The connected services that the page knows, in their fixed order.
@@ -293,10 +242,11 @@ impl InboxPage {
       .cursor_pointer()
       .label(trf("loadMore", &[&next]))
       .on_click(cx.listener(|this, _, _, cx| this.show_more(cx)));
-    div().id("inbox-more-row").w_full().px_4().py_2().child(button)
+    div().id("inbox-more-row").w_full().px_2().py_2().child(button)
   }
 
-  /// One item of the table.
+  /// One item as a card of three lines: where it is from and when it changed, its title, and its number with its labels and, at the
+  /// right edge, its state and the way to its conversation.
   fn render_row(
     &self,
     entry: &Arc<Entry>,
@@ -361,67 +311,65 @@ impl InboxPage {
       }),
     };
     let (mark, color) = state_mark(entry, cx);
-    let hover = palette.hover;
+    let hover = crate::theme::raised(palette.hover, cx);
+    // The card of the item shown beside the column stays marked.
+    let chosen = self.selected.as_ref().is_some_and(|selected| selected.key == entry.key);
     let entry_for_click = entry.clone();
-    let title = v_flex()
-      .flex_1()
-      .min_w_0()
-      .gap_1()
+    let source = h_flex()
+      .gap_2()
+      .items_center()
+      .text_size(FONT_SIZE_SM)
+      .text_color(muted)
+      .child(mark)
+      .child(div().flex_1().min_w_0().truncate().child(entry.source.name.clone()))
+      .child(div().flex_none().child(ago(&issue.updated)));
+    let title = h_flex()
+      .gap_1p5()
+      .items_center()
+      .child(div().min_w_0().truncate().font_weight(FontWeight::SEMIBOLD).child(issue.title.clone()))
+      .when(unread, |line| line.child(div().flex_none().size_2().rounded_full().bg(cx.theme().primary)));
+    let about = h_flex()
+      .h_6()
+      .gap_1p5()
+      .items_center()
+      .text_size(FONT_SIZE_SM)
+      .text_color(muted)
+      .child(avatar)
       .child(
         h_flex()
-          .gap_1p5()
+          .flex_none()
+          .gap_1()
           .items_center()
-          .child(div().min_w_0().truncate().font_weight(FontWeight::SEMIBOLD).child(issue.title.clone()))
-          .when(unread, |line| line.child(div().flex_none().size_2().rounded_full().bg(cx.theme().primary))),
+          .child(Icon::empty().path(crate::connections::provider_icon(entry.source.provider())).size_3p5())
+          .child(format!("#{}", issue.number)),
       )
-      .child(
-        h_flex()
-          .h_5()
-          .gap_1p5()
-          .items_center()
-          .overflow_hidden()
-          .text_size(FONT_SIZE_SM)
-          .text_color(muted)
-          .child(avatar)
-          .child(div().min_w_0().truncate().child(entry.source.name.clone()))
-          .children(issue.labels.iter().take(3).map(|label| label_chip(label, entry, cx))),
-      );
-    let row = h_flex()
+      .child(h_flex().flex_1().min_w_0().gap_1().overflow_hidden().children(issue.labels.iter().take(3).map(|label| label_chip(label, entry, cx))))
+      .when(issue.comments > 0, |line| {
+        line.child(
+          h_flex()
+            .flex_none()
+            .gap_1()
+            .items_center()
+            .child(Icon::empty().path("icons/message-square.svg").size_3())
+            .child(issue.comments.to_string()),
+        )
+      })
+      .child(Tag::custom(color.opacity(0.15), color, transparent_black()).small().child(state_words(ItemState::of(issue))))
+      .children(action);
+    let row = v_flex()
       .id("inbox-row")
       .w_full()
-      .px_2()
-      .py_2()
-      .gap_3()
-      .items_center()
-      .border_b_1()
-      .border_color(palette.border)
+      .p_2()
+      .gap_1()
+      .rounded_md()
       .cursor_pointer()
       .when(is_picked, |row| row.bg(palette.explorer_selected))
+      .when(!is_picked && chosen, |row| row.bg(hover))
       .when(!is_picked, |row| row.hover(move |row| row.bg(hover)))
       .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| this.click_row(entry_for_click.clone(), event.modifiers(), window, cx)))
-      .child(mark_column().flex().items_center().justify_center().rounded_full().border_1().border_color(palette.border).child(mark))
-      .child(
-        number_column().child(
-          h_flex()
-            .gap_1p5()
-            .items_center()
-            .child(Icon::empty().path(crate::connections::provider_icon(entry.source.provider())).size_3p5().text_color(muted))
-            .child(format!("#{}", issue.number)),
-        ),
-      )
+      .child(source)
       .child(title)
-      .child(assignee_column().text_color(muted).child(match issue.assignees.is_empty() {
-        true => "-".to_string(),
-        false => issue.assignees.join(", "),
-      }))
-      .child(
-        status_column().flex().child(Tag::custom(color.opacity(0.15), color, transparent_black()).small().child(state_words(ItemState::of(issue)))),
-      )
-      .child(updated_column().text_size(FONT_SIZE_SM).child(ago(&issue.updated)))
-      .child(comments_column().text_size(FONT_SIZE_SM).text_color(muted).when(issue.comments > 0, |column| {
-        column.child(h_flex().gap_1().items_center().child(Icon::empty().path("icons/message-square.svg").size_3()).child(issue.comments.to_string()))
-      }))
-      .child(action_column().children(action));
+      .child(about);
     let menu = move |menu: Menu, _: &mut Window, _: &mut App| {
       let words = match targets.len() {
         0 | 1 => tr("inboxStartConversation").to_string(),
@@ -432,7 +380,7 @@ impl InboxPage {
         let _ = page.update(cx, |this, cx| this.start_each(&targets, cx));
       }))
     };
-    div().id(SharedString::from(entry.key.clone())).w_full().px_4().child(row.native_context_menu(menu, cx))
+    div().id(SharedString::from(entry.key.clone())).w_full().px_2().py_0p5().child(row.native_context_menu(menu, cx))
   }
 }
 

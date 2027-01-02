@@ -40,19 +40,19 @@ first time counts as known) and conversations whose turn ended or was interrupte
 something new happens to it. An item opens in the browser, a conversation in the window.
 
 **Issues & PRs** (`inbox.rs`, `inbox/`, `workspace/inbox.rs`). A rail page over the whole main area, under Git on the rail: the issues and pull requests
-of every project whose remote a connected account serves. It shows the title with *Add connection*, *Mark all as read* and
-*Refresh*; under it (`inbox/filter_menu.rs`, what the choices let through in `inbox_filter.rs`) the tabs *Open*, *Closed* and *All*
-with, at the right, the search field and its funnel, whose panel is the thread column's (`filter_panel.rs`): *Assigned to me*, the
-provider (with several connected services), the statuses, the age, the types, the projects and, while a choice differs from the
-default, *Clear filters*. The tabs are
-sets of states. Below them is a table of number, title with project and labels, assignee, status, last change, comments and a button
-that opens the item's conversation or starts one. A click on a row
-puts the item in the table's place (comments, a comment field, and for a GitHub pull request its changes and checks), and *Back* returns.
-The table shows 25 rows and a button that adds the next 25; a new search or filter starts over, and *Mark all as read* still covers every
-listed item. It is ordered by the last change and has no time headings; the History list, the Automations list (below *Running*, by the
-latest run) and the compare list of branches share those (`time_periods.rs`): the five newest under *Recent*, the rest under *Today*,
+of every project whose remote a connected account serves. At its left is a column laid out like the thread list, with the one width of
+the sidebar: the search field with its funnel (`inbox/filter_menu.rs`, what the choices let through in `inbox_filter.rs`), whose panel is
+the thread column's (`filter_panel.rs`): *Assigned to me*, the provider (with several connected services), the statuses, the age, the
+types, the projects and, while a choice differs from the default, *Clear filters*; a row with *Refresh*, *Mark all as read* and
+*Add connection*; and the tabs *Open*, *Closed* and *All*, which are sets of states. Below them is one card for each item
+(`inbox/list.rs`): its state, project and last change; its title; its number, labels, comments, status and a button that opens the item's
+conversation or starts one. A click on a card shows the item beside the column (comments, a comment field, and for a GitHub pull request
+its changes and checks); while none is chosen, that side says to choose one.
+The column shows 25 cards and a button that adds the next 25; a new search or filter starts over, and *Mark all as read* still covers every
+listed item. It is ordered by the last change, under the headings the History list, the Automations list (below *Running*, by the
+latest run) and the compare list of branches share (`time_periods.rs`): the five newest under *Recent*, the rest under *Today*,
 *Yesterday*, *Last 7 days*, *Last 1 month*, *Last 3 months* and *Older*.
-⌘ clicks pick several rows, and *Start conversations* of their right click starts
+⌘ clicks pick several cards, and *Start conversations* of their right click starts
 one for each and sends it at once (`start_each_about`), with the assistant and choices a new conversation would offer; closed items
 and those that have one are left out.
 The services are asked 15 seconds after the window opens, every five minutes after that and when the page is opened or refreshed; the

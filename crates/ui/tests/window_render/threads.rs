@@ -2296,7 +2296,6 @@ fn the_inbox_opens_its_filters_from_the_funnel(cx: &mut TestAppContext) {
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
     assert!(window.try_find("inbox-filter-clear").is_some(), "a choice can be taken back");
-    assert!(window.try_find("inbox-back").is_none(), "no item is open");
   })
   .unwrap();
 }

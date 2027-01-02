@@ -107,17 +107,6 @@ impl InboxPage {
     cx.notify();
   }
 
-  /// Goes back to the table. What was written under the item waits for the return to it.
-  fn close_item(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-    if let Some(left) = self.selected.take() {
-      self.drafts.insert(left.key.clone(), self.comment.read(cx).value().to_string());
-    }
-    self.comment.update(cx, |comment, cx| comment.set_value("", window, cx));
-    // Requests still on their way for the item are dropped with what was read about it.
-    self.detail = Detail::default();
-    cx.notify();
-  }
-
   /// Reads the comments and commits of the chosen item.
   fn load_talk(&mut self, cx: &mut Context<Self>) {
     let Some(entry) = self.selected.clone() else { return };
@@ -234,17 +223,6 @@ impl InboxPage {
       .size_full()
       .min_w_0()
       .min_h_0()
-      .child(
-        div().flex_none().px_2().pt_2().child(
-          Button::new("inbox-back")
-            .ghost()
-            .small()
-            .cursor_pointer()
-            .icon(Icon::new(gpui_kit::component::IconName::ArrowLeft))
-            .label(tr("commonBack"))
-            .on_click(cx.listener(|this, _, window, cx| this.close_item(window, cx))),
-        ),
-      )
       .child(self.render_heading(&entry, cx))
       .children(tabs.map(|tabs| div().flex_none().px_4().child(tabs)))
       .child(div().flex_1().min_h_0().w_full().border_t_1().border_color(colors(cx).border).child(body))

@@ -34,6 +34,15 @@ fn open_conversation(turns: usize, cx: &mut TestAppContext) -> (AnyWindowHandle,
 
 /// Opens the window on a saved conversation with these entries, as [`open_conversation`] does.
 fn open_items(items: Vec<serde_json::Value>, cx: &mut TestAppContext) -> (AnyWindowHandle, tempfile::TempDir, MutexGuard<'static, ()>) {
+  open_items_with(items, |_| {}, cx)
+}
+
+/// As [`open_items`], with `prepare` writing into the data directory before the window opens.
+fn open_items_with(
+  items: Vec<serde_json::Value>,
+  prepare: impl FnOnce(&std::path::Path),
+  cx: &mut TestAppContext,
+) -> (AnyWindowHandle, tempfile::TempDir, MutexGuard<'static, ()>) {
   // The data directory is named by a variable of the whole process, so the tests take turns.
   let turn = crate::turn();
   let data = tempfile::tempdir().unwrap();
@@ -41,6 +50,7 @@ fn open_items(items: Vec<serde_json::Value>, cx: &mut TestAppContext) -> (AnyWin
   ws_storage::Preferences { welcome_shown: true, ..Default::default() }.save(&data.path().join("preferences.json")).unwrap();
   let project = data.path().join("project");
   fs::create_dir_all(&project).unwrap();
+  prepare(data.path());
   fs::create_dir_all(data.path().join("conversations")).unwrap();
   fs::write(data.path().join("projects.json"), serde_json::json!({ "projects": [{ "path": project }], "active": project }).to_string()).unwrap();
   let saved = serde_json::json!({
@@ -116,6 +126,30 @@ fn a_reply_downloads_a_file_outside_the_project(cx: &mut TestAppContext) {
   draw(cx);
   assert_eq!(fs::read(&target).unwrap(), b"artifact bytes");
   assert_eq!(fs::read(&source).unwrap(), b"artifact bytes");
+}
+
+/// A file named in a reply gets a card under the answer, whose button saves a copy; a file that is not there gets none.
+#[gpui_kit::test]
+fn a_reply_offers_its_files_as_cards(cx: &mut TestAppContext) {
+  let items = vec![
+    serde_json::json!({ "kind": "user", "text": "Make a clip", "at": 1 }),
+    serde_json::json!({ "kind": "reply", "text": "Done: `../clip.mp3` and `../missing.mp3`", "at": 2 }),
+  ];
+  let (handle, data, _turn) = open_items_with(items, |data| fs::write(data.join("clip.mp3"), b"artifact bytes").unwrap(), cx);
+  let project = data.path().join("project");
+  let (source, missing) = (project.join("../clip.mp3"), project.join("../missing.mp3"));
+  let target = data.path().join("Saved clip.mp3");
+  let card = format!("chat-file-0-{}", source.display());
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find(format!("chat-file-0-{}", missing.display())).is_none());
+    window.click(format!("{card}-download"), cx);
+  })
+  .unwrap();
+  draw(cx);
+  cx.simulate_new_path_selection(|_| Some(target.clone()));
+  draw(cx);
+  assert_eq!(fs::read(&target).unwrap(), b"artifact bytes");
 }
 
 /// Prints the time of a frame for short and long conversations. Run with
