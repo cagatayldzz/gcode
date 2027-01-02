@@ -8,7 +8,7 @@ export function pageShow(request) {
   const COLOR = "#f97316";
   const FAILED = "#dc2626";
   // How long the cursor takes to move, and how long after a step its label and then the cursor itself stay.
-  const MOVE = 300;
+  const MOVE = 150;
   const LABEL_STAYS = 4000;
   const CURSOR_STAYS = 30000;
   // Styles are set through the object model and animations through `animate`, which a page's content policy does not block.

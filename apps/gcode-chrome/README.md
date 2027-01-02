@@ -39,8 +39,12 @@ Chrome you started yourself shows it unless it was given the same switch. To tak
 **Cancel** on the bar, when shown, ends everything. Chrome's own pages
 (`chrome://…`) and the Web Store refuse the debugger.
 
-The tools are `open`, `tabs`, `snapshot`, `read`, `links`, `click`, `type`, `press`, `scroll`, `history`, `wait`, `evaluate` and
-`screenshot`.
+The tools are `open`, `tabs`, `snapshot`, `read`, `links`, `click`, `type`, `fill`, `press`, `scroll`, `history`, `wait`,
+`evaluate` and `screenshot`.
+
+Answers are kept small, as the assistant pays for every character: an element keeps its ref until its page is loaded again,
+`click`, `type`, `fill` and `press` answer with what changed only, `snapshot`, `read` and `links` take `find`, a script's value
+is cut after 10,000 characters and screenshots are at most 1024 pixels wide.
 
 ## Follow what it does
 

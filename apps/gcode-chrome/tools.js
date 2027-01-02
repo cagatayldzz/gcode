@@ -9,11 +9,16 @@ import { controlledTabs, createTab, edit, reveal } from "./tabs.js";
 // The longest a page is waited for after something was done to it, the pause before looking whether something started to load, and
 // the pause between two looks.
 const LOAD_LIMIT = 15000;
-const SETTLE = 400;
+const SETTLE = 150;
 const POLL = 100;
 
 // The time the shown cursor is given to arrive before the page is acted on, so that the user sees what is about to happen.
-const MOVE = 320;
+const MOVE = 160;
+
+// The most text a script's value may take of the assistant's context, and the widest a screenshot is: a larger one costs more
+// without telling more.
+const OUTPUT_LIMIT = 10000;
+const PICTURE_WIDTH = 1024;
 
 // Where the shown cursor was last in each tab, so that it moves on from there, also on a new page.
 const positions = new Map();
@@ -42,6 +47,7 @@ function describe(tool, input) {
   if (tool === "tabs") return `${{ select: "Select", close: "Close" }[input.action] || "List"} tabs`;
   if (tool === "click") return `Click element ${input.ref}`;
   if (tool === "type") return `Type into element ${input.ref}`;
+  if (tool === "fill") return "Fill in fields";
   if (tool === "press") return `Press ${input.key}`;
   if (tool === "scroll") return `Scroll ${input.ref ? "to an element" : input.direction || "down"}`;
   if (tool === "history") return `Go ${input.action}`;
@@ -88,11 +94,19 @@ async function makeCurrent(tabId) {
 
 // Waits until the tab is not loading, or long enough.
 async function loaded(tabId) {
-  await pause(SETTLE);
   for (let waited = 0; waited < LOAD_LIMIT; waited += POLL) {
     if ((await chrome.tabs.get(tabId)).status !== "loading") return;
     await pause(POLL);
   }
+}
+
+// Waits for what was done to a page to take effect: a load it started, then the content that arrives afterwards.
+async function settled(tabId) {
+  await pause(SETTLE);
+  await loaded(tabId);
+  // A page that cannot be asked is reported as it is.
+  await act(tabId, { action: "settle" }).catch(() => {});
+  await loaded(tabId);
 }
 
 // For what needs a visible tab: shows it where the user's view is not switched by that, and otherwise says why nothing was done.
@@ -132,7 +146,7 @@ async function showSeen(tabId, label, note) {
   const { boxes, count } = await act(tabId, { action: "marks" }).catch(() => ({ boxes: [], count: 0 }));
   await draw(tabId, { label, marks: boxes, sweep: true });
   // A snapshot stops at 500 lines, so the assistant did not get the rest of such a page.
-  const cut = count >= 490;
+  const cut = count > 500;
   await note({ detail: `Saw ${count} elements${cut ? "; the page has more, which were left out" : ""}`, ...(cut && { warn: true }) });
 }
 
@@ -142,7 +156,21 @@ async function approach(tabId, { x, y, box }, label) {
   await pause(MOVE);
 }
 
-// Clicks, types or presses a key, then says whether that opened another tab.
+// Puts a new value into one field and returns what the cursor and the log call it; a password is never named.
+async function enter(tabId, ref, value, log) {
+  const text = String(value ?? "");
+  const aim = await act(tabId, { action: "where", ref });
+  const shown = aim.secret ? "a password" : `“${brief(text)}”`;
+  await log(`${aim.secret ? shown : `“${brief(text, 200)}”`} into “${aim.name}”`);
+  await approach(tabId, aim, `Typing ${shown}`);
+  const field = await act(tabId, { action: "focus", ref, text });
+  // The field's content is selected, so inserting replaces it; nothing to insert means deleting it.
+  if (!field.done && text) await send(tabId, "Input.insertText", { text });
+  if (!field.done && !text) await press(tabId, "Backspace");
+  return shown;
+}
+
+// Clicks, types or presses a key, then says what that changed, so that the assistant need not look at the whole page again.
 async function interact(tool, tabId, input, note) {
   const before = new Set((await controlledTabs()).map((tab) => tab.id));
   await show(tabId);
@@ -155,7 +183,6 @@ async function interact(tool, tabId, input, note) {
     // Named first, so that a refused click says what it was meant for.
     const target = await act(tabId, { action: "where", ref: input.ref });
     await note({ text: `Click “${target.name}”` });
-    await draw(tabId, { box: target.box, to: { x: target.x, y: target.y } });
     const aim = await act(tabId, { action: "point", ref: input.ref });
     await approach(tabId, aim, `Clicking “${brief(aim.name)}”`);
     // Asked again, as the page may have moved while the cursor did.
@@ -168,19 +195,22 @@ async function interact(tool, tabId, input, note) {
     done = covered ? `Clicked where "${name}" is, but "${covered}" lies on top of it.` : `Clicked "${name}".`;
     told = `Clicked “${brief(name)}”`;
     if (covered) await note({ detail: done, warn: true });
-  } else if (tool === "type") {
-    const text = String(input.text ?? "");
-    const aim = await act(tabId, { action: "where", ref: input.ref });
-    const shown = aim.secret ? "a password" : `“${brief(text)}”`;
-    await note({ text: `Type ${aim.secret ? shown : `“${brief(text, 200)}”`} into “${aim.name}”` });
-    await approach(tabId, aim, `Typing ${shown}`);
-    const field = await act(tabId, { action: "focus", ref: input.ref, text });
-    // The field's content is selected, so inserting replaces it; nothing to insert means deleting it.
-    if (!field.done && text) await send(tabId, "Input.insertText", { text });
-    if (!field.done && !text) await press(tabId, "Backspace");
+  } else if (tool === "type" || tool === "fill") {
+    const fields = tool === "fill" ? input.fields || [] : [input];
+    if (!fields.length) throw new Error("`fields` is missing.");
+    const typed = [];
+    for (const [index, field] of fields.entries()) {
+      // The assistant is told how far it got, as the fields before a failing one are filled.
+      // One field names its value in the entry's title; several are listed below it.
+      const log = (line) => note(tool === "fill" ? { detail: line } : { text: `Type ${line}` });
+      typed.push(await enter(tabId, field.ref, field.text, log).catch((error) => {
+        throw new Error(index ? `Filled ${index} fields, then element ${field.ref} failed: ${error.message}` : error.message);
+      }));
+    }
     if (input.submit) await press(tabId, "Enter");
-    done = "Typed.";
-    told = `Typed ${shown}${input.submit ? " and pressed Enter" : ""}`;
+    done = tool === "fill" ? `Filled ${typed.length} fields.` : "Typed.";
+    const what = tool === "fill" ? `${typed.length} fields` : typed[0];
+    told = `Typed ${what}${input.submit ? " and pressed Enter" : ""}`;
   } else {
     if (input.ref) {
       await approach(tabId, await act(tabId, { action: "where", ref: input.ref }), `Pressing ${input.key}`);
@@ -191,14 +221,16 @@ async function interact(tool, tabId, input, note) {
     told = `Pressed ${input.key}`;
   }
   // What was done may have led to another page or opened a tab.
-  await loaded(tabId);
+  await settled(tabId);
   const { url } = await chrome.tabs.get(tabId);
   if (url !== address) await note({ detail: `The page went to ${url}` });
+  // Asked before the cursor is drawn again, and a page that cannot be asked yet does not undo what was done.
+  const changed = await act(tabId, { action: "changes" }).catch(() => "The page could not be looked at yet; use `snapshot`.");
   await draw(tabId, { label: told });
   const opened = (await controlledTabs()).filter((tab) => !before.has(tab.id));
   const news = opened.map((tab) => `It opened tab ${tab.id}: ${tab.url || tab.pendingUrl}`);
   if (news.length) await note({ detail: news.join("\n") });
-  return [done, ...news].join("\n");
+  return [done, ...news, changed].join("\n");
 }
 
 // Waits for a text to appear, or for some seconds.
@@ -216,17 +248,18 @@ async function wait(tabId, input) {
   }
 }
 
-// A picture of what the tab shows, as base64 JPEG, one pixel per CSS pixel to keep it small.
+// A picture of what the tab shows, as base64 JPEG, at most one pixel per CSS pixel to keep it small.
 async function screenshot(tabId) {
   await show(tabId);
   await attach(tabId);
   const { cssVisualViewport: view } = await send(tabId, "Page.getLayoutMetrics");
   const ratio = await evaluate(tabId, "devicePixelRatio");
-  const clip = { x: view.pageX, y: view.pageY, width: view.clientWidth, height: view.clientHeight, scale: 1 / Number(ratio) };
+  const scale = Math.min(1, PICTURE_WIDTH / view.clientWidth) / Number(ratio);
+  const clip = { x: view.pageX, y: view.pageY, width: view.clientWidth, height: view.clientHeight, scale };
   // The assistant is to see the page, not its own cursor.
   await draw(tabId, { hidden: true });
   try {
-    const { data } = await send(tabId, "Page.captureScreenshot", { format: "jpeg", quality: 75, clip });
+    const { data } = await send(tabId, "Page.captureScreenshot", { format: "jpeg", quality: 60, clip });
     return data;
   } finally {
     await draw(tabId, { hidden: false, label: "Took a screenshot", flash: true });
@@ -244,7 +277,7 @@ async function open(input, note) {
   });
   const tab = existing ? await edit(() => chrome.tabs.update(existing.id, { url })) : await createTab(url);
   await makeCurrent(tab.id);
-  await loaded(tab.id);
+  await settled(tab.id);
   await notePage(note, tab.id);
   const page = await act(tab.id, { action: "snapshot" });
   await showSeen(tab.id, "Opened the page", note);
@@ -277,19 +310,19 @@ async function tabs(input, note) {
 
 // The tools that work on the current tab.
 async function onTab(tool, tabId, input, note) {
-  if (tool === "click" || tool === "type" || tool === "press") return interact(tool, tabId, input, note);
+  if (["click", "type", "fill", "press"].includes(tool)) return interact(tool, tabId, input, note);
   if (tool === "history") {
     const travel = { back: () => chrome.tabs.goBack(tabId), forward: () => chrome.tabs.goForward(tabId), reload: () => chrome.tabs.reload(tabId) };
     if (!travel[input.action]) throw new Error(`Unknown action: ${input.action}`);
     await travel[input.action]();
-    await loaded(tabId);
+    await settled(tabId);
     const page = await act(tabId, { action: "snapshot" });
     await showSeen(tabId, `Went ${input.action}`, note);
     return page;
   }
   await loaded(tabId);
   if (tool === "snapshot") {
-    const result = await act(tabId, { action: tool });
+    const result = await act(tabId, { ...input, action: tool });
     await showSeen(tabId, describe(tool, input), note);
     return result;
   }
@@ -314,7 +347,9 @@ async function onTab(tool, tabId, input, note) {
   if (tool === "evaluate") {
     await note({ detail: brief(input.script, 300) });
     await draw(tabId, { label: "Running a script" });
-    return evaluate(tabId, input.script);
+    const value = await evaluate(tabId, input.script);
+    const rest = value.length - OUTPUT_LIMIT;
+    return rest > 0 ? `${value.slice(0, OUTPUT_LIMIT)}\n… ${rest} more characters; return less from the script.` : value;
   }
   if (tool === "screenshot") return screenshot(tabId);
   throw new Error("Unknown tool.");

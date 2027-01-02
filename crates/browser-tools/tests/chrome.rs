@@ -120,7 +120,10 @@ fn the_server_offers_tab_tools() {
   let replies: Vec<Value> = String::from_utf8(output).expect("text").lines().map(|line| serde_json::from_str(line).expect("JSON")).collect();
   assert_eq!(replies[0]["result"]["serverInfo"]["name"], ws_browser_tools::CHROME_SERVER_NAME);
   let names: Vec<_> = replies[1]["result"]["tools"].as_array().expect("tools").iter().filter_map(|tool| tool["name"].as_str()).collect();
-  assert_eq!(names, ["open", "tabs", "snapshot", "read", "links", "click", "type", "press", "scroll", "history", "wait", "evaluate", "screenshot"]);
+  assert_eq!(
+    names,
+    ["open", "tabs", "snapshot", "read", "links", "click", "type", "fill", "press", "scroll", "history", "wait", "evaluate", "screenshot"]
+  );
 }
 
 /// The script that registers the host allows the extension the executable recognizes, and its manifest key gives that id.

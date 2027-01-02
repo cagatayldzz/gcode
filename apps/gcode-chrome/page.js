@@ -1,15 +1,18 @@
 // The part that runs inside a page, in a world of its own that the page's scripts cannot reach. The background worker sends this
 // function's source through the debugger, so it must not use anything outside its own body.
 
-// Does one thing to the page and resolves to `{ ok }` or `{ error }`. Elements found by a snapshot are kept under their number until
-// the next snapshot, so that a later call can act on them.
+// Does one thing to the page and resolves to `{ ok }` or `{ error }`. An element keeps its number as long as its document lives, so
+// that a later call can act on it and only what changed has to be reported.
 export function pageAct(request) {
   const interactive = 'a[href],button,input,textarea,select,summary,[contenteditable=""],[contenteditable="true"],[onclick],' +
     '[tabindex]:not([tabindex="-1"]),[role=button],[role=link],[role=checkbox],[role=radio],[role=switch],[role=tab],' +
     '[role=menuitem],[role=option],[role=combobox],[role=textbox]';
-  // The most elements of a snapshot and the most text of one `read`, so that one answer stays readable.
+  // What the page says by itself, such as a refused form, which is no element to act on.
+  const messages = "[role=alert],[role=alertdialog],[role=dialog],[role=status]";
+  // The most lines of a snapshot, of a report of changes and the most text of one `read`: every character costs the assistant.
   const limit = 500;
-  const textLimit = 20000;
+  const changeLimit = 80;
+  const textLimit = 12000;
   const clean = (text) => (text || "").replace(/\s+/g, " ").trim().slice(0, 100);
   const shown = (element) => element.getClientRects().length > 0 && getComputedStyle(element).visibility !== "hidden";
 
@@ -25,15 +28,30 @@ export function pageAct(request) {
   const nameOf = (element) => clean(element.getAttribute("aria-label") || element.labels?.[0]?.innerText || element.innerText ||
     element.getAttribute("placeholder") || element.getAttribute("title") || element.getAttribute("alt") || element.getAttribute("name"));
 
-  const snapshot = () => {
-    const found = [];
+  // Every line a snapshot can report, and the elements among them.
+  const collect = () => {
+    const refs = (globalThis.agentRefs ||= { numbers: new WeakMap(), elements: new Map(), next: 1 });
+    // Elements that left the page are let go, so that they can be freed.
+    for (const [ref, one] of refs.elements) if (!one.isConnected) refs.elements.delete(ref);
     const lines = [document.title, location.href];
+    const listed = [];
     walk(document, (element) => {
-      if (lines.length > limit || !shown(element)) return;
-      if (/^H[1-4]$/.test(element.tagName)) lines.push(`## ${clean(element.innerText)}`);
-      if (!element.matches(interactive)) return;
-      found.push(element);
-      let line = `[${found.length}] ${element.getAttribute("role") || element.tagName.toLowerCase()}`;
+      // Asking for the layout is slow on a large page, so only elements that would be reported are asked.
+      const heading = /^H[1-4]$/.test(element.tagName);
+      const control = element.matches(interactive);
+      const message = !control && element.matches(messages);
+      if (!(heading || control || message) || !shown(element)) return;
+      if (heading) lines.push(`## ${clean(element.innerText)}`);
+      if (message && clean(element.innerText)) lines.push(`! ${element.getAttribute("role")} "${clean(element.innerText)}"`);
+      if (!control) return;
+      let ref = refs.numbers.get(element);
+      if (!ref) {
+        ref = refs.next++;
+        refs.numbers.set(element, ref);
+      }
+      refs.elements.set(ref, element);
+      listed.push(element);
+      let line = `[${ref}] ${element.getAttribute("role") || element.tagName.toLowerCase()}`;
       if (element.type && element.tagName === "INPUT") line += `:${element.type}`;
       line += ` "${nameOf(element)}"`;
       // A password is never read back. The value of a checkbox or radio is what a form would send, "on" even when unchecked, which
@@ -45,13 +63,66 @@ export function pageAct(request) {
       if (element.disabled) line += " disabled";
       lines.push(line);
     });
-    if (lines.length > limit) lines.push("… more elements; scroll or use `read`.");
-    globalThis.agentElements = found;
-    return lines.join("\n");
+    return { lines, listed };
   };
 
+  // Whether a line holds one of the wanted texts, given as `a|b`; case is ignored.
+  const matcher = (find) => {
+    const wanted = String(find).toLowerCase().split("|").filter(Boolean);
+    return (line) => wanted.some((text) => line.toLowerCase().includes(text));
+  };
+
+  const capped = (lines, most) =>
+    lines.length > most ? [...lines.slice(0, most), `… ${lines.length - most} more lines; use \`snapshot\` with \`find\`.`] : lines;
+
+  const snapshot = () => {
+    const seen = collect();
+    globalThis.agentSeen = seen;
+    const [title, address, ...rest] = seen.lines;
+    const found = request.find ? rest.filter(matcher(request.find)) : rest;
+    if (request.find && !found.length) found.push(`Nothing here matches "${request.find}".`);
+    return [title, address, ...capped(found, limit)].join("\n");
+  };
+
+  // What differs from the last report, so that the page is not sent again after every step. A new document is reported whole.
+  const changes = () => {
+    const before = globalThis.agentSeen;
+    if (!before) return snapshot();
+    const seen = collect();
+    globalThis.agentSeen = seen;
+    const old = new Set(before.lines);
+    const added = seen.lines.filter((line) => !old.has(line));
+    const refOf = (line) => /^\[(\d+)\]/.exec(line)?.[1];
+    const present = new Set(seen.lines.map(refOf));
+    const gone = before.lines.map(refOf).filter((ref) => ref && !present.has(ref));
+    if (!added.length && !gone.length) return "No element or heading changed.";
+    const report = added.length ? ["Now on the page:", ...capped(added, changeLimit)] : [];
+    if (gone.length) report.push(`Gone: ${gone.slice(0, changeLimit).join(", ")}${gone.length > changeLimit ? ", …" : ""}`);
+    return report.join("\n");
+  };
+
+  // Waits until the page stops adding and rewriting content, as pages that load their data later do for a while.
+  const settle = () => new Promise((resolve) => {
+    let quiet;
+    const done = () => {
+      observer.disconnect();
+      clearTimeout(quiet);
+      clearTimeout(latest);
+      resolve("");
+    };
+    const restart = () => {
+      clearTimeout(quiet);
+      quiet = setTimeout(done, 200);
+    };
+    const observer = new MutationObserver(restart);
+    observer.observe(document.documentElement, { subtree: true, childList: true, characterData: true });
+    // A page that never rests, such as one with a clock, is not waited for longer.
+    const latest = setTimeout(done, 1500);
+    restart();
+  });
+
   const element = () => {
-    const found = (globalThis.agentElements || [])[request.ref - 1];
+    const found = globalThis.agentRefs?.elements.get(Number(request.ref));
     if (!found || !found.isConnected) throw new Error("No element has that ref now; take a new snapshot.");
     return found;
   };
@@ -85,8 +156,23 @@ export function pageAct(request) {
     scrollTo("instant");
   };
 
-  // Brings an element to the middle of the view.
-  const center = (target) => glide(
+  // What lies on top at the middle of an element, if that is not the element itself or its label.
+  const above = (target) => {
+    const at = target.getClientRects()[0];
+    if (!at) return null;
+    const hit = target.getRootNode().elementFromPoint(at.x + at.width / 2, at.y + at.height / 2);
+    const covered = hit && !target.contains(hit) && !hit.contains(target) && hit.closest("label")?.control !== target;
+    return covered ? hit : null;
+  };
+
+  // Whether an element can be clicked where it is, so that no time is spent scrolling to it.
+  const inSight = (target) => {
+    const box = inTab(target, target.getBoundingClientRect());
+    return box.y >= 0 && box.x >= 0 && box.y + box.height <= innerHeight && box.x + box.width <= innerWidth && !above(target);
+  };
+
+  // Brings an element to the middle of the view, unless it is in sight already.
+  const center = (target) => inSight(target) ? undefined : glide(
     (behavior) => target.scrollIntoView({ block: "center", inline: "nearest", behavior }),
     () => {
       const { x, y } = inTab(target, target.getBoundingClientRect());
@@ -109,18 +195,15 @@ export function pageAct(request) {
     await center(target);
     const at = target.getClientRects()[0];
     if (!at) throw new Error("The element is not on screen.");
-    const x = at.x + at.width / 2;
-    const y = at.y + at.height / 2;
     // Whatever lies on top at that point receives the click, so the assistant is told when it is not the element.
-    const hit = target.getRootNode().elementFromPoint(x, y);
-    const covered = hit && !target.contains(hit) && !hit.contains(target) && hit.closest("label")?.control !== target;
+    const hit = above(target);
     const box = inTab(target, at);
     return {
       x: box.x + box.width / 2,
       y: box.y + box.height / 2,
       box,
       name: nameOf(target),
-      covered: covered ? nameOf(hit) || hit.tagName.toLowerCase() : "",
+      covered: hit ? nameOf(hit) || hit.tagName.toLowerCase() : "",
     };
   };
 
@@ -169,7 +252,7 @@ export function pageAct(request) {
   // Where the elements of the last snapshot lie on screen, to show the user what the assistant was told about, and how much was
   // left out of it.
   const marks = () => {
-    const found = globalThis.agentElements || [];
+    const found = globalThis.agentSeen?.listed || [];
     const boxes = found.map((one) => inTab(one, one.getBoundingClientRect()))
       .filter((box) => box.y + box.height > 0 && box.y < innerHeight && box.x + box.width > 0 && box.x < innerWidth);
     return { boxes: boxes.slice(0, 150), count: found.length };
@@ -183,8 +266,25 @@ export function pageAct(request) {
     return `${document.title}\n${location.href}\n\n${body.slice(from, from + textLimit)}${more}`;
   };
 
+  // The text of the page, or only the lines holding what is looked for, each with its neighbours.
+  const text = () => {
+    const body = document.body?.innerText || "";
+    if (!request.find) return body;
+    const lines = body.split("\n").filter((line) => line.trim());
+    const matches = matcher(request.find);
+    const kept = new Set();
+    lines.forEach((line, index) => {
+      if (matches(line)) [index - 1, index, index + 1].forEach((near) => kept.add(near));
+    });
+    const picked = [...kept].filter((index) => index >= 0 && index < lines.length).sort((a, b) => a - b);
+    const found = picked.map((index, at) => (at && index !== picked[at - 1] + 1 ? `…\n${lines[index]}` : lines[index]));
+    return found.join("\n") || `Nothing here matches "${request.find}".`;
+  };
+
   const actions = {
     snapshot,
+    changes,
+    settle,
     point,
     where,
     marks,
@@ -195,10 +295,12 @@ export function pageAct(request) {
       element().focus();
       return "";
     },
-    read: () => part(document.body?.innerText || ""),
+    read: () => part(text()),
     links: () => {
       const lines = [...document.links].map((link) => `${clean(link.innerText)} -> ${link.href}`);
-      return part([...new Set(lines)].join("\n"));
+      const found = request.find ? lines.filter(matcher(request.find)) : lines;
+      const none = request.find ? `Nothing here matches "${request.find}".` : "";
+      return part([...new Set(found)].join("\n") || none);
     },
     contains: () => (document.body?.innerText || "").includes(request.text),
   };
