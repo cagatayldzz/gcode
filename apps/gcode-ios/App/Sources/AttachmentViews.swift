@@ -135,8 +135,8 @@ struct AttachmentList: View {
         switch item.state {
         case .waiting, .uploading: ProgressView(value: item.progress).accessibilityLabel("Uploading \(item.name)")
         case .ready:
-          if case .file(let path) = item.source { Text(path).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
-        case .failed(let reason): Text(reason).font(.caption).foregroundStyle(.orange)
+          if case .file(let path) = item.source { Text(path).font(.footnote).foregroundStyle(.secondary).lineLimit(1) }
+        case .failed(let reason): Text(reason).font(.footnote).foregroundStyle(.orange)
         }
       }
       .frame(maxWidth: .infinity, alignment: .leading)
@@ -148,7 +148,7 @@ struct AttachmentList: View {
         .labelStyle(.iconOnly)
         .foregroundStyle(.secondary)
     }
-    .font(.footnote)
+    .font(.subheadline)
   }
 }
 
@@ -229,7 +229,7 @@ private struct ProjectFolder: View {
         }
       }
       if listing?.truncated == true {
-        Text("The folder holds more than is listed.").font(.footnote).foregroundStyle(.secondary)
+        Text("The folder holds more than is listed.").font(.subheadline).foregroundStyle(.secondary)
       }
     }
     .overlay { if listing == nil && problem == nil { ProgressView() } }

@@ -91,7 +91,7 @@ private struct AskedView: View {
                 return .handled
               })
           if folds {
-            Button(whole ? "Show less" : "Show more") { whole.toggle() }.font(.caption)
+            Button(whole ? "Show less" : "Show more") { whole.toggle() }.font(.footnote)
             if let at = item.at { TimeMark(at: at) }
           }
         }
@@ -116,7 +116,7 @@ private struct AskedView: View {
   private var timeRoom: AttributedString {
     guard let at = item.at else { return AttributedString() }
     var room = AttributedString("\u{A0}\u{A0}\u{A0}\(TimeMark.words(at))")
-    room.font = .caption2.monospacedDigit()
+    room.font = .caption.monospacedDigit()
     room.foregroundColor = .clear
     return room
   }
@@ -131,7 +131,7 @@ private struct TimeMark: View {
   }
 
   var body: some View {
-    Text(verbatim: Self.words(at)).font(.caption2.monospacedDigit()).foregroundStyle(Color.meta).fixedSize()
+    Text(verbatim: Self.words(at)).font(.caption.monospacedDigit()).foregroundStyle(Color.meta).fixedSize()
   }
 }
 
@@ -158,11 +158,11 @@ private struct WorkTile: View {
   let symbol: String
   var fill = Color.card
 
-  @ScaledMetric(relativeTo: .footnote) private var side = 22.0
+  @ScaledMetric(relativeTo: .subheadline) private var side = 22.0
 
   var body: some View {
     Image(systemName: symbol)
-      .font(.caption2)
+      .font(.caption)
       .frame(width: side, height: side)
       .background(fill, in: Circle())
       .accessibilityHidden(true)
@@ -190,11 +190,11 @@ private struct WorkLine: View {
       WorkTile(symbol: "sparkles", fill: .orange.opacity(0.2))
       words
       if work.folds {
-        Image(systemName: work.open ? "chevron.down" : "chevron.right").font(.caption2)
+        Image(systemName: work.open ? "chevron.down" : "chevron.right").font(.caption)
       }
       Spacer(minLength: 0)
     }
-    .font(.footnote)
+    .font(.subheadline)
     .foregroundStyle(.secondary)
     .frame(minHeight: 28)
     .contentShape(Rectangle())
@@ -223,18 +223,18 @@ private struct WorkLine: View {
 
 /// A small moving mark that shows while nothing else says that the assistant is at work.
 private struct ThinkingLine: View {
-  @ScaledMetric(relativeTo: .footnote) private var side = 30.0
+  @ScaledMetric(relativeTo: .subheadline) private var side = 30.0
 
   var body: some View {
     HStack(spacing: 10) {
       Image(systemName: "waveform")
         .symbolEffect(.variableColor.iterative)
-        .font(.footnote.weight(.bold))
+        .font(.subheadline.weight(.bold))
         .foregroundStyle(.white)
         .frame(width: side, height: side)
         .background(Color.blue.gradient, in: Circle())
         .accessibilityHidden(true)
-      Text("Thinking…").font(.subheadline.weight(.medium))
+      Text("Thinking…").font(.body.weight(.medium))
     }
     .padding(.vertical, 4)
   }
@@ -271,7 +271,7 @@ private struct StepsView: View {
         .overlay(alignment: .leading) { Capsule().fill(.quaternary).frame(width: 1.5).padding(.leading, 5) }
       }
     }
-    .font(.footnote)
+    .font(.subheadline)
     .foregroundStyle(.secondary)
   }
 
@@ -298,7 +298,7 @@ private struct StepsView: View {
       if failed > 0 {
         Text(calls.count == 1 ? String(localized: "Failed") : String(localized: "\(failed) failed")).foregroundStyle(.red)
       }
-      Image(systemName: open ? "chevron.down" : "chevron.right").font(.caption2)
+      Image(systemName: open ? "chevron.down" : "chevron.right").font(.caption)
       Spacer(minLength: 0)
     }
     .frame(minHeight: 28)
@@ -382,14 +382,14 @@ private struct CallLine: View {
             Text(about).lineLimit(1)
           } else if ToolKind(name) == .command {
             // A command nobody described speaks for itself.
-            Text(target).font(.caption.monospaced()).lineLimit(1)
+            Text(target).font(.footnote.monospaced()).lineLimit(1)
           } else {
             Text(ToolWords.phrase(name, running: running))
             Text(target).foregroundStyle(.tertiary).lineLimit(1).truncationMode(.middle)
           }
           if running { ProgressView().controlSize(.mini) }
           Spacer(minLength: 0)
-          Image(systemName: open ? "chevron.down" : "chevron.right").font(.caption2)
+          Image(systemName: open ? "chevron.down" : "chevron.right").font(.caption)
         }
         .foregroundStyle(item.failed == true ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
         .frame(minHeight: 24)
@@ -451,7 +451,7 @@ private struct AnswerView: View {
         }
         .labelStyle(.iconOnly)
         .buttonStyle(.borderless)
-        .font(.footnote)
+        .font(.subheadline)
         .foregroundStyle(.tertiary)
         .padding(.leading, 12)
       }
@@ -466,12 +466,12 @@ private struct AnswerView: View {
     } else if item.event != nil {
       // Something that happened to the conversation is a quiet mark in its history.
       Label(item.text ?? "", systemImage: "info.circle")
-        .font(.caption)
+        .font(.footnote)
         .foregroundStyle(.secondary)
         .frame(maxWidth: .infinity)
     } else {
       Label(item.text ?? "", systemImage: "exclamationmark.circle")
-        .font(.footnote)
+        .font(.subheadline)
         .foregroundStyle(.red)
         .textSelection(.enabled)
         .padding(10)
@@ -503,7 +503,7 @@ struct ChangesView: View {
             Text(verbatim: "+\(changes.reduce(0) { $0 + $1.added })").foregroundStyle(.green)
             Text(verbatim: "−\(changes.reduce(0) { $0 + $1.removed })").foregroundStyle(.red)
             Spacer(minLength: 0)
-            Image(systemName: shown ? "chevron.down" : "chevron.right").font(.caption2)
+            Image(systemName: shown ? "chevron.down" : "chevron.right").font(.caption)
           }
           .contentShape(Rectangle())
         }
@@ -525,7 +525,7 @@ struct ChangesView: View {
           .controlSize(.small)
       }
     }
-    .font(.footnote)
+    .font(.subheadline)
     .card(padding: 12)
   }
 
@@ -536,7 +536,7 @@ struct ChangesView: View {
       Text(verbatim: "+\(file.added)").foregroundStyle(.green)
       Text(verbatim: "−\(file.removed)").foregroundStyle(.red)
     }
-    .font(.caption.monospaced())
+    .font(.footnote.monospaced())
     .accessibilityElement(children: .ignore)
     .accessibilityLabel("\(file.path), \(file.added) lines added, \(file.removed) removed")
   }

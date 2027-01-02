@@ -15,14 +15,14 @@ struct CodeBlock: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
       HStack {
-        Text(language).font(.caption2.monospaced()).foregroundStyle(.secondary)
+        Text(language).font(.caption.monospaced()).foregroundStyle(.secondary)
         Spacer()
         CopyButton(text: code)
       }
       .padding(.horizontal, 10)
       .padding(.top, 6)
       ScrollView(.horizontal) {
-        Text(code).font(.caption.monospaced()).textSelection(.enabled).padding(.horizontal, 10).padding(.bottom, 10).padding(.top, 2)
+        Text(code).font(.footnote.monospaced()).textSelection(.enabled).padding(.horizontal, 10).padding(.bottom, 10).padding(.top, 2)
       }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
@@ -42,7 +42,7 @@ struct CopyButton: View {
       copied = true
     }
     .labelStyle(.iconOnly)
-    .font(.caption)
+    .font(.footnote)
     .foregroundStyle(.secondary)
     .buttonStyle(.borderless)
     // The copy sign comes back after a moment.
@@ -79,7 +79,7 @@ struct MarkdownText: View {
       Text(styled(words)).textSelection(.enabled)
     case .heading(let level, let words):
       Text(styled(words))
-        .font(level == 1 ? .title3.bold() : level == 2 ? .headline : .subheadline.bold())
+        .font(level == 1 ? .title2.bold() : level == 2 ? .title3.bold() : .body.bold())
         .padding(.top, 4)
         .accessibilityAddTraits(.isHeader)
     case .code(let language, let code):
@@ -131,7 +131,7 @@ struct MarkdownText: View {
           }
         }
       }
-      .font(.footnote)
+      .font(.subheadline)
       .textSelection(.enabled)
       .padding(10)
     }

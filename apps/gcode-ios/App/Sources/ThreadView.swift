@@ -25,6 +25,8 @@ struct ThreadView: View {
   @State private var options: ComposerOptions?
   /// The turns whose work was unfolded, by the position of their first entry.
   @State private var unfolded: Set<Int> = []
+  /// How wide the conversation is, which says how much of the bar the header may take.
+  @State private var width: CGFloat = 0
 
   private static let end = "end"
 
@@ -37,11 +39,11 @@ struct ThreadView: View {
       ScrollView {
         LazyVStack(alignment: .leading, spacing: 12) {
           if let problem = session.problem {
-            Label(problem, systemImage: session.unpaired ? "lock.slash" : "wifi.exclamationmark").font(.footnote).foregroundStyle(.orange)
+            Label(problem, systemImage: session.unpaired ? "lock.slash" : "wifi.exclamationmark").font(.subheadline).foregroundStyle(.orange)
           }
           if answeredAlready {
             Label("This request has already been answered.", systemImage: "checkmark.circle")
-              .font(.footnote)
+              .font(.subheadline)
               .foregroundStyle(.secondary)
           }
           if let detail {
@@ -83,6 +85,7 @@ struct ThreadView: View {
     .safeAreaInset(edge: .bottom) {
       composer
     }
+    .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = $0 }
     .themedScreen()
     .navigationTitle(detail?.summary.title ?? "")
     .navigationBarTitleDisplayMode(.inline)
@@ -168,23 +171,23 @@ struct ThreadView: View {
       ProjectAvatar(name: detail.summary.project, size: 34)
       VStack(alignment: .leading, spacing: 0) {
         Text(detail.summary.title.isEmpty ? String(localized: "New conversation") : detail.summary.title)
-          .font(.subheadline.weight(.semibold))
+          .font(.body.weight(.semibold))
           .lineLimit(1)
         if !place.isEmpty {
-          Text(place).font(.caption2).foregroundStyle(Color.meta).lineLimit(1).truncationMode(.middle)
+          Text(place).font(.caption).foregroundStyle(Color.meta).lineLimit(1).truncationMode(.middle)
         }
       }
     }
     .padding(.leading, 5)
     .padding(.trailing, 14)
     .frame(minHeight: Look.hit)
-    // The bar would otherwise press a long title down to nothing or push the menu out.
-    .frame(maxWidth: sizeClass == .compact ? 230 : 420, alignment: .leading)
-    .fixedSize(horizontal: false, vertical: true)
     .floating(in: .capsule)
     // The bar does not grow.
     .dynamicTypeSize(...DynamicTypeSize.xLarge)
     .accessibilityElement(children: .combine)
+    // The bar offers a title next to nothing, which would leave the avatar alone. The header takes the width it needs
+    // instead, up to what the way back and the menu leave free.
+    .modifier(OwnWidth(limit: max(Look.hit, min(420, width - 150))))
   }
 
   @ViewBuilder
@@ -197,7 +200,7 @@ struct ThreadView: View {
     let first = rows(older.isEmpty ? newer : older, detail, last: older.isEmpty)
     if !session.supports(.entries) {
       if detail.earlier > 0 {
-        Text("\(detail.earlier) earlier entries are on your computer.").font(.caption).foregroundStyle(.secondary)
+        Text("\(detail.earlier) earlier entries are on your computer.").font(.footnote).foregroundStyle(.secondary)
       }
     } else if let request = history.older(thread: thread, detail) {
       LoadButton(String(localized: "Load earlier entries")) {
@@ -359,6 +362,29 @@ struct ThreadView: View {
   /// Looks right away after an action, where no subscription does.
   private func look() async {
     await session.look(at: thread, into: feed)
+  }
+}
+
+/// Sizes a view by its content up to a limit, whatever width its container offers.
+private struct OwnWidth: ViewModifier {
+  let limit: CGFloat
+
+  func body(content: Content) -> some View {
+    Fitted(limit: limit) { content }
+  }
+
+  private struct Fitted: Layout {
+    let limit: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+      guard let view = subviews.first else { return .zero }
+      let width = min(view.sizeThatFits(.unspecified).width, limit)
+      return view.sizeThatFits(ProposedViewSize(width: width, height: nil))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+      subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+    }
   }
 }
 

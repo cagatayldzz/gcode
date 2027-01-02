@@ -56,9 +56,9 @@ struct ComposerChoices: View {
   private func chip(@ViewBuilder _ content: () -> some View) -> some View {
     HStack(spacing: 4) {
       content()
-      Image(systemName: "chevron.down").font(.caption2).foregroundStyle(.secondary)
+      Image(systemName: "chevron.down").font(.caption).foregroundStyle(.secondary)
     }
-    .font(.footnote)
+    .font(.subheadline)
     .lineLimit(1)
     .padding(.horizontal, 12)
     .padding(.vertical, 7)
@@ -96,7 +96,7 @@ struct ComposerPlaces: View {
       }
       Spacer(minLength: 0)
     }
-    .font(.caption)
+    .font(.footnote)
     .foregroundStyle(.secondary)
     .padding(.horizontal, 8)
   }

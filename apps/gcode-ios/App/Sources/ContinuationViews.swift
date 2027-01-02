@@ -26,7 +26,7 @@ struct ContinuationSheet: View {
     NavigationStack {
       List {
         if let problem {
-          Label(problem, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(.orange)
+          Label(problem, systemImage: "exclamationmark.triangle").font(.subheadline).foregroundStyle(.orange)
         }
         if let found {
           content(found)
@@ -50,11 +50,11 @@ struct ContinuationSheet: View {
   @ViewBuilder
   private func content(_ found: Continuation) -> some View {
     Section {
-      Text(found.inTerminal ? ContinuationText.toChat : ContinuationText.toTerminal).font(.footnote)
+      Text(found.inTerminal ? ContinuationText.toChat : ContinuationText.toTerminal).font(.subheadline)
     }
     if let reason = found.reason {
       Section {
-        Label(reason.message, systemImage: "lock").font(.footnote).foregroundStyle(.orange)
+        Label(reason.message, systemImage: "lock").font(.subheadline).foregroundStyle(.orange)
         Button("Check again", systemImage: "arrow.clockwise") { Task { await look() } }
       }
     }
@@ -134,9 +134,9 @@ struct ContinuationBar: ViewModifier {
     VStack(alignment: .leading, spacing: 8) {
       if held {
         HStack {
-          Label("Continues in a terminal", systemImage: "terminal").font(.footnote).foregroundStyle(.secondary)
+          Label("Continues in a terminal", systemImage: "terminal").font(.subheadline).foregroundStyle(.secondary)
           Spacer()
-          Button("Move back…", action: open).font(.footnote)
+          Button("Move back…", action: open).font(.subheadline)
         }
       }
       content

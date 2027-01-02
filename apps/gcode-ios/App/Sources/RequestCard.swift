@@ -77,7 +77,7 @@ struct RequestCard: View {
   @ViewBuilder
   private var input: some View {
     if request.isComplete {
-      DisclosureGroup("Details") { CodeBlock(request.detail) }.font(.footnote)
+      DisclosureGroup("Details") { CodeBlock(request.detail) }.font(.subheadline)
     } else if let whole = request.wholeInput(loaded: loaded) {
       // Wrapped and in pieces, since one very large text may not be drawn at all.
       VStack(alignment: .leading, spacing: 0) {
@@ -86,17 +86,17 @@ struct RequestCard: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
       }
-      .font(.caption.monospaced())
+      .font(.footnote.monospaced())
       .textSelection(.enabled)
       .padding(8)
       .background(.background.secondary, in: RoundedRectangle(cornerRadius: 8))
     } else {
       CodeBlock(request.detail)
       Label("Incomplete: only the start of the input is shown.", systemImage: "exclamationmark.triangle.fill")
-        .font(.footnote)
+        .font(.subheadline)
         .foregroundStyle(.orange)
       if let loadProblem {
-        Text(loadProblem).font(.footnote).foregroundStyle(.red)
+        Text(loadProblem).font(.subheadline).foregroundStyle(.red)
       }
       if !request.needsComputer && request.isAnswerable && session.supports(.input) {
         Button(loading ? "Loading…" : "Show the whole input") { load() }
@@ -110,9 +110,9 @@ struct RequestCard: View {
   @ViewBuilder
   private var unanswerable: some View {
     if request.needsComputer {
-      Text("Too long to review here. Allow it on your computer, or deny it.").font(.footnote)
+      Text("Too long to review here. Allow it on your computer, or deny it.").font(.subheadline)
     } else if !request.isAnswerable {
-      Text("Update the app on your computer to allow this from here.").font(.footnote)
+      Text("Update the app on your computer to allow this from here.").font(.subheadline)
     }
   }
 
@@ -129,7 +129,7 @@ struct RequestCard: View {
             VStack(alignment: .leading) {
               Text(option.label).foregroundStyle(.primary)
               if !option.description.isEmpty {
-                Text(option.description).font(.caption).foregroundStyle(.secondary)
+                Text(option.description).font(.footnote).foregroundStyle(.secondary)
               }
             }
           }

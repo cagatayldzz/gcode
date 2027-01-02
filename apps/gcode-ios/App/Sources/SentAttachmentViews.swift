@@ -25,7 +25,7 @@ struct SentAttachments: View {
       }
       ForEach(others) { file in
         Label("#\(file.number) \(file.name)", systemImage: "doc")
-          .font(.caption)
+          .font(.footnote)
           .lineLimit(1)
           .truncationMode(.middle)
           .foregroundStyle(.secondary)
@@ -73,7 +73,7 @@ private struct SentThumbnail: View {
     .clipShape(RoundedRectangle(cornerRadius: 10))
     .overlay(alignment: .bottomLeading) {
       Text(verbatim: "#\(file.number)")
-        .font(.caption2.bold())
+        .font(.caption.bold())
         .padding(.horizontal, 5)
         .padding(.vertical, 2)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 5))
