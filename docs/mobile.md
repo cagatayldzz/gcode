@@ -922,6 +922,9 @@ open apps/gcode-ios/Mobile.xcodeproj  # choose your team under Signing, then run
 swift test --package-path apps/gcode-ios/Core
 ```
 
+`bun run ios:install` builds the app, installs it on an iPhone 15 simulator and starts it, with no signing team. `IOS_SIMULATOR`
+names another simulator, by its name or identifier.
+
 ## Tests
 
 | What | Where |
