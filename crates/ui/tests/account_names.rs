@@ -11,7 +11,7 @@ mod strings {
 #[path = "../src/account_names.rs"]
 mod account_names;
 
-use account_names::{masked, masked_label, read_name, sign_in_file, told_apart};
+use account_names::{masked, masked_label, read_email_and_plan, read_name, sign_in_file, told_apart};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 
 #[test]
@@ -46,6 +46,16 @@ fn the_name_is_read_from_the_file_of_each_agent() {
   let claims = URL_SAFE_NO_PAD.encode(r#"{"name":"Grace Hopper"}"#);
   std::fs::write(at("codex"), format!(r#"{{"tokens":{{"id_token":"head.{claims}.signature"}}}}"#)).unwrap();
   assert_eq!(read_name("codex", &at("codex")).as_deref(), Some("Grace Hopper"));
+}
+
+#[test]
+fn the_email_and_the_plan_are_read_where_the_status_command_does_not_say_them() {
+  let folder = tempfile::tempdir().unwrap();
+  let file = sign_in_file("codex", Some(folder.path().to_path_buf())).unwrap();
+  let claims = URL_SAFE_NO_PAD.encode(r#"{"email":"grace@example.com","https://api.openai.com/auth":{"chatgpt_plan_type":"plus"}}"#);
+  std::fs::write(&file, format!(r#"{{"tokens":{{"id_token":"head.{claims}.signature"}}}}"#)).unwrap();
+  assert_eq!(read_email_and_plan("codex", &file), (Some("grace@example.com".to_owned()), Some("plus".to_owned())));
+  assert_eq!(read_email_and_plan("codex", &folder.path().join("missing.json")), (None, None));
 }
 
 #[test]

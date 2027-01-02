@@ -45,6 +45,16 @@ pub(crate) fn read_name(agent: &str, file: &Path) -> Option<String> {
   ws_conversation::provider(agent)?.person_name(&kept)
 }
 
+/// The email and the plan of the person signed in, from the agent's own file, for an agent whose status command does not say
+/// them. Reads the disk, so call it off the interface thread.
+pub(crate) fn read_email_and_plan(agent: &str, file: &Path) -> (Option<String>, Option<String>) {
+  let read = || {
+    let kept: Value = serde_json::from_slice(&std::fs::read(file).ok()?).ok()?;
+    Some(ws_conversation::provider(agent)?.email_and_plan(&kept))
+  };
+  read().unwrap_or_default()
+}
+
 /// Hides all but the first two letters of each word: `Ada Lovelace` becomes `Ad*** Lo***`. At least one letter of a longer word
 /// stays hidden.
 pub(crate) fn masked(name: &str) -> String {

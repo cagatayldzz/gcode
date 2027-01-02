@@ -197,6 +197,11 @@ pub trait Provider: Sync {
 
   /// The full name of the person in that file, when it says.
   fn person_name(&self, sign_in: &serde_json::Value) -> Option<String>;
+
+  /// The email and the plan in that file, for an assistant whose status command does not say them.
+  fn email_and_plan(&self, _sign_in: &serde_json::Value) -> (Option<String>, Option<String>) {
+    (None, None)
+  }
 }
 
 /// Every assistant the app knows more of than how to start it in a terminal.

@@ -4,6 +4,7 @@
 use crate::menu::MenuButton as _;
 use crate::strings::{tr, trf};
 use crate::{
+  account_names::{read_email_and_plan, sign_in_file},
   agent_settings::update_agents,
   assistants::{enabled, AccountCommands, Assistant},
   components::{usage_meter, CenteredModal as _},
@@ -156,7 +157,19 @@ impl AgentAccountsPage {
         .detach();
       }
       let program = assistant.program;
-      let work = cx.background_executor().spawn(async move { read_status(&program, &commands, folder) });
+      let agent = key.0.clone();
+      let work = cx.background_executor().spawn(async move {
+        let mut status = read_status(&program, &commands, folder.clone())?;
+        // Not every agent says who is signed in when asked; its own file may. A signed-out account is not looked up.
+        if status.signed_in && status.email.is_empty() {
+          if let Some(file) = sign_in_file(&agent, folder) {
+            let (email, plan) = read_email_and_plan(&agent, &file);
+            status.email = email.unwrap_or_default();
+            status.plan = plan.unwrap_or(status.plan);
+          }
+        }
+        Some(status)
+      });
       self.checks.push(cx.spawn(async move |this, cx| {
         let status = work.await.unwrap_or_default();
         let _ = this.update(cx, |this, cx| {

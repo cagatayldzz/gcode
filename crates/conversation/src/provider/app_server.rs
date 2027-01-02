@@ -166,9 +166,25 @@ impl Provider for AppServer {
   }
 
   fn person_name(&self, sign_in: &Value) -> Option<String> {
-    // The name is in the middle part of the identity token. It is only shown, never trusted, so the signature is not checked.
-    let claims = sign_in.get("tokens")?.get("id_token")?.as_str()?.split('.').nth(1)?;
-    let claims: Value = serde_json::from_slice(&URL_SAFE_NO_PAD.decode(claims.trim_end_matches('=')).ok()?).ok()?;
-    claims.get("name")?.as_str().filter(|name| !name.trim().is_empty()).map(str::to_owned)
+    said(identity(sign_in)?.get("name"))
   }
+
+  fn email_and_plan(&self, sign_in: &Value) -> (Option<String>, Option<String>) {
+    let Some(claims) = identity(sign_in) else { return (None, None) };
+    // The plan is among the claims the service adds under its own name.
+    let plan = claims.get("https://api.openai.com/auth").and_then(|auth| auth.get("chatgpt_plan_type"));
+    (said(claims.get("email")), said(plan))
+  }
+}
+
+/// What the identity token of a sign-in says about the person. It is only shown, never trusted, so the signature is not checked.
+fn identity(sign_in: &Value) -> Option<Value> {
+  // The claims are the middle part of the token.
+  let claims = sign_in.get("tokens")?.get("id_token")?.as_str()?.split('.').nth(1)?;
+  serde_json::from_slice(&URL_SAFE_NO_PAD.decode(claims.trim_end_matches('=')).ok()?).ok()
+}
+
+/// A claim as text, when it holds any.
+fn said(claim: Option<&Value>) -> Option<String> {
+  claim?.as_str().filter(|text| !text.trim().is_empty()).map(str::to_owned)
 }
