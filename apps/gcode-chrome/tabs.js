@@ -70,10 +70,13 @@ export function release(tabId) {
   });
 }
 
-// The assistant's own window, if it still holds one of its tabs; without one it was closed or is the user's by now.
+// The assistant's own window, as long as all of its tabs are the assistant's. A window that also holds a tab of the user's, such
+// as after its group was dragged into theirs, is the user's: switching or adding tabs there would get in their way.
 async function ownWindow() {
   const { home } = await chrome.storage.session.get("home");
-  return (await controlledTabs()).some((tab) => tab.windowId === home) ? home : null;
+  const controlled = new Set((await controlledTabs()).map((tab) => tab.id));
+  const tabs = (await chrome.tabs.query({})).filter((tab) => tab.windowId === home);
+  return tabs.length > 0 && tabs.every((tab) => controlled.has(tab.id)) ? home : null;
 }
 
 // Opens a new tab for the assistant in its own window, making that window first when there is none. The window is not focused.
@@ -90,13 +93,11 @@ export function createTab(url) {
 }
 
 // Makes a tab the visible one of its window, as Chrome does not deliver input to or draw a hidden tab, and returns whether it is.
-// Only the assistant's own window is switched, and never away from a tab of the user's; anywhere else the user's view stays.
+// Only a window that is wholly the assistant's is switched, and no window is ever focused; anywhere else the user's view stays.
 export async function reveal(tabId) {
   const tab = await chrome.tabs.get(tabId);
   if (tab.active) return true;
   if (tab.windowId !== (await ownWindow())) return false;
-  const [front] = await chrome.tabs.query({ windowId: tab.windowId, active: true });
-  if (front && !(await isControlled(front.id))) return false;
   await edit(() => chrome.tabs.update(tabId, { active: true }));
   return true;
 }

@@ -42,7 +42,6 @@ assert_eq "$graphical" "$selected" "every package built on the window toolkit is
 assert_not_contains "inputs.release-tag" "$release" "the release asks for no version; it continues from the latest tag"
 assert_contains "github.ref_name == github.event.repository.default_branch" "$release" "release runs from the default branch only"
 assert_contains "cancel-in-progress: false" "$release" "a running release is never cancelled"
-assert_contains "bash scripts/release/release.sh priority" "$release" "a release cancels what would keep it waiting"
 test_job="$(sed -n '/^  test:$/,/^  prepare:$/p' <<<"$desktop")"
 assert_not_contains "needs:" "$test_job" "tests do not wait for another job"
 assert_contains "github.ref_name == github.event.repository.default_branch" "$test_job" "tests skip release dispatches from other branches"
@@ -110,6 +109,7 @@ done
 job() { awk -v name="  $2:" '$0 == name { inside = 1; print; next } /^  [a-z-]+:$/ { inside = 0 } inside' <<<"$1"; }
 testflight_job="$(job "$ios" testflight)"
 assert_contains "uses: ./.github/workflows/mobile.yml" "$(job "$ios" test-ios)" "an iOS release tests the app with the steps of the Mobile workflow"
+assert_contains "package_tests_only: true" "$(job "$ios" test-ios)" "an iOS release runs the package tests only"
 assert_contains "needs: [prepare, test-ios]" "$testflight_job" "nothing is uploaded before the app's tests passed"
 assert_contains "RELEASE_TAG: \${{ needs.prepare.outputs.tag }}" "$testflight_job" "the iOS app carries the version of its release"
 assert_contains "build: \${{ steps.version.outputs.build }}" "$(job "$ios" prepare)" "the iOS build number reaches the upload"
@@ -129,6 +129,7 @@ assert_contains "pull_request:" "$mobile" "the mobile app is checked on pull req
 assert_contains "workflow_call:" "$mobile" "the iOS release can call it"
 assert_contains "bash scripts/ci/test-mobile.sh" "$mobile" "its package tests run"
 assert_contains "bash scripts/ci/test-mobile-simulator.sh" "$mobile" "the paired workflow runs in a simulator"
+assert_contains "if: inputs.package_tests_only != true" "$mobile" "a caller can leave the simulator out, a push cannot"
 assert_contains "crates/remote/**" "$mobile" "a change of the computer's protocol is tried against the phone"
 assert_contains "remote-fixture" "$(cat scripts/ci/test-mobile.sh)" "the package tests run against the scripted computer"
 assert_not_contains "secrets." "$mobile" "the mobile tests need no credential"

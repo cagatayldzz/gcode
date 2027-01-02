@@ -40,11 +40,13 @@ jobs:
       - uses: ./.github/actions/prepare-release
         id: version
 
-  # The package tests and the paired workflow in a simulator, the same job the Mobile workflow runs for a push.
+  # The package tests of the Mobile workflow. A release does not wait for the simulator, which every change of the app runs already.
   test-ios:
     name: Tests / iOS
     if: github.ref_name == github.event.repository.default_branch
     uses: ./.github/workflows/mobile.yml
+    with:
+      package_tests_only: true
 
   # The iOS app goes to TestFlight only, and only once its tests passed.
   testflight:

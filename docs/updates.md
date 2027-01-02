@@ -118,9 +118,6 @@ The simulated update uses an in-memory timer and never fetches or installs an ar
 
 ## Release workflow
 
-A release goes first: its **Free runners** job (`release.sh priority`) cancels the queued and running **CI** and
-**Quality** runs of other commits, pull requests included. A cancelled run can be started again by hand.
-
 The repository releases three products on their own, each with its own tags and versions, which start at 0.1.0. Each has its own
 workflow (`release-desktop.yml`, `release-ios.yml`, `release-chrome.yml`), so a run's graph shows the jobs of one product only.
 By hand, open **Release Desktop**, **Release iOS** or **Release Chrome** under Actions and choose **Run workflow**. The preparation they share is in `.github/actions/prepare-release`.
@@ -137,8 +134,8 @@ from the commits that touched it since its last tag: the iOS app and the extensi
 reads. The updater accepts `desktop-v` tags only, so a copy from the older shared `v*` releases has to be replaced by hand once.
 
 A release tests the commit it releases itself. It does not ask how the **CI**, **Security** or **Mobile** runs of a push ended, so a red
-run on the default branch does not block it. A desktop release runs the **Tests** matrix, an iOS release runs `mobile.yml` and uploads
-to TestFlight only if it passes. The Chrome extension has no tests. No release runs the dependency and secret scans of **Security**.
+run on the default branch does not block it. A desktop release runs the **Tests** matrix, an iOS release runs the package tests of
+`mobile.yml`, without its simulator job, and uploads to TestFlight only if they pass. The Chrome extension has no tests. No release runs the dependency and secret scans of **Security**.
 
 The rest of this section describes a desktop release. It is started by hand from the default branch. **Prepare** chooses the version and writes the notes. The **Tests** matrix (*macOS*: the full workspace,
 interface included; *Linux* and *Windows*: the parts that differ between systems; *core*) and the **Build** matrix run beside and

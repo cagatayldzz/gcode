@@ -65,6 +65,7 @@ mod editor;
 mod explorer;
 mod extensions;
 mod file_icons;
+mod filter_panel;
 mod find_bar;
 // The native frame-delivery profile, built only on request.
 #[cfg(all(feature = "frame-profile", unix))]

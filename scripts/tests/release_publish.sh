@@ -1,5 +1,5 @@
 #!/bin/bash
-# Release priority, signing and publication, against fake `gh` and `git` programs (scripts/tests/fixtures) that keep their state in a folder.
+# Release signing and publication, against fake `gh` and `git` programs (scripts/tests/fixtures) that keep their state in a folder.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 source scripts/tests/lib.sh
@@ -7,7 +7,7 @@ source scripts/release/release.sh
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
-export FAKE_STATE="$work/state" GITHUB_ACTIONS=true GITHUB_REPOSITORY=owner/project RELEASE_TAG=desktop-v1.2.3 RELEASE_SHA=abc123 EXPECTED_SHA=abc123
+export FAKE_STATE="$work/state" GITHUB_ACTIONS=true GITHUB_REPOSITORY=owner/project RELEASE_TAG=desktop-v1.2.3 RELEASE_SHA=abc123
 fixtures="$PWD/scripts/tests/fixtures"
 export PATH="$fixtures:$PATH"
 
@@ -21,14 +21,6 @@ reset() {
 in_work() { (cd "$work" && "$@"); }
 # What the fake programs remember about one thing; empty when nothing.
 state() { cat "$FAKE_STATE/$1" 2>/dev/null || true; }
-
-# Priority: the waiting runs of other commits are cancelled, those of the released commit stay.
-reset
-printf '11 other\n12 abc123\n' >"$FAKE_STATE/waiting-ci.yml-queued"
-echo "13 other" >"$FAKE_STATE/waiting-quality.yml-in_progress"
-echo "14 other" >"$FAKE_STATE/waiting-security.yml-queued"
-priority >/dev/null
-assert_eq $'11\n13' "$(state cancelled)" "only other commits' runs of the yielding workflows are cancelled"
 
 # Signing: a release is never published without both halves of the key.
 reset

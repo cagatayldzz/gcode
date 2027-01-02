@@ -2247,9 +2247,9 @@ fn the_rail_opens_the_inbox(cx: &mut TestAppContext) {
   .unwrap();
 }
 
-// The inbox shows its filters in a menu beside the table at once, without a control that has to open them.
+// The funnel at the end of the inbox's search field opens its filters, which stay open while choices are made.
 #[gpui_kit::test]
-fn the_inbox_shows_its_filters_beside_the_list(cx: &mut TestAppContext) {
+fn the_inbox_opens_its_filters_from_the_funnel(cx: &mut TestAppContext) {
   let (_data, handle) = open_window_with_project_trust(cx, true);
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
@@ -2259,16 +2259,24 @@ fn the_inbox_shows_its_filters_beside_the_list(cx: &mut TestAppContext) {
   draw_every_window(cx);
   cx.update_window(handle, |_, window, cx| {
     window.render_frame(cx);
-    for id in [
-      "inbox-filter-sidebar",
-      "inbox-filter-mine",
-      "inbox-filter-updated-week",
-      "inbox-filter-status-merged",
-      "inbox-filter-type-pulls",
-      "inbox-filter-clear",
-    ] {
-      assert!(window.try_find(id).is_some(), "{id} is on the page");
+    assert!(window.try_find("inbox-filter-menu").is_none(), "the panel starts closed");
+    window.click("inbox-filter", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    for id in ["inbox-filter-mine", "inbox-filter-updated-week", "inbox-filter-status-merged", "inbox-filter-type-pulls"] {
+      assert!(window.try_find(id).is_some(), "{id} is in the panel");
     }
+    assert!(window.try_find("inbox-filter-clear").is_none(), "there is nothing to clear");
+    window.click("inbox-filter-mine", cx);
+  })
+  .unwrap();
+  draw_every_window(cx);
+  cx.update_window(handle, |_, window, cx| {
+    window.render_frame(cx);
+    assert!(window.try_find("inbox-filter-clear").is_some(), "a choice can be taken back");
     assert!(window.try_find("inbox-back").is_none(), "no item is open");
   })
   .unwrap();

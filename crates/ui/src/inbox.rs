@@ -1,9 +1,9 @@
 //! The Inbox page of the rail: the issues and pull requests of every project whose repository a connected account serves, in one
-//! table beside a menu of filters; a chosen one takes the page until the user goes back.
+//! table under its tabs and search field; a chosen one takes the page until the user goes back.
 
 pub(crate) mod data;
 mod detail;
-mod filter_sidebar;
+mod filter_menu;
 mod list;
 
 use crate::{
@@ -232,14 +232,6 @@ impl InboxPage {
       self.provider.is_none_or(|provider| entry.source.provider() == provider) && self.filter.matches(&subject, search.trim())
     });
     entries.cloned().collect()
-  }
-
-  /// How many items would be listed if those of everyone were asked for.
-  fn count_for_everyone(&mut self, cx: &App) -> usize {
-    let mine = std::mem::replace(&mut self.filter.assigned_to_me, false);
-    let count = self.visible(cx).len();
-    self.filter.assigned_to_me = mine;
-    count
   }
 
   /// The conversation of each item that has one, by the item's address.

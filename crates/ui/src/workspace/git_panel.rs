@@ -684,18 +684,14 @@ impl Workspace {
       .id("git-view-header")
       .test_support()
       .flex_none()
-      // Narrower sides than the rows below, so that three named tabs fit the sidebar at its narrowest.
-      .px_2()
-      .py_2()
-      // The segmented control of the diff's Unified and Split, in the Kit's regular size: the small one read as squeezed here.
-      // The names stay small, or the three would not fit the narrowest sidebar.
+      // Underlined tabs edge to edge, so the line under them divides the whole sidebar. The names stay small, or the three
+      // would not fit the narrowest sidebar.
       .child(
         TabBar::new("git-view-switch")
-          .segmented()
-          // As wide as the row and never wider, so the track cannot run past the sidebar's edge.
+          .underline()
+          // As wide as the row and never wider, so the tabs cannot run past the sidebar's edge.
           .flex_1()
           .min_w_0()
-          .bg(crate::theme::raised(colors(cx).surface_alt, cx))
           .selected_index(match view {
             GitView::Changes => 0,
             GitView::History => 1,
@@ -715,8 +711,13 @@ impl Workspace {
           }))
           // Names only: with an icon on each tab the three did not fit the narrowest sidebar, above all in longer languages.
           .children([tr("commonChanges"), tr("gitPanelBranches"), tr("commonHistory")].map(|name| {
-            // As wide as its name plus an equal share of the room left.
-            Tab::new().cursor_pointer().flex_auto().aria_label(name).child(h_flex().justify_center().text_size(FONT_SIZE_SM).child(name))
+            // Each as wide as the others, its name in the middle.
+            Tab::new()
+              .cursor_pointer()
+              .flex_1()
+              .justify_center()
+              .aria_label(name)
+              .child(h_flex().justify_center().text_size(FONT_SIZE_SM).child(name))
           })),
       );
     let body = match view {
@@ -733,7 +734,7 @@ impl Workspace {
         .child(self.render_git_header(git, cx))
         .children(self.render_git_progress(cx))
         .children(self.render_git_operation(git, cx))
-        // The three views are one segmented control under the header; the graph is no longer a row at the bottom.
+        // The three views are one row of tabs under the header; the graph is no longer a row at the bottom.
         .child(switch)
         .child(body),
     )

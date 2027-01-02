@@ -26,8 +26,9 @@ Ask the assistant to open a page; if Chrome is not running, it is opened. Once t
 these tools instead of the app's built-in browser. It opens its tabs in a window of its own, which it does not focus, in a tab
 group of their own, and it can list and use the tabs of its groups only. To hand it a tab of yours, drag the tab into the group.
 
-It switches tabs in its own window only, and not away from a tab you put there. A tab you handed over that stays in your window
-is never brought to the front: the assistant can read it, navigate it and run scripts in it, but it can click, type and take a
+It never focuses a window, and switches tabs only in a window that holds nothing but its own tabs. Once a tab of yours is in that
+window, or its group is in yours, the window counts as yours and the next new tab opens in another one. A tab in your window is
+never brought to the front: the assistant can read it, navigate it and run scripts in it, but it can click, type and take a
 screenshot there only while you are showing it. Chrome may also stop drawing a window that is minimized or completely covered;
 if a command then goes unanswered, the assistant is told so.
 
@@ -46,8 +47,7 @@ The assistant has a cursor of its own on the pages it works with: it moves to wh
 says what it is doing. Pages scroll smoothly while they are visible, what a snapshot reported is outlined for a moment, and a
 call that failed says so in red. It is hidden from the assistant's screenshots. **Show activity** on the extension's button opens a side
 panel with every call as it happens, its page, how long it took and why it failed. Click an entry, or **Show its tab**, to bring
-that tab to the front; with **Follow** on, that happens whenever the assistant moves to another tab. Red entries failed and
-yellow ones need a look (a click that landed on something on top, a dismissed dialog, a page only partly read); **Problems only**
+that tab to the front; the panel never does so by itself. Red entries failed and yellow ones need a look (a click that landed on something on top, a dismissed dialog, a page only partly read); **Problems only**
 leaves just those. The log is kept until Chrome is closed.
 
 After updating the extension's files, press its reload button on `chrome://extensions`, and use a build of the app that is at least

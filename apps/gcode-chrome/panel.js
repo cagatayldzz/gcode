@@ -1,18 +1,16 @@
-// The activity panel: lists what the assistant did, newest first and as it happens, and shows the tab an entry is about, by itself
-// when the user asks it to follow.
+// The activity panel: lists what the assistant did, newest first and as it happens, and shows the tab an entry is about when the
+// user clicks it. It never switches tabs or focuses a window by itself.
 
 import { LOG, clear } from "./log.js";
 
 const list = document.getElementById("entries");
 const empty = document.getElementById("empty");
 const show = document.getElementById("show");
-const follow = document.getElementById("follow");
 const problems = document.getElementById("problems");
 
-// The whole log, the newest entry with a tab, which is where the assistant is, and the tab last followed to.
+// The whole log and the newest entry with a tab, which is where the assistant is.
 let log = [];
 let latest = null;
-let followed = null;
 
 // Brings the tab of an entry to the front. Only ever called for a click, as it changes what the user sees.
 async function reveal({ tabId, windowId }) {
@@ -32,13 +30,6 @@ function line(parent, className, text) {
   element.className = className;
   element.textContent = text;
   parent.append(element);
-}
-
-// Brings the assistant's tab to the front when it moved to another one, so that the user is not pulled back at every step.
-function keepUp() {
-  if (!follow.checked || !latest || latest.tabId === followed) return;
-  followed = latest.tabId;
-  reveal(latest);
 }
 
 // Draws the whole log, which is short.
@@ -67,14 +58,9 @@ function render() {
 function update(entries) {
   log = entries;
   render();
-  keepUp();
 }
 
 show.addEventListener("click", () => latest && reveal(latest));
-follow.addEventListener("change", () => {
-  followed = null;
-  keepUp();
-});
 problems.addEventListener("change", render);
 document.getElementById("clear").addEventListener("click", clear);
 chrome.storage.onChanged.addListener((changes, area) => {

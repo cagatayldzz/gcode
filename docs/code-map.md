@@ -202,6 +202,7 @@ compiles every package of the workspace with its tests and benchmarks on each pl
 | `syntax.rs` | upstream Tree-sitter registrations for resources GPUI Kit does not load |
 | `menu.rs` | right-click and drop-down menus, native in the application |
 | `theme.rs` | light and dark palettes, fonts, applying them to the Kit theme |
+| `filter_panel.rs` | the funnel and its filter panel, shared by the thread column and Issues & PRs |
 | `components.rs`, `assets.rs` | shared components (soft inputs, the blue "chosen" button); Kit icons |
 | `paged_list.rs` | a dialog's list read a page at a time (reflog, file timeline, recovery preview) |
 

@@ -1,14 +1,8 @@
 #!/bin/bash
-# A stand-in for the GitHub CLI: releases and workflow runs are files in $FAKE_STATE.
+# A stand-in for the GitHub CLI: releases are files in $FAKE_STATE.
 set -euo pipefail
 case "$1 ${2:-}" in
   "api --paginate") cat "$FAKE_STATE/published" 2>/dev/null || true ;;
-  "api "*"per_page=100")
-    workflow="${2#*actions/workflows/}"
-    status="${2#*status=}"
-    cat "$FAKE_STATE/waiting-${workflow%%/*}-${status%%&*}" 2>/dev/null || true
-    ;;
-  "run cancel") echo "$3" >>"$FAKE_STATE/cancelled" ;;
   "release view")
     [[ -f "$FAKE_STATE/release" ]] || exit 1
     if [[ "$(cat "$FAKE_STATE/release")" == draft ]]; then echo true; else echo false; fi

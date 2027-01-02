@@ -6,7 +6,6 @@
 #   scripts/release/release.sh prepare    (CI) choose the next version from commits and stamp the build inputs
 #   scripts/release/release.sh reserve    (CI) push the release's tag before anything is built
 #   scripts/release/release.sh notes      (CI) write dist/RELEASE_NOTES.md from commit titles
-#   scripts/release/release.sh priority   (CI) cancel the runs of other commits, so the release does not wait for a runner behind them
 #   scripts/release/release.sh package    (CI) archive the build of the host platform as dist/<name>-<tag>-<platform>.<zip|tar.gz>
 #                                              and record its checksum beside it
 #   scripts/release/release.sh finalize   (CI) check the assets against those checksums and write dist/SHA256SUMS.txt
@@ -21,9 +20,7 @@
 
 set -euo pipefail
 
-usage="Usage: scripts/release/release.sh [desktop|ios|chrome|priority|prepare|reserve|notes|package|finalize|sbom|sign|publish]"
-# The workflows that give up their runners to a release. The website and the security checks are short and stay.
-yielding_workflows=("ci.yml" "quality.yml")
+usage="Usage: scripts/release/release.sh [desktop|ios|chrome|prepare|reserve|notes|package|finalize|sbom|sign|publish]"
 # One archive per platform: <platform>.<extension>. Each is built by one entry of the release workflow's matrix.
 release_targets=("macos-arm64.zip" "linux-x86_64.tar.gz" "linux-aarch64.tar.gz" "windows-x86_64.zip")
 # What choosing the next tag returns when the product has no commits since its last release.
@@ -249,25 +246,6 @@ finalize_assets() {
 }
 
 # Commands.
-
-# Cancel what is queued or running for other commits: the release matters more, and runners (macOS above all) are few. Runs of the
-# released commit stay, since they say whether that commit is sound. A run that cannot be listed or cancelled never stops the release.
-priority() {
-  require_ci
-  local repository="${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is required}" sha="${EXPECTED_SHA:?EXPECTED_SHA is required}"
-  local workflow status id head
-  for workflow in "${yielding_workflows[@]}"; do
-    for status in queued pending waiting in_progress; do
-      while read -r id head; do
-        [[ -n "$id" && "$head" != "$sha" ]] || continue
-        if gh run cancel "$id" --repo "$repository"; then
-          echo "Cancelled run $id of $workflow."
-        fi
-      done < <(gh api "repos/$repository/actions/workflows/$workflow/runs?status=$status&per_page=100" \
-        --jq '.workflow_runs[] | "\(.id) \(.head_sha)"' || true)
-    done
-  done
-}
 
 # write_sbom <tag> <output>: a CycloneDX list of every crate the lockfile resolves, with its version and license.
 write_sbom() {
@@ -561,7 +539,6 @@ main() {
       release_product="$1"
       request_release
       ;;
-    priority) priority ;;
     prepare) prepare ;;
     reserve) reserve ;;
     notes) notes ;;

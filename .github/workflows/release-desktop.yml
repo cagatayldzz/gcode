@@ -19,24 +19,6 @@ env:
   RELEASE_PRODUCT: desktop
 
 jobs:
-  # A release goes first: whatever else is queued or running for other commits is cancelled. It runs beside the other jobs, and
-  # nothing waits for it.
-  priority:
-    name: Free runners
-    if: github.ref_name == github.event.repository.default_branch
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-      actions: write
-    steps:
-      - uses: actions/checkout@v7
-      - name: Cancel the runs of other commits
-        env:
-          GH_TOKEN: ${{ github.token }}
-          EXPECTED_SHA: ${{ github.sha }}
-        run: bash scripts/release/release.sh priority
-
   # What depends on the system is tested here and not on every commit: the full workspace, interface included, on macOS, and the
   # platform behavior on Linux and Windows. The core packages are tested again beside them. Nothing is published until all of it
   # passes. The steps of each target are in .github/actions/test.

@@ -1,7 +1,8 @@
 # The mobile app on macOS: the tests of its package (scripts/ci/test-mobile.sh), with the workflows against the scripted computer
 # in Rust, and the paired workflow on screen in a simulator (scripts/ci/test-mobile-simulator.sh). Apart from ci.yml, whose jobs
 # never wait for a macOS runner, and only for changes that can break the app or what it shares with the computer. The computer's
-# side of the shared fixtures is tested by ci.yml on every change. An iOS release calls this workflow and uploads only if it passes.
+# side of the shared fixtures is tested by ci.yml on every change. An iOS release calls this workflow for the package tests
+# only and uploads only if they pass.
 
 name: Mobile
 
@@ -18,6 +19,10 @@ on:
   pull_request:
     paths: *paths
   workflow_call:
+    inputs:
+      package_tests_only:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -48,6 +53,8 @@ jobs:
   # Simulator timing is not a device's, so nothing here measures speed or energy (docs/mobile-performance.md).
   simulator:
     name: Simulator workflow
+    # A push or a pull request has no inputs, so the job is skipped only when a caller asks for that.
+    if: inputs.package_tests_only != true
     runs-on: xcode-27
     timeout-minutes: 60
     steps:

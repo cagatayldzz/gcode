@@ -1,5 +1,4 @@
-//! The inbox's list page: the menu of filters at the left and, beside it, the title and actions, the tabs and a table with one
-//! row for each item.
+//! The inbox's list page: the title and actions, the tabs with the search field and a table with one row for each item.
 
 use super::{data::Entry, InboxEvent, InboxPage, PAGE};
 use crate::{
@@ -140,18 +139,16 @@ impl InboxPage {
       };
       Empty::new().flex_1().child(EmptyHeader::new().description(EmptyDescription::new().child(words)))
     });
-    let content = v_flex()
-      .flex_1()
+    v_flex()
+      .size_full()
       .min_w_0()
-      .h_full()
       .min_h_0()
       .gap_3()
       .pt_4()
       .child(div().px_4().child(self.render_title(loading, cx)))
-      .child(div().px_4().child(self.render_tabs(cx)))
+      .child(div().px_4().child(self.render_filter_bar(cx)))
       .children(empty)
-      .when(!visible.is_empty(), |page| page.child(self.render_table(visible, cx)));
-    h_flex().size_full().min_h_0().child(self.render_filter_sidebar(cx)).child(content)
+      .when(!visible.is_empty(), |page| page.child(self.render_table(visible, cx)))
   }
 
   /// The page's name, with what acts on the whole list at the right.
