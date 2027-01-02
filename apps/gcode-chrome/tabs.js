@@ -31,9 +31,10 @@ function inTurn(work) {
   return result;
 }
 
-// The assistant's groups that still exist. Kept for the browser session only, so a restored group gives no access by itself.
+// The assistant's groups that still exist. Their ids outlive a reload of the extension, after which it would otherwise not know
+// its own tabs and open new ones. They are forgotten when Chrome starts, so a restored group gives no access by itself.
 async function groups() {
-  const { groups: ids = [] } = await chrome.storage.session.get("groups");
+  const { groups: ids = [] } = await chrome.storage.local.get("groups");
   const found = await Promise.all(ids.map((id) => chrome.tabGroups.get(id).catch(() => null)));
   return found.filter(Boolean);
 }
@@ -59,9 +60,12 @@ async function control(tab) {
   }
   const groupId = await edit(() => chrome.tabs.group({ tabIds: tab.id, createProperties: { windowId: tab.windowId } }));
   // Remembered before it is named, so that a failure there leaves no group the assistant does not know of.
-  await chrome.storage.session.set({ groups: [...found.map((one) => one.id), groupId] });
+  await chrome.storage.local.set({ groups: [...found.map((one) => one.id), groupId] });
   await edit(() => chrome.tabGroups.update(groupId, { title: TITLE, color: "orange" }));
 }
+
+// A new run of Chrome starts with no group of the assistant's.
+chrome.runtime.onStartup.addListener(() => chrome.storage.local.remove("groups"));
 
 // Takes a tab back from the assistant.
 export function release(tabId) {

@@ -75,11 +75,11 @@ async function currentTab(wanted) {
     if (tab) return tab;
     // A closed tab and one outside the group are told apart, as only the latter is something the user can give back.
     if (!(await isOpen(wanted))) {
-      throw new Error(`Tab ${wanted} was closed. Use \`tabs\` to list yours, or \`open\` with \`new_tab\` for a new one.`);
+      throw new Error(`Tab ${wanted} was closed. Use \`tabs\` to list yours, or \`open\` without \`tab\`.`);
     }
     // A tab that is not the assistant's is refused even though the debugger could reach it.
-    throw new Error(`Tab ${wanted} is not in your tab group. Ask the user to drag it into the group, or open the address in a tab ` +
-      "of your own (`open` with `new_tab`).");
+    throw new Error(`Tab ${wanted} is not in your tab group. Ask the user to drag it into the group, or open the address without ` +
+      "naming a tab.");
   }
   const { current } = await chrome.storage.session.get("current");
   const tab = tabs.find((one) => one.id === current) || tabs.at(-1);
@@ -112,8 +112,7 @@ async function settled(tabId) {
 // For what needs a visible tab: shows it where the user's view is not switched by that, and otherwise says why nothing was done.
 async function show(tabId) {
   if (await reveal(tabId)) return;
-  throw new Error("That tab is behind another one, and switching to it would change what the user sees. Ask the user to show it, " +
-    "or open its address in a tab of your own (`open` with `new_tab`).");
+  throw new Error("That tab is behind another one, and switching to it would change what the user sees. Ask the user to show it.");
 }
 
 // Only addresses of the web are opened; a `javascript:` or `file:` address would reach past the page.
@@ -266,15 +265,14 @@ async function screenshot(tabId) {
   }
 }
 
-// Opens an address in the current tab, or in a new one when asked, when there is none or when the named one was closed.
+// Opens an address in the named or current tab. A tab is made only when the assistant has none, so that they do not pile up.
 async function open(input, note) {
   const url = addressOf(input.url);
   // A closed tab has nothing left to protect, so the address is opened anyway; an open tab outside the group stays refused.
-  const closed = !input.new_tab && input.tab !== undefined && !(await isOpen(input.tab));
-  const existing = input.new_tab || closed ? null : await currentTab(input.tab).catch((error) => {
-    if (input.tab !== undefined) throw error;
-    return null;
-  });
+  const closed = input.tab !== undefined && !(await isOpen(input.tab));
+  const wanted = closed ? undefined : input.tab;
+  const any = wanted !== undefined || (await controlledTabs()).length > 0;
+  const existing = any ? await currentTab(wanted) : null;
   const tab = existing ? await edit(() => chrome.tabs.update(existing.id, { url })) : await createTab(url);
   await makeCurrent(tab.id);
   await settled(tab.id);
@@ -282,7 +280,7 @@ async function open(input, note) {
   const page = await act(tab.id, { action: "snapshot" });
   await showSeen(tab.id, "Opened the page", note);
   // The assistant is told, as it would otherwise go on naming the tab that is gone.
-  const news = closed ? `Tab ${input.tab} was closed, so this is a new one.` : "";
+  const news = closed ? `Tab ${input.tab} was closed, so tab ${tab.id} was used.` : "";
   if (news) await note({ detail: news });
   return [`tab ${tab.id}`, news, page].filter(Boolean).join("\n");
 }
