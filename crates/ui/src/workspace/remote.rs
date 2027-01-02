@@ -40,6 +40,12 @@ impl Workspace {
     self.refresh_usage(cx);
   }
 
+  /// The limit windows of one account as they are known, for the meter under the phone's message box. Nobody is asked: the
+  /// computer asks about the account in use by itself.
+  pub(crate) fn remote_limits(&self, key: &(String, Option<String>), cx: &App) -> Vec<ws_remote::LimitWindow> {
+    ws_remote::limit_windows(&self.known_usage(key, cx), crate::usage_window::now())
+  }
+
   /// What the phone's usage summary is made of: the sign-ins with their limits, the folders of their logs, and the cache the
   /// logs are read through, which the Usage page shares.
   pub(crate) fn remote_usage(&self, cx: &App) -> RemoteUsage {

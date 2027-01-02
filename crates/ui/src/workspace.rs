@@ -183,6 +183,8 @@ mod remote;
 mod remote_browser;
 // The start of a conversation from a paired phone, with what it can be started with.
 mod remote_start;
+// The words for a refused choice, which a conversation's own choices from the phone share.
+pub(crate) use remote_start::refused as remote_start_refused;
 mod resume_card;
 // The terminal that goes on with a conversation for a paired phone.
 mod remote_continuation;

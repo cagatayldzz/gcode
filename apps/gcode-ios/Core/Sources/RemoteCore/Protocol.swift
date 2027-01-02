@@ -63,7 +63,7 @@ public enum Capability: String, CaseIterable, Sendable {
   case deleteAutomation = "delete_automation"
 
   /// The development servers the computer shares, the pipe to one, and a message with a picture.
-  case previews, tunnel, attach
+  case previews, tunnel, attach, attachment
 
   /// The language server of the computer, and the edits it previews.
   case language
@@ -148,6 +148,7 @@ public enum Capability: String, CaseIterable, Sendable {
   case gitDiff = "git_diff"
   case gitStage = "git_stage"
   case gitRun = "git_run"
+  case composer, choose
   case gitTask = "git_task"
 
   /// What a computer of protocol 1 does without listing it.
@@ -209,6 +210,10 @@ public enum Request: Sendable {
   case start(project: String, text: String, choice: StartChoice? = nil)
   /// What a new conversation in the project can be started with.
   case startOptions(project: String)
+  /// What the message box of a conversation offers.
+  case composer(thread: String)
+  /// The model, reasoning level and permission mode the next message goes with; nil is the assistant's default.
+  case choose(thread: String, model: String?, effort: String?, mode: String?)
   /// The whole input of a waiting request.
   case input(thread: String, request: String)
   /// Agreeing names the revision of the request that was reviewed.
@@ -228,6 +233,8 @@ public enum Request: Sendable {
   case tunnel(port: Int)
   /// A message with a JPEG or PNG picture.
   case attach(thread: String, text: String, image: Data)
+  /// A picture attached to a message, by the path the message names it with.
+  case attachment(thread: String, path: String)
   /// What a profile's accounts have used over the last `days`; nil is the profile the computer used last.
   case usage(profile: String?, days: Int)
   /// The settings of the computer in force for a profile.
@@ -362,6 +369,8 @@ public enum Request: Sendable {
     case .send: .send
     case .start: .start
     case .startOptions: .startOptions
+    case .composer: .composer
+    case .choose: .choose
     case .input: .input
     case .answer: .answer
     case .reply: .reply
@@ -374,6 +383,7 @@ public enum Request: Sendable {
     case .previews: .previews
     case .tunnel: .tunnel
     case .attach: .attach
+    case .attachment: .attachment
     case .usage: .usage
     case .settings: .settings
     case .changeSetting: .changeSetting
@@ -486,6 +496,16 @@ public enum Request: Sendable {
       object["choice"] = choice?.fields
       object["project"] = project
       object["text"] = text
+    case .composer(let thread):
+      object["method"] = "composer"
+      object["thread"] = thread
+    case .choose(let thread, let model, let effort, let mode):
+      object["method"] = "choose"
+      object["thread"] = thread
+      // A part left to the assistant is not named.
+      object["model"] = model
+      object["effort"] = effort
+      object["mode"] = mode
     case .input(let thread, let request):
       object["method"] = "input"
       object["thread"] = thread
@@ -532,6 +552,10 @@ public enum Request: Sendable {
       object["thread"] = thread
       object["text"] = text
       object["image"] = image.base64EncodedString()
+    case .attachment(let thread, let path):
+      object["method"] = "attachment"
+      object["thread"] = thread
+      object["path"] = path
     case .usage(let profile, let days):
       object["method"] = "usage"
       object["profile"] = profile

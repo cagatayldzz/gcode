@@ -643,6 +643,7 @@ fn run(method: Method, cx: &mut App) -> Result<Value, String> {
     Method::FindFiles { .. }
     | Method::Folder { .. }
     | Method::File { .. }
+    | Method::Attachment { .. }
     | Method::Buffer { .. }
     | Method::Save { .. }
     | Method::History { .. }
@@ -693,6 +694,10 @@ fn run(method: Method, cx: &mut App) -> Result<Value, String> {
       Err(tr("remoteNoFile").to_string())
     }
     // What the phone offers to pick from is read from the window that would start the conversation.
+    Method::Composer { thread } => host::composer(&thread, cx),
+    Method::Choose { thread, model, effort, mode } => {
+      host::find(&thread, cx)?.0.update(cx, |chat, cx| chat.remote_choose(model, effort, mode, cx)).map(|()| done)
+    }
     Method::StartOptions { project } => host::start_options(&project, cx).map(|options| json!(options)),
     Method::Start { project, text, choice } => {
       let text = written(text)?;

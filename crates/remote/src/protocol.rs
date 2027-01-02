@@ -28,6 +28,8 @@ pub const CAPABILITIES: &[&str] = &[
   "send",
   "start",
   "start_options",
+  "composer",
+  "choose",
   "input",
   "answer",
   "reply",
@@ -46,6 +48,7 @@ pub const CAPABILITIES: &[&str] = &[
   "previews",
   "tunnel",
   "attach",
+  "attachment",
   "usage",
   "settings",
   "change_setting",
@@ -620,6 +623,19 @@ pub enum Method {
   /// What a new conversation in a listed project can be started with.
   #[serde(rename = "start_options")]
   StartOptions { project: String },
+  /// What the message box of a conversation offers: the models, reasoning levels, permission modes and the account's limits.
+  Composer { thread: String },
+  /// The model, reasoning level and permission mode the next message of a conversation goes with; `None` is the assistant's
+  /// default. All three are sent, as the phone showed them.
+  Choose {
+    thread: String,
+    #[serde(default)]
+    model: Option<String>,
+    #[serde(default)]
+    effort: Option<String>,
+    #[serde(default)]
+    mode: Option<String>,
+  },
   /// The whole input of a waiting request, for one that was sent cut off.
   Input { thread: String, request: String },
   /// The decision about a permission request or a plan. Agreeing names the revision of the request that was reviewed.
@@ -662,6 +678,8 @@ pub enum Method {
   Regenerate { thread: String, position: usize, at: u64 },
   /// Starts a new conversation that refers to this one.
   Branch { thread: String, text: String },
+  /// A picture attached to a message of a conversation, by the path the message names it with.
+  Attachment { thread: String, path: String },
   /// The entries of a folder; `path` is relative to the place, empty for the place itself.
   Folder {
     #[serde(flatten)]

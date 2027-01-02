@@ -4,7 +4,7 @@
 use super::*;
 use crate::strings::tr;
 use serde_json::{json, Value};
-use ws_remote::{review_of, Decision, Refusal};
+use ws_remote::{review_of, Decision, Refusal, StartAccount, StartAssistant, StartChoice, StartMode, StartModel, StartOptions};
 
 /// The words for why the phone may not agree to a request.
 fn refused(refusal: Refusal) -> String {
@@ -130,6 +130,93 @@ impl Chat {
       self.stop(cx);
     }
     Ok(())
+  }
+
+  /// What the phone's message box offers: what the card of the model on this computer offers for the assistant the next
+  /// message goes to, with what is picked there. Beside it, the account whose limits the meter shows.
+  pub(crate) fn remote_composer(&self, cx: &App) -> Result<(Value, (String, Option<String>)), String> {
+    let (offer, choice) = self.remote_offer(cx)?;
+    let reported = self.options(cx).map(|options| options.reported).unwrap_or_default();
+    // A conversation about to move is metered on the account it moves to.
+    let moving = self.next_selection(cx).filter(|(next, _)| next.id == offer.id && next.id != self.conversation.assistant);
+    let account = moving.map_or_else(|| self.conversation.account.clone(), |(_, account)| account);
+    let value = json!({
+      "assistant": offer.id,
+      "models": offer.models,
+      "efforts": offer.efforts,
+      "modes": offer.modes,
+      "model": choice.model,
+      "effort": choice.effort,
+      "mode": choice.mode,
+      "reported": reported,
+    });
+    Ok((value, (offer.id, account)))
+  }
+
+  /// Takes up the model, reasoning level and permission mode the phone picked, as the card of the model does: a running turn
+  /// keeps what it started with.
+  pub(crate) fn remote_choose(
+    &mut self,
+    model: Option<String>,
+    effort: Option<String>,
+    mode: Option<String>,
+    cx: &mut Context<Self>,
+  ) -> Result<(), String> {
+    if self.works_elsewhere() {
+      return Err(tr("remoteElsewhere").to_string());
+    }
+    let (offer, current) = self.remote_offer(cx)?;
+    let agent = offer.id.clone();
+    // Checked as a start from the phone is, so that only what was shown and allowed there is taken.
+    let picked = StartChoice { assistant: agent.clone(), account: String::new(), model, effort, mode };
+    let options = StartOptions { blocked: None, assistant: None, assistants: vec![offer] };
+    options.check(&picked).map_err(crate::workspace::remote_start_refused)?;
+    // Only what differs is applied, since each change ends the process started with the old choice.
+    if picked.model != current.model {
+      self.card_action(CardAction::Model { agent, name: picked.model }, cx);
+    }
+    if picked.effort != current.effort {
+      self.card_action(CardAction::Effort(picked.effort), cx);
+    }
+    if picked.mode != current.mode {
+      self.card_action(CardAction::Mode(picked.mode), cx);
+    }
+    Ok(())
+  }
+
+  /// The assistant the next message goes to with what it offers here, and what is chosen of it.
+  fn remote_offer(&self, cx: &App) -> Result<(StartAssistant, StartChoice), String> {
+    let options = self.options(cx).ok_or_else(|| tr("remoteNoAssistant").to_string())?;
+    let listed = options.agents.into_iter().find(|agent| agent.id == options.current);
+    let listed = listed.ok_or_else(|| tr("remoteNoAssistant").to_string())?;
+    // Full access is confirmed once per project, on the computer.
+    let confirmed = self.settings.read(cx).trust.full_access_confirmed(&crate::trust_gate::key(&self.conversation.project));
+    let choice =
+      StartChoice { assistant: listed.id.clone(), account: String::new(), model: options.model, effort: options.effort, mode: options.mode };
+    let offer = StartAssistant {
+      id: listed.id,
+      name: listed.name,
+      disabled: None,
+      accounts: vec![StartAccount { id: String::new(), name: String::new() }],
+      models: listed
+        .models
+        .into_iter()
+        .map(|model| StartModel { title: model.title.unwrap_or_else(|| model.name.clone()), name: model.name, levels: model.levels })
+        .collect(),
+      efforts: options.efforts.into_iter().map(|effort| effort.name).collect(),
+      modes: options
+        .modes
+        .into_iter()
+        .map(|mode| StartMode {
+          title: mode.title.unwrap_or_else(|| mode.name.clone()),
+          description: mode.description.unwrap_or_default(),
+          disabled: (mode.unrestricted && !confirmed).then(|| tr("remoteNeedsPermission").to_string()),
+          name: mode.name,
+        })
+        .collect(),
+      defaults: choice.clone(),
+    };
+    Ok((offer, choice))
   }
 
   /// Takes the conversation as read, since the phone's user reads it.

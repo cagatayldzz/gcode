@@ -29,7 +29,7 @@ struct AttachButton: View {
         Button("File on the computer", systemImage: "desktopcomputer") { browsing = true }
       }
     } label: {
-      Label("Attach", systemImage: "paperclip")
+      Label("Attach", systemImage: "plus")
     }
     .labelStyle(.iconOnly)
     .photosPicker(isPresented: $pickingPhotos, selection: $picked, maxSelectionCount: AttachmentRules.count, matching: .images)

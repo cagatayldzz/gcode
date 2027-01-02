@@ -112,3 +112,20 @@ fn reads_the_requests_of_an_upload() {
     assert!(serde_json::from_value::<Method>(request.clone()).is_ok(), "{line}");
   }
 }
+
+// A phone is sent the pictures of the conversation's folder and of the attachments, and nothing else.
+#[test]
+fn an_attached_picture_is_read_only_from_the_allowed_folders() {
+  let scratch = tempfile::tempdir().unwrap();
+  let (root, attachments) = (scratch.path().join("project"), scratch.path().join("attachments"));
+  std::fs::create_dir_all(&root).unwrap();
+  std::fs::create_dir_all(&attachments).unwrap();
+  let picture = attachments.join("shot.png");
+  std::fs::write(&picture, b"\x89PNG\r\n\x1a\nrest").unwrap();
+  std::fs::write(root.join("notes.png"), "not a picture").unwrap();
+  std::fs::write(scratch.path().join("outside.png"), b"\x89PNG\r\n\x1a\nrest").unwrap();
+
+  assert!(ws_remote::read_picture(&root, &attachments, picture.to_str().unwrap()).unwrap()["image"].is_string());
+  assert!(ws_remote::read_picture(&root, &attachments, "notes.png").is_err());
+  assert!(ws_remote::read_picture(&root, &attachments, "../outside.png").is_err());
+}

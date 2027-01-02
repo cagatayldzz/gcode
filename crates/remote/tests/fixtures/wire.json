@@ -321,6 +321,8 @@
       "text": "Look around"
     },
     { "id": 1, "method": "start_options", "project": "/sample" },
+    { "id": 1, "method": "composer", "thread": "thread-1" },
+    { "id": 1, "method": "choose", "thread": "thread-1", "model": "Small", "mode": "Ask" },
     { "id": 1, "method": "start", "project": "/sample", "text": "Look around", "choice": { "assistant": "assistant", "account": "second", "model": "Small", "mode": "Ask" } },
     {
       "id": 1,
@@ -694,7 +696,8 @@
     {"id": 1, "method": "continuation", "action": "look", "thread": "thread-1"},
     {"id": 1, "method": "continuation", "action": "find", "project": "/sample", "terminal": "1"},
     {"id": 1, "method": "continuation", "action": "to_terminal", "thread": "thread-1", "revision": "abc"},
-    {"id": 1, "method": "continuation", "action": "to_chat", "thread": "thread-1", "revision": "abc"}
+    {"id": 1, "method": "continuation", "action": "to_chat", "thread": "thread-1", "revision": "abc"},
+    {"id": 1, "method": "attachment", "thread": "thread-1", "path": "shot.png"}
   ],
   "usage": {
     "profile": {

@@ -66,6 +66,17 @@ pub(crate) fn start_options(project: &str, cx: &mut App) -> Result<ws_remote::St
   Ok(workspace.update(cx, |this, cx| this.remote_start_options(Path::new(project), cx)))
 }
 
+/// What the message box of a conversation offers, with the limits of its account.
+pub(crate) fn composer(thread: &str, cx: &App) -> Result<serde_json::Value, String> {
+  let (chat, _) = find(thread, cx)?;
+  let project = chat.read(cx).conversation.project.to_string_lossy().into_owned();
+  let (mut composer, account) = chat.read(cx).remote_composer(cx)?;
+  // A conversation outside every listed project has no window to meter it by.
+  let windows = listing(&project, cx).map(|(_, workspace)| workspace.read(cx).remote_limits(&account, cx)).unwrap_or_default();
+  composer["windows"] = serde_json::json!(windows);
+  Ok(composer)
+}
+
 /// Starts a conversation in a listed project with what the settings say and returns its id.
 pub(crate) fn start(project: String, message: String, cx: &mut App) -> Result<String, String> {
   start_chosen(project, message, None, cx)

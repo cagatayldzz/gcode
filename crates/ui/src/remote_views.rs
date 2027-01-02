@@ -141,6 +141,11 @@ pub(crate) fn job(method: &Method, cx: &mut App) -> Option<Result<Job, String>> 
       let query = query.clone();
       Box::new(move || Ok(ws_remote::find_files(&root, &query))) as Job
     }),
+    // An attached picture lies with the app's attachments or in the folder of its conversation.
+    Method::Attachment { thread, path } => root(&Place { thread: Some(thread.clone()), project: None }, cx).map(|root| {
+      let (path, attachments) = (path.clone(), ws_storage::data_dir().join("attachments"));
+      Box::new(move || ws_remote::read_picture(&root, &attachments, &path)) as Job
+    }),
     Method::File { place, path } => root(place, cx).map(|root| {
       let path = path.clone();
       Box::new(move || ws_remote::file(&root, &path).map_err(words)) as Job

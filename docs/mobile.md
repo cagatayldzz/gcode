@@ -516,6 +516,11 @@ sends attachments: as mentions of files after the words, which every assistant t
   after its last piece, at the next upload, and whenever the service starts or stops. The list of added files is kept while the
   app runs, not across its restarts.
 
+A sent message is shown as on the computer: its mentions of attached files are taken out of the words, and `attachment` reads
+each picture, named by the conversation and the path of the mention. The computer answers only pictures inside that
+conversation's folder or `attachments/`, scaled to at most 2,048 pixels, as base64 under `image`. A computer without the method
+leaves the phone with the files' names.
+
 ## Pairing
 
 Settings → Mobile switches access on and shows a QR code. The phone's camera (or the app's scanner, or the pasted link) reads
@@ -548,7 +553,7 @@ line; a subscription (below) has a connection of its own:
 ← {"id":2,"unchanged":true}            or {"id":2,"ok":{…},"revision":"…"}   or {"id":2,"error":"…"}
 ```
 
-Methods: `automations`, `save_automation`, `switch_automation`, `run_automation`, `delete_automation`, `overview`, `thread`, `watch`, `send`, `start`, `start_options`, `input`, `answer`, `reply`, `stop`, `folder`, `file`, `git`, `terminals`, `screen`, `previews`, `tunnel`, `attach`, `devices`, `device`, `frame`, `touch`, `browser_tabs`, `browser`, `browser_frame`, `browser_input`, `language`, `apply_edit`, `search`, `replace_preview`, `replace`, `plan_change`, `change_file`, `threads`, `entries`, `tool_output`, `organize`, `find_threads`, `lineage`, `edit_queued`, `cancel_queued`, `regenerate`, `branch`, `repository`, `git_status`, `git_diff`, `git_stage`, `git_run`, `git_task`, `shells`, `open_shell`, `close_shell`, `shell_input`, `console`, `upload_begin`, `upload_chunk`, `upload_cancel`, `submit`, `repositories`, `issues`, `issue`, `create_issue`, `edit_issue`, `comment_issue`, `set_issue_state`, `push_register`, `push_revoke`, `push_event`, `usage`, `change_setting`, `backup_status`, `back_up_now`, `trust_project`, `find_files`, `project_tests`, `run_test`, `packages`, `running_commands`, `stop_command`, `notices`, `dismiss_notice`, `snippets`,
+Methods: `automations`, `save_automation`, `switch_automation`, `run_automation`, `delete_automation`, `overview`, `thread`, `watch`, `send`, `start`, `start_options`, `composer`, `choose`, `input`, `answer`, `reply`, `stop`, `folder`, `file`, `git`, `terminals`, `screen`, `previews`, `tunnel`, `attach`, `attachment`, `devices`, `device`, `frame`, `touch`, `browser_tabs`, `browser`, `browser_frame`, `browser_input`, `language`, `apply_edit`, `search`, `replace_preview`, `replace`, `plan_change`, `change_file`, `threads`, `entries`, `tool_output`, `organize`, `find_threads`, `lineage`, `edit_queued`, `cancel_queued`, `regenerate`, `branch`, `repository`, `git_status`, `git_diff`, `git_stage`, `git_run`, `git_task`, `shells`, `open_shell`, `close_shell`, `shell_input`, `console`, `upload_begin`, `upload_chunk`, `upload_cancel`, `submit`, `repositories`, `issues`, `issue`, `create_issue`, `edit_issue`, `comment_issue`, `set_issue_state`, `push_register`, `push_revoke`, `push_event`, `usage`, `change_setting`, `backup_status`, `back_up_now`, `trust_project`, `find_files`, `project_tests`, `run_test`, `packages`, `running_commands`, `stop_command`, `notices`, `dismiss_notice`, `snippets`,
 `feedback`, `debug`, `trust_list`, `distrust`, `environment`, `secrets`, `profiles`, `skills`, `storage`, `backup`,
 `workspace_export`, `workspace_import`, `hosting_accounts`, `agent_accounts`, `computer_terminal`, `device_setup`, `design`,
 `spotify`,
@@ -603,6 +608,15 @@ that does not list `start_options` is sent none, since it would ignore it.
 A start changes none of the computer's defaults. A conversation started on another assistant or account than the app's keeps it
 (`kept_from`) until the user chooses something else on the computer: an assistant in that conversation, or another assistant or
 account for the app.
+
+## The message box
+
+The box of a conversation has the computer's controls: the model with its reasoning level, the permission mode, and under it the
+branch and the limits of the account. `composer` answers with what the computer's own card of the model offers for the assistant
+the next message goes to, what is picked and the account's limit windows as the computer knows them. `choose` names `model`,
+`effort` and `mode` (a part left out is the assistant's default); it is checked against the same offer, so full access has to be
+confirmed on the computer first, and while a turn runs it applies to the next message, as on the computer. The assistant and
+account are changed on the computer.
 
 ## Following a conversation
 

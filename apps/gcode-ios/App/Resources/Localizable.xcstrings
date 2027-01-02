@@ -1,6 +1,26 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "1w" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1hf"
+          }
+        }
+      }
+    },
+    "5h" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "5sa"
+          }
+        }
+      }
+    },
     " %@ tokens of models without a price are left out." : {
       "localizations" : {
         "tr" : {

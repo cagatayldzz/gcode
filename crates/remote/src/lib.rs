@@ -39,7 +39,7 @@ mod operations;
 // Older lines of the list, older entries of a transcript and whole tool output.
 mod pages;
 mod pairing;
-// A picture the phone sends with a message.
+// The pictures of messages: those a phone sends and those it shows.
 mod picture;
 // Development servers the user shared, and the pipes to them.
 mod preview;
@@ -90,7 +90,7 @@ pub use maintenance::{maintenance, maintenance_task, Maintenance, EXPORT_LIMIT};
 pub use manage::{apply_change, plan_change, slot, ChangeError, FileChange};
 pub use pages::{entries, first_page, mark, older_threads, tool_output, ENTRY_PAGE, OUTPUT_PIECE, OVERVIEW_THREADS, THREAD_PAGE};
 pub use pairing::{local_hosts, pairing_link};
-pub use picture::{save_picture, PICTURE_LIMIT};
+pub use picture::{read_picture, save_picture, PICTURE_LIMIT};
 pub use preview::{Previews, TUNNELS};
 pub use projects::{approved_folders, clone_source, destination, importable, save_approved_folders, ProjectRefusal};
 pub use protocol::{

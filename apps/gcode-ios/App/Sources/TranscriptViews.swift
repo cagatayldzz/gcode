@@ -18,7 +18,7 @@ struct TranscriptRowView: View {
   var body: some View {
     switch row {
     case .asked(let item):
-      AskedView(item: item).modifier(actions(item))
+      AskedView(item: item, thread: thread).modifier(actions(item))
     case .work(let work):
       WorkLine(work: work, model: model) { toggle(work.turn) }
     case .steps(let steps):
@@ -43,30 +43,58 @@ struct TranscriptRowView: View {
 /// A message of the user, on the trailing side. A long one shows its start until asked for.
 private struct AskedView: View {
   let item: Item
+  let thread: String
 
   @State private var whole = false
+  /// The attached picture shown by itself.
+  @State private var opened: SentMessage.File?
 
   /// The lines and characters of a long message that show while it is folded.
   private static let shown = (lines: 12, characters: 700)
+  /// The scheme of the links the marks in the words are, which never leave the app.
+  private static let scheme = "attachment"
 
-  private var long: Bool {
-    let text = item.text ?? ""
-    return text.count > Self.shown.characters || text.filter(\.isNewline).count >= Self.shown.lines
+  private func long(_ text: String) -> Bool {
+    text.count > Self.shown.characters || text.filter(\.isNewline).count >= Self.shown.lines
+  }
+
+  /// The words with the mark of each attached picture made a link to it.
+  private func linked(_ message: SentMessage) -> AttributedString {
+    var words = AttributedString(message.words)
+    for file in message.files where file.isPicture {
+      guard let range = words.range(of: "[Image #\(file.number)]"), let link = URL(string: "\(Self.scheme):\(file.number)") else { continue }
+      words[range].link = link
+      words[range].underlineStyle = .single
+    }
+    return words
   }
 
   var body: some View {
+    let message = SentMessage(item.text ?? "")
     VStack(alignment: .trailing, spacing: 4) {
-      VStack(alignment: .trailing, spacing: 6) {
-        Text(item.text ?? "")
-          .lineLimit(long && !whole ? Self.shown.lines : nil)
-          .textSelection(.enabled)
-        if long {
-          Button(whole ? "Show less" : "Show more") { whole.toggle() }.font(.caption)
-        }
+      if !message.files.isEmpty {
+        SentAttachments(files: message.files, thread: thread) { opened = $0 }
       }
-      .padding(.horizontal, 14)
-      .padding(.vertical, 10)
-      .background(.tint.opacity(0.14), in: RoundedRectangle(cornerRadius: 16))
+      if !message.words.isEmpty {
+        VStack(alignment: .trailing, spacing: 6) {
+          Text(linked(message))
+            .lineLimit(long(message.words) && !whole ? Self.shown.lines : nil)
+            .textSelection(.enabled)
+            .environment(
+              \.openURL,
+              OpenURLAction { url in
+                guard url.scheme == Self.scheme else { return .systemAction }
+                opened = message.files.first { "\(Self.scheme):\($0.number)" == url.absoluteString }
+                return .handled
+              })
+          if long(message.words) {
+            Button(whole ? "Show less" : "Show more") { whole.toggle() }.font(.caption)
+          }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(.tint.opacity(0.14), in: RoundedRectangle(cornerRadius: 16))
+      }
       if let at = item.at {
         Text(Date(timeIntervalSince1970: TimeInterval(at)), format: .dateTime.hour().minute())
           .font(.caption2)
@@ -76,6 +104,7 @@ private struct AskedView: View {
     .frame(maxWidth: .infinity, alignment: .trailing)
     .padding(.leading, 40)
     .padding(.top, 10)
+    .sheet(item: $opened) { SentPictureSheet(file: $0, thread: thread) }
   }
 }
 

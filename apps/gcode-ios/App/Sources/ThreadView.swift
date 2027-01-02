@@ -21,6 +21,8 @@ struct ThreadView: View {
   @State private var atEnd = true
   /// What is selected in the message field, which dictated words replace.
   @State private var selection: Range<Int>?
+  /// What the message box offers; nil until it is read, and on a computer that does not tell.
+  @State private var options: ComposerOptions?
   /// The turns whose work was unfolded, by the position of their first entry.
   @State private var unfolded: Set<Int> = []
 
@@ -103,6 +105,16 @@ struct ThreadView: View {
       if phase == .active { await session.follow(thread, into: feed) }
     }
     .task(id: model.route) { await arrive() }
+    // The model, the mode and the limits are read again when a turn starts or ends and when the app comes back.
+    .task(id: "\(phase == .active) \(detail?.working == true) \(detail?.model ?? "")") { await readOptions() }
+  }
+
+  /// Reads what the message box offers, on a computer that tells.
+  private func readOptions() async {
+    guard phase == .active, session.supports(.composer) else { return }
+    // A failed read keeps what is shown; the conversation says by itself when the computer is away.
+    let read = try? await session.read(.composer(thread: thread), as: ComposerOptions.self)
+    if !Task.isCancelled, let read { options = read.value }
   }
 
   /// Takes over a draft that an earlier version of the app kept with the navigation.
@@ -213,6 +225,9 @@ struct ThreadView: View {
         ContinuationBar(thread: thread, entries: detail.map { $0.earlier + $0.items.count } ?? 0, held: $inTerminal) {
           sheet = .continuation
         })
+      if detail?.branch != nil || !(options?.windows.isEmpty ?? true) {
+        ComposerPlaces(branch: detail?.branch, windows: options?.windows ?? [])
+      }
     }
     .frame(maxWidth: 760)
     .frame(maxWidth: .infinity)
@@ -228,35 +243,39 @@ struct ThreadView: View {
       AttachmentList(place: .thread(thread))
       PromptField(title: detail?.working == true ? String(localized: "Message for after this turn") : String(localized: "Message"), text: $draft.text, selection: $selection)
         .lineLimit(1...8)
-      HStack(spacing: 18) {
+      HStack(spacing: 8) {
         if session.supports(.send) && session.supports(.submit) {
-          AttachButton(place: .thread(thread))
+          AttachButton(place: .thread(thread)).font(.title3)
         }
+        if let options, session.supports(.choose) {
+          ComposerChoices(thread: thread, options: options) { await readOptions() }
+        }
+        Spacer(minLength: 0)
         if session.supports(.send) {
           DictationButton(text: $draft.text, selection: selection)
             .labelStyle(.iconOnly)
+            .font(.title3)
         }
-        Spacer()
-        if detail?.working == true && session.supports(.stop) {
-          Button("Stop", systemImage: "stop.circle.fill", role: .destructive) {
+        // One button, as on the computer: red to stop the turn until something is written to go after it.
+        if detail?.working == true && session.supports(.stop) && !written {
+          Button("Stop", systemImage: "stop.fill", role: .destructive) {
             Task {
               await session.perform(.stop(thread: thread))
               await look()
             }
           }
-          .font(.title)
           .labelStyle(.iconOnly)
-        }
-        if session.supports(.send) {
-          Button("Send", systemImage: "arrow.up.circle.fill") { send() }
-            .font(.title)
+          .buttonStyle(.borderedProminent)
+          .tint(.red)
+        } else if session.supports(.send) {
+          Button("Send", systemImage: "arrow.up") { send() }
             .labelStyle(.iconOnly)
+            .buttonStyle(.borderedProminent)
             .keyboardShortcut(.return, modifiers: .command)
             // Files go once all of them have arrived; with them the words may be left out.
-            .disabled(sending || inTerminal || detail == nil || !tray.ready || (tray.isEmpty && draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
+            .disabled(sending || inTerminal || detail == nil || !tray.ready || !written)
         }
       }
-      .font(.title3)
     }
     .padding(.horizontal, 14)
     .padding(.vertical, 10)
@@ -265,6 +284,11 @@ struct ThreadView: View {
   }
 
   private var tray: AttachmentTray { session.tray(for: .thread(thread)) }
+
+  /// Whether there is something to send: words or files.
+  private var written: Bool {
+    !tray.isEmpty || !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+  }
 
   /// Sends the words alone, or with the files that were added to them.
   private func deliver(_ message: String) async -> Bool {

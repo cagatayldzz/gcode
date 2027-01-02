@@ -148,4 +148,21 @@ fn a_phone_starts_conversations_with_what_it_picked(cx: &mut TestAppContext) {
   assert_eq!((kept.model.as_deref(), kept.effort.as_deref(), kept.mode.as_deref()), (Some("Sonnet"), Some("Low"), Some("Plan")));
 
   assert_eq!(ws_storage::Preferences::load(&root.join("preferences.json")).agents, defaults_before);
+
+  // The message box of the phone offers what the conversation takes, with what it goes on with.
+  let composer = ask(cx, Method::Composer { thread: first.clone() }).unwrap();
+  assert_eq!((composer["model"].as_str(), composer["effort"].as_str(), composer["mode"].as_str()), (Some("Sonnet"), Some("Low"), Some("Plan")));
+  assert!(composer["windows"].is_array());
+
+  // A pick of the phone stays with the conversation, and one that is not offered or needs the computer changes nothing.
+  let choose =
+    |mode: &str| Method::Choose { thread: first.clone(), model: Some("Opus".into()), effort: Some("High".into()), mode: Some(mode.into()) };
+  for refused in ["Gone", "Full"] {
+    ask(cx, choose(refused)).expect_err("a refusal");
+  }
+  ask(cx, choose("Ask")).unwrap();
+  wait(cx, "the pick", |_| saved(&first).is_some_and(|one| one.mode.as_deref() == Some("Ask")));
+  let changed = saved(&first).unwrap();
+  assert_eq!((changed.model.as_deref(), changed.effort.as_deref()), (Some("Opus"), Some("High")));
+  assert_eq!(ws_storage::Preferences::load(&root.join("preferences.json")).agents, defaults_before);
 }

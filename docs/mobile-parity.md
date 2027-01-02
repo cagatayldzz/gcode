@@ -20,7 +20,8 @@ Test names: `core/X` is `apps/gcode-ios/Core/Tests/RemoteCoreTests/XTests.swift`
 | send, stop, answer, reply, full input | #454 | `send` `stop` `answer` `reply` `input` | yes | no | core/Client, core/Approval, core/EndToEnd | |
 | older conversations and entries | #455 | `threads` `entries` `tool_output` | yes | no | core/Paging, remote/pages | |
 | start with assistant, model and mode | #456 | `start` `start_options` | yes | no | core/StartOptions, remote/start, ui/remote/start | |
-| attach files | #457 | `attach` `upload_begin` `upload_chunk` `upload_cancel` `submit` | yes | no | core/Upload, remote/upload, ui/remote/uploads | |
+| model, reasoning and mode of a conversation, with its limits | #456 | `composer` `choose` | yes | no | core/Wire, ui/remote/start | another assistant or account |
+| attach files | #457 | `attach` `attachment` `upload_begin` `upload_chunk` `upload_cancel` `submit` | yes | no | core/Upload, remote/upload, ui/remote/uploads | |
 | organize, queue, branches | #458 | `organize` `find_threads` `lineage` `edit_queued` `cancel_queued` `regenerate` `branch` | part | no | core/ThreadAction, ui/remote/threads, core/EndToEnd | forking a provider session; the entry a branch was made at |
 | review, approve, restore, discard | #459 #517 | `work` | part | no | core/Work, ui/remote/work | multi-issue batches |
 | stage, commit, publish | #465 | `git` `git_status` `git_diff` `git_stage` `git_run` `git_task` | yes | no | core/Changes, remote/staging, ui/remote/git, core/EndToEnd | |

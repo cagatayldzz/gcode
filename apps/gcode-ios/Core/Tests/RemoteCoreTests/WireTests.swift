@@ -104,6 +104,7 @@ func appliesTheChangeTheComputerSends(newer: Bool) throws {
     .paged(.output(thread: "thread-1", position: 3, mark: mark, offset: 0)),
     .overview, .thread("thread-1"), .watch("thread-1"), .send(thread: "thread-1", text: "Go on"),
     .start(project: "/sample", text: "Look around"), .startOptions(project: "/sample"),
+    .composer(thread: "thread-1"), .choose(thread: "thread-1", model: "Small", effort: nil, mode: "Ask"),
     .start(
       project: "/sample", text: "Look around",
       choice: StartChoice(assistant: "assistant", account: "second", model: "Small", mode: "Ask")),
@@ -240,6 +241,7 @@ func appliesTheChangeTheComputerSends(newer: Bool) throws {
     .work(.discard(thread: "thread-1", revision: "abc", deleteBranch: "topic", closeRequest: 4)),
     .continuation(.look(thread: "thread-1")), .continuation(.find(TerminalRef(project: "/sample", id: "1"))),
     .continuation(.toTerminal(thread: "thread-1", revision: "abc")), .continuation(.toChat(thread: "thread-1", revision: "abc")),
+    .attachment(thread: "thread-1", path: "shot.png"),
   ]
   let expected = try #require(try fixtures()["requests"] as? [[String: Any]])
   #expect(requests.count == expected.count)

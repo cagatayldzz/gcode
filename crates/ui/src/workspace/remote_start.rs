@@ -10,7 +10,7 @@ use ws_remote::{StartAccount, StartAssistant, StartChoice, StartMode, StartModel
 use ws_storage::AgentPreferences;
 
 /// The words for why a choice is not started.
-fn refused(refusal: StartRefusal) -> String {
+pub(crate) fn refused(refusal: StartRefusal) -> String {
   match refusal {
     StartRefusal::Disabled(reason) => reason,
     StartRefusal::Stale(part) => {

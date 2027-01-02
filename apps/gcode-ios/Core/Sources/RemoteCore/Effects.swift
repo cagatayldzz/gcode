@@ -13,13 +13,13 @@ extension Request {
   /// What sending it does. Every case is listed, so that a new request has to be sorted here.
   var effect: Effect {
     switch self {
-    case .hello, .overview, .thread, .watch, .input, .folder, .file, .git, .terminals, .screen, .previews, .tunnel, .usage, .settings, .backupStatus, .findFiles, .projectTests,
-      .extensions, .startOptions, .notes, .note, .buffer, .history, .version, .devices, .frame, .automations, .language,
+    case .hello, .overview, .thread, .watch, .input, .folder, .file, .git, .terminals, .screen, .previews, .tunnel, .attachment, .usage, .settings, .backupStatus, .findFiles, .projectTests,
+      .extensions, .startOptions, .composer, .notes, .note, .buffer, .history, .version, .devices, .frame, .automations, .language,
       .paged:
       .read
     // A message, a picture and a decision of one conversation keep their order, and so does the stop that follows them.
     case .send(let thread, _), .attach(let thread, _, _): .write(lane: "thread:\(thread)", keeps: true)
-    case .answer(let thread, _, _, _), .reply(let thread, _, _), .stop(let thread): .write(lane: "thread:\(thread)", keeps: false)
+    case .answer(let thread, _, _, _), .reply(let thread, _, _), .stop(let thread), .choose(let thread, _, _, _): .write(lane: "thread:\(thread)", keeps: false)
     case .start(let project, _, _): .write(lane: "start:\(project)", keeps: true)
     case .toggle: .write(lane: "extensions", keeps: false)
     case .createNote(let ref, _, _), .pinNote(let ref, _): .write(lane: "note:\(ref.project):\(ref.id)", keeps: false)
