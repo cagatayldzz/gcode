@@ -10,6 +10,9 @@ body {
 header {
   position: sticky;
   top: 0;
+  /* The faded lines of an entry (opacity below 1) are painted in the same layer as the header and come after it, so without this
+     they are drawn over it while scrolling. */
+  z-index: 1;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
